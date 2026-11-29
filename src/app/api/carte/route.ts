@@ -84,6 +84,9 @@ export type FicheCarte = {
   poids_g: number | null;
   /** Coût au kilo (poids cuit s'il est saisi, sinon cru), enregistré par la fiche ou le recalcul */
   cout_kg: number | null;
+  /** Prix de vente TTC au kilo saisi dans la fiche (traiteur) et sa TVA en pourcent */
+  prix_kg_ttc: number | null;
+  tva_kg: number;
   /** Produire depuis la Carte (05/11/2026) : ingrédient phare, étapes, poids du pâton */
   pivot_ingredient_id: string | null;
   etapes: string[];
@@ -158,7 +161,7 @@ export async function GET(req: NextRequest) {
     supabaseAdmin.rpc("ventes_par_produit", { p_etab: etabId, p_from: periode.from, p_to: periode.to }),
     supabaseAdmin
       .from("kitchen_recipes")
-      .select("id, name, category, sous_categorie, fiche_type, statut, nb_parts, portions_count, total_cost, cost_per_portion, cost_per_kg, description_courte, resume_salle, photo_url, output_ingredient_id, sell_price, vat_rate, in_catalogue, establishments, is_active, yield_grams, procedure, pivot_ingredient_id, ball_weight_g"),
+      .select("id, name, category, sous_categorie, fiche_type, statut, nb_parts, portions_count, total_cost, cost_per_portion, cost_per_kg, sell_price_per_kg, vat_rate_kg, description_courte, resume_salle, photo_url, output_ingredient_id, sell_price, vat_rate, in_catalogue, establishments, is_active, yield_grams, procedure, pivot_ingredient_id, ball_weight_g"),
     supabaseAdmin.from("kitchen_recipe_lines").select("recipe_id, ingredient_id, qty, unit, sort_order").order("sort_order"),
     supabaseAdmin.from("popina_dose_map").select("popina_product_id, ingredient_id, dose, dose_unit"),
     supabaseAdmin.from("etablissements").select("slug").eq("id", etabId).maybeSingle(),
@@ -369,6 +372,8 @@ export async function GET(req: NextRequest) {
       in_catalogue: f.in_catalogue !== false,
       poids_g: f.yield_grams != null ? Number(f.yield_grams) : null,
       cout_kg: f.cost_per_kg != null && Number(f.cost_per_kg) > 0 ? arrondi(Number(f.cost_per_kg)) : null,
+      prix_kg_ttc: f.sell_price_per_kg != null && Number(f.sell_price_per_kg) > 0 ? arrondi(Number(f.sell_price_per_kg)) : null,
+      tva_kg: f.vat_rate_kg != null ? Number(f.vat_rate_kg) * 100 : 5.5,
     };
   });
   const categories: CategorieFiche[] = (categoriesRows ?? []).map((c) => ({ slug: c.slug, nom: c.nom, couleur: c.couleur ?? "#939597", ordre: Number(c.sort_order) || 0, famille: c.famille_id ?? "autre" }));

@@ -15,6 +15,7 @@ import { EtatVide } from "@/components/ui/EtatVide";
 import { CelluleProduit, TableauMobile } from "@/components/ui/TableauMobile";
 import { couleurTexteSur, styleBarreCategorie } from "@/lib/styleCategories";
 import type { DonneesCarte, EditionFiche } from "./Carte";
+import { calculKilo } from "@/lib/fiche/modeVente";
 import { useEtablissement } from "@/lib/EtablissementContext";
 import { RecalculCouts } from "./RecalculCouts";
 import type { FicheCarte, ReponseCarte } from "@/app/api/carte/route";
@@ -96,7 +97,16 @@ type Ligne = {
 };
 type Groupe = { cle: string; libelle: string; couleur: string; ordre: number };
 
-function construire(d: ReponseCarte, mode: "fiches" | "preparations"): { lignes: Ligne[]; groupes: Groupe[] } {
+/** Objectif de food cost de la cuisine (table familles) : sert au prix au kilo conseillé */
+const OBJECTIF_FC = 30;
+function prixAuKilo(f: FicheCarte): { prix: number | null; prixLibelle: string | null; foodCost: number | null } {
+  const k = calculKilo(f.cout_kg, f.prix_kg_ttc, f.tva_kg, OBJECTIF_FC);
+  if (f.prix_kg_ttc != null) return { prix: f.prix_kg_ttc, prixLibelle: `le kilo${k.coefficient ? ` · coeff. ×${k.coefficient.toLocaleString("fr-FR", { maximumFractionDigits: 1 })}` : ""}`, foodCost: k.foodCost != null ? Math.round(k.foodCost * 10) / 10 : null };
+  if (f.cout_kg != null && k.conseille > 0) return { prix: k.conseille, prixLibelle: `le kilo · conseillé ×${(k.conseille / f.cout_kg).toLocaleString("fr-FR", { maximumFractionDigits: 1 })}`, foodCost: null };
+  return { prix: null, prixLibelle: null, foodCost: null };
+}
+
+function construire(d: ReponseCarte, mode: "fiches" | "preparations", piccola = false): { lignes: Ligne[]; groupes: Groupe[] } {
   const catParSlug = new Map(d.categories.map((c) => [c.slug, c]));
   const groupes = new Map<string, Groupe>();
   const lignes: Ligne[] = [];
@@ -121,8 +131,10 @@ function construire(d: ReponseCarte, mode: "fiches" | "preparations"): { lignes:
       // Préparations : le prix au kilo en avant, la recette en petit (25/11/2026, avec Paul)
       cout: prep ? (f.cout_kg ?? f.total_cost) : f.cout,
       coutLibelle: prep ? (f.cout_kg != null ? `le kilo${f.total_cost != null ? ` · ${euros(f.total_cost)} la recette` : ""}` : f.total_cost != null ? "la recette" : null) : (f.cout != null ? (f.categorie === "pizza" ? "la pizza" : f.nb_parts > 1 ? "la part" : "la portion") : null),
-      prix: f.prix_ttc, prixLibelle: f.prix_source === "popina" ? "caisse" : f.prix_source === "fiche" ? "fiche" : null,
-      foodCost: f.food_cost, fiche: f, href: null,
+      // Piccola Mia vend au kilo (29/11/2026) : prix TTC au kilo de la fiche, sinon le prix conseillé
+      // (coût au kilo ramené à l'objectif de food cost, TVA 5,5 %), et food cost sur ce prix au kilo
+      ...(piccola && !prep ? prixAuKilo(f) : { prix: f.prix_ttc, prixLibelle: f.prix_source === "popina" ? "caisse" : f.prix_source === "fiche" ? "fiche" : null, foodCost: f.food_cost }),
+      fiche: f, href: null,
     });
   }
   if (mode === "fiches" && d.vins.length) {
@@ -259,7 +271,7 @@ export function VueFiches({ mode, bureau, peutEcrire, onEditer, editionOuverte, 
   const [sectionsOuvertes, setSectionsOuvertes] = useState<Set<string>>(() => new Set());
   const [recalcul, setRecalcul] = useState(false);
 
-  const { lignes, groupes } = useMemo(() => (donnees ? construire(donnees, mode) : { lignes: [], groupes: [] }), [donnees, mode]);
+  const { lignes, groupes } = useMemo(() => (donnees ? construire(donnees, mode, piccola) : { lignes: [], groupes: [] }), [donnees, mode, piccola]);
   const groupeParCle = useMemo(() => new Map(groupes.map((g) => [g.cle, g])), [groupes]);
   const fiches = useMemo(() => lignes.filter((l) => l.fiche), [lignes]);
   const compteurs = useMemo(() => {
@@ -303,7 +315,7 @@ export function VueFiches({ mode, bureau, peutEcrire, onEditer, editionOuverte, 
       {mode === "preparations" && <th style={{ ...TH, textAlign: "right" }}>Poids</th>}
       {voir && mode === "preparations" && <th style={{ ...TH, textAlign: "right" }}>Coût au kilo</th>}
       {voir && mode === "preparations" && <th style={{ ...TH, textAlign: "right" }}>Coût recette</th>}
-      {voir && mode === "fiches" && <th style={{ ...TH, textAlign: "right" }}>Prix TTC</th>}
+      {voir && mode === "fiches" && <th style={{ ...TH, textAlign: "right" }}>{piccola ? "Prix TTC au kilo" : "Prix TTC"}</th>}
       {voir && mode === "fiches" && <th style={{ ...TH, textAlign: "right" }}>Food cost</th>}
       <th style={TH} />
     </tr>
