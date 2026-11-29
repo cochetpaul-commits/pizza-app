@@ -15,6 +15,7 @@ import { EtatVide } from "@/components/ui/EtatVide";
 import { CelluleProduit, TableauMobile } from "@/components/ui/TableauMobile";
 import { couleurTexteSur, styleBarreCategorie } from "@/lib/styleCategories";
 import type { DonneesCarte, EditionFiche } from "./Carte";
+import { useEtablissement } from "@/lib/EtablissementContext";
 import { RecalculCouts } from "./RecalculCouts";
 import type { FicheCarte, ReponseCarte } from "@/app/api/carte/route";
 
@@ -85,6 +86,8 @@ type Ligne = {
   coutLibelle: string | null;
   /** Préparations (26/11/2026) : colonnes séparées poids, coût au kilo, coût de la recette */
   prep?: { poids: number | null; kg: number | null; recette: number | null };
+  /** Coût au kilo de la fiche (colonne des fiches de Piccola Mia, 29/11/2026) */
+  coutKg?: number | null;
   prix: number | null;
   prixLibelle: string | null;
   foodCost: number | null;
@@ -113,6 +116,7 @@ function construire(d: ReponseCarte, mode: "fiches" | "preparations"): { lignes:
       id: f.id, groupe: g.cle, nom: f.nom,
       sous: prep ? (f.sous_categorie ?? null) : (f.sous_categorie ?? f.description ?? null),
       prep: prep ? { poids: poidsReel, kg: f.cout_kg, recette: f.total_cost } : undefined,
+      coutKg: f.cout_kg,
       statut: f.statut, nbIngredients: f.lignes.length,
       // Préparations : le prix au kilo en avant, la recette en petit (25/11/2026, avec Paul)
       cout: prep ? (f.cout_kg ?? f.total_cost) : f.cout,
@@ -244,6 +248,9 @@ export function VueFiches({ mode, bureau, peutEcrire, onEditer, editionOuverte, 
   const router = useRouter();
   const { donnees, erreur } = source;
   const voir = useVoirMontants();
+  // Piccola Mia vend au kilo et à la portion : les deux coûts côte à côte (29/11/2026)
+  const { current: etabCourant } = useEtablissement();
+  const piccola = !!etabCourant?.slug?.includes("piccola");
   const affichage = useSyncExternalStore(abonner, lire, () => "cat" as const);
   const [q, setQ] = useState("");
   const [groupeFiltre, setGroupeFiltre] = useState("tous");
@@ -291,7 +298,8 @@ export function VueFiches({ mode, bureau, peutEcrire, onEditer, editionOuverte, 
       {!enSection && <th style={TH}>Catégorie</th>}
       <th style={TH}>Statut</th>
       <th style={{ ...TH, textAlign: "right" }}>Ingrédients</th>
-      {voir && mode === "fiches" && <th style={{ ...TH, textAlign: "right" }}>Coût matière</th>}
+      {voir && mode === "fiches" && piccola && <th style={{ ...TH, textAlign: "right" }}>Coût au kilo</th>}
+      {voir && mode === "fiches" && <th style={{ ...TH, textAlign: "right" }}>{piccola ? "Coût portion" : "Coût matière"}</th>}
       {mode === "preparations" && <th style={{ ...TH, textAlign: "right" }}>Poids</th>}
       {voir && mode === "preparations" && <th style={{ ...TH, textAlign: "right" }}>Coût au kilo</th>}
       {voir && mode === "preparations" && <th style={{ ...TH, textAlign: "right" }}>Coût recette</th>}
@@ -313,6 +321,9 @@ export function VueFiches({ mode, bureau, peutEcrire, onEditer, editionOuverte, 
         {!enSection && <td style={TD}><span style={{ fontSize: 12, fontWeight: 600, color: "#1a1a1a" }}><Point couleur={g?.couleur ?? FAIBLE} />{g?.libelle}</span></td>}
         <td style={TD}><Statut s={l.statut} /></td>
         <td style={{ ...TD, textAlign: "right", fontVariantNumeric: "tabular-nums", color: l.nbIngredients == null ? FAIBLE : "#1a1a1a" }}>{l.nbIngredients ?? "—"}</td>
+        {voir && mode === "fiches" && piccola && <td style={{ ...TD, textAlign: "right", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums", fontWeight: 700, color: l.coutKg == null ? FAIBLE : "#1a1a1a" }}>
+          {l.coutKg != null ? `${euros(l.coutKg)} / kg` : "—"}
+        </td>}
         {voir && mode === "fiches" && <td style={{ ...TD, textAlign: "right", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums", color: l.cout == null ? FAIBLE : "#1a1a1a" }}>
           {l.cout != null ? euros(l.cout) : "—"}{l.coutLibelle && <div style={{ fontSize: 11, color: FAIBLE }}>{l.coutLibelle}</div>}
         </td>}
@@ -340,7 +351,7 @@ export function VueFiches({ mode, bureau, peutEcrire, onEditer, editionOuverte, 
     const g = groupeParCle.get(l.groupe);
     const v = verdict(l.foodCost);
     const valeur = !voir ? (l.nbIngredients != null ? `${l.nbIngredients} ingr.` : "") : mode === "fiches" ? (l.prix != null ? euros(l.prix) : l.cout != null ? euros(l.cout) : "—") : (l.prep?.kg != null ? `${euros(l.prep.kg)} / kg` : "—");
-    const detail = !voir ? null : l.prep ? <span style={{ color: FAIBLE }}>{[l.prep.poids ? poidsTexte(l.prep.poids) : null, l.prep.recette != null ? `recette ${euros(l.prep.recette)}` : null].filter(Boolean).join(" · ")}</span> : v && l.foodCost != null ? <span style={{ color: v.couleur, fontWeight: 600 }}>{pct(l.foodCost)}</span> : l.cout != null && mode === "fiches" && l.prix != null ? <span style={{ color: FAIBLE }}>coût {euros(l.cout)}</span> : l.coutLibelle ? <span style={{ color: FAIBLE }}>{l.coutLibelle}</span> : null;
+    const detail = !voir ? null : l.prep ? <span style={{ color: FAIBLE }}>{[l.prep.poids ? poidsTexte(l.prep.poids) : null, l.prep.recette != null ? `recette ${euros(l.prep.recette)}` : null].filter(Boolean).join(" · ")}</span> : v && l.foodCost != null ? <span style={{ color: v.couleur, fontWeight: 600 }}>{pct(l.foodCost)}</span> : piccola && mode === "fiches" && l.coutKg != null ? <span style={{ color: FAIBLE }}>{euros(l.coutKg)} / kg{l.cout != null && l.prix != null ? ` · portion ${euros(l.cout)}` : l.coutLibelle ? ` · ${l.coutLibelle}` : ""}</span> : l.cout != null && mode === "fiches" && l.prix != null ? <span style={{ color: FAIBLE }}>coût {euros(l.cout)}</span> : l.coutLibelle ? <span style={{ color: FAIBLE }}>{l.coutLibelle}</span> : null;
     return (
       <tr key={l.id} className="cf-ligne" onClick={() => ouvrir(l)} style={{ cursor: "pointer" }}>
         <td style={{ ...TD, padding: 0, width: 4, background: g?.couleur }} />
