@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { toutesLesPages } from "@/lib/supabaseChunks";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { getEtablissement, EtabError } from "@/lib/getEtablissement";
+import { calculerStock, chargerFichesStock } from "@/lib/stock/calculStock";
+import { libelleUniteStock, versUniteStock } from "@/lib/stock/unites";
 
 /**
  * GET /api/stock/commandes-theoriques
@@ -32,43 +34,11 @@ export async function GET(req: NextRequest) {
     throw e;
   }
 
-  // 1. Get current stock (from /api/stock logic)
-  const { data: lastInv } = await supabaseAdmin
-    .from("inventaires")
-    .select("id, date, cloture_at")
-    .eq("etablissement_id", etabId)
-    .eq("statut", "cloture")
-    .order("date", { ascending: false })
-    .limit(1)
-    .single();
+  // 1. Stock théorique, dans l'unité de stock de chaque produit (lib/stock)
+  const { inventaire: lastInv, stocks } = await calculerStock(etabId);
+  const stockMap = new Map<string, number>([...stocks].map(([id, s]) => [id, s.stock]));
 
-  const invDate = lastInv?.cloture_at ?? null;
-  const invId = lastInv?.id ?? null;
-
-  // Inventory lines
-  const stockMap = new Map<string, number>();
-  if (invId) {
-    const { data: invLines } = await toutesLesPages((de, a) => supabaseAdmin
-      .from("inventaire_lignes")
-      .select("ingredient_id, quantite")
-      .eq("inventaire_id", invId).order("id").range(de, a));
-    for (const l of invLines ?? []) {
-      stockMap.set(l.ingredient_id, Number(l.quantite));
-    }
-  }
-
-  // Stock movements since inventory
-  // 03/11/2026 : par pages, les lectures dépassaient 1 000 lignes
-  const movQ = () => {
-    const r = supabaseAdmin.from("stock_movements").select("ingredient_id, quantity").eq("etablissement_id", etabId);
-    return invDate ? r.gte("created_at", invDate).neq("type", "inventaire") : r;
-  };
-  const { data: movements } = await toutesLesPages((de, a) => movQ().order("id").range(de, a));
-  for (const m of movements ?? []) {
-    stockMap.set(m.ingredient_id, (stockMap.get(m.ingredient_id) ?? 0) + Number(m.quantity));
-  }
-
-  // 2. Calculate average daily consumption (last 30 days)
+  // 2. Consommation moyenne par jour (30 derniers jours), ramenée à la même unité
   const now = new Date();
   const thirtyDaysAgo = new Date(now);
   thirtyDaysAgo.setDate(now.getDate() - 30);
@@ -77,16 +47,18 @@ export async function GET(req: NextRequest) {
 
   const { data: recentMovements } = await toutesLesPages((de, a) => supabaseAdmin
     .from("stock_movements")
-    .select("ingredient_id, quantity")
+    .select("ingredient_id, quantity, unit")
     .eq("etablissement_id", etabId)
     .eq("type", "vente")
     .gte("created_at", `${from30}T00:00:00`)
     .lte("created_at", `${toNow}T23:59:59`).order("id").range(de, a));
 
+  const fichesConso = await chargerFichesStock([...new Set((recentMovements ?? []).map((m) => m.ingredient_id as string))]);
   const consumption30 = new Map<string, number>();
   for (const m of recentMovements ?? []) {
-    const qty = Math.abs(Number(m.quantity));
-    consumption30.set(m.ingredient_id, (consumption30.get(m.ingredient_id) ?? 0) + qty);
+    const c = versUniteStock(Math.abs(Number(m.quantity)), m.unit as string | null, fichesConso.get(m.ingredient_id));
+    if (c.quantite == null) continue;
+    consumption30.set(m.ingredient_id, (consumption30.get(m.ingredient_id) ?? 0) + c.quantite);
   }
 
   // Days with actual sales data
@@ -98,15 +70,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ suppliers: [], generated_at: new Date().toISOString() });
   }
 
-  const ingredients = (await Promise.all(chunks([...allIngIds]).map(async (ids) => {
-    const { data } = await supabaseAdmin
-      .from("ingredients")
-      .select("id, name, category, stock_min, stock_objectif, purchase_unit_label, default_unit")
-      .in("id", ids);
-    return data ?? [];
-  }))).flat();
-
-  const ingMap = new Map((ingredients ?? []).map(i => [i.id, i]));
+  const ingMap = await chargerFichesStock([...allIngIds]);
 
   // Get supplier offers to know which supplier sells what
   const offers = (await Promise.all(chunks([...allIngIds]).map(async (ids) => {
@@ -194,7 +158,7 @@ export async function GET(req: NextRequest) {
     const qtyNeeded = target - stockAtDelivery;
     if (qtyNeeded <= 0) continue; // Enough stock
 
-    const unit = ing.purchase_unit_label || ing.default_unit || "pcs";
+    const unit = libelleUniteStock(ing);
     const packLabel = offer.label || null;
     const unitPrice = offer.unit_price || (offer.pack_price && offer.pack_count ? offer.pack_price / offer.pack_count : null);
     const estimatedCost = unitPrice ? Math.round(qtyNeeded * unitPrice * 100) / 100 : null;

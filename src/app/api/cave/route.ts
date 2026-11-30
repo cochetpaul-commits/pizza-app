@@ -1,4 +1,5 @@
 import { estHorsAccords } from "@/lib/cave/horsAccords";
+import { calculerStock } from "@/lib/stock/calculStock";
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { getEtablissement, EtabError } from "@/lib/getEtablissement";
@@ -48,16 +49,8 @@ async function acces(req: NextRequest) {
 async function stockProduits(etabId: string, ids: string[]): Promise<Map<string, number>> {
   const out = new Map<string, number>();
   if (!ids.length) return out;
-  const { data: inv } = await supabaseAdmin.from("inventaires").select("id, cloture_at").eq("etablissement_id", etabId).eq("statut", "cloture").order("date", { ascending: false }).limit(1).maybeSingle();
-  if (inv?.id) {
-    const { data: lignes } = await supabaseAdmin.from("inventaire_lignes").select("ingredient_id, quantite").eq("inventaire_id", inv.id).in("ingredient_id", ids);
-    for (const l of lignes ?? []) out.set(l.ingredient_id as string, Number(l.quantite) || 0);
-  }
-  let q = supabaseAdmin.from("stock_movements").select("ingredient_id, quantity").eq("etablissement_id", etabId).in("ingredient_id", ids);
-  // Sans les mouvements « inventaire » de la clôture, qui répètent les lignes déjà comptées (30/11/2026)
-  if (inv?.cloture_at) q = q.gte("created_at", inv.cloture_at as string).neq("type", "inventaire");
-  const { data: mv } = await q;
-  for (const m of mv ?? []) out.set(m.ingredient_id as string, (out.get(m.ingredient_id as string) ?? 0) + (Number(m.quantity) || 0));
+  const { stocks } = await calculerStock(etabId, { ingredientIds: ids });
+  for (const [id, s] of stocks) out.set(id, Math.round(s.stock * 100) / 100);
   return out;
 }
 

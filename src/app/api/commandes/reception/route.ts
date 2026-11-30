@@ -44,6 +44,9 @@ export async function GET(req: NextRequest) {
   if (session?.document_path) {
     const { data: signe } = await supabaseAdmin.storage.from("reception-documents").createSignedUrl(session.document_path as string, 3600);
     document = { nom: session.document_nom, type: session.document_type, url: signe?.signedUrl ?? null, lu: session.document_lu ?? null };
+  } else if (session?.document_lu) {
+    // Facture importée rattachée par le filet de rattrapage : lue, sans fichier joint
+    document = { nom: session.document_nom, type: session.document_type, url: null, lu: session.document_lu };
   }
 
   return NextResponse.json({
@@ -155,6 +158,9 @@ export async function PATCH(req: NextRequest) {
       .select("id, ingredient_id, quantite, unite, prix_unitaire_ht, etat_reception, qty_received, prix_recu, facture_sur_bon")
       .eq("session_id", session_id);
     await supabaseAdmin.from("stock_movements").delete().eq("reference_type", "commande_session").eq("reference_id", session_id);
+    // La facture était entrée en stock à la place de cette réception (filet de rattrapage) : le contrôle fait foi
+    const { data: factures } = await supabaseAdmin.from("supplier_invoices").select("id").eq("commande_session_id", session_id);
+    if (factures?.length) await supabaseAdmin.from("stock_movements").delete().eq("reference_type", "facture").in("reference_id", factures.map((f) => f.id as string));
     const movements = (finales ?? [])
       .map((l) => {
         const q = quantiteEnStock({

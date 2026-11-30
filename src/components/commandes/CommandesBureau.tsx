@@ -27,6 +27,8 @@ export type CommandeLigne = {
   nb_articles?: number;
   total_ht: number;
   email_sent_at?: string | null;
+  /** Facture importée alors que la commande n'est pas réceptionnée : à pointer avec la facture en face */
+  facture_arrivee?: boolean;
 };
 export type ArticleCommande = { id: string; name: string; quantite: number; unite: string; total_ligne_ht: number | null };
 type Section = "en_cours" | "a_recevoir" | "historique";
@@ -130,6 +132,7 @@ export function CommandesBureau(p: CommandesBureauProps) {
     <tr key={c.id} className={`cb-ligne${ouverte?.id === c.id ? " on" : ""}`} onClick={() => setOuverteId(c.id)} style={{ cursor: "pointer" }}>
       <td style={TD}>
         <span style={{ fontWeight: 600 }}>{c.supplier_name}</span>
+        {c.facture_arrivee && <span style={{ marginLeft: 8 }}><Chip fond="rgba(183,121,31,0.12)" couleur="#b7791f">Facture arrivée, à pointer</Chip></span>}
       </td>
       <td style={TD}>{statut(c)}</td>
       <td style={{ ...TD, color: MUTED }}>{p.fmtDate(c.created_at)}</td>
@@ -147,7 +150,7 @@ export function CommandesBureau(p: CommandesBureauProps) {
       <tr key={c.id} className={`cb-ligne${ouverte?.id === c.id ? " on" : ""}`} onClick={() => setOuverteId(c.id)} style={{ cursor: "pointer" }}>
         <td style={{ ...TD, padding: 0, width: 4, background: p.couleurFournisseur(c.supplier_name) }} />
         <td style={TD}>
-          <div style={{ fontWeight: 600, lineHeight: 1.25 }}>{c.supplier_name}</div>
+          <div style={{ fontWeight: 600, lineHeight: 1.25 }}>{c.supplier_name}{c.facture_arrivee && <span style={{ marginLeft: 6 }}><Chip fond="rgba(183,121,31,0.12)" couleur="#b7791f">Facture arrivée</Chip></span>}</div>
           <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 3, fontSize: 11.5, color: MUTED, minWidth: 0 }}>
             {statut(c)}
             <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>

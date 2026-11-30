@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { rattraperFacture } from "@/lib/stock/receptionFacture";
 import { promisify } from "node:util";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -743,6 +744,11 @@ export async function runImport(options: {
       }
     }
   }
+
+  // Filet de rattrapage du stock (30/11/2026) : la facture entre en stock si sa commande n'a pas été réceptionnée,
+  // et elle est comparée à la commande. Une erreur ici ne doit jamais faire échouer l'import de la facture.
+  try { await rattraperFacture(supabase, invoiceId); }
+  catch (e) { console.error("[import] rattrapage du stock", invoiceId, e instanceof Error ? e.message : e); }
 
   return { supplierId, invoiceId, invoiceAlreadyImported, ingredientsCreated, offersInserted, offresAValider, lignesSansFiche, changements };
 }

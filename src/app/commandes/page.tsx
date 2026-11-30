@@ -398,6 +398,8 @@ function CommandesPage() {
   const [pendingReceptions, setPendingReceptions] = useState<{
     id: string; supplier_id: string; supplier_name: string;
     created_at: string; nb_articles: number; total_ht: number; email_sent_at?: string | null;
+    /** La facture de cette commande est arrivée alors qu'elle n'a pas été réceptionnée : elle est entrée en stock à sa place */
+    facture_arrivee?: boolean;
   }[]>([]);
 
   // Active sessions across all suppliers (brouillon + en_attente)
@@ -435,7 +437,7 @@ function CommandesPage() {
       const etabIdCourant = etab?.id ?? null;
       const sessionsEnCours = etabIdCourant ? Promise.all([
         supabase.from("commande_sessions").select("supplier_id, commande_lignes(count)").eq("etablissement_id", etabIdCourant).eq("status", "brouillon"),
-        supabase.from("commande_sessions").select("id, supplier_id, type, created_at, total_ht, email_sent_at, commande_lignes(count)").eq("etablissement_id", etabIdCourant).in("status", ["validee", "envoyee"]).order("created_at", { ascending: false }),
+        supabase.from("commande_sessions").select("id, supplier_id, type, created_at, total_ht, email_sent_at, document_type, commande_lignes(count)").eq("etablissement_id", etabIdCourant).in("status", ["validee", "envoyee"]).order("created_at", { ascending: false }),
         supabase.from("commande_sessions").select("id, supplier_id, type, status, created_at, total_ht, commande_lignes(count)").eq("etablissement_id", etabIdCourant).in("status", ["brouillon", "en_attente"]).order("created_at", { ascending: false }),
         supabase.from("commande_sessions").select("id, supplier_id, type, status, created_at, total_ht").eq("etablissement_id", etabIdCourant).eq("status", "recue").order("created_at", { ascending: false }).limit(8),
       ]) : null;
@@ -499,7 +501,8 @@ function CommandesPage() {
           if (name) for (const aid of aliasSet) supplierMap.set(aid, name);
         }
         setPendingReceptions(
-          (validees ?? []).map((v: { id: string; supplier_id: string; type?: string; created_at: string; total_ht: number; email_sent_at?: string | null; commande_lignes: { count: number }[] }) => ({
+          (validees ?? []).map((v: { id: string; supplier_id: string; type?: string; created_at: string; total_ht: number; email_sent_at?: string | null; document_type?: string | null; commande_lignes: { count: number }[] }) => ({
+            facture_arrivee: v.document_type === "facture_importee",
             id: v.id,
             supplier_id: v.supplier_id,
             email_sent_at: v.email_sent_at ?? null,

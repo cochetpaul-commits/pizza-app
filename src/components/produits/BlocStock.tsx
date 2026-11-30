@@ -53,7 +53,13 @@ export function BlocStock({ ingredientId, stock, inventaireDate }: { ingredientI
             <div style={{ fontSize: 11.5, color: MUTED }}>{stock.stock_min != null ? `minimum${stock.stock_objectif != null ? " → objectif" : ""} · +${fmtQte(stock.receptions)} reçus, −${fmtQte(stock.ventes)} vendus` : "pas de minimum défini"}</div>
           </div>
         </div>
-      ) : (
+      ) : null}
+      {stock?.a_completer && (
+        <div style={{ marginTop: 8, padding: "8px 12px", borderRadius: 10, boxShadow: "inset 6px 0 0 #b7791f", border: `1px solid ${BORD}`, fontSize: 12.5, color: "#1a1a1a" }}>
+          <b>Stock incomplet.</b> {stock.a_completer}. Renseigne-le dans la fiche pour que tout soit compté.
+        </div>
+      )}
+      {stock ? null : (
         <div style={{ fontSize: 13, color: MUTED }}>Pas de stock suivi pour ce produit : il n&apos;est ni dans l&apos;inventaire, ni relié à une touche de caisse, ni reçu par une commande.</div>
       )}
 

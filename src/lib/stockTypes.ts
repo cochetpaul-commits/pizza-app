@@ -12,6 +12,8 @@ export type StockItem = {
   stock_objectif: number | null;
   /** Sous le minimum (stock_min renseigné et stock ≤ minimum) */
   alerte: boolean;
+  /** Mouvements laissés de côté faute de conversion (poids d'une pièce manquant…) ; null = tout est compté */
+  a_completer?: string | null;
 };
 
 export type StockMovement = {
