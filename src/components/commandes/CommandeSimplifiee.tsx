@@ -174,12 +174,18 @@ export function CommandeSimplifiee({ supplierId, onChange, onNbArticles, onEnvoy
   const estHabituel = (a: Article) => (a.habituel?.nb_achats ?? 0) >= SEUIL_HABITUEL;
   const enCommande = useCallback((a: Article) => (data?.lignes ?? []).some((l) => l.ingredient_id === a.ingredient_id && l.quantite > 0), [data]);
 
+  // Tout le catalogue ou seulement les habituels (30/11/2026) : avant, un produit acheté moins de 3 fois en 90 jours
+  // n'était visible que par la recherche. Petit catalogue (40 produits au plus) : tout est affiché d'office.
+  const [toutVoir, setToutVoir] = useState<boolean | null>(null);
+  const nbHabituels = useMemo(() => duJour.filter((a) => estHabituel(a) || a.toujours || enCommande(a)).length, [duJour, enCommande]);
+  const tout = toutVoir ?? duJour.length <= 40;
+
   const sections = useMemo(() => {
     if (!data) return [];
     // Précommande : les produits cochés, tous affichés (à 0 au départ) ; jour : habituels + déjà commandés.
     // Aucun habituel (fournisseur rare, historique court) : tous les articles, l'écran n'est jamais vide.
     const habituelsOuCommandes = duJour.filter((a) => estHabituel(a) || a.toujours || enCommande(a));
-    const visibles = onglet === "precommande" || habituelsOuCommandes.length === 0 ? duJour : habituelsOuCommandes;
+    const visibles = onglet === "precommande" || tout || habituelsOuCommandes.length === 0 ? duJour : habituelsOuCommandes;
     // Un produit sans rayon (ou d'un rayon disparu) se range dans « Autres produits » : avant le 12/11/2026 il n'était
     // dans aucune section, donc introuvable sans la recherche, même épinglé (la roquette de Terre Azur).
     const connus = new Set(data.rayons.map((r) => r.code));
@@ -196,7 +202,7 @@ export function CommandeSimplifiee({ supplierId, onChange, onNbArticles, onEnvoy
       }))
       .filter((r) => r.articles.length > 0)
       .map((r) => ({ ...r, dansCommande: r.articles.filter(enCommande).length }));
-  }, [data, duJour, enCommande, onglet]);
+  }, [data, duJour, enCommande, onglet, tout]);
 
   const resultats = useMemo(() => {
     const q = norm(recherche.trim());
@@ -591,6 +597,17 @@ export function CommandeSimplifiee({ supplierId, onChange, onNbArticles, onEnvoy
           fontSize: 16, background: "#fff", boxSizing: "border-box", marginBottom: 14, outline: "none",
         }}
       />}
+
+      {onglet === "jour" && nbHabituels > 0 && nbHabituels < duJour.length && recherche.trim().length < 2 && (
+        <div style={{ display: "flex", gap: 6, marginBottom: 12, flexWrap: "wrap" }}>
+          {([[false, `Habituels (${nbHabituels})`], [true, `Tous les produits (${duJour.length})`]] as const).map(([v, libelle]) => (
+            <button key={String(v)} type="button" onClick={() => setToutVoir(v)} aria-pressed={tout === v}
+              style={{ minHeight: 40, padding: "6px 14px", borderRadius: 20, border: `1px solid ${tout === v ? ACCENT : "#ddd6c8"}`, background: tout === v ? "#f5e9e2" : "#fff", fontWeight: tout === v ? 700 : 500, fontSize: 14, cursor: "pointer", fontFamily: "inherit", color: "#1a1a1a", touchAction: "manipulation" }}>
+              {libelle}
+            </button>
+          ))}
+        </div>
+      )}
 
       {onglet === "jour" && recherche.trim().length >= 2 ? (
         <div>
