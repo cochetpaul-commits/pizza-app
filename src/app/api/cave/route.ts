@@ -54,7 +54,8 @@ async function stockProduits(etabId: string, ids: string[]): Promise<Map<string,
     for (const l of lignes ?? []) out.set(l.ingredient_id as string, Number(l.quantite) || 0);
   }
   let q = supabaseAdmin.from("stock_movements").select("ingredient_id, quantity").eq("etablissement_id", etabId).in("ingredient_id", ids);
-  if (inv?.cloture_at) q = q.gte("created_at", inv.cloture_at as string);
+  // Sans les mouvements « inventaire » de la clôture, qui répètent les lignes déjà comptées (30/11/2026)
+  if (inv?.cloture_at) q = q.gte("created_at", inv.cloture_at as string).neq("type", "inventaire");
   const { data: mv } = await q;
   for (const m of mv ?? []) out.set(m.ingredient_id as string, (out.get(m.ingredient_id as string) ?? 0) + (Number(m.quantity) || 0));
   return out;

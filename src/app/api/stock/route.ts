@@ -55,7 +55,9 @@ export async function GET(req: NextRequest) {
   // 3. Get all stock movements since the inventory (or all if no inventory)
   const movQ = () => {
     let r = supabaseAdmin.from("stock_movements").select("ingredient_id, type, quantity, unit").eq("etablissement_id", etabId);
-    if (invDate) r = r.gte("created_at", invDate);
+    // Les mouvements « inventaire » de la clôture répètent les lignes de l'inventaire déjà prises comme point de départ :
+    // ils doublaient le stock de chaque produit compté (30/11/2026)
+    if (invDate) r = r.gte("created_at", invDate).neq("type", "inventaire");
     if (ingredientId) r = r.eq("ingredient_id", ingredientId);
     return r;
   };

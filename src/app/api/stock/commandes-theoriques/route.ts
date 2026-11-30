@@ -61,7 +61,7 @@ export async function GET(req: NextRequest) {
   // 03/11/2026 : par pages, les lectures dépassaient 1 000 lignes
   const movQ = () => {
     const r = supabaseAdmin.from("stock_movements").select("ingredient_id, quantity").eq("etablissement_id", etabId);
-    return invDate ? r.gte("created_at", invDate) : r;
+    return invDate ? r.gte("created_at", invDate).neq("type", "inventaire") : r;
   };
   const { data: movements } = await toutesLesPages((de, a) => movQ().order("id").range(de, a));
   for (const m of movements ?? []) {

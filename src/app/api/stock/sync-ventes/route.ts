@@ -88,11 +88,17 @@ export async function POST(req: NextRequest) {
     : { data: [] };
 
   // recipe_id → [{ ingredient_id, qty, unit }]
+  // Une vente = une portion (30/11/2026) : la fiche est écrite pour N portions, on déduit donc 1/N de chaque ligne.
+  // Avant, chaque vente déduisait la recette entière (un tiramisù vendu retirait 500 g de mascarpone).
+  const { data: recettesPortions } = recipeIds.length > 0
+    ? await supabaseAdmin.from("kitchen_recipes").select("id, portions_count").in("id", recipeIds)
+    : { data: [] };
+  const portionsParRecette = new Map((recettesPortions ?? []).map((r) => [r.id as string, Math.max(1, Number(r.portions_count) || 1)]));
   const linesByRecipe = new Map<string, { ingredient_id: string; qty: number; unit: string }[]>();
   for (const l of recipeLines ?? []) {
     if (!l.ingredient_id) continue;
     const arr = linesByRecipe.get(l.recipe_id) ?? [];
-    arr.push({ ingredient_id: l.ingredient_id, qty: Number(l.qty), unit: l.unit ?? "g" });
+    arr.push({ ingredient_id: l.ingredient_id, qty: Number(l.qty) / (portionsParRecette.get(l.recipe_id) ?? 1), unit: l.unit ?? "g" });
     linesByRecipe.set(l.recipe_id, arr);
   }
 
