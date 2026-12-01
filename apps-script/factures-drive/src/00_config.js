@@ -3,7 +3,11 @@
 // Tout ce qui est « réglage » vit ici : dossiers Drive, adresses, liste de
 // référence initiale des fournisseurs, marqueurs d'établissement.
 // Aucun appel Apps Script dans ce fichier (il est aussi chargé par les tests Node).
+// Version 4.7.0 (01/12/2026) : les factures et avoirs sûrs passent par « Attente e-facture » ; ils ne partent vers
+// « Envoi Pennylane » que si Pennylane ne les a pas déjà reçus en facture électronique (traiterAttenteEfacture).
 // ============================================================================
+
+var VERSION = "4.7.0";
 
 var CONFIG = {
   // Arborescence Drive (complément du 03/10/2026) :
@@ -11,10 +15,13 @@ var CONFIG = {
   //     Envoi Pennylane/<Établissement>/   seuls dossiers surveillés par Pennylane, à plat
   //     <Établissement>/<Fournisseur>/<Année>/   archive, plus lue par Pennylane
   //     _Hors Pennylane/<Établissement>/<Fournisseur>/<Année>/   relevés, mandats (dossier existant, gardé tel quel)
+  //     Attente e-facture/<Établissement>/   factures et avoirs sûrs (v4.7), NON surveillé par Pennylane : envoyés dans Envoi
+  //                                        seulement si Pennylane ne les a pas reçus en facture électronique
   //     À vérifier/                        douteux : OCR raté, établissement ou fournisseur inconnu, montant introuvable…
   dossierRacine: "Factures iFratelli",
   dossiers: {
     envoi: "Envoi Pennylane",
+    attente: "Attente e-facture",             // v4.7 : factures et avoirs sûrs en attente de la vérification Pennylane (facture électronique déjà reçue ?)
     horsPennylane: "_Hors Pennylane",         // existe déjà à la racine avec Bello Mio et Piccola Mia : utilisé tel quel
     aVerifier: "À vérifier",
     ancienAVerifier: "_À vérifier",           // ancien nom (v4.0), lu par l'alerte et l'indexation s'il existe
@@ -32,6 +39,10 @@ var CONFIG = {
   // Parcours d'une facture sûre : Envoi Pennylane, puis archive après 3 jours ; alerte si encore là après 7 jours
   archiveApresJours: 3,
   envoiAlerteJours: 7,
+  // Attente e-facture (v4.7) : sans facture électronique dans Pennylane après 3 jours, le fichier part dans Envoi ;
+  // si la vérification reste impossible (jeton absent, API en panne), il n'est jamais envoyé et le mail du lundi le signale après 7 jours
+  attenteEfactureJours: 3,
+  attenteAlerteJours: 7,
   // Pennylane ne lit plus l'ancien rangement depuis le 03/10/2026 au soir
   dateBascule: "2026-10-03T18:00:00+02:00",
 

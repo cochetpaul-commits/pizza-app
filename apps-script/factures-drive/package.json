@@ -1,6 +1,6 @@
 {
   "name": "ifratelli-factures-drive",
-  "version": "4.0.0",
+  "version": "4.7.0",
   "private": true,
   "description": "Chaîne des factures fournisseurs iFratelli : Gmail -> OCR -> Drive (Pennylane) — projet Apps Script géré avec clasp",
   "scripts": {
@@ -10,7 +10,8 @@
     "push": "npm test && clasp push",
     "open": "clasp open",
     "logs": "clasp logs",
-    "ocr:dump": "node tools/ocr_dump.js"
+    "ocr:dump": "node tools/ocr_dump.js",
+    "unique": "node tools/fichier_unique.js"
   },
   "devDependencies": {
     "@google/clasp": "^2.4.2"

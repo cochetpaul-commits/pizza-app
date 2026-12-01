@@ -11,9 +11,11 @@ compte cochetpaulbellomio@gmail.com), géré ici avec [clasp](https://github.com
 
 ```
 Factures iFratelli/
-  Envoi Pennylane/            seuls dossiers surveillés par Pennylane, à plat
+  Envoi Pennylane/            seuls dossiers surveillés par Pennylane, à plat (seule porte d'entrée : plus de redirection mail)
     Bello Mio/                id 180pZHqP2rRX1x281S7QXBREpc4VPROzS
     Piccola Mia/              id 1JCPrEpMPlVeWm9gjLZDR1bU-l38cYEH8
+  Attente e-facture/<Établissement>/   factures et avoirs sûrs (v4.7), NON surveillé par Pennylane : envoyés dans Envoi
+                              seulement si Pennylane ne les a pas déjà reçus en facture électronique
   Bello Mio/<Fournisseur>/<Année>/      archive, plus lue par Pennylane
   Piccola Mia/<Fournisseur>/<Année>/    archive
   _Hors Pennylane/<Établissement>/<Fournisseur>/<Année>/   relevés et mandats (dossier existant, gardé tel quel)
@@ -26,9 +28,13 @@ Factures iFratelli/
 Journaux de caisse iFratelli/ (racine du Drive) : les journaux de clôture de Piccola Mia
 ```
 
-Parcours d'une facture sûre : créée à plat dans `Envoi Pennylane/<Établissement>` ; après 3 jours (Pennylane scanne
-toutes les 8 h) `archiverEnvoisPennylane` la déplace dans `<Établissement>/<Fournisseur>/<Année>` en gardant son
-identifiant Drive. Un fichier encore là après 7 jours est signalé dans le journal et dans le mail du lundi.
+Parcours d'une facture ou d'un avoir sûr (v4.7) : créé à plat dans `Attente e-facture/<Établissement>`. Toutes les heures,
+`traiterAttenteEfacture` demande à l'API Pennylane si la facture y est déjà (facture électronique envoyée par le fournisseur) :
+oui -> archivée directement dans `<Établissement>/<Fournisseur>/<Année>`, rien n'est envoyé ; non, et en attente depuis 3 jours
+-> déplacée dans `Envoi Pennylane/<Établissement>` ; vérification impossible -> jamais envoyée. Un ticket sûr (jamais de facture
+électronique) va directement dans `Envoi Pennylane/<Établissement>`. Après 3 jours dans Envoi (Pennylane scanne toutes les 8 h)
+`archiverEnvoisPennylane` déplace le fichier dans `<Établissement>/<Fournisseur>/<Année>` en gardant son identifiant Drive.
+Un fichier encore dans Envoi après 7 jours, ou dans Attente e-facture après 7 jours, est signalé dans le mail du lundi.
 
 **Rattrapage (v4.2)** : `rattrapageReel` n'écrit jamais dans `Envoi Pennylane`. Les factures sûres vont dans
 `Rattrapage à valider/<Établissement>/`, que Pennylane ne surveille pas. Claude, côté Cowork, compare chaque fichier à
@@ -46,14 +52,15 @@ src/
   25_fournisseurs_sheet.js  Google Sheet « Fournisseurs iFratelli » : lecture, lignes « à compléter », génération
   30_gmail.js             lecture Gmail par message, filtres d'expéditeur, pièces jointes
   40_ocr.js               OCR Google Drive (PDF, photos), XML, empreinte MD5
-  45_pennylane.js         API Pennylane v2 : la facture est-elle importée ? (avant archivage)
+  45_pennylane.js         API Pennylane v2 : la facture est-elle importée ? (avant archivage ; avant envoi, en comparaison stricte, v4.7)
   50_rangement.js         dossiers Drive, écriture et déplacement des fichiers
-  60_traitement.js        extraireFactures, rattrapage, archiverEnvoisPennylane, alerteHebdo, controlerPasses, installerDeclencheurs
+  60_traitement.js        extraireFactures, rattrapage, traiterAttenteEfacture, archiverEnvoisPennylane, alerteHebdo, controlerPasses, installerDeclencheurs
   70_outils.js            indexerExistant, reindexerArchive, ocrDump, reorganiserArchive, renommerArchive, reparerTypesFichiers, deplacerJournauxDeCloture
   90_legacy.js            anciennes fonctions de maintenance (renommage, couleurs…)
   CouleursBelloMio.js     inchangé
 tests/                    tests Node (node:test) : fixtures réelles + enchaînement complet sur de faux services Google
 tools/ocr_dump.js         texte local d'un PDF pour fabriquer une fixture
+tools/fichier_unique.js   dist/factures-drive.gs : tout src/ en un fichier (ordre de .clasp.json), à coller dans l'éditeur sans clasp
 ```
 
 Apps Script charge tous les fichiers dans un seul espace global : les modules s'appellent directement.
@@ -70,7 +77,9 @@ Les tests Node rechargent `src/` de la même façon (`tests/charger.js`, `tests/
    fournisseur **uniquement d'après le Sheet « Fournisseurs iFratelli »** : identifiant lu sur la facture, puis domaine
    de l'expéditeur, puis nom ou variante dans l'objet. Le domaine ne sert jamais à inventer un nom.
 4. **Destination** :
-   - facture, avoir ou ticket, établissement sûr, montant lu, fournisseur connu : `Envoi Pennylane/<Établissement>/` ;
+   - facture ou avoir, établissement sûr, montant lu, fournisseur connu : `Attente e-facture/<Établissement>/` (v4.7), puis
+     `Envoi Pennylane/<Établissement>/` seulement si Pennylane ne l'a pas déjà ;
+   - ticket dans les mêmes conditions : directement `Envoi Pennylane/<Établissement>/` ;
    - relevé ou mandat : `_Hors Pennylane/<Établissement>/<Fournisseur>/<Année>/` ;
    - devis, bon de commande, attestation (y compris attestation employeur France Travail), catalogue (tarifs, offres,
      promotions, mercuriales, d'après l'objet du mail, le nom de la pièce ou le texte) : rien n'est rangé, une ligne de journal ;
@@ -81,7 +90,7 @@ Les tests Node rechargent `src/` de la même façon (`tests/charger.js`, `tests/
    Les anciennes graphies de nom (Maeldistribution) sont ramenées au nom de la liste.
 6. **Journal** : une ligne par pièce jointe, plus les archivages, les blocages et les factures reçues dans le corps d'un mail
    (destination `corps_mail`, hors `À vérifier`). L'établissement lu dans la liste de référence est marqué « (liste) ».
-7. **Alerte** du lundi 8 h : `À vérifier` de plus de 3 jours, `Envoi Pennylane` de plus de 7 jours, et une section à part
+7. **Alerte** du lundi 8 h : `À vérifier` de plus de 3 jours, `Envoi Pennylane` et `Attente e-facture` de plus de 7 jours, et une section à part
    pour les factures reçues dans le corps d'un mail ces 7 derniers jours.
 
 Règles d'extraction notables (v4.2) :
@@ -192,6 +201,28 @@ Règles ajoutées en v4.6 (audit du 06/10 : archive comparée à Pennylane, Jour
   `interne`), jamais dans Envoi Pennylane (Pennylane les a déjà des deux côtés) ; montant lu en lecture collée (le plus
   grand triplet HT + TVA = TTC) ; `reorganiserArchive` laisse ce dossier en place. Sens illisible : circuit normal.
 
+- **v4.7.0** (01/12/2026) : les fournisseurs envoient des factures électroniques directement dans Pennylane ; la même facture
+  reçue par mail était importée une seconde fois via Envoi Pennylane. Désormais :
+  - `decider` envoie une facture ou un avoir sûr dans `Attente e-facture/<Établissement>` (destination `attente`), que Pennylane
+    ne surveille pas ; les tickets vont toujours directement dans Envoi ; le rattrapage garde `Rattrapage à valider` ;
+    factures internes, relevés, mandats et perso : inchangés ;
+  - `traiterAttenteEfacture` (déclencheur toutes les heures, sous verrou), pour chaque fichier d'Attente e-facture :
+    déjà dans Pennylane -> archivé directement (journal `deja_pennylane`, rien n'est envoyé) ; absent et en attente depuis au moins
+    3 jours (`CONFIG.attenteEfactureJours`) -> déplacé dans Envoi, `indexMarquerEnvoi` (journal `envoye_pennylane`), puis le circuit
+    d'archivage habituel ; absent depuis moins de 3 jours -> on attend (la facture électronique peut arriver le jour 2) ;
+    vérification impossible (pas de jeton, API en panne) -> JAMAIS envoyé (journal `attente_verification`, une ligne par fichier et
+    par jour) ; chaque fichier est traité seul et l'Index est mis à jour après chaque déplacement (reprise sans perte) ;
+  - comparaison **stricte** (un « déjà là » à tort ferait perdre la facture, un « absent » à tort ne fait qu'un doublon) :
+    même numéro -> il faut aussi le même fournisseur ou le même montant ; même date -> il faut le même montant ET le même
+    fournisseur (identifiant Pennylane de la ligne du Sheet, sinon nom ou variante de la liste lu dans le libellé Pennylane
+    « Facture TERRE AZUR - … ») ou un numéro voisin (« FA00073406 » chez Pennylane pour « 00073406 » lu). Même date et même
+    montant chez un autre fournisseur : absente. L'archivage d'Envoi garde l'ancien rapprochement ;
+  - Index : colonne « En attente depuis » (ajoutée automatiquement à l'onglet existant), reprise par `reindexerArchive` ;
+    `indexerDossiers` et `reparerTypesFichiers` parcourent Attente e-facture ;
+  - `alerteHebdo` : section des fichiers restés plus de 7 jours dans Attente e-facture (`CONFIG.attenteAlerteJours`) ;
+  - fichier unique `dist/factures-drive.gs` (`npm run unique`).
+  **Après le déploiement : relancer `installerDeclencheurs`** (nouveau déclencheur horaire) et vérifier les deux jetons Pennylane.
+
 Le nom des fichiers garde le format historique : `AAAA-MM-JJ — Fournisseur — Facture n° XXX — 123.45 EUR.pdf`
 (avoirs en négatif, tickets sans numéro, relevés `Relevé n° XXX`).
 
@@ -210,13 +241,15 @@ Puis, dans l'éditeur Apps Script (`npm run open`), dans cet ordre :
    ajoutés comme variantes ou comme lignes « à relire »). **Paul relit la liste** : noms propres, variantes, établissement par défaut,
    colonne Actif. `completerIdentifiantsFournisseurs` (optionnel, relancer jusqu'à « TERMINÉ ») lit un PDF archivé par
    fournisseur pour remplir SIRET / TVA.
-2. `installerDeclencheurs` : `extraireFactures` toutes les heures, `archiverEnvoisPennylane` chaque nuit, `controlerPasses` chaque
-   matin, `alerteHebdo` le lundi. Le premier lancement demande les autorisations. À relancer après la v4.6 (nouveau déclencheur).
+2. `installerDeclencheurs` : `extraireFactures` et `traiterAttenteEfacture` toutes les heures, `archiverEnvoisPennylane` chaque nuit,
+   `controlerPasses` chaque matin, `alerteHebdo` le lundi. Le premier lancement demande les autorisations. À relancer après la v4.7
+   (nouveau déclencheur).
 3. `indexerExistant` : indexe les fichiers déjà rangés (Envoi Pennylane, archives, _Hors Pennylane, À vérifier).
    Relancer jusqu'à « TERMINÉ ». **Obligatoire avant tout rattrapage.**
 4. Paul bascule la source Google Drive de chaque société Pennylane sur `Envoi Pennylane/<Établissement>`.
 5. Propriétés du script (Paramètres du projet > Propriétés du script) : `pennylane.token.Bello Mio` et `pennylane.token.Piccola Mia`
-   (jetons API Pennylane de chaque société), pour que l'archivage vérifie l'import.
+   (jetons API Pennylane de chaque société), pour que l'archivage vérifie l'import. **Indispensables depuis la v4.7** : sans jeton,
+   les factures restent dans `Attente e-facture` et ne partent jamais vers Pennylane.
 
 ## Rattrapages, dans l'ordre
 
@@ -269,6 +302,9 @@ npm test
   v4.6 : BR Nuisibles via Crédit Mutuel, Le Père Billard via Mon Expert en Gestion, bon de livraison, SDPF et Maël (colonne
   collée), Elien (espace fine, O pour 0), Self Stockage (solde), Elis 982324 via Esker.
 - `tests/rangement.test.js` : règles de destination et clés d'anti-doublon.
+- `tests/attente.test.js` (v4.7) : facture sûre vers Attente, ticket vers Envoi, `traiterAttenteEfacture` avec Pennylane simulé
+  (déjà là, absente avant 3 jours puis arrivée le jour 2, absente après 3 jours puis archivage, injoignable, sans jeton),
+  alerte, reprise après coupure, faux positifs de la comparaison stricte, déclencheur, réindexation.
 - `tests/traitement.test.js` : enchaînement complet sur de faux services Google : facture Maël Piccola dans un fil Bello,
   même pièce reçue deux fois, mail interne ignoré, transfert de Paul, tarifs Maison Hardy, OCR raté, devis, facture dans
   le corps d'un mail, photo de facture, fournisseur inconnu (ligne « à compléter »), simulation puis réel, limite de temps,

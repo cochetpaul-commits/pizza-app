@@ -5,8 +5,10 @@
 // Pour chaque pièce jointe d'un message :
 //   texte (OCR) -> analyserDocument -> decider -> anti-doublon -> rangement -> journal
 // Un message n'est traité qu'une fois (onglet « Messages traités »), quel que soit le fil.
-// Une facture sûre est créée à plat dans « Envoi Pennylane/<Établissement> » ; après 3 jours dans Envoi,
-// archiverEnvoisPennylane la déplace dans <Établissement>/<Fournisseur>/<Année> (même identifiant Drive).
+// v4.7 : une facture ou un avoir sûr est créé à plat dans « Attente e-facture/<Établissement> », que Pennylane ne surveille pas ;
+// traiterAttenteEfacture (toutes les heures) l'archive directement si Pennylane l'a déjà reçu en facture électronique, sinon
+// le déplace dans « Envoi Pennylane/<Établissement> » après 3 jours. Un ticket sûr va directement dans Envoi.
+// Après 3 jours dans Envoi, archiverEnvoisPennylane déplace le fichier dans <Établissement>/<Fournisseur>/<Année> (même identifiant Drive).
 //
 // Sûreté (v4.6) : un verrou (LockService) par point d'entrée ; Index, Journal et Messages traités sont écrits
 // après CHAQUE message ; la limite de temps est vérifiée avant chaque pièce. Si Apps Script coupe l'exécution,
@@ -84,7 +86,7 @@ function traiterMessages(opts) {
   // En simulation on travaille sur une copie de l'index : les pièces « rangées » virtuellement ne doivent pas rester en mémoire
   var index = opts.simulation ? Object.assign({}, indexCharger()) : indexCharger();
   var idxFournisseurs = fournisseursIndex();
-  var stats = { messages: 0, deja: 0, ignores: 0, pieces: 0, ecartees: 0, envoi: 0, transit: 0, hors_pennylane: 0, perso: 0, interne: 0, a_verifier: 0, journal: 0, doublons: 0, corps: 0, inconnus: 0, quota: 0, termine: false };
+  var stats = { messages: 0, deja: 0, ignores: 0, pieces: 0, ecartees: 0, envoi: 0, attente: 0, transit: 0, hors_pennylane: 0, perso: 0, interne: 0, a_verifier: 0, journal: 0, doublons: 0, corps: 0, inconnus: 0, quota: 0, termine: false };
 
   var st = parcourirMessages(requeteGmail(opts.depuis), function(message, fil) {
     if (Date.now() - debut > CONFIG.limiteMs) return false;
@@ -122,7 +124,7 @@ function traiterMessages(opts) {
   journalVider();
   fournisseursVider();
   var resume = (opts.simulation ? "[SIMULATION] " : "") + "messages examinés : " + stats.messages + " (déjà traités : " + stats.deja + ", ignorés : " + stats.ignores + ") — pièces : " + stats.pieces
-    + " (écartées : " + stats.ecartees + ") — vers Pennylane : " + stats.envoi + (opts.transit ? ", en transit (Rattrapage à valider) : " + stats.transit : "") + ", hors Pennylane : " + stats.hors_pennylane + ", perso : " + stats.perso + ", factures internes : " + stats.interne + ", à vérifier : " + stats.a_verifier + " (dont fournisseurs inconnus : " + stats.inconnus + "), journal seul : " + stats.journal
+    + " (écartées : " + stats.ecartees + ") — vers Pennylane : " + stats.envoi + ", en attente e-facture : " + stats.attente + (opts.transit ? ", en transit (Rattrapage à valider) : " + stats.transit : "") + ", hors Pennylane : " + stats.hors_pennylane + ", perso : " + stats.perso + ", factures internes : " + stats.interne + ", à vérifier : " + stats.a_verifier + " (dont fournisseurs inconnus : " + stats.inconnus + "), journal seul : " + stats.journal
     + ", doublons : " + stats.doublons + ", factures dans le corps du mail : " + stats.corps;
   if (st.arret) { props.setProperty(cle, String(st.position)); Logger.log(resume); Logger.log((stats.quota ? "ARRÊT SUR QUOTA OCR — " : "PAS FINI — ") + "relancer la même fonction (reprise au fil n° " + st.position + ")"); }
   else { props.deleteProperty(cle); stats.termine = true; Logger.log(resume); Logger.log("TERMINÉ"); }
@@ -170,8 +172,8 @@ function traiterMessage(message, fil, opts, index, idxFournisseurs, stats, debut
                                extension: "." + (ext === "jpeg" ? "jpg" : ext), recuSur: base.recuSur });
     if (!a.texteLu && derniereErreurOcr()) a.raisons = a.raisons.map(function(r) { return r === "texte illisible (OCR)" ? "texte illisible (OCR : " + derniereErreurOcr() + ")" : r; });
     var d = decider(a);
-    // Rattrapage : jamais directement dans Envoi Pennylane, mais dans le dossier de transit « Rattrapage à valider »
-    if (opts.transit && d.destination === "envoi") { d.destination = "transit"; d.chemin = [CONFIG.dossiers.transit, a.etablissement]; }
+    // Rattrapage : jamais directement dans Envoi Pennylane ni dans Attente e-facture, mais dans le dossier de transit « Rattrapage à valider »
+    if (opts.transit && (d.destination === "envoi" || d.destination === "attente")) { d.destination = "transit"; d.chemin = [CONFIG.dossiers.transit, a.etablissement]; }
     var ligne = Object.assign({}, base, { piece: p.getName(), type: a.type, etablissement: a.etablissement ? a.etablissement + (a.sourceEtablissement === "liste" ? " (liste)" : a.sourceEtablissement === "réception" ? " (réception)" : "") : "",
       fournisseur: a.fournisseur || (a.fournisseurPropose ? a.fournisseurPropose + " ?" : ""),
       numero: a.numero, dateFacture: a.date, montant: a.montant, destination: d.destination, chemin: d.chemin.join("/"), raison: d.raison });
@@ -265,14 +267,90 @@ function archiverEnvoisPennylane() {
 }
 
 /**
- * Alerte hebdomadaire (lundi 8 h) : fichiers de « À vérifier » de plus de 3 jours et fichiers restés plus de 7 jours
- * dans « Envoi Pennylane » -> mail récapitulatif à Paul. Rien à signaler : pas de mail.
+ * Attente e-facture (v4.7), toutes les heures. Les fournisseurs envoient maintenant des factures électroniques directement dans
+ * Pennylane : une facture lue dans un mail n'est envoyée (déplacée dans « Envoi Pennylane ») que si Pennylane ne l'a pas déjà.
+ * Pour chaque fichier de « Attente e-facture/<Établissement> », l'API Pennylane est interrogée en comparaison stricte
+ * (pennylaneFactureExiste, 45_pennylane.js) :
+ *   - true  : déjà dans Pennylane -> archivé directement dans le dossier d'archive prévu, rien n'est envoyé (journal « deja_pennylane ») ;
+ *   - false : depuis au moins 3 jours -> déplacé dans Envoi Pennylane (journal « envoye_pennylane »), archiverEnvoisPennylane prend
+ *             la suite ; depuis moins de 3 jours -> on attend, la passe suivante revérifie (la facture électronique peut arriver le jour 2) ;
+ *   - null  : vérification impossible (jeton absent, API en panne) -> JAMAIS envoyé, le fichier reste (journal « attente_verification »,
+ *             une ligne par fichier et par jour) ; le mail du lundi le signale après 7 jours.
+ * Chaque fichier est traité indépendamment et l'Index est mis à jour après chaque déplacement : une coupure ne perd rien.
+ */
+function traiterAttenteEfacture() {
+  return avecVerrou("traiterAttenteEfacture", function() {
+    var debut = Date.now(), idxF = fournisseursIndex(), aujourdHui = Utilities.formatDate(new Date(), "Europe/Paris", "dd/MM/yyyy");
+    var st = { vus: 0, dejaPennylane: 0, envoyes: 0, enAttente: 0, verificationImpossible: 0, bloques: 0, erreurs: 0, arret: false };
+    var limite = Date.now() - CONFIG.attenteEfactureJours * 86400000;
+    fichiersAttente().forEach(function(x) {
+      if (st.arret) return;
+      if (Date.now() - debut > CONFIG.limiteMs) { st.arret = true; return; }
+      var f = x.fichier, e = x.entree;
+      st.vus++;
+      try {
+        var n = analyserNomFichier(f.getName()) || {}, fournisseur = e.fournisseur || (n.fournisseur ? nomCanonique(idxF, n.fournisseur) || n.fournisseur : null);
+        var archive = e.archive ? e.archive.split("/") : (fournisseur && (e.date || n.date) ? [x.etablissement, fournisseur, String(e.date || n.date).slice(0, 4)] : null);
+        var infos = { numero: e.numero || n.numero || null, date: e.date || n.date || null, montant: e.montant || n.montant || null, nom: f.getName(),
+                      fournisseurId: pennylaneIdFournisseur(idxF, fournisseur, x.etablissement), noms: pennylaneNomsFournisseur(idxF, fournisseur), strict: true };
+        var existe = pennylaneFactureExiste(x.etablissement, infos);
+        if (existe === true) {
+          if (!archive) {
+            // ne devrait pas arriver (l'archive est prévue au rangement) : on ne l'envoie pas, on le signale
+            st.bloques++;
+            f.setDescription("déjà dans Pennylane, mais dossier d'archive inconnu : à ranger à la main (vérifié le " + aujourdHui + ")");
+            journalAjouter({ piece: f.getName(), destination: "attente_bloque", chemin: x.chemin + "/" + f.getName(), lienFichier: f.getUrl(), raison: "déjà dans Pennylane, dossier d'archive inconnu" }, false);
+          } else {
+            f.setDescription("déjà dans Pennylane (facture électronique), archivé sans envoi le " + aujourdHui);
+            deplacerFichier(f, archive);
+            st.dejaPennylane++;
+            journalAjouter({ piece: f.getName(), etablissement: x.etablissement, fournisseur: fournisseur || "", numero: infos.numero || "", dateFacture: infos.date || "", montant: infos.montant || "",
+                             destination: "deja_pennylane", chemin: archive.join("/") + "/" + f.getName(), lienFichier: f.getUrl(), raison: "déjà dans Pennylane : archivé sans envoi (depuis " + x.chemin + ")" }, false);
+          }
+        } else if (existe === false && x.depuis < limite) {
+          var cheminEnvoi = [CONFIG.dossiers.envoi, x.etablissement];
+          f.setDescription("absent de Pennylane après " + CONFIG.attenteEfactureJours + " jours : envoyé le " + aujourdHui);
+          deplacerFichier(f, cheminEnvoi);
+          indexMarquerEnvoi(f.getId(), cheminEnvoi.join("/"), archive ? archive.join("/") : "", new Date());
+          st.envoyes++;
+          journalAjouter({ piece: f.getName(), etablissement: x.etablissement, fournisseur: fournisseur || "", numero: infos.numero || "", dateFacture: infos.date || "", montant: infos.montant || "",
+                           destination: "envoye_pennylane", chemin: cheminEnvoi.join("/") + "/" + f.getName(), lienFichier: f.getUrl(), raison: "absent de Pennylane après " + CONFIG.attenteEfactureJours + " jours d'attente" }, false);
+        } else if (existe === false) {
+          st.enAttente++;
+        } else {
+          // vérification impossible : on n'envoie jamais ; une ligne de journal par fichier et par jour (pas toutes les heures)
+          st.verificationImpossible++;
+          var motif = pennylaneJeton(x.etablissement) ? "API Pennylane injoignable" : "pas de jeton Pennylane (propriété « pennylane.token." + x.etablissement + " »)";
+          var description = "vérification Pennylane impossible (" + motif + ") le " + aujourdHui + " : laissé en attente, jamais envoyé sans vérification";
+          if (f.getDescription() !== description) {
+            f.setDescription(description);
+            journalAjouter({ piece: f.getName(), destination: "attente_verification", chemin: x.chemin + "/" + f.getName(), lienFichier: f.getUrl(), raison: "vérification impossible (" + motif + ") : laissé dans " + CONFIG.dossiers.attente }, false);
+          }
+        }
+      } catch (err) {
+        st.erreurs++;
+        Logger.log("Attente e-facture : erreur sur " + f.getName() + " : " + err);
+        journalAjouter({ piece: f.getName(), destination: "erreur", chemin: x.chemin + "/" + f.getName(), lienFichier: f.getUrl(), raison: "attente e-facture : " + err }, false);
+      }
+      journalVider();   // après chaque fichier : une coupure ne perd aucune ligne
+    });
+    journalVider();
+    Logger.log("Attente e-facture : fichiers vus " + st.vus + ", déjà dans Pennylane (archivés sans envoi) " + st.dejaPennylane + ", envoyés " + st.envoyes
+      + ", en attente " + st.enAttente + ", vérification impossible " + st.verificationImpossible + ", bloqués " + st.bloques + ", erreurs " + st.erreurs + (st.arret ? " — PAS FINI" : ""));
+    return st;
+  });
+}
+
+/**
+ * Alerte hebdomadaire (lundi 8 h) : fichiers de « À vérifier » de plus de 3 jours, fichiers restés plus de 7 jours
+ * dans « Envoi Pennylane » et (v4.7) dans « Attente e-facture » -> mail récapitulatif à Paul. Rien à signaler : pas de mail.
  */
 function alerteHebdo() {
   var aVerifier = fichiersAVerifierAnciens(CONFIG.alerteAgeJours);
   var envois = fichiersEnvoiAnciens(CONFIG.envoiAlerteJours);
+  var attentes = fichiersAttente(CONFIG.attenteAlerteJours);
   var corps7j = journalLignesRecentes(7).filter(function(l) { return l.destination === "corps_mail"; });
-  if (!aVerifier.length && !envois.length && !corps7j.length) { Logger.log("Rien à signaler"); return 0; }
+  if (!aVerifier.length && !envois.length && !attentes.length && !corps7j.length) { Logger.log("Rien à signaler"); return 0; }
   var decrire = function(x) {
     return "- " + x.chemin + "/" + x.fichier.getName() + " (" + Utilities.formatDate(x.fichier.getDateCreated(), "Europe/Paris", "dd/MM") + ")\n  "
       + (x.fichier.getDescription() || "") + "\n  " + x.fichier.getUrl();
@@ -280,21 +358,27 @@ function alerteHebdo() {
   var corps = "Bonjour Paul,\n\n";
   if (aVerifier.length) {
     corps += aVerifier.length + " document(s) attendent dans « Factures iFratelli/" + CONFIG.dossiers.aVerifier + " » depuis plus de " + CONFIG.alerteAgeJours + " jours :\n\n" + aVerifier.map(decrire).join("\n\n")
-      + "\n\nPour chacun : s'il s'agit d'une vraie facture, la déplacer dans « Envoi Pennylane/<Établissement> » (elle sera archivée automatiquement), sinon la laisser ou la mettre à la corbeille. "
+      + "\n\nPour chacun : s'il s'agit d'une vraie facture, la déplacer dans « " + CONFIG.dossiers.attente + "/<Établissement> » (elle sera comparée à Pennylane, envoyée si elle y manque, puis archivée automatiquement ; un ticket : directement dans « Envoi Pennylane/<Établissement> »), sinon la laisser ou la mettre à la corbeille. "
       + "Si le fournisseur manque, compléter sa ligne dans « " + CONFIG.fournisseursNom + " ».\n\n";
   }
   if (envois.length) {
     corps += envois.length + " fichier(s) sont restés plus de " + CONFIG.envoiAlerteJours + " jours dans « Envoi Pennylane » sans pouvoir être archivés :\n\n" + envois.map(decrire).join("\n\n") + "\n\n";
     envois.forEach(function(x) { journalAjouter({ piece: x.fichier.getName(), destination: "envoi_bloque", chemin: x.chemin + "/" + x.fichier.getName(), lienFichier: x.fichier.getUrl(), raison: "plus de " + CONFIG.envoiAlerteJours + " jours dans Envoi Pennylane" }, false); });
   }
+  if (attentes.length) {
+    corps += attentes.length + " facture(s) sont restées plus de " + CONFIG.attenteAlerteJours + " jours dans « " + CONFIG.dossiers.attente + " » (vérification Pennylane impossible : jeton, API) :\n\n"
+      + attentes.map(decrire).join("\n\n") + "\n\nElles ne partent jamais vers Pennylane sans vérification : contrôler le jeton Pennylane de l'établissement, "
+      + "ou vérifier à la main dans Pennylane puis déplacer le fichier dans « Envoi Pennylane/<Établissement> » s'il y manque.\n\n";
+    attentes.forEach(function(x) { journalAjouter({ piece: x.fichier.getName(), destination: "attente_bloque", chemin: x.chemin + "/" + x.fichier.getName(), lienFichier: x.fichier.getUrl(), raison: "plus de " + CONFIG.attenteAlerteJours + " jours dans " + CONFIG.dossiers.attente }, false); });
+  }
   journalVider();
   if (corps7j.length) {
     corps += "Factures reçues dans le corps d'un mail, sans pièce jointe, ces 7 derniers jours (" + corps7j.length + ") — à télécharger depuis l'espace client si besoin :\n\n"
       + corps7j.map(function(l) { return "- " + l.dateMail + " " + l.expediteur + " : " + l.objet + "\n  " + l.lienMail; }).join("\n") + "\n\n";
   }
-  MailApp.sendEmail({ to: CONFIG.alerteDestinataire, subject: "Factures : " + (aVerifier.length + envois.length) + " document(s) à regarder" + (corps7j.length ? ", " + corps7j.length + " mail(s) sans pièce jointe" : ""), body: corps });
-  Logger.log("Alerte envoyée : " + aVerifier.length + " à vérifier, " + envois.length + " bloqués dans Envoi Pennylane, " + corps7j.length + " factures dans le corps d'un mail");
-  return aVerifier.length + envois.length;
+  MailApp.sendEmail({ to: CONFIG.alerteDestinataire, subject: "Factures : " + (aVerifier.length + envois.length + attentes.length) + " document(s) à regarder" + (corps7j.length ? ", " + corps7j.length + " mail(s) sans pièce jointe" : ""), body: corps });
+  Logger.log("Alerte envoyée : " + aVerifier.length + " à vérifier, " + envois.length + " bloqués dans Envoi Pennylane, " + attentes.length + " bloqués dans " + CONFIG.dossiers.attente + ", " + corps7j.length + " factures dans le corps d'un mail");
+  return aVerifier.length + envois.length + attentes.length;
 }
 
 /** Ancien nom, conservé pour le déclencheur existant */
@@ -316,16 +400,17 @@ function controlerPasses() {
   return heures;
 }
 
-/** Déclencheurs : extraireFactures toutes les heures, archiverEnvoisPennylane chaque nuit, controlerPasses chaque matin, alerteHebdo le lundi. À lancer une fois après `clasp push`. */
+/** Déclencheurs : extraireFactures et traiterAttenteEfacture (v4.7) toutes les heures, archiverEnvoisPennylane chaque nuit, controlerPasses chaque matin, alerteHebdo le lundi. À lancer une fois après `clasp push`. */
 function installerDeclencheurs() {
   ScriptApp.getProjectTriggers().forEach(function(t) {
-    if (["extraireFactures", "alerteAVerifier", "alerteHebdo", "archiverEnvoisPennylane", "controlerPasses"].indexOf(t.getHandlerFunction()) !== -1) ScriptApp.deleteTrigger(t);
+    if (["extraireFactures", "traiterAttenteEfacture", "alerteAVerifier", "alerteHebdo", "archiverEnvoisPennylane", "controlerPasses"].indexOf(t.getHandlerFunction()) !== -1) ScriptApp.deleteTrigger(t);
   });
   ScriptApp.newTrigger("extraireFactures").timeBased().everyHours(1).create();
+  ScriptApp.newTrigger("traiterAttenteEfacture").timeBased().everyHours(1).create();
   ScriptApp.newTrigger("archiverEnvoisPennylane").timeBased().everyDays(1).atHour(5).create();
   ScriptApp.newTrigger("controlerPasses").timeBased().everyDays(1).atHour(7).create();
   ScriptApp.newTrigger("alerteHebdo").timeBased().onWeekDay(ScriptApp.WeekDay.MONDAY).atHour(8).create();
-  Logger.log("Déclencheurs installés : extraireFactures (toutes les heures), archiverEnvoisPennylane (chaque nuit à 5 h), controlerPasses (chaque matin à 7 h), alerteHebdo (lundi 8 h)");
+  Logger.log("Déclencheurs installés : extraireFactures et traiterAttenteEfacture (toutes les heures), archiverEnvoisPennylane (chaque nuit à 5 h), controlerPasses (chaque matin à 7 h), alerteHebdo (lundi 8 h)");
 }
 
 /** Oublie la position de reprise d'un rattrapage (pour recommencer une simulation de zéro) */

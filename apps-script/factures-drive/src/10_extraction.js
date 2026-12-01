@@ -609,16 +609,18 @@ function anneeDe(a) { return String(a.date || a.dateSecours || "").slice(0, 4) |
 
 /**
  * Destination d'une pièce analysée. Pure.
- *   { destination: "envoi" | "hors_pennylane" | "journal" | "a_verifier", chemin: [...dossiers sous la racine], archive: [...], raison }
- *   - envoi : à plat dans « Envoi Pennylane/<Établissement> » (seuls dossiers lus par Pennylane) ; `archive` est le dossier
- *     <Établissement>/<Fournisseur>/<Année> où le fichier sera déplacé après 3 jours ;
+ *   { destination: "attente" | "envoi" | "hors_pennylane" | "journal" | "a_verifier", chemin: [...dossiers sous la racine], archive: [...], raison }
+ *   - attente (v4.7) : facture ou avoir sûr, à plat dans « Attente e-facture/<Établissement> » (non lu par Pennylane) ;
+ *     traiterAttenteEfacture l'archive directement si Pennylane l'a déjà (facture électronique), sinon l'envoie après 3 jours ;
+ *   - envoi : ticket sûr (jamais de facture électronique), à plat dans « Envoi Pennylane/<Établissement> » (seuls dossiers lus
+ *     par Pennylane) ; `archive` est le dossier <Établissement>/<Fournisseur>/<Année> où le fichier sera déplacé après 3 jours ;
  *   - hors_pennylane : relevés et mandats, « _Hors Pennylane/<Établissement>/<Fournisseur>/<Année> » ;
  *   - journal : devis, bon de commande, attestation, rien n'est rangé ;
  *   - perso : fournisseur « perso » de la liste, « _Hors Pennylane/Perso/<Fournisseur>/<Année> » ;
  *   - interne : facture entre SASHA et FRATELLI (v4.6.4), « _Hors Pennylane/Factures internes », jamais Pennylane ;
  *   - a_verifier : « À vérifier », à plat, la raison dans la description du fichier.
  * Règle d'or : seules les vraies factures, avoirs et tickets, avec établissement sûr, montant lu et fournisseur
- * de la liste de référence, partent vers Pennylane.
+ * de la liste de référence, partent vers Pennylane (les factures et avoirs en passant par « Attente e-facture »).
  */
 function decider(a) {
   var annee = anneeDe(a);
@@ -644,7 +646,11 @@ function decider(a) {
   }
   var piece = a.type === "facture" || a.type === "avoir" || a.type === "ticket";
   if (piece && a.etablissement && a.montant && a.fournisseur && a.raisons.length === 0) {
-    return { destination: "envoi", chemin: [CONFIG.dossiers.envoi, a.etablissement], archive: [a.etablissement, a.fournisseur, annee], raison: "" };
+    var archive = [a.etablissement, a.fournisseur, annee];
+    // v4.7 : un ticket n'a jamais de facture électronique, il va directement dans Envoi ; une facture ou un avoir attend
+    // dans « Attente e-facture » que traiterAttenteEfacture vérifie que Pennylane ne l'a pas déjà reçu
+    if (a.type === "ticket") return { destination: "envoi", chemin: [CONFIG.dossiers.envoi, a.etablissement], archive: archive, raison: "" };
+    return { destination: "attente", chemin: [CONFIG.dossiers.attente, a.etablissement], archive: archive, raison: "" };
   }
   var raison = a.raisons.length ? a.raisons.join(", ") : "type " + a.type;
   return { destination: "a_verifier", chemin: [CONFIG.dossiers.aVerifier], archive: [], raison: raison };

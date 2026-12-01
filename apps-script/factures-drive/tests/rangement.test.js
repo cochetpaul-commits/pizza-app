@@ -12,8 +12,22 @@ function analyse(extra) {
 }
 
 describe("decider : seules les vraies pièces partent vers Pennylane", () => {
-  test("facture sûre -> Envoi Pennylane à plat, archive <Etab>/<Fournisseur>/<Année>", () => {
-    assert.deepEqual(plain(ctx.decider(analyse({}))), { destination: "envoi", chemin: ["Envoi Pennylane", "Bello Mio"], archive: ["Bello Mio", "Carniato", "2026"], raison: "" });
+  test("v4.7 : facture sûre -> Attente e-facture à plat (jamais directement Envoi), archive <Etab>/<Fournisseur>/<Année>", () => {
+    assert.deepEqual(plain(ctx.decider(analyse({}))), { destination: "attente", chemin: ["Attente e-facture", "Bello Mio"], archive: ["Bello Mio", "Carniato", "2026"], raison: "" });
+  });
+  test("v4.7 : avoir sûr (montant négatif) -> Attente e-facture", () => {
+    const d = ctx.decider(analyse({ type: "avoir", montant: "-4.92" }));
+    assert.equal(d.destination, "attente");
+    assert.deepEqual(plain(d.chemin), ["Attente e-facture", "Bello Mio"]);
+  });
+  test("v4.7 : ticket sûr -> directement Envoi Pennylane (jamais de facture électronique)", () => {
+    assert.deepEqual(plain(ctx.decider(analyse({ type: "ticket", numero: null }))), { destination: "envoi", chemin: ["Envoi Pennylane", "Bello Mio"], archive: ["Bello Mio", "Carniato", "2026"], raison: "" });
+  });
+  test("v4.7 : relevé, mandat, perso, facture interne : circuits inchangés, jamais Attente e-facture", () => {
+    assert.equal(ctx.decider(analyse({ type: "releve" })).destination, "hors_pennylane");
+    assert.equal(ctx.decider(analyse({ type: "mandat" })).destination, "hors_pennylane");
+    assert.equal(ctx.decider(analyse({ perso: true })).destination, "perso");
+    assert.equal(ctx.decider(analyse({ interne: true })).destination, "interne");
   });
   test("l'année vient de la date de facture, sinon du mail", () => {
     assert.deepEqual(plain(ctx.decider(analyse({ date: "2025-12-30", dateSecours: "2026-01-02" })).archive), ["Bello Mio", "Carniato", "2025"]);

@@ -7,10 +7,10 @@
 // ============================================================================
 
 /**
- * Indexe les fichiers déjà rangés (Envoi Pennylane, Rattrapage à valider, Bello Mio, Piccola Mia, _Hors Pennylane, À vérifier) dans
+ * Indexe les fichiers déjà rangés (Envoi Pennylane, Attente e-facture, Rattrapage à valider, Bello Mio, Piccola Mia, _Hors Pennylane, À vérifier) dans
  * l'onglet « Index » du journal : empreinte MD5 (lue dans Drive), établissement, fournisseur (nom de la liste de référence),
- * numéro, date, montant tirés du nom normalisé, archive prévue (Envoi et transit), date d'arrivée dans Envoi (celle de l'ancien
- * Index, sinon le jour de l'indexation : jamais la date de création du fichier).
+ * numéro, date, montant tirés du nom normalisé, archive prévue (Envoi, Attente e-facture et transit), dates d'arrivée dans Envoi et
+ * dans Attente e-facture (celles de l'ancien Index, sinon le jour de l'indexation : jamais la date de création du fichier).
  * Les fichiers déjà dans l'Index ne sont pas relus. À lancer AVANT le premier rattrapage. Relancer jusqu'à « TERMINÉ ».
  */
 function indexerExistant() { return avecVerrou("indexerExistant", function() { return indexerDossiers(false); }); }
@@ -30,19 +30,26 @@ function indexerDossiers(reconstruire) {
   var fichiers = [];
   var lister = function(f, chemin) { fichiers.push({ f: f, chemin: chemin }); return true; };
   CONFIG.etablissements.forEach(function(etab) { parcourirDossier(dossierEnvoi(etab), CONFIG.dossiers.envoi + "/" + etab, lister); });
-  var tetes = [CONFIG.dossiers.transit].concat(CONFIG.etablissements, [CONFIG.dossiers.horsPennylane, CONFIG.dossiers.aVerifier, CONFIG.dossiers.ancienAVerifier]);
+  var tetes = [CONFIG.dossiers.attente, CONFIG.dossiers.transit].concat(CONFIG.etablissements, [CONFIG.dossiers.horsPennylane, CONFIG.dossiers.aVerifier, CONFIG.dossiers.ancienAVerifier]);
   tetes.forEach(function(tete) { var it = racine.getFoldersByName(tete); if (it.hasNext()) parcourirDossier(it.next(), tete, lister); });
   // Dates d'arrivée dans Envoi de l'ancien Index : reprises à l'identique (jamais la date de création du fichier) ; gardées dans
   // une propriété le temps de la reconstruction (plusieurs lancements) ; un fichier d'Envoi sans date connue est daté d'aujourd'hui
   var cleArrivees = "reindex.arrivees", arrivees = {}, aujourdHui = dateIso(new Date());
+  // idem pour les dates d'arrivée dans Attente e-facture (v4.7)
+  var cleAttentes = "reindex.attentes", attentes = {};
   try {
     if (reconstruire && !props.getProperty(cleEnCours)) {
       var ancien = indexCharger();
-      for (var id in _journal.parId) if (_journal.parId[id].arriveEnvoi) arrivees[id] = _journal.parId[id].arriveEnvoi;
+      for (var id in _journal.parId) {
+        if (_journal.parId[id].arriveEnvoi) arrivees[id] = _journal.parId[id].arriveEnvoi;
+        if (_journal.parId[id].arriveAttente) attentes[id] = _journal.parId[id].arriveAttente;
+      }
       try { props.setProperty(cleArrivees, JSON.stringify(arrivees)); } catch (eProp) { Logger.log("Dates d'arrivée non mémorisées (" + eProp + ") : les fichiers d'Envoi seront datés d'aujourd'hui"); }
+      try { props.setProperty(cleAttentes, JSON.stringify(attentes)); } catch (eProp2) { Logger.log("Dates d'attente non mémorisées (" + eProp2 + ") : les fichiers d'Attente e-facture seront datés d'aujourd'hui"); }
       indexVider(); props.setProperty(cleEnCours, "1"); Logger.log("Index vidé : reconstruction depuis le Drive (" + fichiers.length + " fichiers, " + Object.keys(arrivees).length + " dates d'arrivée gardées)");
     } else if (reconstruire) {
       try { arrivees = JSON.parse(props.getProperty(cleArrivees) || "{}"); } catch (eJson) { arrivees = {}; }
+      try { attentes = JSON.parse(props.getProperty(cleAttentes) || "{}"); } catch (eJson2) { attentes = {}; }
     }
     indexCharger();
     // 2) indexation (MD5 lu dans Drive), jusqu'à la limite de temps ; les fichiers déjà indexés ne sont pas relus
@@ -50,10 +57,10 @@ function indexerDossiers(reconstruire) {
     journalVider();
   } catch (e) {
     // échec en cours de reconstruction : la propriété est levée, le prochain lancement repart de zéro (vide puis reconstruit)
-    if (reconstruire) { props.deleteProperty(cleEnCours); props.deleteProperty(cleArrivees); }
+    if (reconstruire) { props.deleteProperty(cleEnCours); props.deleteProperty(cleArrivees); props.deleteProperty(cleAttentes); }
     throw e;
   }
-  if (!st.arret && reconstruire) { props.deleteProperty(cleEnCours); props.deleteProperty(cleArrivees); }
+  if (!st.arret && reconstruire) { props.deleteProperty(cleEnCours); props.deleteProperty(cleArrivees); props.deleteProperty(cleAttentes); }
   Logger.log("Fichiers vus : " + st.vus + ", ajoutés à l'index : " + st.ajoutes);
   Logger.log(st.arret ? "PAS FINI — relancer la fonction" : "TERMINÉ");
   return st;
@@ -68,12 +75,13 @@ function indexerDossiers(reconstruire) {
     var morceaux = chemin.split("/"), etab = null, fournisseur = n.fournisseur || null;
     for (var k = 0; k < morceaux.length; k++) if (CONFIG.etablissements.indexOf(morceaux[k]) !== -1) { etab = morceaux[k]; if (!fournisseur && morceaux[k + 1] && !/^\d{2} - |^\d{4}$/.test(morceaux[k + 1])) fournisseur = morceaux[k + 1]; break; }
     if (fournisseur) fournisseur = nomCanonique(idxF, fournisseur) || fournisseur;
-    var enAttente = morceaux[0] === CONFIG.dossiers.envoi || morceaux[0] === CONFIG.dossiers.transit;
+    var enAttente = morceaux[0] === CONFIG.dossiers.envoi || morceaux[0] === CONFIG.dossiers.transit || morceaux[0] === CONFIG.dossiers.attente;
     var annee = (n.date || dateIso(f.getDateCreated())).slice(0, 4);
     var archive = enAttente && etab && fournisseur ? [etab, fournisseur, annee].join("/") : "";
-    var dansEnvoi = morceaux[0] === CONFIG.dossiers.envoi;
+    var dansEnvoi = morceaux[0] === CONFIG.dossiers.envoi, dansAttente = morceaux[0] === CONFIG.dossiers.attente;
     indexAjouter({ fichierId: f.getId(), md5: md5, etablissement: etab, fournisseur: fournisseur, numero: n.numero || null, date: n.date || dateIso(f.getDateCreated()),
-                   montant: n.montant || null, nom: f.getName(), chemin: chemin, archive: archive, arriveEnvoi: dansEnvoi ? (arrivees[f.getId()] || aujourdHui) : "" });
+                   montant: n.montant || null, nom: f.getName(), chemin: chemin, archive: archive, arriveEnvoi: dansEnvoi ? (arrivees[f.getId()] || aujourdHui) : "",
+                   arriveAttente: dansAttente ? (attentes[f.getId()] || aujourdHui) : "" });
     st.ajoutes++;
     if (st.ajoutes % 100 === 0) journalVider();
     return true;
@@ -342,7 +350,7 @@ function reparerTypesFichiers() {
       return true;
     };
     CONFIG.etablissements.forEach(function(etab) { if (!st.arret) parcourirDossier(dossierEnvoi(etab), CONFIG.dossiers.envoi + "/" + etab, visiter); });
-    var tetes = [CONFIG.dossiers.transit].concat(CONFIG.etablissements, [CONFIG.dossiers.horsPennylane, CONFIG.dossiers.aVerifier, CONFIG.dossiers.ancienAVerifier]);
+    var tetes = [CONFIG.dossiers.attente, CONFIG.dossiers.transit].concat(CONFIG.etablissements, [CONFIG.dossiers.horsPennylane, CONFIG.dossiers.aVerifier, CONFIG.dossiers.ancienAVerifier]);
     for (var i = 0; i < tetes.length && !st.arret; i++) { var it = racine.getFoldersByName(tetes[i]); if (it.hasNext()) parcourirDossier(it.next(), tetes[i], visiter); }
     journalVider();
     Logger.log("[SIMULATION] fichiers vus : " + st.vus + ", types à réparer : " + st.aReparer);

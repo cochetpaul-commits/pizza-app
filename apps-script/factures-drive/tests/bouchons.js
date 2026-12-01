@@ -65,6 +65,7 @@ function creerEnvironnement() {
   const pannes = { ocr: 0, ocrErreurs: 0, appelsOcr: 0, pauses: [] };
   const verrou = { pris: false, demandes: 0 };
   const pennylane = { factures: [], panne: false, appels: [] };
+  const declencheurs = [];
   const Drive = { Files: {
     create: (meta, b) => {
       pannes.appelsOcr++;
@@ -167,7 +168,7 @@ function creerEnvironnement() {
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => (k in props ? props[k] : null), setProperty: (k, v) => { props[k] = v; }, deleteProperty: (k) => { delete props[k]; }, getKeys: () => Object.keys(props) }) },
     MailApp: { sendEmail: (o) => mails.push(o) },
     LockService: { getScriptLock: () => ({ tryLock: () => { verrou.demandes++; if (verrou.pris) return false; verrou.pris = true; return true; }, releaseLock: () => { verrou.pris = false; } }) },
-    /** API Pennylane : env.pennylane.factures = [{ invoice_number, date, amount, filename, supplier: { id } }], env.pennylane.panne = true pour une erreur HTTP */
+    /** API Pennylane : env.pennylane.factures = [{ invoice_number, date, amount, filename, label, supplier: { id } }], env.pennylane.panne = true pour une erreur HTTP */
     UrlFetchApp: { fetch: (url, options) => {
       const u = new URL(url); const filtre = JSON.parse(u.searchParams.get("filter") || "[]");
       pennylane.appels.push({ url, filtre, auth: options && options.headers && options.headers.Authorization });
@@ -178,7 +179,11 @@ function creerEnvironnement() {
       }));
       return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ items, has_more: false }) };
     } },
-    ScriptApp: { getProjectTriggers: () => [], newTrigger: () => ({ timeBased: () => ({ everyHours: () => ({ create: () => {} }), everyDays: () => ({ atHour: () => ({ create: () => {} }) }), onWeekDay: () => ({ atHour: () => ({ create: () => {} }) }) }) }), WeekDay: { MONDAY: 1 } }
+    /** Déclencheurs : chaque création est notée dans env.declencheurs ({ fonction, rythme }) */
+    ScriptApp: { getProjectTriggers: () => [], newTrigger: (fonction) => ({ timeBased: () => ({
+      everyHours: (n) => ({ create: () => { declencheurs.push({ fonction, rythme: "heures:" + n }); } }),
+      everyDays: (n) => ({ atHour: (h) => ({ create: () => { declencheurs.push({ fonction, rythme: "jours:" + n + "@" + h }); } }) }),
+      onWeekDay: (j) => ({ atHour: (h) => ({ create: () => { declencheurs.push({ fonction, rythme: "semaine:" + j + "@" + h }); } }) }) }) }), WeekDay: { MONDAY: 1 } }
   };
   vm.createContext(ctx);
   const src = path.join(__dirname, "..", "src");
@@ -186,7 +191,7 @@ function creerEnvironnement() {
 
   // Aides pour les tests
   const aides = {
-    ctx, racine, fils, fil, mails, journalLog, props, pannes, verrou, pennylane,
+    ctx, racine, fils, fil, mails, journalLog, props, pannes, verrou, pennylane, declencheurs,
     /** Date du contexte VM (pour simuler l'horloge : DateVm.now = ...) */
     DateVm: vm.runInContext("Date", ctx),
     fixture: (nom) => fs.readFileSync(path.join(__dirname, "fixtures", nom + ".txt"), "utf8"),

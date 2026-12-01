@@ -52,10 +52,10 @@ function rangerPiece(blob, nom, chemin, description, infosIndex) {
   if (type) copie.setContentType(type);
   var fichier = dossier.createFile(copie);
   if (description) fichier.setDescription(description);
-  var dansEnvoi = chemin[0] === CONFIG.dossiers.envoi;
+  var dansEnvoi = chemin[0] === CONFIG.dossiers.envoi, dansAttente = chemin[0] === CONFIG.dossiers.attente;
   indexAjouter({ fichierId: fichier.getId(), md5: infosIndex.md5, etablissement: infosIndex.etablissement, fournisseur: infosIndex.fournisseur,
                  numero: infosIndex.numero, date: infosIndex.date, montant: infosIndex.montant, nom: fichier.getName(), chemin: chemin.join("/"), archive: infosIndex.archive || "",
-                 arriveEnvoi: dansEnvoi ? dateIso(new Date()) : "" });
+                 arriveEnvoi: dansEnvoi ? dateIso(new Date()) : "", arriveAttente: dansAttente ? dateIso(new Date()) : "" });
   return fichier;
 }
 
@@ -107,6 +107,40 @@ function fichiersEnvoiAnciens(jours) {
       if (!e.arriveEnvoi) { indexMarquerEnvoi(f.getId(), chemin, e.archive, new Date()); continue; }
       depuis = new Date(e.arriveEnvoi + "T12:00:00").getTime();
       if (depuis < limite) out.push({ fichier: f, chemin: chemin, etablissement: etab, depuis: depuis, entree: e });
+    }
+  });
+  return out;
+}
+
+/**
+ * Fichiers de « Attente e-facture/<Établissement> » (v4.7) : [{ fichier, chemin, etablissement, depuis, entree }], tous si `jours`
+ * est absent, sinon ceux présents depuis plus de `jours`. Même mécanisme que fichiersEnvoiAnciens : l'âge se compte depuis
+ * l'arrivée dans Attente (colonne « En attente depuis » de l'Index), jamais depuis la création du fichier ; un fichier déplacé à la
+ * main, sans date d'arrivée ou inconnu de l'Index est daté du jour où il est vu ici pour la première fois. Le dossier n'est pas créé.
+ */
+function fichiersAttente(jours) {
+  var out = [], limite = jours === undefined ? Infinity : Date.now() - jours * 86400000, aujourdHui = dateIso(new Date()), idxF = null;
+  var itRacine = obtenirOuCreerDossier(null, CONFIG.dossierRacine).getFoldersByName(CONFIG.dossiers.attente);
+  if (!itRacine.hasNext()) return out;
+  var dossierAttente = itRacine.next();
+  indexCharger();
+  CONFIG.etablissements.forEach(function(etab) {
+    var it = dossierAttente.getFoldersByName(etab);
+    if (!it.hasNext()) return;
+    var chemin = CONFIG.dossiers.attente + "/" + etab, fs = it.next().getFiles();
+    while (fs.hasNext()) {
+      var f = fs.next(), e = indexParId(f.getId());
+      if (!e) {
+        // déposé à la main, inconnu de l'Index : on l'indexe aujourd'hui
+        idxF = idxF || fournisseursIndex();
+        var n = analyserNomFichier(f.getName()) || {}, fournisseur = n.fournisseur ? (nomCanonique(idxF, n.fournisseur) || n.fournisseur) : null;
+        var archive = n.fournisseur && n.date ? [etab, fournisseur, n.date.slice(0, 4)].join("/") : "";
+        e = { fichierId: f.getId(), md5: md5De(f), etablissement: etab, fournisseur: fournisseur, numero: n.numero || null, date: n.date || dateIso(f.getDateCreated()),
+              montant: n.montant || null, nom: f.getName(), chemin: chemin, archive: archive, arriveEnvoi: "", arriveAttente: aujourdHui };
+        indexAjouter(e);
+      } else if (e.chemin !== chemin || !e.arriveAttente) indexMarquerAttente(f.getId(), chemin, e.archive, new Date());   // arrivé aujourd'hui
+      var depuis = new Date(e.arriveAttente + "T12:00:00").getTime();
+      if (jours === undefined || depuis < limite) out.push({ fichier: f, chemin: chemin, etablissement: etab, depuis: depuis, entree: e });
     }
   });
   return out;

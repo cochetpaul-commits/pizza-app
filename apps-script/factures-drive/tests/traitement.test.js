@@ -45,13 +45,15 @@ describe("passe réelle sur une boîte mêlant les cas du brief", () => {
   const stats = env.ctx.traiterMessages({ depuis: DEPUIS, simulation: false, cleReprise: "test" });
   const arbre = env.arbre();
 
-  test("les vraies factures vont à plat dans Envoi Pennylane/<Établissement>, une seule fois, au nom de la liste", () => {
-    assert.ok(arbre.includes("/Envoi Pennylane/Piccola Mia/2026-10-02 — Maël Distribution — Facture n° FC0140 — 906.39 EUR.pdf"), arbre.join("\n"));
+  test("v4.7 : les vraies factures et avoirs vont à plat dans Attente e-facture/<Établissement>, une seule fois, au nom de la liste ; le ticket va dans Envoi", () => {
+    assert.ok(arbre.includes("/Attente e-facture/Piccola Mia/2026-10-02 — Maël Distribution — Facture n° FC0140 — 906.39 EUR.pdf"), arbre.join("\n"));
     assert.equal(arbre.filter((x) => x.includes("FC0140")).length, 1, "FC0140 rangée une seule fois (3 messages, 2 fils)");
-    assert.ok(arbre.includes("/Envoi Pennylane/Bello Mio/2026-10-02 — Maël Distribution — Facture n° FC0126 — -4.92 EUR.pdf"));
-    assert.ok(arbre.includes("/Envoi Pennylane/Bello Mio/2026-08-31 — Cheville 35 — Facture n° 00113789 — 375.64 EUR.pdf"));
-    assert.ok(arbre.includes("/Envoi Pennylane/Bello Mio/2026-10-02 — Leroy Merlin — Facture — 38.79 EUR.pdf"));
-    assert.ok(arbre.includes("/Envoi Pennylane/Bello Mio/2026-10-02 — TerreAzur — Facture n° 8801805886 — 139.25 EUR.jpg"), "photo de facture");
+    assert.ok(arbre.includes("/Attente e-facture/Bello Mio/2026-10-02 — Maël Distribution — Facture n° FC0126 — -4.92 EUR.pdf"), "avoir");
+    assert.ok(arbre.includes("/Attente e-facture/Bello Mio/2026-08-31 — Cheville 35 — Facture n° 00113789 — 375.64 EUR.pdf"));
+    assert.ok(arbre.includes("/Envoi Pennylane/Bello Mio/2026-10-02 — Leroy Merlin — Facture — 38.79 EUR.pdf"), "ticket : jamais de facture électronique, directement dans Envoi");
+    assert.ok(arbre.includes("/Attente e-facture/Bello Mio/2026-10-02 — TerreAzur — Facture n° 8801805886 — 139.25 EUR.jpg"), "photo de facture");
+    assert.equal(arbre.filter((x) => x.startsWith("/Envoi Pennylane/")).length, 1, "seul le ticket est dans Envoi");
+    assert.equal(stats.attente, 4); assert.equal(stats.envoi, 1);
     assert.equal(arbre.filter((x) => x.startsWith("/Bello Mio/") || x.startsWith("/Piccola Mia/")).length, 0, "rien dans l'archive avant 3 jours");
   });
   test("le relevé Piccola reçu sur l'adresse Bello va dans _Hors Pennylane / Piccola Mia / Carniato / 2026", () => {
@@ -87,7 +89,8 @@ describe("passe réelle sur une boîte mêlant les cas du brief", () => {
     assert.ok(lignes.some((l) => l[colDestination] === "a_verifier" && /texte illisible/.test(l[colRaison])));
     assert.ok(lignes.some((l) => l[colDestination] === "a_verifier" && /fournisseur inconnu \(Castorama \?\)/.test(l[colRaison])));
     assert.ok(lignes.some((l) => l[colDestination] === "journal" && l[6] === "devis"));
-    assert.equal(lignes.filter((l) => l[colDestination] === "envoi").length, 5);
+    assert.equal(lignes.filter((l) => l[colDestination] === "envoi").length, 1);
+    assert.equal(lignes.filter((l) => l[colDestination] === "attente").length, 4);
   });
   test("chaque message est mémorisé ; une seconde passe ne refait rien", () => {
     assert.equal(env.feuille("Messages traités").length, stats.messages);
@@ -111,6 +114,19 @@ describe("passe réelle sur une boîte mêlant les cas du brief", () => {
     assert.ok(index.length >= 8);
     assert.ok(index.every((l) => /^[0-9a-f]{32}$/.test(l[1])), "MD5 hexadécimal");
     assert.ok(index.some((l) => l[3] === "Cheville 35" && String(l[4]) === "00113789" && l[6] === "375.64" && l[10] === "Bello Mio/Cheville 35/2026"));
+    const aujourdHui = new Date().toISOString().slice(0, 10);
+    assert.ok(index.some((l) => l[3] === "Cheville 35" && l[8] === "Attente e-facture/Bello Mio" && l[11] === "" && l[12] === aujourdHui), "« En attente depuis » (v4.7)");
+    assert.ok(index.some((l) => l[3] === "Leroy Merlin" && l[8] === "Envoi Pennylane/Bello Mio" && l[11] === aujourdHui && l[12] === ""), "le ticket est « Dans Envoi depuis »");
+  });
+  test("v4.7 : après 3 jours d'attente, une facture absente de Pennylane part dans Envoi (les autres attendent)", () => {
+    env.props["pennylane.token.Bello Mio"] = "jeton-test";
+    const cheville = env.ctx.indexCharger() && Object.values(env.ctx._journal.parId).find((e) => e.fournisseur === "Cheville 35");
+    cheville.arriveAttente = new Date(Date.now() - 4 * 86400000).toISOString().slice(0, 10);
+    const st = env.ctx.traiterAttenteEfacture();
+    assert.equal(st.envoyes, 1);
+    assert.ok(env.arbre().includes("/Envoi Pennylane/Bello Mio/2026-08-31 — Cheville 35 — Facture n° 00113789 — 375.64 EUR.pdf"));
+    assert.equal(env.ctx.indexParId(cheville.fichierId).arriveEnvoi, new Date().toISOString().slice(0, 10));
+    delete env.props["pennylane.token.Bello Mio"];   // la suite (archivage) se fait sans vérification, comme avant
   });
   test("après 3 jours DANS ENVOI, archiverEnvoisPennylane déplace vers <Etab>/<Fournisseur>/<Année> en gardant l'identifiant", () => {
     const envoi = env.ctx.dossierEnvoi("Bello Mio");
@@ -118,6 +134,10 @@ describe("passe réelle sur une boîte mêlant les cas du brief", () => {
     const vieillir = (id, jours) => { env.ctx.indexParId(id).arriveEnvoi = new Date(Date.now() - jours * 86400000).toISOString().slice(0, 10); };
     const fs = envoi.getFiles();
     while (fs.hasNext()) { const f = fs.next(); avant[f.getName()] = f.getId(); if (/Cheville 35|Leroy Merlin/.test(f.getName())) vieillir(f.getId(), 4); }
+    // un ticket arrivé aujourd'hui : trop récent
+    const recent = envoi.createFile("2026-10-03 — Leroy Merlin — Facture — 12.00 EUR.pdf", "recent", "application/pdf");
+    env.ctx.indexAjouter({ fichierId: recent.getId(), md5: "r", etablissement: "Bello Mio", fournisseur: "Leroy Merlin", date: "2026-10-03", montant: "12.00", nom: recent.getName(),
+                           chemin: "Envoi Pennylane/Bello Mio", archive: "Bello Mio/Leroy Merlin/2026", arriveEnvoi: new Date().toISOString().slice(0, 10) });
     // un fichier déposé à la main par Paul, au nom libre, CRÉÉ il y a 9 jours : inconnu de l'Index, il est indexé aujourd'hui et attend 3 jours
     const manuel = envoi.createFile("facture-sans-nom-normalise.pdf", "contenu", "application/pdf");
     manuel._cree = new Date(Date.now() - 9 * 86400000);
@@ -128,7 +148,8 @@ describe("passe réelle sur une boîte mêlant les cas du brief", () => {
     const apres = env.arbre();
     assert.ok(apres.includes("/Bello Mio/Cheville 35/2026/2026-08-31 — Cheville 35 — Facture n° 00113789 — 375.64 EUR.pdf"), apres.join("\n"));
     assert.ok(apres.includes("/Bello Mio/Leroy Merlin/2026/2026-10-02 — Leroy Merlin — Facture — 38.79 EUR.pdf"));
-    assert.ok(apres.includes("/Envoi Pennylane/Bello Mio/2026-10-02 — Maël Distribution — Facture n° FC0126 — -4.92 EUR.pdf"), "trop récent : reste");
+    assert.ok(apres.includes("/Envoi Pennylane/Bello Mio/2026-10-03 — Leroy Merlin — Facture — 12.00 EUR.pdf"), "trop récent : reste");
+    assert.ok(apres.includes("/Attente e-facture/Bello Mio/2026-10-02 — Maël Distribution — Facture n° FC0126 — -4.92 EUR.pdf"), "en attente : l'archivage d'Envoi n'y touche pas");
     const racine = env.racine.getFoldersByName("Factures iFratelli").next();
     const archive = racine.getFoldersByName("Bello Mio").next().getFoldersByName("Cheville 35").next().getFoldersByName("2026").next().getFiles().next();
     assert.equal(archive.getId(), avant[archive.getName()], "même identifiant Drive après déplacement");
@@ -167,7 +188,8 @@ describe("rattrapage en simulation puis en réel", () => {
     assert.equal(env.feuille("Messages traités").length, 0);
     assert.equal(env.feuille("Journal").length, 0);
     assert.ok(env.feuille("Simulation").length >= 10);
-    assert.equal(sim.envoi, 5);
+    assert.equal(sim.envoi, 1, "le ticket");
+    assert.equal(sim.attente, 4, "factures et avoir en attente e-facture");
     assert.equal(sim.doublons, 2, "doublons repérés même en simulation");
     assert.ok(env.feuille("Simulation").every((l) => l[18] === "simulation"));
     assert.ok(env.feuille("Simulation").some((l) => /-> archive Bello Mio\/Cheville 35\/2026/.test(l[13])), "le rapport indique l'archive prévue");
@@ -175,7 +197,8 @@ describe("rattrapage en simulation puis en réel", () => {
   });
   test("le réel qui suit range tout, et une pièce déjà rangée n'est pas réécrite", () => {
     const reel = env.ctx.traiterMessages({ depuis: DEPUIS, simulation: false, cleReprise: "reel" });
-    assert.equal(reel.envoi, 5);
+    assert.equal(reel.envoi, 1);
+    assert.equal(reel.attente, 4);
     assert.equal(env.arbre().length, 5 + 1 + 2, "5 factures, 1 relevé, 2 à vérifier (les tarifs Hardy restent au journal)");
     assert.equal(env.fournisseurs().length, 1, "pas de seconde ligne Castorama");
   });
@@ -334,7 +357,7 @@ describe("v4.2 : quota OCR, transit du rattrapage, établissement par défaut, i
     env.fil([{ date: "2026-10-02T09:00:00", from: "comptabilite@maeldistribution.fr", to: "facture@piccolamia.fr", subject: "Facture FC0140", pieces: [{ nom: "FC0140.pdf", contenu: env.fixture("mael_facture_piccola") }] }]);
     env.pannes.ocr = 2;   // deux refus puis succès
     const s1 = env.ctx.traiterMessages({ depuis: DEPUIS, simulation: false, cleReprise: "q" });
-    assert.equal(s1.envoi, 1);
+    assert.equal(s1.attente, 1);
     assert.deepEqual(plain(env.pannes.pauses), [2000, 5000], "attentes progressives");
     assert.equal(env.feuille("Messages traités").length, 1);
     env.fil([{ date: "2026-10-02T10:00:00", from: "noreply@carniato.com", to: "facture@bellomio.fr", subject: "Facture", pieces: [{ nom: "201018858.pdf", contenu: env.fixture("carniato_facture_bello") }] }]);
@@ -347,7 +370,7 @@ describe("v4.2 : quota OCR, transit du rattrapage, établissement par défaut, i
     assert.ok(Object.keys(env.props).some((k) => k.startsWith("reprise.q.")), "position de reprise mémorisée");
     env.pannes.ocr = 0;
     const s3 = env.ctx.traiterMessages({ depuis: DEPUIS, simulation: false, cleReprise: "q" });
-    assert.equal(s3.envoi, 1, "repris au passage suivant");
+    assert.equal(s3.attente, 1, "repris au passage suivant");
     assert.ok(env.arbre().some((x) => x.includes("Carniato — Facture n° 201018858")));
   });
   test("rattrapageReel écrit dans « Rattrapage à valider », jamais dans Envoi Pennylane, avec une pause entre deux OCR", () => {
@@ -360,16 +383,17 @@ describe("v4.2 : quota OCR, transit du rattrapage, établissement par défaut, i
     const reel = env.ctx.rattrapageReel("2026-07-01");
     assert.equal(reel.transit, 1);
     assert.equal(reel.envoi, 0);
+    assert.equal(reel.attente, 0);
     const arbre = env.arbre();
     assert.ok(arbre.includes("/Rattrapage à valider/Piccola Mia/2026-10-02 — Maël Distribution — Facture n° FC0140 — 906.39 EUR.pdf"), arbre.join("\n"));
-    assert.ok(!arbre.some((x) => x.startsWith("/Envoi Pennylane/")));
+    assert.ok(!arbre.some((x) => x.startsWith("/Envoi Pennylane/") || x.startsWith("/Attente e-facture/")), "ni Envoi ni Attente e-facture : le rattrapage garde son circuit");
     assert.ok(arbre.includes("/_Hors Pennylane/Bello Mio/Carniato/2026/2026-10-01 — Carniato — Relevé n° 14054490 — 790.04 EUR.pdf"), "les relevés vont directement hors Pennylane");
     assert.ok(env.pannes.pauses.filter((ms) => ms === 1000).length >= 2, "pause d'une seconde avant chaque OCR");
     assert.ok(env.feuille("Index").some((l) => /^Rattrapage à valider/.test(l[8]) && l[10] === "Piccola Mia/Maël Distribution/2026"), "l'archive prévue est connue : après validation et déplacement vers Envoi Pennylane, l'archivage suit");
-    // la passe horaire, elle, va toujours directement dans Envoi Pennylane
+    // la passe horaire, elle, va dans Attente e-facture (v4.7)
     env.fil([{ date: "2026-10-02T10:00:00", from: "noreply@carniato.com", to: "facture@bellomio.fr", subject: "Facture", pieces: [{ nom: "201018858.pdf", contenu: env.fixture("carniato_facture_bello") }] }]);
     env.ctx.traiterMessages({ depuis: DEPUIS, simulation: false, cleReprise: "h" });
-    assert.ok(env.arbre().includes("/Envoi Pennylane/Bello Mio/2026-09-29 — Carniato — Facture n° 201018858 — 347.59 EUR.pdf"));
+    assert.ok(env.arbre().includes("/Attente e-facture/Bello Mio/2026-09-29 — Carniato — Facture n° 201018858 — 347.59 EUR.pdf"));
   });
   test("établissement absent de la facture : colonne « Établissement par défaut » du Sheet (source : liste)", () => {
     const env = creerEnvironnement();
@@ -381,8 +405,8 @@ describe("v4.2 : quota OCR, transit du rattrapage, établissement par défaut, i
     env2.ctx.CONFIG.fournisseursReference.find((f) => f.nom === "Zenchef").etab = "Bello";
     env2.fil([{ date: "2026-10-01T09:00:00", from: "billing@zenchef.com", to: "contact@bellomio.fr", subject: "Votre facture Zenchef", pieces: [{ nom: "invoice_ZCINV-FEE-2026-09-0042.pdf", contenu: zenchef }] }]);
     const s2 = env2.ctx.traiterMessages({ depuis: DEPUIS, simulation: false, cleReprise: "z2" });
-    assert.equal(s2.envoi, 1);
-    assert.ok(env2.arbre().includes("/Envoi Pennylane/Bello Mio/2026-09-30 — Zenchef — Facture n° ZCINV-FEE-2026-09-0042 — 59.00 EUR.pdf"), env2.arbre().join("\n"));
+    assert.equal(s2.attente, 1);
+    assert.ok(env2.arbre().includes("/Attente e-facture/Bello Mio/2026-09-30 — Zenchef — Facture n° ZCINV-FEE-2026-09-0042 — 59.00 EUR.pdf"), env2.arbre().join("\n"));
     assert.ok(env2.feuille("Journal").some((l) => l[7] === "Bello Mio (liste)"), "le journal indique la source");
   });
   test("images de signature ignorées, photos de factures gardées", () => {
@@ -501,8 +525,8 @@ describe("v4.5 : liste de fournisseurs nettoyée, renommage de l'archive, averti
     env.fil([{ date: "2026-10-02T09:00:00", from: "sdpfcompta@hotmail.com", to: "facture@bellomio.fr", subject: "Facture 813", pieces: [{ nom: "813.pdf", contenu: texteSdpf }] }]);
     env.fil([{ date: "2026-10-02T10:00:00", from: "quelqun@wanadoo.fr", to: "facture@bellomio.fr", subject: "Facture", pieces: [{ nom: "f.pdf", contenu: texteSdpf.replace(/SDPF Progourmands/, "AUTRE SOCIETE").replace(/N° 813/, "N° 814").replace(/123 456 789 00012/, "987 654 321 00019") }] }]);
     const s = env.ctx.traiterMessages({ depuis: DEPUIS, simulation: false, cleReprise: "v45" });
-    assert.equal(s.envoi, 1, "SDPF reconnu par son adresse complète");
-    assert.ok(env.arbre().includes("/Envoi Pennylane/Bello Mio/2026-10-01 — SDPF — Facture n° 813 — 105.50 EUR.pdf"), env.arbre().join("\n"));
+    assert.equal(s.attente, 1, "SDPF reconnu par son adresse complète");
+    assert.ok(env.arbre().includes("/Attente e-facture/Bello Mio/2026-10-01 — SDPF — Facture n° 813 — 105.50 EUR.pdf"), env.arbre().join("\n"));
     assert.equal(s.a_verifier, 1, "l'expéditeur wanadoo n'est pas Self Stockage");
     const avert = env.feuille("Journal").filter((l) => l[12] === "avertissement").map((l) => l[14]);
     assert.ok(avert.some((a) => /Self Stockage.*wanadoo\.fr/.test(a)), avert.join("\n"));
@@ -522,6 +546,7 @@ describe("v4.5 : liste de fournisseurs nettoyée, renommage de l'archive, averti
     env.fil([{ date: "2026-10-02T09:00:00", from: "commandes@up.coop", to: "facture@bellomio.fr", subject: "Votre commande", pieces: [{ nom: "cmd.pdf", contenu: "Facture n° 4455\nUp Coop\nTotal HT 100,00\nTVA 20 % 20,00\nTotal TTC 120,00 €\nSARL SASHA\nDate : 01/10/2026" }] }]);
     const s = env.ctx.traiterMessages({ depuis: DEPUIS, simulation: false, cleReprise: "bdc" });
     assert.equal(s.envoi, 0);
+    assert.equal(s.attente, 0);
     assert.deepEqual(env.arbre(), []);
     assert.ok(env.feuille("Journal").some((l) => l[6] === "bon_commande" && l[12] === "journal"));
   });
@@ -539,7 +564,7 @@ describe("v4.6 : sûreté (verrou, curseur, écriture après chaque message), pi
     assert.deepEqual(env.arbre(), []);
     env.verrou.pris = false;
     const st = env.ctx.extraireFactures();
-    assert.equal(st.envoi, 1);
+    assert.equal(st.attente, 1);
     assert.ok(st.termine);
     assert.ok(env.props["curseur.passe"], "curseur écrit après une passe terminée");
     assert.equal(env.verrou.pris, false, "verrou relâché");
@@ -555,9 +580,9 @@ describe("v4.6 : sûreté (verrou, curseur, écriture après chaque message), pi
     const env = creerEnvironnement();
     const il_y_a = (h) => new Date(Date.now() - h * 3600000).toISOString();
     env.fil([{ date: il_y_a(9 * 24), from: "comptabilite@maeldistribution.fr", to: "facture@piccolamia.fr", subject: "Facture FC0140", pieces: [{ nom: "FC0140.pdf", contenu: env.fixture("mael_facture_piccola") }] }]);
-    assert.equal(env.ctx.extraireFactures().envoi, 0, "sans curseur : fenêtre de 72 h, le mail de 9 jours n'est pas vu");
+    assert.equal(env.ctx.extraireFactures().attente, 0, "sans curseur : fenêtre de 72 h, le mail de 9 jours n'est pas vu");
     env.props["curseur.passe"] = il_y_a(9 * 24 - 2);   // dernière passe terminée il y a presque 9 jours
-    assert.equal(env.ctx.extraireFactures().envoi, 1, "avec le curseur (moins 24 h de marge) : repêché");
+    assert.equal(env.ctx.extraireFactures().attente, 1, "avec le curseur (moins 24 h de marge) : repêché");
   });
 
   test("limite de temps au milieu d'un message : la pièce déjà rangée est dans l'Index, le message n'est pas marqué traité, la reprise ne double rien", () => {
@@ -572,12 +597,12 @@ describe("v4.6 : sûreté (verrou, curseur, écriture après chaque message), pi
     assert.equal(env.feuille("Messages traités").length, 0, "message interrompu : pas marqué traité");
     assert.equal(env.feuille("Index").length, 1, "la première pièce est déjà écrite dans l'Index");
     assert.equal(env.feuille("Journal").length, 1);
-    assert.ok(env.arbre().includes("/Envoi Pennylane/Piccola Mia/2026-10-02 — Maël Distribution — Facture n° FC0140 — 906.39 EUR.pdf"));
-    assert.equal(s1.envoi, 1);
+    assert.ok(env.arbre().includes("/Attente e-facture/Piccola Mia/2026-10-02 — Maël Distribution — Facture n° FC0140 — 906.39 EUR.pdf"));
+    assert.equal(s1.attente, 1);
     decalage = 0; env.ctx.lireTexte = lireTexteOrig;
     const s2 = env.ctx.traiterMessages({ depuis: DEPUIS, simulation: false, cleReprise: "t" });
     assert.equal(s2.doublons, 1, "FC0140 reconnue par son empreinte");
-    assert.equal(s2.envoi, 1, "FC0126 rangée");
+    assert.equal(s2.attente, 1, "FC0126 rangée");
     assert.equal(env.feuille("Messages traités").length, 1);
     assert.equal(env.arbre().filter((x) => x.includes("FC0140")).length, 1);
     assert.ok(env.journalLog.some((l) => /TERMINÉ/.test(l)));
@@ -597,10 +622,10 @@ describe("v4.6 : sûreté (verrou, curseur, écriture après chaque message), pi
     const j = env.feuille("Journal");
     assert.ok(j.some((l) => l[5] === "archive.zip" && l[12] === "ignoree" && /zip/.test(l[14])), JSON.stringify(j.map((l) => [l[5], l[12], l[14]])));
     assert.ok(j.some((l) => l[5] === "signature.p7m" && l[12] === "ignoree"));
-    assert.ok(env.arbre().includes("/Envoi Pennylane/Bello Mio/2026-09-29 — Carniato — Facture n° 201018858 — 347.59 EUR.pdf"), "PDF sans extension lu grâce à son type MIME");
+    assert.ok(env.arbre().includes("/Attente e-facture/Bello Mio/2026-09-29 — Carniato — Facture n° 201018858 — 347.59 EUR.pdf"), "PDF sans extension lu grâce à son type MIME");
     assert.ok(j.some((l) => l[5] === "FC0140.xml" && l[6] === "facturx" && l[12] === "journal"), "XML Factur-X journalisé seulement");
     assert.equal(env.arbre().filter((x) => /FC0140/.test(x)).length, 1, "seul le PDF est rangé");
-    const envoi = env.ctx.dossierEnvoi("Piccola Mia").getFiles();
+    const envoi = env.ctx.dossierDuChemin(["Attente e-facture", "Piccola Mia"]).getFiles();
     while (envoi.hasNext()) { const f = envoi.next(); assert.equal(f.getMimeType(), "application/pdf", "type MIME d'après l'extension, pas celui du mail : " + f.getName()); }
   });
 
@@ -609,8 +634,8 @@ describe("v4.6 : sûreté (verrou, curseur, écriture après chaque message), pi
     env.fil([{ date: "2026-08-26T12:00:00", from: "ne-pas-repondre@facture.cmb.fr", to: "facture@bellomio.fr", subject: "BR NUISIBLES BOURCE RICHARD : facture FAC00054", pieces: [{ nom: "FAC00054.pdf", contenu: env.fixture("brnuisibles_facture_FAC00054_bello") }] }]);
     env.fil([{ date: "2026-08-27T12:00:00", from: "ne-pas-repondre@facture.cmb.fr", to: "facture@bellomio.fr", subject: "Votre facture", pieces: [{ nom: "f.pdf", contenu: "Facture n° 12 Total HT 10,00 TVA 2,00 Total TTC 12,00 SARL SASHA Date : 27/08/2026" }] }]);
     const st = env.ctx.traiterMessages({ depuis: DEPUIS, simulation: false, cleReprise: "pf" });
-    assert.equal(st.envoi, 1);
-    assert.ok(env.arbre().includes("/Envoi Pennylane/Bello Mio/2026-08-26 — BR Nuisibles — Facture n° FAC00054 — 294.80 EUR.pdf"), env.arbre().join("\n"));
+    assert.equal(st.attente, 1);
+    assert.ok(env.arbre().includes("/Attente e-facture/Bello Mio/2026-08-26 — BR Nuisibles — Facture n° FAC00054 — 294.80 EUR.pdf"), env.arbre().join("\n"));
     assert.equal(st.a_verifier, 1);
     assert.ok(env.feuille("Journal").some((l) => l[12] === "a_verifier" && /plateforme, fournisseur non lu/.test(l[14])));
     assert.equal(env.fournisseurs().length, 0, "aucune ligne « Cmb » proposée");
@@ -621,7 +646,7 @@ describe("v4.6 : sûreté (verrou, curseur, écriture après chaque message), pi
     mael(env);
     env.pannes.ocrErreurs = 1;
     const s1 = env.ctx.traiterMessages({ depuis: DEPUIS, simulation: false, cleReprise: "o1" });
-    assert.equal(s1.envoi, 1, "repris au second essai");
+    assert.equal(s1.attente, 1, "repris au second essai");
     assert.ok(env.pannes.pauses.includes(2000));
     const env2 = creerEnvironnement();
     mael(env2);
@@ -864,6 +889,7 @@ describe("v4.6.3 : fournisseurs « perso » rangés dans _Hors Pennylane/Perso, 
     const st = env.ctx.traiterMessages({ depuis: DEPUIS, simulation: false, cleReprise: "perso" });
     assert.equal(st.perso, 2, "même l'illisible ou l'incertain d'un fournisseur perso va dans Perso, pas dans À vérifier");
     assert.equal(st.envoi, 0);
+    assert.equal(st.attente, 0);
     assert.equal(st.a_verifier, 0);
     const arbre = env.arbre();
     assert.ok(arbre.includes("/_Hors Pennylane/Perso/Alma/2026/2026-10-02 — Alma — Facture n° FR-2026-0912 — 120.00 EUR.pdf"), arbre.join("\n"));
@@ -928,6 +954,7 @@ describe("v4.6.4 : une facture interne SASHA <-> FRATELLI va dans _Hors Pennylan
     const st = env.ctx.traiterMessages({ depuis: DEPUIS, simulation: false, cleReprise: "int" });
     assert.equal(st.interne, 1);
     assert.equal(st.envoi, 0);
+    assert.equal(st.attente, 0);
     assert.equal(st.a_verifier, 0);
     const arbre = env.arbre();
     assert.ok(arbre.includes("/_Hors Pennylane/Factures internes/2026-09-30 — Interne Piccola vers Bello — Facture n° F-2026-0107 — 600.00 EUR.pdf"), arbre.join("\n"));

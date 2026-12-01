@@ -2,14 +2,15 @@
 // Journal : un Google Sheet « Journal factures » dans « Factures iFratelli ».
 //   - onglet « Journal »          : une ligne par pièce jointe traitée (ou par mail sans pièce jointe repéré)
 //   - onglet « Messages traités » : identifiants Gmail déjà vus (l'unité de travail est le message, pas le fil)
-//   - onglet « Index »            : empreinte et clés métier de chaque fichier rangé (anti-doublon), dossier d'archive prévu
+//   - onglet « Index »            : empreinte et clés métier de chaque fichier rangé (anti-doublon), dossier d'archive prévu,
+//                                   dates d'arrivée dans Envoi Pennylane et dans Attente e-facture
 //   - onglet « Simulation »       : rapport du rattrapage en mode simulation
 //   - onglet « Réorganisation »   : plan de reorganiserArchive (simulation), puis exécution (réel)
 // Les écritures sont groupées en mémoire et vidées par journalVider() (une seule écriture Sheet par lot).
 // ============================================================================
 
 var COLONNES_JOURNAL = ["Horodatage", "Date mail", "Expéditeur", "Reçu sur", "Objet", "Pièce", "Type", "Établissement", "Fournisseur", "Numéro", "Date facture", "Montant", "Destination", "Chemin", "Raison", "Lien fichier", "Lien mail", "Message id", "Mode"];
-var COLONNES_INDEX = ["Fichier id", "MD5", "Établissement", "Fournisseur", "Numéro", "Date", "Montant", "Nom", "Chemin", "Ajouté le", "Archive prévue", "Dans Envoi depuis"];
+var COLONNES_INDEX = ["Fichier id", "MD5", "Établissement", "Fournisseur", "Numéro", "Date", "Montant", "Nom", "Chemin", "Ajouté le", "Archive prévue", "Dans Envoi depuis", "En attente depuis"];
 var COLONNES_REORG = ["Fichier id", "Ancien chemin", "Nouveau chemin", "Nom", "Méthode", "Statut", "Horodatage", "Nouveau nom"];
 var COLONNES_TYPES = ["Fichier id", "Chemin", "Nom", "Type actuel", "Type attendu", "Statut", "Horodatage"];
 
@@ -41,7 +42,7 @@ function journalOnglet(classeur, nom, colonnes) {
   if (!f) { f = classeur.insertSheet(nom); f.appendRow(colonnes); f.setFrozenRows(1); }
   if (nom === "Index" && !_journal.indexPrepare) {
     _journal.indexPrepare = true;
-    // colonnes ajoutées après coup (« Dans Envoi depuis », v4.6) et format texte : « 00113789 » ne devient pas 113789
+    // colonnes ajoutées après coup (« Dans Envoi depuis », v4.6 ; « En attente depuis », v4.7) et format texte : « 00113789 » ne devient pas 113789
     if (f.getLastColumn && f.getLastColumn() < colonnes.length) for (var c = f.getLastColumn() + 1; c <= colonnes.length; c++) f.getRange(1, c).setValue(colonnes[c - 1]);
     try { f.getRange(1, 1, Math.max(f.getMaxRows ? f.getMaxRows() : 5000, 2), colonnes.length).setNumberFormat("@"); } catch (e) { Logger.log("Format texte de l'Index non posé : " + e); }
   }
@@ -70,7 +71,8 @@ function indexCharger() {
   var n = f.getLastRow(), index = {}, parId = {};
   if (n > 1) f.getRange(2, 1, n - 1, COLONNES_INDEX.length).getValues().forEach(function(r, i) {
     var e = { fichierId: r[0], md5: r[1], etablissement: r[2], fournisseur: r[3], numero: r[4] ? String(r[4]) : null, date: r[5] ? dateIso(r[5]) : null,
-              montant: r[6] !== "" && r[6] !== null ? montantTexte(r[6]) : null, nom: r[7], chemin: r[8], archive: r[10] || "", arriveEnvoi: r[11] ? dateIso(r[11]) : null };
+              montant: r[6] !== "" && r[6] !== null ? montantTexte(r[6]) : null, nom: r[7], chemin: r[8], archive: r[10] || "", arriveEnvoi: r[11] ? dateIso(r[11]) : null,
+              arriveAttente: r[12] ? dateIso(r[12]) : null };
     indexInserer(index, e);
     parId[e.fichierId] = e;
     _journal.lignesIndex[e.fichierId] = i + 2;
@@ -93,7 +95,7 @@ function indexInserer(index, e) {
 function indexAjouter(e) {
   indexInserer(indexCharger(), e);
   if (e.fichierId) _journal.parId[e.fichierId] = e;
-  _journal.tampon.Index.push([e.fichierId, e.md5 || "", e.etablissement || "", e.fournisseur || "", e.numero || "", e.date || "", e.montant || "", e.nom || "", e.chemin || "", new Date(), e.archive || "", e.arriveEnvoi || ""]);
+  _journal.tampon.Index.push([e.fichierId, e.md5 || "", e.etablissement || "", e.fournisseur || "", e.numero || "", e.date || "", e.montant || "", e.nom || "", e.chemin || "", new Date(), e.archive || "", e.arriveEnvoi || "", e.arriveAttente || ""]);
 }
 
 /**
@@ -153,6 +155,18 @@ function indexMarquerEnvoi(fichierId, chemin, archive, date) {
   f.getRange(ligne, 9).setValue(chemin);
   if (archive) f.getRange(ligne, 11).setValue(archive);
   f.getRange(ligne, 12).setValue(iso);
+}
+
+/** Un fichier arrivé dans « Attente e-facture » (déposé par le script, ou déplacé à la main) : chemin, archive prévue et date d'arrivée (v4.7) */
+function indexMarquerAttente(fichierId, chemin, archive, date) {
+  var e = indexParId(fichierId), iso = dateIso(date || new Date());
+  if (e) { e.chemin = chemin; if (archive) e.archive = archive; e.arriveAttente = iso; }
+  var ligne = indexLigneDe(fichierId);
+  if (!ligne) return;
+  var f = journalOnglet(journalClasseur(), "Index", COLONNES_INDEX);
+  f.getRange(ligne, 9).setValue(chemin);
+  if (archive) f.getRange(ligne, 11).setValue(archive);
+  f.getRange(ligne, 13).setValue(iso);
 }
 
 /**

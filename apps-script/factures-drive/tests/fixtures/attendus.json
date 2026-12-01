@@ -15,9 +15,9 @@
       "date": "2026-10-02",
       "montant": "906.39",
       "nom": "2026-10-02 — Maël Distribution — Facture n° FC0140 — 906.39 EUR.pdf",
-      "destination": "envoi",
+      "destination": "attente",
       "chemin": [
-        "Envoi Pennylane",
+        "Attente e-facture",
         "Piccola Mia"
       ],
       "archive": [
@@ -42,9 +42,9 @@
       "date": "2026-10-02",
       "montant": "-4.92",
       "nom": "2026-10-02 — Maël Distribution — Facture n° FC0126 — -4.92 EUR.pdf",
-      "destination": "envoi",
+      "destination": "attente",
       "chemin": [
-        "Envoi Pennylane",
+        "Attente e-facture",
         "Bello Mio"
       ],
       "archive": [
@@ -69,9 +69,9 @@
       "date": "2026-09-29",
       "montant": "347.59",
       "nom": "2026-09-29 — Carniato — Facture n° 201018858 — 347.59 EUR.pdf",
-      "destination": "envoi",
+      "destination": "attente",
       "chemin": [
-        "Envoi Pennylane",
+        "Attente e-facture",
         "Bello Mio"
       ],
       "archive": [
@@ -157,9 +157,9 @@
       "date": "2026-09-30",
       "montant": "291.23",
       "nom": "2026-09-30 — Elis — Facture n° 2610301-982324 — 291.23 EUR.pdf",
-      "destination": "envoi",
+      "destination": "attente",
       "chemin": [
-        "Envoi Pennylane",
+        "Attente e-facture",
         "Bello Mio"
       ],
       "archive": [
@@ -185,9 +185,9 @@
       "date": "2026-08-31",
       "montant": "375.64",
       "nom": "2026-08-31 — Cheville 35 — Facture n° 00113789 — 375.64 EUR.pdf",
-      "destination": "envoi",
+      "destination": "attente",
       "chemin": [
-        "Envoi Pennylane",
+        "Attente e-facture",
         "Bello Mio"
       ],
       "archive": [
@@ -212,9 +212,9 @@
       "date": "2026-10-02",
       "montant": "139.25",
       "nom": "2026-10-02 — TerreAzur — Facture n° 8801805886 — 139.25 EUR.pdf",
-      "destination": "envoi",
+      "destination": "attente",
       "chemin": [
-        "Envoi Pennylane",
+        "Attente e-facture",
         "Bello Mio"
       ],
       "archive": [
@@ -267,9 +267,9 @@
       "date": "2026-09-30",
       "montant": "1155.24",
       "nom": "2026-09-30 — Hyg'Up — Facture n° 127999 — 1155.24 EUR.pdf",
-      "destination": "envoi",
+      "destination": "attente",
       "chemin": [
-        "Envoi Pennylane",
+        "Attente e-facture",
         "Bello Mio"
       ],
       "archive": [
@@ -388,9 +388,9 @@
       "date": "2026-10-01",
       "montant": "754.50",
       "nom": "2026-10-01 — Alan — Facture n° 2026-09-000056960-000164221-CH-1 — 754.50 EUR.pdf",
-      "destination": "envoi",
+      "destination": "attente",
       "chemin": [
-        "Envoi Pennylane",
+        "Attente e-facture",
         "Bello Mio"
       ],
       "archive": [
@@ -416,9 +416,9 @@
       "date": "2026-05-26",
       "montant": "649.83",
       "nom": "2026-05-26 — Cozigou — Facture n° 6050102264 — 649.83 EUR.pdf",
-      "destination": "envoi",
+      "destination": "attente",
       "chemin": [
-        "Envoi Pennylane",
+        "Attente e-facture",
         "Bello Mio"
       ],
       "archive": [
@@ -482,9 +482,9 @@
       "date": "2026-09-30",
       "montant": "352.01",
       "nom": "2026-09-30 — Elis — Facture n° 2610301-865398 — 352.01 EUR.pdf",
-      "destination": "envoi",
+      "destination": "attente",
       "chemin": [
-        "Envoi Pennylane",
+        "Attente e-facture",
         "Bello Mio"
       ],
       "archive": [
@@ -510,9 +510,9 @@
       "date": "2026-08-17",
       "montant": "695.05",
       "nom": "2026-08-17 — Cozigou — Facture n° 6080101689 — 695.05 EUR.pdf",
-      "destination": "envoi",
+      "destination": "attente",
       "chemin": [
-        "Envoi Pennylane",
+        "Attente e-facture",
         "Bello Mio"
       ],
       "archive": [
@@ -555,9 +555,9 @@
       "date": "2026-08-26",
       "montant": "294.80",
       "nom": "2026-08-26 — BR Nuisibles — Facture n° FAC00054 — 294.80 EUR.pdf",
-      "destination": "envoi",
+      "destination": "attente",
       "chemin": [
-        "Envoi Pennylane",
+        "Attente e-facture",
         "Bello Mio"
       ],
       "archive": [
@@ -583,9 +583,9 @@
       "date": "2026-09-17",
       "montant": "4388.91",
       "nom": "2026-09-17 — Le Père Billard — Facture n° FAC00000703 — 4388.91 EUR.pdf",
-      "destination": "envoi",
+      "destination": "attente",
       "chemin": [
-        "Envoi Pennylane",
+        "Attente e-facture",
         "Bello Mio"
       ],
       "archive": [
@@ -629,9 +629,9 @@
       "date": "2026-07-31",
       "montant": "128.27",
       "nom": "2026-07-31 — SDPF — Facture n° FA071465 — 128.27 EUR.pdf",
-      "destination": "envoi",
+      "destination": "attente",
       "chemin": [
-        "Envoi Pennylane",
+        "Attente e-facture",
         "Bello Mio"
       ],
       "archive": [
@@ -657,9 +657,9 @@
       "date": "2026-07-30",
       "montant": "111.20",
       "nom": "2026-07-30 — Maël Distribution — Facture n° FB9280 — 111.20 EUR.pdf",
-      "destination": "envoi",
+      "destination": "attente",
       "chemin": [
-        "Envoi Pennylane",
+        "Attente e-facture",
         "Bello Mio"
       ],
       "archive": [
@@ -685,9 +685,9 @@
       "date": "2026-07-31",
       "montant": "1072.56",
       "nom": "2026-07-31 — Elien — Facture n° D63834 — 1072.56 EUR.pdf",
-      "destination": "envoi",
+      "destination": "attente",
       "chemin": [
-        "Envoi Pennylane",
+        "Attente e-facture",
         "Bello Mio"
       ],
       "archive": [
@@ -713,9 +713,9 @@
       "date": "2026-09-11",
       "montant": "90.00",
       "nom": "2026-09-11 — Self Stockage — Facture n° 21741 — 90.00 EUR.pdf",
-      "destination": "envoi",
+      "destination": "attente",
       "chemin": [
-        "Envoi Pennylane",
+        "Attente e-facture",
         "Bello Mio"
       ],
       "archive": [
@@ -741,9 +741,9 @@
       "date": "2026-09-30",
       "montant": "291.23",
       "nom": "2026-09-30 — Elis — Facture n° 2610301-982324 — 291.23 EUR.pdf",
-      "destination": "envoi",
+      "destination": "attente",
       "chemin": [
-        "Envoi Pennylane",
+        "Attente e-facture",
         "Bello Mio"
       ],
       "archive": [

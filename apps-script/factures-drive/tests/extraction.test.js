@@ -22,7 +22,7 @@ describe("analyserDocument + decider sur le jeu de factures", () => {
       assert.equal(d.destination, att.destination, "destination (" + d.raison + ") : " + JSON.stringify(a));
       assert.deepEqual(plain(d.chemin), att.chemin, "chemin");
       assert.deepEqual(plain(d.archive), att.archive, "archive");
-      if (att.destination === "envoi") assert.deepEqual(plain(a.raisons), [], "aucune raison de douter : " + a.raisons.join(", "));
+      if (att.destination === "envoi" || att.destination === "attente") assert.deepEqual(plain(a.raisons), [], "aucune raison de douter : " + a.raisons.join(", "));
     });
   }
 });
@@ -411,7 +411,7 @@ describe("v4.6 C : lignes « à compléter », plateformes, identifiants de l'é
     const avec = ctx.analyserDocument({ idx: i, texte, from: "compta@masse.fr", subject: "Facture", nomPiece: "f.pdf", dateMail: "2026-06-02", extension: ".pdf", recuSur: "facture@piccolamia.fr" });
     assert.equal(avec.etablissement, "Piccola Mia", "reçu sur facture@piccolamia.fr : départagé");
     assert.equal(avec.sourceEtablissement, "réception");
-    assert.equal(ctx.decider(avec).destination, "envoi");
+    assert.equal(ctx.decider(avec).destination, "attente");
     assert.equal(ctx.etablissementParReception("contact@bellomio.fr"), null, "contact@ reçoit de tout : jamais une preuve");
   });
   test("bon de livraison : journal seul, même avec un total et le mot « facturée » ; une facture qui cite un BL reste une facture", () => {
