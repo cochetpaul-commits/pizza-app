@@ -6,7 +6,7 @@ import { couleurTexteSur, degradeCategorie, stylePastilleBarre } from "@/lib/sty
 import { useBureau } from "@/hooks/useBureau";
 import { useProfile } from "@/lib/ProfileContext";
 import { fetchApi } from "@/lib/fetchApi";
-import { calculerCloture, eur, lireMontant, noteManquante, recapCloture, VIDE, type SaisieCloture } from "@/lib/cloture";
+import { AUTRES_MODES_POPINA, calculerCloture, eur, lireMontant, noteManquante, recapCloture, VIDE, type SaisieCloture } from "@/lib/cloture";
 import { aideCloture, heureParis, jourService, lireExportFlatpay, type TransactionFlatpay } from "@/lib/flatpay";
 import type { ControleNuit } from "@/lib/controleNuit";
 import { additionner, COUPURES, estBillet, idealPourJour, libelleCoupure, listerCoupures, totalComptage, type Comptage, type CompositionFond } from "@/lib/fondCaisse";
@@ -45,6 +45,8 @@ const CHAMPS_POPINA: Champ[] = [
   { cle: "amex", libelle: "American Express", aide: "0 s'il n'y en a pas" },
   { cle: "conecs", libelle: "Carte Connecs" },
   { cle: "conecsNb", libelle: "Nombre de Carte Connecs", aide: "Le chiffre devant « Carte Connecs »", entier: true },
+  // Autres modes de la caisse (01/12/2026) : notés pour le récap, sans effet sur le verdict ni sur le tiroir
+  ...AUTRES_MODES_POPINA.map((m) => ({ cle: m.cle, libelle: m.libelle, aide: "Vide s'il n'y en a pas" })),
   { cle: "pourboires", libelle: "Total pourboires", aide: "Colonne de droite ; à annuler avant le Z s'il y en a" },
   { cle: "pourboireAmexFacture", libelle: "Dont pourboire AMEX", aide: "Seulement si le total pourboires ci-dessus contient un pourboire sur un AMEX ; sinon vide", siPourboires: true },
 ];

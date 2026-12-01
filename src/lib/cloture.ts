@@ -36,8 +36,23 @@ export type SaisiePopina = {
   /** Total pourboires affiché par Popina (pourboires carte saisis pour une facture) */
   pourboires: number | null;
   /** Dont pourboire saisi sur un paiement AMEX pour une facture */
-  pourboireAmexFacture: number | null;
+  pourboireAmexFacture: number | null;  /** Autres modes de paiement de la caisse Popina (01/12/2026), notés pour le récap : ils n'entrent ni dans le
+   *  rapprochement avec le TPE ni dans le comptage des espèces du tiroir */
+  virement?: number | null;
+  cagnotte?: number | null;
+  zenchef?: number | null;
+  couponCmb?: number | null;
+  cheque?: number | null;
 };
+
+/** Modes Popina hors TPE et hors espèces, dans l'ordre de la caisse */
+export const AUTRES_MODES_POPINA: { cle: "virement" | "cagnotte" | "zenchef" | "couponCmb" | "cheque"; libelle: string }[] = [
+  { cle: "virement", libelle: "Virement" },
+  { cle: "cagnotte", libelle: "Cagnotte" },
+  { cle: "zenchef", libelle: "Carte cadeau Zenchef" },
+  { cle: "couponCmb", libelle: "Coupon CMB" },
+  { cle: "cheque", libelle: "Chèque" },
+];
 
 export type SaisieTiroir = {
   /** Fond de caisse : 100 € chaque soir (le fond idéal est remis le lundi) */
@@ -115,7 +130,7 @@ export const noteManquante = (r: Pick<ResultatCloture, "ajustement">, correction
 
 export const VIDE: SaisieCloture = {
   z: { total: null, pourboires: null, amex: null, conecs: null, conecsPourboires: null, conecsNb: null },
-  popina: { cb: null, conecs: null, conecsNb: null, amex: null, especes: null, pourboires: null, pourboireAmexFacture: null },
+  popina: { cb: null, conecs: null, conecsNb: null, amex: null, especes: null, pourboires: null, pourboireAmexFacture: null, virement: null, cagnotte: null, zenchef: null, couponCmb: null, cheque: null },
   tiroir: { fond: 100, compte: null },
 };
 
@@ -297,6 +312,7 @@ export function recapCloture(jour: string, s: SaisieCloture, r: ResultatCloture,
     `Clôture Bello Mio du ${new Date(`${jour}T12:00:00`).toLocaleDateString("fr-FR")}`,
     `Verdict : ${r.titre}`,
     ...r.lignes.map((l) => `${l.libelle} : Popina ${eur(l.popina)} pour ${eur(l.attendu)} attendu (${nul(l.ecart) ? "juste" : signe(l.ecart)})`),
+    ...AUTRES_MODES_POPINA.filter((m) => Math.abs(v0(s.popina[m.cle])) > 0.005).map((m) => `${m.libelle} (Popina) : ${eur(v0(s.popina[m.cle]))}`),
     `Pourboires carte pour la paie : ${eur(r.pourboiresPaie)}${r.pourboireAmex > 0 ? ` (dont AMEX ${eur(r.pourboireAmex)})` : ""}`,
     r.pourboiresEspeces != null ? `Pourboires espèces (cagnotte vidée) : ${eur(r.pourboiresEspeces)}` : null,
     r.ecartTiroir != null ? `Tiroir : ${eur(r.tiroirCompte ?? 0)} pour ${eur(r.tiroirAttendu)} attendu (${nul(r.ecartTiroir) ? "juste" : signe(r.ecartTiroir)})` : null,
