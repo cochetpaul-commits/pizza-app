@@ -14,6 +14,10 @@ describe("libelleUniteFacture", () => {
     const u = libelleUniteFacture("pc", "LAIT DEMI ECREME 6X1L");
     expect(versUniteStock(2, u, { default_unit: "pc", piece_volume_ml: 1000 }).quantite).toBeCloseTo(12);
   });
+  it("prend le poids du libellé pour la pièce facturée, pas le nombre du sachet", () => {
+    expect(versUniteStock(1, libelleUniteFacture("pc", "PAIN AU LAIT X10 LC 350G ROCH"), { default_unit: "g", piece_weight_g: 350 }).quantite).toBeCloseTo(0.35);
+    expect(versUniteStock(6, libelleUniteFacture("pc", "CONFITURES D'ABRICOTS EXTRA - 335GR"), { default_unit: "g" }).quantite).toBeCloseTo(2.01);
+  });
   it("laisse une bouteille à la pièce", () => {
     const u = libelleUniteFacture("pc", "LIQ ITALICUS 20°");
     expect(u).toBe("pc");

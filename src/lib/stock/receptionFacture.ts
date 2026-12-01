@@ -25,10 +25,16 @@ export function libelleUniteFacture(unite: string | null | undefined, nom: strin
   const u = String(unite ?? "").trim().toLowerCase();
   if (u === "kg" || u === "g" || u === "l" || u === "ml" || u === "cl") return u;
   const n = String(nom ?? "");
+  // Colis détaillé (« 6X1L ») ; sinon le poids du libellé, qui est celui de la pièce facturée (« X10 LC 350G » = 350 g
+  // les dix, constaté le 01/12/2026) ; sinon un simple nombre par colis ; sinon le volume.
   const pack = extractPackFromName(n);
-  if (pack && pack.count > 1) return pack.eachQty != null && pack.eachUnit ? `colis de ${pack.count} × ${pack.eachQty} ${pack.eachUnit}` : `colis de ${pack.count}`;
+  if (pack && pack.count > 1 && pack.eachQty != null && pack.eachUnit) return `colis de ${pack.count} × ${pack.eachQty} ${pack.eachUnit}`;
   const poids = extractWeightFromName(n);
   if (poids) return `pièce ${poids.totalQty} ${poids.unit}`;
+  // « 335GR », « 500 GR » : écriture que extractWeightFromName ne lit pas
+  const gr = n.match(/\b(\d+(?:[.,]\d+)?)\s*GR\b/i);
+  if (gr && !/\d\s*[x×]\s*\d/i.test(n)) return `pièce ${gr[1].replace(",", ".")} g`;
+  if (pack && pack.count > 1) return `colis de ${pack.count}`;
   const volume = extractVolumeFromName(n);
   if (volume) return `pièce ${volume} ml`;
   return "pc";
