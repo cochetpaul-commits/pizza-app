@@ -10,7 +10,6 @@ const MM = 72 / 25.4;
 export const LARGEUR_TICKET = 70 * MM;
 const MARGE = 9;
 const eur = (n: number) => n.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).replace(/[  ]/g, " ");
-const signe = (n: number) => `${n > 0 ? "+" : n < 0 ? "-" : ""}${eur(Math.abs(n))}`;
 const JOURS = ["Di", "Lu", "Ma", "Me", "Je", "Ve", "Sa"];
 const MOIS = ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"];
 export const libelleMois = (mois: string) => `${MOIS[Number(mois.slice(5, 7)) - 1]} ${mois.slice(0, 4)}`;
@@ -23,11 +22,12 @@ type Rang =
   | { t: "section"; texte: string }
   | { t: "ligne"; libelle: string; valeur: string; gras?: boolean; retrait?: boolean }
   | { t: "tri"; c: [string, string, string]; entete?: boolean; gras?: boolean }
+  | { t: "quad"; c: [string, string, string, string]; entete?: boolean; gras?: boolean }
   | { t: "jourEntete" }
   | { t: "jour"; c: [string, string, string, string, string] }
   | { t: "vide"; h: number };
 
-const HAUTEUR: Record<Rang["t"], number> = { titre: 18, centre: 11, trait: 9, note: 9, section: 15, ligne: 11, tri: 11, jourEntete: 12, jour: 11, vide: 0 };
+const HAUTEUR: Record<Rang["t"], number> = { titre: 18, centre: 11, trait: 9, note: 9, section: 15, ligne: 11, tri: 11, quad: 11, jourEntete: 12, jour: 11, vide: 0 };
 
 const MOIS_COURT = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
 const moisCourt = (mois: string) => `${MOIS_COURT[Number(mois.slice(5, 7)) - 1]} ${mois.slice(2, 4)}`;
@@ -42,7 +42,14 @@ function rangsVentes(mois: string, v: VentesRecap): Rang[] {
   const m = v.mois, cmp = moisDeComparaison(mois);
   const vide = (x: VentesMois | null) => !x || x.ttc <= 0;
   const ev = (f: (x: VentesMois) => number, ref: VentesMois | null) => pct(vide(ref) ? null : evolution(f(m), f(ref as VentesMois)));
-  const ligneCmp = (libelle: string, f: (x: VentesMois) => number): Rang => ({ t: "tri", c: [libelle, ev(f, v.precedent), ev(f, v.anDernier)] });
+  const refs: [string, VentesMois | null][] = [[moisCourt(cmp.precedent), v.precedent], [moisCourt(cmp.anDernier), v.anDernier]];
+  /** Un indicateur face aux deux mois de référence : le chiffre du mois comparé, et l'évolution */
+  const bloc = (libelle: string, f: (x: VentesMois) => number, fmt: (n: number) => string): Rang[] => [
+    { t: "tri", c: [libelle, fmt(f(m)), ""], gras: true },
+    ...refs.map(([nom, ref]): Rang => ({ t: "tri", c: [`  ${nom}`, vide(ref) ? "-" : fmt(f(ref as VentesMois)), ev(f, ref)] })),
+  ];
+  const catRef = (ref: VentesMois | null, nom: string) => (vide(ref) ? null : (ref as VentesMois).categories.find((c) => c.nom === nom)?.ttc ?? null);
+  const nomCat = (n: string) => court(n === "Uncategorized" ? "Sans catégorie" : n, 14);
   return [
     { t: "section", texte: "CHIFFRE D'AFFAIRES" },
     { t: "ligne", libelle: "CA TTC", valeur: eur(m.ttc), gras: true },
@@ -51,17 +58,22 @@ function rangsVentes(mois: string, v: VentesRecap): Rang[] {
     { t: "ligne", libelle: "Tickets", valeur: entier(m.tickets) },
     { t: "ligne", libelle: "Par couvert (TTC)", valeur: eur(parCouvert(m)) },
     { t: "ligne", libelle: `Par jour (${m.jours} j, TTC)`, valeur: eur(parJour(m)) },
-    { t: "vide", h: 4 },
-    { t: "tri", c: ["ÉVOLUTION / à", moisCourt(cmp.precedent), moisCourt(cmp.anDernier)], entete: true },
-    ligneCmp("CA TTC", (x) => x.ttc),
-    ligneCmp("Couverts", (x) => x.couverts),
-    ligneCmp("Tickets", (x) => x.tickets),
-    ligneCmp("Par couvert", parCouvert),
-    ligneCmp("Par jour", parJour),
+    ...((m.segments ?? []).length ? [
+      { t: "vide", h: 4 } as Rang,
+      { t: "quad", c: ["", "CA TTC", "Couv.", "/couv."], entete: true } as Rang,
+      ...(m.segments ?? []).map((x): Rang => ({ t: "quad", c: [x.nom, eur(x.ttc), entier(x.couverts), x.couverts > 0 ? eur(x.ttc / x.couverts) : "-"] })),
+    ] : []),
+    { t: "trait" },
+    { t: "section", texte: "ÉVOLUTION" },
+    ...bloc("CA TTC", (x) => x.ttc, eur),
+    ...bloc("Couverts", (x) => x.couverts, entier),
+    ...bloc("Par couvert", parCouvert, eur),
+    ...bloc("Par jour", parJour, eur),
     { t: "trait" },
     { t: "section", texte: "VENTES PAR CATÉGORIE (TTC)" },
-    ...m.categories.map((c): Rang => ({ t: "tri", c: [court(c.nom === "Uncategorized" ? "Sans catégorie" : c.nom, 17), m.ttc > 0 ? `${Math.round((c.ttc / m.ttc) * 100)} %` : "", eur(c.ttc)] })),
-    { t: "tri", c: ["TOTAL", "", eur(m.ttc)], gras: true },
+    { t: "quad", c: ["", "Montant", refs[0][0], refs[1][0]], entete: true },
+    ...m.categories.map((c): Rang => ({ t: "quad", c: [nomCat(c.nom), eur(c.ttc), pct(evolution(c.ttc, catRef(v.precedent, c.nom))), pct(evolution(c.ttc, catRef(v.anDernier, c.nom)))] })),
+    { t: "quad", c: ["TOTAL", eur(m.ttc), ev((x) => x.ttc, v.precedent), ev((x) => x.ttc, v.anDernier)], gras: true },
     { t: "trait" },
     { t: "section", texte: "TVA" },
     { t: "tri", c: ["Taux", "HT", "TVA"], entete: true },
@@ -102,9 +114,6 @@ export function rangsDuRecap(r: RecapMois, etablissement: string, societe: strin
     { t: "trait" },
     { t: "section", texte: "ESPÈCES" },
     { t: "ligne", libelle: "Espèces à déposer en banque", valeur: eur(r.enveloppes) },
-    { t: "ligne", libelle: `Écart au comptage (${r.tiroir.joursAvecEcart} soir${r.tiroir.joursAvecEcart > 1 ? "s" : ""})`, valeur: signe(r.tiroir.ecartCumule) },
-    { t: "note", texte: "+ : plus d'espèces que prévu dans le tiroir" },
-    { t: "ligne", libelle: "Clôtures corrigées à la main", valeur: String(r.joursAvecCorrection) },
     { t: "trait" },
     { t: "section", texte: "DÉTAIL PAR JOUR" },
     { t: "jourEntete" },
@@ -131,7 +140,8 @@ export const hauteurTicket = (rangs: Rang[]) => rangs.reduce((t, x) => t + (x.t 
 
 const COLS = [29, 36, 40, 41, 34];
 
-const TRI = [78, 46, 56];
+const TRI = [70, 60, 50];
+const QUAD = [60, 48, 36, 36];
 
 export function RecapMoisTicket({ recap, etablissement, societe, editeLe, ventes }: { recap: RecapMois; etablissement: string; societe: string; editeLe: string; ventes?: VentesRecap | null }) {
   const rangs = rangsDuRecap(recap, etablissement, societe, editeLe, ventes);
@@ -157,6 +167,11 @@ export function RecapMoisTicket({ recap, etablissement, societe, editeLe, ventes
           if (x.t === "tri") return (
             <View key={i} style={{ height: h, flexDirection: "row", alignItems: "center" }}>
               {x.c.map((c, k) => <Text key={k} style={{ width: TRI[k], textAlign: k ? "right" : "left", ...(x.entete || x.gras ? gras : {}), ...(x.entete ? { fontSize: 7 } : {}) }}>{c}</Text>)}
+            </View>
+          );
+          if (x.t === "quad") return (
+            <View key={i} style={{ height: h, flexDirection: "row", alignItems: "center" }}>
+              {x.c.map((c, k) => <Text key={k} style={{ width: QUAD[k], fontSize: 7, textAlign: k ? "right" : "left", ...(x.entete || x.gras ? gras : {}) }}>{c}</Text>)}
             </View>
           );
           const cellules = x.t === "jourEntete" ? ["Jour", "Espèces", "Cartes", "Total", "Pourb."] : x.c;

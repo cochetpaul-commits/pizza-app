@@ -85,6 +85,8 @@ export function resumerMois(mois: string, clotures: ClotureDuMois[]): RecapMois 
 /** Ventes du mois d'après la caisse (fonction SQL ventes_recap_mois) */
 export type VentesMois = {
   ttc: number; ht: number; tva: number; jours: number; tickets: number; couverts: number;
+  /** Midi et soir sur place, à emporter (salle « A emporter ») */
+  segments?: { nom: string; ttc: number; tickets: number; couverts: number }[];
   categories: { nom: string; ttc: number; ht: number; quantite: number }[];
   employes: { nom: string; ttc: number; tickets: number }[];
   taux: { taux: string; ht: number; tva: number; ttc: number }[];
