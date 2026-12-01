@@ -19,6 +19,7 @@ type Rang =
   | { t: "titre"; texte: string }
   | { t: "centre"; texte: string; gras?: boolean }
   | { t: "trait" }
+  | { t: "note"; texte: string }
   | { t: "section"; texte: string }
   | { t: "ligne"; libelle: string; valeur: string; gras?: boolean; retrait?: boolean }
   | { t: "tri"; c: [string, string, string]; entete?: boolean; gras?: boolean }
@@ -26,7 +27,7 @@ type Rang =
   | { t: "jour"; c: [string, string, string, string, string] }
   | { t: "vide"; h: number };
 
-const HAUTEUR: Record<Rang["t"], number> = { titre: 18, centre: 11, trait: 9, section: 15, ligne: 11, tri: 11, jourEntete: 11, jour: 10, vide: 0 };
+const HAUTEUR: Record<Rang["t"], number> = { titre: 18, centre: 11, trait: 9, note: 9, section: 15, ligne: 11, tri: 11, jourEntete: 12, jour: 11, vide: 0 };
 
 const MOIS_COURT = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
 const moisCourt = (mois: string) => `${MOIS_COURT[Number(mois.slice(5, 7)) - 1]} ${mois.slice(2, 4)}`;
@@ -99,10 +100,11 @@ export function rangsDuRecap(r: RecapMois, etablissement: string, societe: strin
     { t: "ligne", libelle: "Espèces (cagnotte)", valeur: eur(r.pourboires.especes) },
     { t: "ligne", libelle: "TOTAL POURBOIRES", valeur: eur(r.pourboires.total), gras: true },
     { t: "trait" },
-    { t: "section", texte: "ESPÈCES ET TIROIR" },
-    { t: "ligne", libelle: "Remises en banque", valeur: eur(r.enveloppes) },
-    { t: "ligne", libelle: `Écarts de tiroir (${r.tiroir.joursAvecEcart} j)`, valeur: signe(r.tiroir.ecartCumule) },
-    { t: "ligne", libelle: "Jours avec correction", valeur: String(r.joursAvecCorrection) },
+    { t: "section", texte: "ESPÈCES" },
+    { t: "ligne", libelle: "Espèces à déposer en banque", valeur: eur(r.enveloppes) },
+    { t: "ligne", libelle: `Écart au comptage (${r.tiroir.joursAvecEcart} soir${r.tiroir.joursAvecEcart > 1 ? "s" : ""})`, valeur: signe(r.tiroir.ecartCumule) },
+    { t: "note", texte: "+ : plus d'espèces que prévu dans le tiroir" },
+    { t: "ligne", libelle: "Clôtures corrigées à la main", valeur: String(r.joursAvecCorrection) },
     { t: "trait" },
     { t: "section", texte: "DÉTAIL PAR JOUR" },
     { t: "jourEntete" },
@@ -127,7 +129,7 @@ export function rangsDuRecap(r: RecapMois, etablissement: string, societe: strin
 
 export const hauteurTicket = (rangs: Rang[]) => rangs.reduce((t, x) => t + (x.t === "vide" ? x.h : HAUTEUR[x.t]), 0) + 2 * MARGE;
 
-const COLS = [34, 36, 40, 40, 30];
+const COLS = [29, 36, 40, 41, 34];
 
 const TRI = [78, 46, 56];
 
@@ -144,6 +146,7 @@ export function RecapMoisTicket({ recap, etablissement, societe, editeLe, ventes
           if (x.t === "titre") return <View key={i} style={{ height: h, justifyContent: "center" }}><Text style={{ ...gras, fontSize: 13, textAlign: "center" }}>{x.texte}</Text></View>;
           if (x.t === "centre") return <View key={i} style={{ height: h, justifyContent: "center" }}><Text style={{ textAlign: "center", ...(x.gras ? { ...gras, fontSize: 9 } : {}) }}>{x.texte}</Text></View>;
           if (x.t === "trait") return <View key={i} style={{ height: h, justifyContent: "center" }}><View style={{ borderBottomWidth: 0.7, borderBottomColor: "#000", borderBottomStyle: "dashed" }} /></View>;
+          if (x.t === "note") return <View key={i} style={{ height: h, justifyContent: "center" }}><Text style={{ fontSize: 6.5, paddingLeft: 8 }}>{x.texte}</Text></View>;
           if (x.t === "section") return <View key={i} style={{ height: h, justifyContent: "center" }}><Text style={gras}>{x.texte}</Text></View>;
           if (x.t === "ligne") return (
             <View key={i} style={{ height: h, flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
@@ -159,7 +162,7 @@ export function RecapMoisTicket({ recap, etablissement, societe, editeLe, ventes
           const cellules = x.t === "jourEntete" ? ["Jour", "Espèces", "Cartes", "Total", "Pourb."] : x.c;
           return (
             <View key={i} style={{ height: h, flexDirection: "row", alignItems: "center" }}>
-              {cellules.map((c, k) => <Text key={k} style={{ width: COLS[k], fontSize: 6.3, textAlign: k ? "right" : "left", ...(x.t === "jourEntete" ? gras : {}) }}>{c}</Text>)}
+              {cellules.map((c, k) => <Text key={k} style={{ width: COLS[k], fontSize: 7, textAlign: k ? "right" : "left", ...(x.t === "jourEntete" ? gras : {}) }}>{c}</Text>)}
             </View>
           );
         })}
