@@ -81,7 +81,7 @@ export async function GET(req: NextRequest) {
         if (!employeId) { inconnus.add(`${p.firstname} ${p.lastname}`.trim()); continue; }
         if (horsPot.has(employeId)) continue;
         const minutes = Math.max(0, (new Date(p.ends_at).getTime() - new Date(p.starts_at).getTime()) / 60000 - (p.break_duration || 0));
-        services.push({ employeId, date, minutes });
+        services.push({ employeId, date, minutes, pointe: (p.events ?? []).some((ev) => ev.event_type === "clock_in") });
       }
     } catch (e) {
       avertissement = `Planning Combo indisponible : ${e instanceof Error ? e.message : "erreur"}. Les jours de présence ne sont pas calculés.`;

@@ -79,6 +79,8 @@ export type ComboShift = {
   real_starts_at?: string | null;
   real_ends_at?: string | null;
   real_break_duration?: number | null;
+  /** Pointages du service (clock_in, clock_out, break_duration) */
+  events?: { event_type: string; event_occurred_at?: string | null }[] | null;
 };
 
 // ── Endpoints ──

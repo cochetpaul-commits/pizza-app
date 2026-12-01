@@ -88,3 +88,24 @@ describe("fond du lundi et cagnotte", () => {
     expect(lundi.pourboiresEspeces).toBeNull();
   });
 });
+
+describe("service pointé sous une absence", () => {
+  it("compte le service pointé, pas celui qui ne l'est pas", () => {
+    const services = [
+      { employeId: "v", date: "2026-11-24", minutes: 270, pointe: true },   // matin travaillé avant le congé
+      { employeId: "v", date: "2026-11-25", minutes: 240, pointe: true },   // retour le soir
+      { employeId: "b", date: "2026-11-02", minutes: 270, pointe: false },  // au planning, pas venu
+      { employeId: "j", date: "2026-11-11", minutes: 300, pointe: true },
+      { employeId: "j", date: "2026-11-11", minutes: 270, pointe: true },
+    ];
+    const absences = [
+      { employeId: "v", debut: "2026-11-24", fin: "2026-11-25", type: "CP" },
+      { employeId: "b", debut: "2026-11-02", fin: "2026-11-02", type: "conge_special" },
+      { employeId: "j", debut: "2026-11-10", fin: "2026-11-11", type: "CP" },
+    ];
+    const p = compterPresences(services, absences);
+    expect(p.get("v")?.jours).toBe(1);
+    expect(p.get("b")?.jours).toBe(0);
+    expect(p.get("j")?.jours).toBe(1);
+  });
+});

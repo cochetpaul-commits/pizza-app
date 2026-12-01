@@ -6,14 +6,16 @@
  * - part = pot ÷ Σ jours de présence de l'équipe × jours de présence de la personne ;
  * - un jour travaillé compte 1 ; un seul service dans la journée compte 0,5 (pour tout le monde, extras
  *   compris) : deux services, ou un seul service de 7 h ou plus, font la journée ;
- * - congés payés, maladie, absence injustifiée : 0. Formation, visite médicale, RTT, récupération, férié
+ * - congés payés, maladie, absence injustifiée : 0, sauf pour un service réellement pointé ce jour-là (01/12/2026 :
+ *   Valentine a travaillé le matin du 24/11 avant de partir en congé, la journée était comptée à 0). Formation, visite médicale, RTT, récupération, férié
  *   travaillé : présence ;
  * - les ajustements par personne et par mois (acompte à déduire, report du mois précédent, « ne pas
  *   compter ») s'ajoutent à la part.
  * Logique pure : les présences viennent de Combo, les absences et les ajustements de la base.
  */
 
-export type Service = { employeId: string; date: string; minutes: number };
+/** pointe : la personne a pointé son arrivée sur ce service (Combo) */
+export type Service = { employeId: string; date: string; minutes: number; pointe?: boolean };
 export type Absence = { employeId: string; debut: string; fin: string; type: string };
 export type Ajustement = { employeId: string; montant: number; motif: string };
 
@@ -32,11 +34,13 @@ export type PresenceEmploye = { jours: number; detail: Record<string, number> };
 
 /** Jours comptés par personne, d'après les services du planning et les absences validées */
 export function compterPresences(services: Service[], absences: Absence[] = []): Map<string, PresenceEmploye> {
-  const parJour = new Map<string, Map<string, { n: number; minutes: number }>>();
+  const parJour = new Map<string, Map<string, { n: number; minutes: number; nPointes: number; minutesPointees: number }>>();
   for (const s of services) {
     const e = parJour.get(s.employeId) ?? new Map();
-    const j = e.get(s.date) ?? { n: 0, minutes: 0 };
-    j.n++; j.minutes += Math.max(0, s.minutes);
+    const j = e.get(s.date) ?? { n: 0, minutes: 0, nPointes: 0, minutesPointees: 0 };
+    const m = Math.max(0, s.minutes);
+    j.n++; j.minutes += m;
+    if (s.pointe) { j.nPointes++; j.minutesPointees += m; }
     e.set(s.date, j); parJour.set(s.employeId, e);
   }
   const absent = (employeId: string, date: string) =>
@@ -46,7 +50,8 @@ export function compterPresences(services: Service[], absences: Absence[] = []):
     const detail: Record<string, number> = {};
     let total = 0;
     for (const [date, j] of [...jours.entries()].sort(([a], [b]) => a.localeCompare(b))) {
-      const v = absent(employeId, date) ? 0 : valeurJour(j.n, j.minutes);
+      // Sous une absence, seuls les services pointés comptent : le pointage prouve la présence
+      const v = absent(employeId, date) ? valeurJour(j.nPointes, j.minutesPointees) : valeurJour(j.n, j.minutes);
       detail[date] = v; total += v;
     }
     out.set(employeId, { jours: total, detail });
