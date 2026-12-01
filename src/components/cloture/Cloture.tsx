@@ -5,7 +5,8 @@ import { ACCENT, ATTENTION, BON, BORD, BTN as PILULE, CADRE, FAIBLE, INFO, MAUVA
 import { couleurTexteSur, degradeCategorie, stylePastilleBarre } from "@/lib/styleCategories";
 import { useBureau } from "@/hooks/useBureau";
 import { useProfile } from "@/lib/ProfileContext";
-import { fetchApi } from "@/lib/fetchApi";
+import { fetchApi, openApiFile } from "@/lib/fetchApi";
+import { useVoirMontants } from "@/lib/useVoirMontants";
 import { AUTRES_MODES_POPINA, calculerCloture, eur, lireMontant, noteManquante, recapCloture, VIDE, type SaisieCloture } from "@/lib/cloture";
 import { aideCloture, heureParis, jourService, lireExportFlatpay, type TransactionFlatpay } from "@/lib/flatpay";
 import type { ControleNuit } from "@/lib/controleNuit";
@@ -237,6 +238,7 @@ export function Cloture() {
     } catch { setControleEnCours("Contrôle impossible, vérifie la connexion."); }
   };
   const moisCle = jour.slice(0, 7);
+  const voirMontants = useVoirMontants();
   const autresJours = historique.filter((h) => h.jour.slice(0, 7) === moisCle && h.jour !== jour);
   const pourboiresMois = Math.round((autresJours.reduce((t, h) => t + (Number(h.pourboires_paie) || 0), 0) + (resultat.niveau !== "vide" ? resultat.pourboiresPaie : 0)) * 100) / 100;
   const especesMois = Math.round((autresJours.reduce((t, h) => t + (Number(h.pourboires_especes) || 0), 0) + (resultat.pourboiresEspeces ?? 0)) * 100) / 100;
@@ -714,6 +716,7 @@ export function Cloture() {
               {statut === "validee" ? "Clôture validée ✓" : "Valider la clôture"}
             </button>
             <button type="button" disabled={resultat.niveau === "vide"} onClick={() => { void navigator.clipboard?.writeText(recap).then(() => { setCopie(true); setTimeout(() => setCopie(false), 1600); }); }} style={BTN}>{copie ? "Copié" : "Copier le récap"}</button>
+            {voirMontants && <button type="button" onClick={() => void openApiFile(`/api/cloture/recap-mois?mois=${moisCle}`)} style={BTN} title="Ticket de 7 cm à agrafer aux rapports journaliers">Récap du mois (ticket)</button>}
             {resultat.niveau === "ok" && noteRequise && <span style={{ fontSize: 13, color: ROUGE, fontWeight: 600 }}>Pour valider, note la correction en prix sur mesure.</span>}
             {resultat.niveau === "ok" && resultat.manquePourValider.length > 0 && <span style={{ fontSize: 13, color: ROUGE, fontWeight: 600 }}>Pour valider, il manque {resultat.manquePourValider.join(" et ")}.</span>}
             <span style={{ fontSize: 12.5, color: MUTED }}>{etat.enregistrement ? "Enregistrement…" : etat.info ?? "Enregistré automatiquement."}</span>

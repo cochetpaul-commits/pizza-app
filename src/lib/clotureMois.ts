@@ -81,3 +81,32 @@ export function resumerMois(mois: string, clotures: ClotureDuMois[]): RecapMois 
     enveloppes: r2(enveloppes), tiroir: { ecartCumule: r2(ecartCumule), joursAvecEcart }, joursAvecCorrection,
   };
 }
+
+/** Ventes du mois d'après la caisse (fonction SQL ventes_recap_mois) */
+export type VentesMois = {
+  ttc: number; ht: number; tva: number; jours: number; tickets: number; couverts: number;
+  categories: { nom: string; ttc: number; ht: number; quantite: number }[];
+  employes: { nom: string; ttc: number; tickets: number }[];
+  taux: { taux: string; ht: number; tva: number; ttc: number }[];
+};
+
+/** Évolution en % de a par rapport à b ; null si la référence est vide */
+export function evolution(a: number, b: number | null | undefined): number | null {
+  if (b == null || !Number.isFinite(b) || Math.abs(b) < 0.005) return null;
+  return Math.round(((a - b) / b) * 1000) / 10;
+}
+
+export const parCouvert = (v: Pick<VentesMois, "ttc" | "couverts">) => (v.couverts > 0 ? Math.round((v.ttc / v.couverts) * 100) / 100 : 0);
+export const parJour = (v: Pick<VentesMois, "ttc" | "jours">) => (v.jours > 0 ? Math.round((v.ttc / v.jours) * 100) / 100 : 0);
+
+/** Mois précédent et même mois de l'année d'avant (« 2026-11 » → « 2026-10 », « 2025-11 ») */
+export function moisDeComparaison(mois: string): { precedent: string; anDernier: string } {
+  const a = Number(mois.slice(0, 4)), m = Number(mois.slice(5, 7));
+  const p = m === 1 ? `${a - 1}-12` : `${a}-${String(m - 1).padStart(2, "0")}`;
+  return { precedent: p, anDernier: `${a - 1}-${String(m).padStart(2, "0")}` };
+}
+
+export const bornesMois = (mois: string) => ({
+  debut: `${mois}-01`,
+  fin: new Date(Date.UTC(Number(mois.slice(0, 4)), Number(mois.slice(5, 7)), 0)).toISOString().slice(0, 10),
+});
