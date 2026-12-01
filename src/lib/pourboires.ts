@@ -4,11 +4,12 @@
  * - le pot du mois = pourboires carte (ticket Z du TPE, Conecs compris) + pourboires espèces (cagnotte
  *   vidée et comptée le vendredi soir à la clôture), du 1er au dernier jour du mois ;
  * - part = pot ÷ Σ jours de présence de l'équipe × jours de présence de la personne ;
- * - un jour travaillé compte 1 ; un seul service dans la journée compte 0,5 (pour tout le monde, extras
- *   compris) : deux services, ou un seul service de 7 h ou plus, font la journée ;
- * - congés payés, maladie, absence injustifiée : 0, sauf pour un service réellement pointé ce jour-là (01/12/2026 :
- *   Valentine a travaillé le matin du 24/11 avant de partir en congé, la journée était comptée à 0). Formation, visite médicale, RTT, récupération, férié
- *   travaillé : présence ;
+ * - un jour travaillé compte 1, comme le « jours travaillés » de Combo, même avec un seul service (01/12/2026, Paul :
+ *   le lundi n'a qu'un service, le compter 0,5 créait un écart avec Combo) ;
+ * - congés payés, maladie, absence injustifiée : 0. Si la personne a quand même pointé ce jour-là (congé pris du
+ *   soir au lendemain matin), le jour compte selon ce qu'elle a pointé : 1 pour deux services ou 7 h et plus, ou
+ *   pour un lundi ; 0,5 pour un seul service. Les deux demi-journées autour d'un congé font ainsi un jour.
+ *   Formation, visite médicale, RTT, récupération, férié travaillé : présence ;
  * - les ajustements par personne et par mois (acompte à déduire, report du mois précédent, « ne pas
  *   compter ») s'ajoutent à la part.
  * Logique pure : les présences viennent de Combo, les absences et les ajustements de la base.
@@ -24,7 +25,7 @@ export const ABSENCES_COMPTEES = new Set(["formation", "visite_medicale", "rtt",
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
-/** Valeur d'une journée : 1 pour deux services ou un service de 7 h et plus, sinon 0,5 */
+/** Valeur d'une journée entamée par une absence : 1 pour deux services ou un service de 7 h et plus, sinon 0,5 */
 export function valeurJour(services: number, minutes: number): number {
   if (services <= 0) return 0;
   return services >= 2 || minutes >= 7 * 60 ? 1 : 0.5;
@@ -51,7 +52,9 @@ export function compterPresences(services: Service[], absences: Absence[] = []):
     let total = 0;
     for (const [date, j] of [...jours.entries()].sort(([a], [b]) => a.localeCompare(b))) {
       // Sous une absence, seuls les services pointés comptent : le pointage prouve la présence
-      const v = absent(employeId, date) ? valeurJour(j.nPointes, j.minutesPointees) : valeurJour(j.n, j.minutes);
+      const lundi = new Date(`${date}T12:00:00Z`).getUTCDay() === 1;
+      const v = !absent(employeId, date) ? (j.n > 0 ? 1 : 0)
+        : j.nPointes > 0 && lundi ? 1 : valeurJour(j.nPointes, j.minutesPointees);
       detail[date] = v; total += v;
     }
     out.set(employeId, { jours: total, detail });

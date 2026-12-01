@@ -11,7 +11,7 @@ describe("répartition des pourboires", () => {
     expect(valeurJour(0, 0)).toBe(0);
   });
 
-  it("présences : un extra du soir compte 0,5, un congé payé 0", () => {
+  it("présences : un seul service compte un jour comme dans Combo, un congé payé 0", () => {
     const p = compterPresences([
       { employeId: "elise", date: "2026-10-05", minutes: 300 }, { employeId: "elise", date: "2026-10-05", minutes: 300 },
       { employeId: "elise", date: "2026-10-06", minutes: 420 },
@@ -19,7 +19,7 @@ describe("répartition des pourboires", () => {
       { employeId: "remy", date: "2026-10-05", minutes: 480 },
     ], [{ employeId: "remy", debut: "2026-10-05", fin: "2026-10-05", type: "CP" }]);
     expect(p.get("elise")?.jours).toBe(2);
-    expect(p.get("lou")?.jours).toBe(0.5);
+    expect(p.get("lou")?.jours).toBe(1);
     expect(p.get("remy")?.jours).toBe(0);
   });
 
@@ -107,5 +107,9 @@ describe("service pointé sous une absence", () => {
     expect(p.get("v")?.jours).toBe(1);
     expect(p.get("b")?.jours).toBe(0);
     expect(p.get("j")?.jours).toBe(1);
+  });
+  it("un lundi pointé sous un arrêt compte un jour (le lundi n'a qu'un service)", () => {
+    const p = compterPresences([{ employeId: "r", date: "2026-11-09", minutes: 270, pointe: true }], [{ employeId: "r", debut: "2026-11-05", fin: "2026-11-09", type: "maladie" }]);
+    expect(p.get("r")?.jours).toBe(1);
   });
 });

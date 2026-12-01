@@ -128,7 +128,7 @@ export function PourboiresPdfDocument({ data: d }: { data: PourboiresPdfData }) 
 
         <View style={s.regles} wrap={false}>
           <Text style={[s.gras, { color: SOMBRE, marginBottom: 3 }]}>Règle de répartition</Text>
-          <Text>Part = pot du mois ÷ total des jours comptés de l&apos;équipe × jours comptés du salarié. Un jour travaillé compte 1 ; un seul service dans la journée compte 0,5 (deux services, ou un service de 7 h et plus, comptent 1). Les jours viennent du planning de l&apos;équipe ; la direction ne participe pas au pot.</Text>
+          <Text>Part = pot du mois ÷ total des jours comptés de l&apos;équipe × jours comptés du salarié. Un jour travaillé compte 1, comme dans Combo. Autour d&apos;un congé, une demi-journée travaillée compte 0,5. Les jours viennent du planning de l&apos;équipe ; la direction ne participe pas au pot.</Text>
           <Text style={{ marginTop: 3 }}>Net = part + ajustements (acompte déjà versé à déduire, report du mois précédent). Les arrondis au centime peuvent faire varier le total de quelques centimes.</Text>
         </View>
 
