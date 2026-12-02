@@ -28,7 +28,10 @@ export function lienImpressionEpson(pdf: Uint8Array, retour: string): string {
 /** Récupère le PDF d'une route de l'appli et l'envoie à l'imprimante à tickets */
 export async function imprimerSurEpson(url: string): Promise<void> {
   const res = await fetchApi(url);
-  if (!res.ok) throw new Error(`Le ticket n'a pas pu être préparé (${res.status}).`);
+  if (!res.ok) {
+    const d = await res.json().catch(() => null) as { error?: string } | null;
+    throw new Error(d?.error ?? `Le ticket n'a pas pu être préparé (${res.status}).`);
+  }
   const pdf = new Uint8Array(await res.arrayBuffer());
   // Retour sur une page sans connexion : l'écran de clôture, rouvert dans Safari par l'appli Epson, s'affichait sans
   // la session et l'on se croyait déconnecté (constaté le 01/12/2026)

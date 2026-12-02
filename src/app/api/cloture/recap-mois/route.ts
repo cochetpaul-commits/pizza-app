@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import React from "react";
 import { renderToBuffer, type DocumentProps } from "@react-pdf/renderer";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { montantsAutorises } from "@/lib/montantsServeur";
+import { montantsAutorises, responsableSurTablette } from "@/lib/montantsServeur";
 import { accesCloture } from "../acces";
 import { bornesMois, moisDeComparaison, resumerMois, type ClotureDuMois, type VentesMois } from "@/lib/clotureMois";
 import { RecapMoisTicket, libelleMois } from "@/lib/clotureMoisPdf";
@@ -17,12 +17,14 @@ const RAISON_SOCIALE: Record<string, string> = { bello_mio: "SARL SASHA", piccol
  * GET /api/cloture/recap-mois?mois=AAAA-MM — récap mensuel des clôtures au format ticket (70 mm), à agrafer aux
  * rapports journaliers (01/12/2026). Clôtures du mois additionnées, et ventes de la caisse : chiffre d'affaires,
  * couverts, catégories, TVA, recettes par employé, évolution face au mois précédent et au même mois de l'an dernier.
- * Réservé à ceux qui voient les montants.
+ * Réservé à ceux qui voient les montants ; sur la tablette, à un responsable identifié par son code.
  */
 export async function GET(req: NextRequest) {
   const a = await accesCloture(req);
   if ("erreur" in a) return a.erreur;
-  if (!(await montantsAutorises(req))) return NextResponse.json({ error: "Réservé aux responsables." }, { status: 403 });
+  if (!(await montantsAutorises(req)) && !(await responsableSurTablette(req, a.etabId))) {
+    return NextResponse.json({ error: "Réservé aux responsables : identifie-toi avec ton code de responsable." }, { status: 403 });
+  }
   const mois = req.nextUrl.searchParams.get("mois") ?? "";
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mois)) return NextResponse.json({ error: "mois requis (AAAA-MM)" }, { status: 400 });
   const { debut, fin } = bornesMois(mois);
