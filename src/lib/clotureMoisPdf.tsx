@@ -9,7 +9,7 @@ import { evolution, moisDeComparaison, parCouvert, parJour, type RecapMois, type
 const MM = 72 / 25.4;
 export const LARGEUR_TICKET = 70 * MM;
 const MARGE = 9;
-const eur = (n: number) => n.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).replace(/[  ]/g, " ");
+export const eur = (n: number) => n.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).replace(/[  ]/g, " ");
 const JOURS = ["Di", "Lu", "Ma", "Me", "Je", "Ve", "Sa"];
 const MOIS = ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"];
 export const libelleMois = (mois: string) => `${MOIS[Number(mois.slice(5, 7)) - 1]} ${mois.slice(0, 4)}`;
@@ -30,9 +30,9 @@ type Rang =
 const HAUTEUR: Record<Rang["t"], number> = { titre: 18, centre: 11, trait: 9, note: 9, section: 15, ligne: 11, tri: 11, quad: 11, jourEntete: 12, jour: 11, vide: 0 };
 
 const MOIS_COURT = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
-const moisCourt = (mois: string) => `${MOIS_COURT[Number(mois.slice(5, 7)) - 1]} ${mois.slice(2, 4)}`;
-const pct = (n: number | null) => (n == null ? "-" : `${n > 0 ? "+" : n < 0 ? "-" : ""}${Math.abs(n).toLocaleString("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %`);
-const entier = (n: number) => Math.round(n).toLocaleString("fr-FR").replace(/[\u202f\u00a0]/g, " ");
+export const moisCourt = (mois: string) => `${MOIS_COURT[Number(mois.slice(5, 7)) - 1]} ${mois.slice(2, 4)}`;
+export const pct = (n: number | null) => (n == null ? "-" : `${n > 0 ? "+" : n < 0 ? "-" : ""}${Math.abs(n).toLocaleString("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %`);
+export const entier = (n: number) => Math.round(n).toLocaleString("fr-FR").replace(/[\u202f\u00a0]/g, " ");
 const court = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}.` : s);
 
 export type VentesRecap = { mois: VentesMois; precedent: VentesMois | null; anDernier: VentesMois | null };

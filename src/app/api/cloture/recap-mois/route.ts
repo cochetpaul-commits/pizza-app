@@ -6,6 +6,7 @@ import { montantsAutorises, responsableSurTablette } from "@/lib/montantsServeur
 import { accesCloture } from "../acces";
 import { bornesMois, moisDeComparaison, resumerMois, type ClotureDuMois, type VentesMois } from "@/lib/clotureMois";
 import { RecapMoisTicket, libelleMois } from "@/lib/clotureMoisPdf";
+import { RecapMoisA4 } from "@/lib/clotureMoisA4";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,7 +15,8 @@ export const maxDuration = 60;
 const RAISON_SOCIALE: Record<string, string> = { bello_mio: "SARL SASHA", piccola: "SARL I FRATELLI" };
 
 /**
- * GET /api/cloture/recap-mois?mois=AAAA-MM — récap mensuel des clôtures au format ticket (70 mm), à agrafer aux
+ * GET /api/cloture/recap-mois?mois=AAAA-MM[&format=a4] — format=a4 : la même chose en A4, pour le comptable.
+ * récap mensuel des clôtures au format ticket (70 mm), à agrafer aux
  * rapports journaliers (01/12/2026). Clôtures du mois additionnées, et ventes de la caisse : chiffre d'affaires,
  * couverts, catégories, TVA, recettes par employé, évolution face au mois précédent et au même mois de l'an dernier.
  * Réservé à ceux qui voient les montants ; sur la tablette, à un responsable identifié par son code.
@@ -52,15 +54,17 @@ export async function GET(req: NextRequest) {
       corrections: Array.isArray(c.corrections) ? c.corrections.length : 0,
     }));
     const nom = String(etab?.nom ?? "Restaurant");
-    const el = RecapMoisTicket({
+    const a4 = req.nextUrl.searchParams.get("format") === "a4";
+    const props = {
       recap: resumerMois(mois, lignes), etablissement: nom, societe: RAISON_SOCIALE[String(etab?.slug ?? "")] ?? "",
       editeLe: new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris" }).format(new Date()),
       ventes: vMois ? { mois: vMois, precedent: vPrec, anDernier: vAn } : null,
-    }) as unknown as React.ReactElement<DocumentProps>;
+    };
+    const el = (a4 ? RecapMoisA4(props) : RecapMoisTicket(props)) as unknown as React.ReactElement<DocumentProps>;
     const buffer = await renderToBuffer(el);
-    const fichier = `Récap clôtures - ${nom} - ${libelleMois(mois)}.pdf`;
+    const fichier = `Récap clôtures - ${[props.societe, nom].filter(Boolean).join(" ")} - ${libelleMois(mois)}${a4 ? "" : " (ticket)"}.pdf`;
     return new NextResponse(new Uint8Array(buffer), {
-      headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="recap-clotures-${mois}.pdf"; filename*=UTF-8''${encodeURIComponent(fichier)}` },
+      headers: { "Content-Type": "application/pdf", "Content-Disposition": `${a4 ? "attachment" : "inline"}; filename="recap-clotures-${mois}.pdf"; filename*=UTF-8''${encodeURIComponent(fichier)}` },
     });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 });

@@ -722,7 +722,7 @@ export function Cloture() {
               {statut === "validee" ? "Clôture validée ✓" : "Valider la clôture"}
             </button>
             <button type="button" disabled={resultat.niveau === "vide"} onClick={() => { void navigator.clipboard?.writeText(recap).then(() => { setCopie(true); setTimeout(() => setCopie(false), 1600); }); }} style={BTN}>{copie ? "Copié" : "Copier le récap"}</button>
-            {voirMontants && !tablette.actif && <button type="button" onClick={() => void openApiFile(`/api/cloture/recap-mois?mois=${moisCle}`)} style={BTN} title="Ticket de 7 cm à agrafer aux rapports journaliers">Récap du mois (ticket)</button>}
+            {recapMois && <button type="button" onClick={() => void openApiFile(`/api/cloture/recap-mois?mois=${moisCle}&format=a4`, { telecharger: true }).catch(() => alert("Le récap n'a pas pu être préparé (réservé aux responsables)."))} style={BTN} title="PDF A4 à envoyer au comptable">Récap du mois (PDF A4)</button>}
             {recapMois && <button type="button" onClick={() => void imprimerSurEpson(`/api/cloture/recap-mois?mois=${moisCle}`).catch((e) => alert(e instanceof Error ? e.message : "Impression impossible"))} style={BTN} title="Depuis l'iPad, avec l'appli Epson TM Print Assistant reliée à l'imprimante">Imprimer le récap du mois</button>}
             {resultat.niveau === "ok" && noteRequise && <span style={{ fontSize: 13, color: ROUGE, fontWeight: 600 }}>Pour valider, note la correction en prix sur mesure.</span>}
             {resultat.niveau === "ok" && resultat.manquePourValider.length > 0 && <span style={{ fontSize: 13, color: ROUGE, fontWeight: 600 }}>Pour valider, il manque {resultat.manquePourValider.join(" et ")}.</span>}
