@@ -42,6 +42,8 @@ export type IngredientRef = {
   cpu?: { g?: number; ml?: number; pcs?: number };
   /** "recette_maison" = fiche de la maison utilisable comme ingrédient */
   source?: string | null;
+  /** TVA à l'achat du produit (%) ; null : inconnue (préparation maison, produit sans facture) */
+  tva_achat?: number | null;
 };
 
 export type LigneIngredient = {

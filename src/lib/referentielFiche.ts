@@ -43,7 +43,7 @@ async function charger(slug: string): Promise<ReferentielFiche> {
   const [f, c, i, e, o, p, sc] = await Promise.all([
     supabase.from("familles").select("*"),
     supabase.from("categories").select("*").order("sort_order").order("nom").or(`establishments.cs.{"${etab}"},establishments.is.null`),
-    toutesLesPages((de, a) => supabase.from("ingredients").select("id, name, category, allergens, cost_per_unit, cost_per_kg, purchase_price, purchase_unit, purchase_unit_label, density_g_per_ml, piece_weight_g, piece_volume_ml, establishments, source")
+    toutesLesPages((de, a) => supabase.from("ingredients").select("id, name, category, allergens, cost_per_unit, cost_per_kg, purchase_price, purchase_unit, purchase_unit_label, density_g_per_ml, piece_weight_g, piece_volume_ml, establishments, source, tva_achat")
       .or(`establishments.cs.{"${etab}"},establishments.is.null`).order("id").range(de, a)),
     supabase.from("recipes").select("id, name").order("name"),
     toutesLesPages((de, a) => supabase.from("v_latest_offers").select("*").order("ingredient_id").order("supplier_id").range(de, a)),

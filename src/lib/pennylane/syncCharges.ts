@@ -277,6 +277,22 @@ export async function syncPennylaneMois(etabId: string, moisDebut: string, dossi
     }
   } catch (e) { erreurTx = e instanceof Error ? e.message : "erreur transactions"; }
 
+  // TVA déductible du mois (05/12/2026) : TTC − HT de toutes les factures fournisseurs, y compris celles qui ne
+  // sont pas des charges (investissements). Gardée à part de charges_mensuelles : ce n'est pas une charge.
+  {
+    let ht = 0, ttc = 0;
+    for (const inv of invoices) {
+      const h = Number(inv.currency_amount_before_tax ?? 0), t = Number(inv.currency_amount ?? 0);
+      if (!Number.isFinite(h) || !Number.isFinite(t)) continue;
+      ht += h; ttc += t;
+    }
+    const r = (n: number) => Math.round(n * 100) / 100;
+    const { error: eTva } = await supabaseAdmin.from("tva_mensuelle").upsert({
+      etablissement_id: etabId, mois: moisDebut, tva_deductible: r(ttc - ht), achats_ht: r(ht), achats_ttc: r(ttc), nb_factures: invoices.length, source: "pennylane", updated_at: new Date().toISOString(),
+    }, { onConflict: "etablissement_id,mois" });
+    if (eTva) console.error("[pennylane] TVA du mois", eTva.message);
+  }
+
   // Remplacement des lignes Pennylane du mois
   await supabaseAdmin
     .from("charges_mensuelles").delete()

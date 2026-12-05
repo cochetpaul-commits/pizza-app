@@ -164,6 +164,32 @@ export function Marge() {
             </div>
           </Cadre>
 
+          <Cadre titre="TVA mois par mois" sous="TVA collectée sur les ventes, TVA des factures fournisseurs, et la différence. Un repère, pas la déclaration." sansMarge>
+            <div style={{ overflowX: "auto", marginTop: 10 }}>
+              <table style={{ borderCollapse: "collapse", width: "100%" }}>
+                <thead><tr>
+                  <th style={TH}>Mois</th><th style={{ ...TH, textAlign: "right" }}>{bureau ? "TVA collectée" : "Collectée"}</th><th style={{ ...TH, textAlign: "right" }}>{bureau ? "TVA des factures" : "Factures"}</th><th style={{ ...TH, textAlign: "right" }}>{bureau ? "Différence à reverser" : "Différence"}</th>
+                </tr></thead>
+                <tbody>
+                  {(donnees?.mois ?? []).map((m) => {
+                    const solde = m.tva_deductible != null ? m.tva_collectee - m.tva_deductible : null;
+                    return (
+                      <tr key={m.mois} style={{ opacity: m.ca_ht === 0 ? 0.5 : 1 }}>
+                        <td style={{ ...TD, fontWeight: 700 }}>{libelleMoisLong(m.mois)}{!m.clos && <span style={{ color: FAIBLE, fontWeight: 500 }}> · en cours</span>}</td>
+                        <td style={TDN}>{m.tva_collectee ? euros(m.tva_collectee) : <span style={{ color: FAIBLE }}>—</span>}</td>
+                        <td style={TDN}>{m.tva_deductible != null ? euros(m.tva_deductible) : <span style={{ color: FAIBLE }}>à synchroniser</span>}</td>
+                        <td style={{ ...TDN, fontWeight: 700 }}>{solde != null ? euros(solde) : <span style={{ color: FAIBLE }}>—</span>}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <div style={{ padding: "10px 16px 14px" }}>
+              <Note>TVA collectée : TTC moins HT des ventes de la caisse et de l&apos;événementiel facturé. TVA des factures : TTC moins HT de toutes les factures fournisseurs de Pennylane du mois, investissements compris, sans distinguer ce qui n&apos;est pas récupérable. Les mois d&apos;avant décembre 2026 se remplissent avec le bouton de synchronisation Pennylane.</Note>
+            </div>
+          </Cadre>
+
           <div style={{ display: "grid", gridTemplateColumns: bureau ? "1fr 1fr" : "1fr", gap: 14 }}>
             <Cadre titre={`Charges d'exploitation · ${libelleMoisLong(reference.mois)}`} sous="Hors achats et salaires, par poste Pennylane.">
               {Object.entries(reference.postes).filter(([k, v]) => donnees!.postes_exploitation.includes(k) && Math.abs(v) > 0.5).sort((a, b) => b[1] - a[1]).map(([k, v]) => (

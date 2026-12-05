@@ -31,6 +31,10 @@ export type MoisMarge = {
   paie_exceptionnelle: number;
   /** Pourboires centralisés passés en paie : argent des clients, sorti de postes.masse_salariale */
   pourboires_paie: number;
+  /** TVA collectée sur les ventes (TTC − HT de la caisse et de l'événementiel facturé) */
+  tva_collectee: number;
+  /** TVA des factures fournisseurs Pennylane du mois ; null tant que le mois n'a pas été synchronisé depuis le 05/12/2026 */
+  tva_deductible: number | null;
 };
 
 const POSTES_EXPLOITATION = ["loyer", "energie", "commissions_cb", "entretien", "assurances", "honoraires", "locations", "autres_charges", "a_categoriser"];
@@ -58,7 +62,7 @@ export async function GET(req: NextRequest) {
   const dernierJour = dernierJourMois;
   const aujourdhui = new Date().toISOString().slice(0, 10);
 
-  const [cas, { parMois, error }, { data: objectifs }] = await Promise.all([
+  const [cas, { parMois, error }, { data: objectifs }, { data: tvas }] = await Promise.all([
     Promise.all(moisListe.map(async (m) => {
       const [{ data }, { data: evt }] = await Promise.all([
         supabaseAdmin.rpc("ventes_ca_periode", { p_etab: etabId, p_from: `${m}-01`, p_to: dernierJour(m) }),
@@ -71,12 +75,15 @@ export async function GET(req: NextRequest) {
     })),
     chargesParMois(etabId, moisListe),
     supabaseAdmin.from("objectifs").select("cle, valeur").eq("etablissement_id", etabId).in("cle", ["ratio_masse_sal", "ratio_matiere"]),
+    supabaseAdmin.from("tva_mensuelle").select("mois, tva_deductible").eq("etablissement_id", etabId).gte("mois", `${moisListe[0] ?? from.slice(0, 7)}-01`).lte("mois", `${moisListe[moisListe.length - 1] ?? to.slice(0, 7)}-01`),
   ]);
+  const tvaParMois = new Map((tvas ?? []).map((t) => [String(t.mois).slice(0, 7), Number(t.tva_deductible ?? 0)]));
   if (error) return NextResponse.json({ error }, { status: 500 });
 
   const mois: MoisMarge[] = cas.map((c) => {
     const ch = parMois.get(c.mois) ?? { postes: {}, paie_connue: false, paie_exceptionnelle: 0, pourboires_paie: 0 };
-    return { ...c, postes: ch.postes, clos: dernierJour(c.mois) < aujourdhui, paie_connue: ch.paie_connue, paie_exceptionnelle: ch.paie_exceptionnelle, pourboires_paie: ch.pourboires_paie };
+    return { ...c, postes: ch.postes, clos: dernierJour(c.mois) < aujourdhui, paie_connue: ch.paie_connue, paie_exceptionnelle: ch.paie_exceptionnelle, pourboires_paie: ch.pourboires_paie,
+      tva_collectee: Math.round((c.ca_ttc - c.ca_ht) * 100) / 100, tva_deductible: tvaParMois.has(c.mois) ? tvaParMois.get(c.mois) ?? 0 : null };
   });
   const obj: Record<string, number> = {};
   for (const o of objectifs ?? []) obj[o.cle as string] = Number(o.valeur);

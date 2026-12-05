@@ -21,6 +21,7 @@ import { openApiFile } from "@/lib/fetchApi";
 import { ProduireFiche } from "./ProduireFiche";
 import { couleurTexte } from "@/lib/styleCategories";
 import { useBureau } from "@/hooks/useBureau";
+import { tvaFiche } from "@/lib/fiche/tva";
 import { construireMercuriale, estParPiece } from "@/lib/fiche/mercuriale";
 import { MODES_VENTE, estModeVente, modeVenteParDefaut, avecRestaurant, avecTraiteur, calculKilo, etatFoodCost } from "@/lib/fiche/modeVente";
 import { filtre } from "@/components/ui/charte";
@@ -923,6 +924,19 @@ export default function FicheWizard({ recipeId, recipeType, initialCategorie, in
                     <option value={5.5}>TVA 5,5 %</option><option value={10}>TVA 10 %</option><option value={20}>TVA 20 %</option>
                   </select>
                 </div>
+                {/* TVA par portion (05/12/2026) : payée sur les ingrédients, collectée à la vente, différence à reverser */}
+                {ht > 0 && costPerPortion > 0 && (() => {
+                  const t = tvaFiche(fiche.lignes, fiche.portions, ht, fiche.tva);
+                  const e = htEmporter != null ? tvaFiche(fiche.lignes, fiche.portions, htEmporter, fiche.tva_emporter) : null;
+                  const pc = (n: number) => `${n.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} %`;
+                  return (
+                    <div style={NOTE}>
+                      <b style={{ color: "#1a1a1a" }}>TVA par {fam.portions_label}.</b> Payée sur les ingrédients : {eur(t.achat)}{t.tauxMoyenAchat != null ? ` (${pc(t.tauxMoyenAchat)} en moyenne)` : ""}. Collectée sur place à {pc(fiche.tva)} : {eur(t.vente)}, soit <b style={{ color: "#1a1a1a" }}>{eur(t.aReverser)} à reverser</b>.
+                      {e ? <> À emporter à {pc(fiche.tva_emporter)} : {eur(e.vente)} collectés, {eur(e.aReverser)} à reverser.</> : null}
+                      {t.lignesSansTaux > 0 ? ` ${t.lignesSansTaux} ingrédient${t.lignesSansTaux > 1 ? "s" : ""} sans taux connu, compté${t.lignesSansTaux > 1 ? "s" : ""} à 5,5 %.` : ""}
+                    </div>
+                  );
+                })()}
                 {fiche.prix_lignes.map((pl, i) => {
                   const ttcL = pl.prix_ht * (1 + pl.tva / 100);
                   const libelle = pl.mode === "custom" ? pl.label : pl.mode === "kg" ? "Au kilo" : pl.mode === "piece" ? "À la pièce" : pl.mode === "litre" ? "Au litre" : "À la portion";

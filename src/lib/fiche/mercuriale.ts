@@ -96,6 +96,7 @@ export function construireMercuriale(ingList: Record<string, unknown>[], offerRo
       allergenes: allergens,
       cpu,
       source: (i.source as string) ?? null,
+      tva_achat: i.tva_achat != null ? Number(i.tva_achat) : null,
     };
   });
   return { cpuMap, offerByIng, mercs };
