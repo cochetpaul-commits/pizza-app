@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { normaliserTvaAchat } from "@/lib/tvaAchat";
 import { rattraperFacture } from "@/lib/stock/receptionFacture";
 import { promisify } from "node:util";
 import * as os from "node:os";
@@ -508,6 +509,7 @@ export async function runImport(options: {
     // ne crée ni ne remplace jamais une offre : ce n'est pas un prix d'achat.
     const estAvoir = (payload.total_ht ?? 0) < 0 || (payload.total_ttc ?? 0) < 0;
     const lignesPrix = estAvoir || sansOffres ? [] : lines.filter((l) => (l.quantity ?? 0) >= 0 && (l.total_price ?? 0) >= 0 && (l.unit_price ?? 0) > 0);
+    const tvaParFiche = new Map<string, number>();
     const offerCandidates = lignesPrix
       .map((l) => {
         const sku = (l.sku ?? "").trim();
@@ -518,6 +520,10 @@ export async function runImport(options: {
         const p = l.unit_price;
 
         if (!ingId || !u || !(p != null && Number.isFinite(p) && p > 0)) return null;
+
+        // TVA à l'achat de la fiche : le taux de cette ligne, s'il est fiable
+        const tva = normaliserTvaAchat(l.tax_rate, normalizedName);
+        if (tva != null) tvaParFiche.set(ingId, tva);
 
         // Detect pack from product name (e.g., "LAIT 1L X6", "BIERE 33CL X24")
         const packInfo = l.name ? extractPackFromName(l.name) : null;
@@ -588,6 +594,15 @@ export async function runImport(options: {
       .filter(Boolean) as Array<Record<string, unknown>>;
 
     const offerByIngredient = new Map<string, Record<string, unknown>>();
+    // TVA à l'achat des fiches facturées (05/12/2026) : par taux, sans toucher à une valeur saisie à la main
+    for (const taux of new Set(tvaParFiche.values())) {
+      const ids = [...tvaParFiche.entries()].filter(([, t]) => t === taux).map(([id]) => id);
+      for (let i = 0; i < ids.length; i += 200) {
+        const { error: eTva } = await supabase.from("ingredients").update({ tva_achat: taux, tva_achat_source: "facture" }).in("id", ids.slice(i, i + 200)).or("tva_achat_source.is.null,tva_achat_source.neq.manuel");
+        if (eTva) console.error("[import] TVA à l'achat", eTva.message);
+      }
+    }
+
     // Fiche désactivée : aucune offre créée ni remplacée (une fiche « Actif = non » ne doit plus porter de prix actif)
     {
       const ids = Array.from(new Set(offerCandidates.map((o) => o.ingredient_id as string).filter(Boolean)));

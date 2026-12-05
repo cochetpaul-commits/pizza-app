@@ -804,6 +804,7 @@ function IngredientsPageInner() {
       establishments: x.establishments ?? ["bellomio", "piccola"],
       pourPersonnel: !!x.pour_personnel,
       supplierSku: x.supplier_sku ?? "",
+      tvaAchat: x.tva_achat != null ? String(Number(x.tva_achat)) : "",
     };
 
     // Run auto-calc to fill missing prices (e.g. kgL from base price). Source déduite du champ rempli si inconnue.
@@ -964,8 +965,11 @@ function IngredientsPageInner() {
       }
     }
 
+    const avantTva = items.find((i) => i.id === editingId)?.tva_achat ?? null;
     const up: Partial<IngredientUpsert> = {
       name, category: edit.category, sub_category: normaliserSousCategorie(edit.subCategory, sousCategoriesParCategorie[edit.category] ?? []), is_active: edit.is_active, pour_personnel: edit.pourPersonnel, supplier_sku: edit.supplierSku.trim() || null,
+      // TVA à l'achat : marquée « manuel » seulement si on l'a changée, pour que l'import ne la remplace plus
+      ...((edit.tvaAchat ? Number(edit.tvaAchat) : null) !== (avantTva != null ? Number(avantTva) : null) ? { tva_achat: edit.tvaAchat ? Number(edit.tvaAchat) : null, tva_achat_source: edit.tvaAchat ? "manuel" : null } : {}),
       ...(edit.useOffer ? {} : { supplier_id }), // Don't update supplier_id when using offers (managed via supplier_offers table)
       piece_volume_ml: pieceVolumeMl,
       piece_weight_g: pieceWeightG,

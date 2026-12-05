@@ -261,6 +261,8 @@ export type EditState = {
   pourPersonnel: boolean;
   /** Référence chez le fournisseur (code facture / bon de livraison) */
   supplierSku: string;
+  /** TVA à l'achat en % (« » : inconnue) */
+  tvaAchat: string;
 };
 
 /** Alias de références fournisseur d'une fiche (autre calibre, autre origine, code changé) : lus par le rapprochement des factures et des bons */
@@ -907,6 +909,13 @@ export const IngredientRow = React.memo(function IngredientRow({
                 style={{ flex: 1, border: "none", outline: "none", background: "transparent", fontFamily: "monospace", fontSize: taille + 1, minWidth: 0 }} />
             </div>
             <CodesFournisseurAlias ingredientId={x.id} supplierId={edit.supplierId || x.supplier_id || null} hauteur={hauteur} />
+            {/* TVA à l'achat : lue sur la dernière facture, sinon d'après la catégorie ; modifiable */}
+            <label style={{ display: "flex", alignItems: "center", gap: 6, background: "#fff", border: "1.5px solid #e5ddd0", borderRadius: 8, padding: "0 8px", height: hauteur, flex: "0 0 auto" }} title={x.tva_achat_source === "facture" ? "Lue sur la dernière facture" : x.tva_achat_source === "categorie" ? "Déduite de la catégorie, à vérifier" : x.tva_achat_source === "manuel" ? "Saisie à la main" : "Inconnue"}>
+              <span style={{ fontSize: 10, color: "#aaa", fontWeight: 600, whiteSpace: "nowrap" }}>TVA achat :</span>
+              <select value={edit.tvaAchat} onChange={(e) => onEditChange({ ...edit, tvaAchat: e.target.value })} style={{ border: "none", outline: "none", background: "transparent", fontSize: taille + 1, fontFamily: "inherit" }}>
+                <option value="">—</option><option value="5.5">5,5 %</option><option value="10">10 %</option><option value="20">20 %</option><option value="2.1">2,1 %</option>
+              </select>
+            </label>
           </div>
         );
         const ligneImport = (hauteur: number, taille: number) => (

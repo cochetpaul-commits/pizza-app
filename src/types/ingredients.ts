@@ -125,6 +125,9 @@ export type Ingredient = {
   purchase_unit: number | null;
   purchase_unit_label: string | null;
   purchase_unit_name: string | null;
+  /** TVA à l'achat (%) et d'où elle vient : « facture », « categorie », « manuel » */
+  tva_achat?: number | null;
+  tva_achat_source?: string | null;
 
   density_g_per_ml: number | null;
   piece_weight_g: number | null;
@@ -221,4 +224,6 @@ export type IngredientUpsert = {
 
   supplier_id: string | null;
   order_unit_label?: string | null;
+  tva_achat?: number | null;
+  tva_achat_source?: string | null;
 };
