@@ -20,11 +20,11 @@ import type { Depenses as Donnees, PosteDepense } from "@/lib/analyse/depenses";
  * (électricité, gaz, loyer, URSSAF, maintenance…), par grand poste, face aux mois d'avant. Toucher une catégorie
  * déroule ses factures et prélèvements. Hors taxes, à la date de la facture : des dépenses, pas de la trésorerie.
  */
-const COULEURS: Record<string, string> = {
+export const COULEURS_POSTES: Record<string, string> = {
   achats_matieres: "#D4775A", masse_salariale: "#4a5a8a", remuneration_gerants: "#7a4fc9", loyer: "#8a6d3b", energie: "#e0a83c",
   entretien: "#5e8278", locations: "#6b8fb0", honoraires: "#9c6b8e", assurances: "#4a6741", commissions_cb: "#a39d92", autres_charges: "#b8886a", a_categoriser: AMBRE,
 };
-const couleur = (poste: string) => COULEURS[poste] ?? "#a39d92";
+export const couleurPoste = (poste: string) => COULEURS_POSTES[poste] ?? "#a39d92";
 const norm = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 
 export function Depenses() {
@@ -73,7 +73,7 @@ export function DepensesVue({ etabId }: { etabId: string }) {
   const aCat = poste("a_categoriser");
   const nbMois = d?.mois.length ?? 0;
   const raccourcis: { libelle: string; r: DateRange }[] = [{ libelle: "Ce mois", r: derniersMois(1) }, { libelle: "3 mois", r: derniersMois(3) }, { libelle: "6 mois", r: derniersMois(6) }, { libelle: "12 mois", r: derniersMois(12) }];
-  const tuile = (k: string, libelle: string) => { const p = poste(k); return <TuileVariation compacte={!bureau} inverse couleur={couleur(k)} libelle={libelle} valeur={euros(p?.total ?? 0)} actuel={p?.total ?? 0} precedent={p?.totalPrec ?? null} sous={d && d.total ? `${Math.round(((p?.total ?? 0) / d.total) * 100)} % des dépenses` : undefined} />; };
+  const tuile = (k: string, libelle: string) => { const p = poste(k); return <TuileVariation compacte={!bureau} inverse couleur={couleurPoste(k)} libelle={libelle} valeur={euros(p?.total ?? 0)} actuel={p?.total ?? 0} precedent={p?.totalPrec ?? null} sous={d && d.total ? `${Math.round(((p?.total ?? 0) / d.total) * 100)} % des dépenses` : undefined} />; };
   // Graphique : les six plus gros postes empilés, le reste en « autres »
   const graph = useMemo(() => {
     if (!d) return null;
@@ -81,7 +81,7 @@ export function DepensesVue({ etabId }: { etabId: string }) {
     return {
       etiquettes: d.parMois.map((m) => libelleMois(m.mois)),
       series: [
-        ...gros.map((k) => ({ libelle: poste(k)?.libelle ?? k, couleur: couleur(k), valeurs: d.parMois.map((m) => Math.max(0, m.postes[k] ?? 0)) })),
+        ...gros.map((k) => ({ libelle: poste(k)?.libelle ?? k, couleur: couleurPoste(k), valeurs: d.parMois.map((m) => Math.max(0, m.postes[k] ?? 0)) })),
         ...(d.postes.length > 6 ? [{ libelle: "Autres postes", couleur: "#cfc8bb", valeurs: d.parMois.map((m) => Math.max(0, Object.entries(m.postes).filter(([k]) => !gros.includes(k)).reduce((t, [, v]) => t + v, 0))) }] : []),
       ],
     };
@@ -117,7 +117,7 @@ export function DepensesVue({ etabId }: { etabId: string }) {
 
           {postes.length === 0 && <div style={{ fontSize: 13, color: MUTED }}>Rien ne correspond à « {q} » sur cette période.</div>}
           {postes.map((p) => {
-            const c = couleur(p.poste), v = variation(p.total, p.totalPrec || null);
+            const c = couleurPoste(p.poste), v = variation(p.total, p.totalPrec || null);
             return (
               <Cadre key={p.poste} bande={c} titre={p.libelle} sansMarge
                 sous={p.poste === "a_categoriser" ? "Dépenses sans catégorie dans Pennylane : à classer là-bas, elles faussent les totaux des autres postes." : undefined}

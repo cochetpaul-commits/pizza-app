@@ -9,6 +9,7 @@ import { useBureau } from "@/hooks/useBureau";
 import { fetchApi } from "@/lib/fetchApi";
 import { EnteteAnalyse, TuileVariation, Cadre, Note, Chargement, TH, TD, TDN } from "@/components/analyse/Blocs";
 import { GraphBarres } from "@/components/analyse/GraphBarres";
+import { DepensesCategories } from "@/components/analyse/DepensesCategories";
 import { AMBRE, BLEU, FAIBLE, MUTED, ROUGE, TERRACOTTA, VERT, derniersMois, euros, libelleMois, libelleMoisLong, pct, variation, texteVariation } from "@/components/analyse/gabarit";
 import type { MoisMarge } from "@/app/api/analyse/marge/route";
 import { EtatVide } from "@/components/ui/EtatVide";
@@ -163,6 +164,8 @@ export function Marge() {
               <Note>CA HT : ventes Popina. Charges : Pennylane (achats, loyer, énergie…), passées le mois de leur comptabilisation. La masse salariale (salaires, URSSAF, mutuelle, retraite) est rattachée au mois travaillé : elle passe en banque le mois suivant, donc le dernier mois l&apos;attend encore. Les pourboires passés en paie en sont retirés (argent des clients), la PPV et les soldes de tout compte sont comptés à part dans l&apos;EBE mais pas dans le ratio. L&apos;EBE ne compte ni amortissements, ni impôts, ni variation de stock. Le détail et le coût matière théorique (recettes × ventes) restent dans <Link href="/rentabilite" style={{ color: TERRACOTTA }}>Rentabilité</Link>.</Note>
             </div>
           </Cadre>
+
+          <DepensesCategories etabId={etabId} range={range} bureau={bureau} caParMois={Object.fromEntries(lignes.map((l) => [l.mois, l.ca]))} />
 
           <Cadre titre="TVA mois par mois" sous="TVA collectée sur les ventes, TVA des factures fournisseurs, et la différence. Un repère, pas la déclaration." sansMarge>
             <div style={{ overflowX: "auto", marginTop: 10 }}>
