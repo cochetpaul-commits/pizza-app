@@ -45,6 +45,8 @@ export function Plats() {
   const [groupe, setGroupe] = useState<Groupe | "tous">("tous");
   /** Rentabilité d'un plat pour le classement : sa marge en % ou en € par plat vendu */
   const [critere, setCritere] = useState<"pct" | "euros">("pct");
+  const [parPage, setParPage] = useState(25);
+  const [page, setPage] = useState(0);
   const [q, setQ] = useState("");
   const cle = `${etabId}|${range.from}|${range.to}`;
   useEffect(() => {
@@ -95,6 +97,11 @@ export function Plats() {
       .filter((p) => (!catFiltre || p.categorie === catFiltre) && (!sousFiltre || sousCat(p) === sousFiltre) && (groupe === "tous" || classes.m.get(p.name) === groupe) && (!n || p.name.toLowerCase().includes(n)))
       .sort((a, b) => (b.marge_brute ?? -1) - (a.marge_brute ?? -1));
   }, [donnees, catFiltre, sousFiltre, groupe, q, classes]);
+  // Classement : une page à la fois (0 = tout afficher). La page revient au début dès que la liste change.
+  const nbPages = parPage > 0 ? Math.max(1, Math.ceil(lignes.length / parPage)) : 1;
+  const pageCourante = Math.min(page, nbPages - 1);
+  const debutPage = parPage > 0 ? pageCourante * parPage : 0;
+  const lignesPage = parPage > 0 ? lignes.slice(debutPage, debutPage + parPage) : lignes;
   // Par catégorie : sections (catégorie, puis sous-catégorie si le menu en a plusieurs), lignes par marge décroissante
   const sections = useMemo(() => {
     if (affichage !== "categories") return null;
@@ -177,7 +184,7 @@ export function Plats() {
                 <table style={{ borderCollapse: "collapse", width: "100%" }}>
                   <thead><tr><th style={TH}>Plat</th><th style={{ ...TH, textAlign: "right" }}>Vendus</th><th style={{ ...TH, textAlign: "right" }}>Prix HT</th><th style={{ ...TH, textAlign: "right" }}>Coût</th><th style={{ ...TH, textAlign: "right" }}>Marge / plat</th><th style={{ ...TH, textAlign: "right" }}>Marge</th><th style={{ ...TH, textAlign: "right" }}>Food cost</th></tr></thead>
                   <tbody>
-                    {(sections ?? [{ cle: "tout", cat: null as string | null, sous: null as string | null, lignes: lignes.slice(0, 150) }]).map((sec) => (
+                    {(sections ?? [{ cle: "tout", cat: null as string | null, sous: null as string | null, lignes: lignesPage }]).map((sec) => (
                       <React.Fragment key={sec.cle}>
                         {sec.cat && <tr><td colSpan={7} style={{ ...TD, padding: "8px 12px 6px", background: "#f7f3ec", fontWeight: 700, fontSize: 12, letterSpacing: ".04em", textTransform: "uppercase", color: "#1a1a1a" }}>{sec.cat}{sec.sous ? <span style={{ color: MUTED, fontWeight: 600, textTransform: "none", letterSpacing: 0 }}> · {sec.sous}</span> : null}<span style={{ color: FAIBLE, fontWeight: 500, textTransform: "none", letterSpacing: 0 }}> · {sec.lignes.length} plat{sec.lignes.length > 1 ? "s" : ""} · {euros(sec.lignes.reduce((t, p) => t + (p.marge_brute ?? 0), 0))} de marge</span></td></tr>}
                         {sec.lignes.map((p) => { const g = classes.m.get(p.name); const prixHt = p.qty ? p.ca_ht / p.qty : 0; return (
@@ -200,7 +207,7 @@ export function Plats() {
               </div>
             ) : (
               <div style={{ marginTop: 10, display: "grid", gap: sections ? 10 : 0, padding: sections ? "0 10px" : 0 }}>
-                {(sections ?? [{ cle: "tout", cat: null as string | null, sous: null as string | null, lignes: lignes.slice(0, 150) }]).map((sec) => (
+                {(sections ?? [{ cle: "tout", cat: null as string | null, sous: null as string | null, lignes: lignesPage }]).map((sec) => (
                   <div key={sec.cle}>
                     {sec.cat && <div style={{ padding: "8px 10px 6px", fontWeight: 700, fontSize: 12, letterSpacing: ".04em", textTransform: "uppercase", color: "#1a1a1a" }}>{sec.cat}{sec.sous ? <span style={{ color: MUTED, fontWeight: 600, textTransform: "none", letterSpacing: 0 }}> · {sec.sous}</span> : null}<span style={{ color: FAIBLE, fontWeight: 500, textTransform: "none", letterSpacing: 0 }}> · {sec.lignes.length}</span></div>}
                     <TableauMobile sansCadre={!sec.cat} colonnes={[{ libelle: "Plat" }, { libelle: "Marge · food cost", align: "right", largeur: 132 }]}>
@@ -224,7 +231,24 @@ export function Plats() {
               </div>
             ))}
             <div style={{ padding: "10px 16px 14px" }}>
-              {!sections && lignes.length > 150 && <div style={{ fontSize: 12.5, color: MUTED }}>150 plats affichés sur {lignes.length} : affinez avec la recherche ou la catégorie.</div>}
+              {/* Pagination du classement (06/12/2026) : un nombre de plats par page, pour ne pas dérouler toute la carte */}
+              {!sections && lignes.length > 10 && (
+                <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 10, fontSize: 12.5, color: MUTED }}>
+                  <label style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>Plats par page
+                    <select value={parPage} onChange={(e) => { setParPage(Number(e.target.value)); setPage(0); }} style={{ height: 32, padding: "0 8px", borderRadius: 8, border: "1px solid #ddd6c8", fontSize: 12.5, fontFamily: "inherit", background: "#fff" }}>
+                      {[10, 25, 50, 100].map((n) => <option key={n} value={n}>{n}</option>)}<option value={0}>Tous</option>
+                    </select>
+                  </label>
+                  <span>{debutPage + 1} à {debutPage + lignesPage.length} sur {lignes.length}</span>
+                  {nbPages > 1 && (
+                    <span style={{ display: "inline-flex", gap: 6, marginLeft: "auto" }}>
+                      <button type="button" disabled={pageCourante === 0} onClick={() => setPage(pageCourante - 1)} style={{ height: 32, padding: "0 12px", borderRadius: 20, border: "1px solid #ddd6c8", background: "#fff", fontSize: 12.5, fontWeight: 600, fontFamily: "inherit", cursor: pageCourante === 0 ? "default" : "pointer", opacity: pageCourante === 0 ? 0.45 : 1 }}>Précédents</button>
+                      <span style={{ alignSelf: "center" }}>page {pageCourante + 1} / {nbPages}</span>
+                      <button type="button" disabled={pageCourante >= nbPages - 1} onClick={() => setPage(pageCourante + 1)} style={{ height: 32, padding: "0 12px", borderRadius: 20, border: "1px solid #ddd6c8", background: "#fff", fontSize: 12.5, fontWeight: 600, fontFamily: "inherit", cursor: pageCourante >= nbPages - 1 ? "default" : "pointer", opacity: pageCourante >= nbPages - 1 ? 0.45 : 1 }}>Suivants</button>
+                    </span>
+                  )}
+                </div>
+              )}
               <Note>Prix HT = CA HT ÷ quantité. Coût = coût matière de la fiche technique au prix d&apos;achat courant. Les touches sans fiche reliée n&apos;ont pas de marge : reliez-les dans la <Link href="/carte" style={{ color: "#D4775A" }}>Carte</Link>.</Note>
             </div>
           </Cadre>
