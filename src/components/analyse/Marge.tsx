@@ -16,6 +16,9 @@ import { EtatVide } from "@/components/ui/EtatVide";
 import Link from "next/link";
 import { useProfile } from "@/lib/ProfileContext";
 
+/** Matière + personnel sur le CA HT : moyenne de la restauration traditionnelle (environ 68 %, d'après les chiffres UMIH repris par Malou, 12/2026) */
+const REPERE_MATIERE_PERSONNEL = 68;
+
 /**
  * Analyse › Marge (10/10/2026) : « Que reste-t-il ? »
  * Mois par mois : CA HT, achats matières, masse salariale, rémunération des gérants, charges
@@ -112,12 +115,17 @@ export function Marge() {
 
       {reference && reference.ca > 0 && (
         <>
-          <div style={{ display: "grid", gridTemplateColumns: bureau ? "repeat(4, 1fr)" : "repeat(2, 1fr)", gap: bureau ? 10 : 8, opacity: chargement ? 0.6 : 1 }}>
+          <div style={{ display: "grid", gridTemplateColumns: bureau ? "repeat(5, 1fr)" : "repeat(2, 1fr)", gap: bureau ? 10 : 8, opacity: chargement ? 0.6 : 1 }}>
             <TuileVariation compacte={!bureau} icone="euro" libelle={`CA HT · ${libelleMois(reference.mois)}`} valeur={euros(reference.ca)} actuel={reference.ca} precedent={precedent?.ca} sous="ventes Popina" />
             <TuileVariation compacte={!bureau} icone="foodcost" couleur={couleurRatio(ratio(reference.achats, reference.ca), 32, 38)} libelle="Marge brute" valeur={reference.achats > 0 ? pct(100 - (ratio(reference.achats, reference.ca) ?? 0)) : "—"} actuel={reference.margeBrute} precedent={precedent?.margeBrute}
               sous={reference.achats > 0 ? `${euros(reference.margeBrute)} · matière ${pct(ratio(reference.achats, reference.ca) ?? 0)} du CA` : "achats matières non importés"} />
             <TuileVariation compacte={!bureau} icone="couverts" couleur={couleurRatio(ratio(reference.ms, reference.ca), objMs ?? 35, (objMs ?? 35) + 8)} libelle="Masse salariale" valeur={reference.ms > 0 ? pct(ratio(reference.ms, reference.ca) ?? 0) : "—"} actuel={reference.ms} precedent={precedent?.ms} inverse
               sous={`${euros(reference.ms)}${reference.msExc ? ` + ${euros(reference.msExc)} exceptionnel` : ""}${objMs ? ` · objectif ≤ ${pct(objMs)}` : ""}${reference.gerants ? ` · gérants ${euros(reference.gerants)}` : ""}`} />
+            {/* Matière + personnel (« prime cost », 06/12/2026) : les deux gros postes ensemble, face au repère de la profession */}
+            <TuileVariation compacte={!bureau} inverse icone="foodcost" couleur={reference.achats > 0 && reference.ms > 0 ? couleurRatio(ratio(reference.achats + reference.ms, reference.ca), REPERE_MATIERE_PERSONNEL, REPERE_MATIERE_PERSONNEL + 5) : undefined} libelle="Matière + personnel"
+              valeur={reference.achats > 0 && reference.ms > 0 ? pct(ratio(reference.achats + reference.ms, reference.ca) ?? 0) : "—"}
+              actuel={ratio(reference.achats + reference.ms, reference.ca) ?? 0} precedent={precedent && precedent.achats > 0 && precedent.ms > 0 ? ratio(precedent.achats + precedent.ms, precedent.ca) : null}
+              sous={reference.achats > 0 && reference.ms > 0 ? `${euros(reference.achats + reference.ms)} · repère ≈ ${pct(REPERE_MATIERE_PERSONNEL)} du CA HT, hors gérants` : "il manque les achats ou la paie du mois"} />
             <TuileVariation compacte={!bureau} icone="ticket" couleur={reference.ebe >= 0 ? VERT : ROUGE} libelle="EBE estimé" valeur={euros(reference.ebe)} actuel={reference.ebe} precedent={precedent?.ebe} sous={`${pct(ratio(reference.ebe, reference.ca) ?? 0)} du CA · avant amortissements et impôts`} />
           </div>
 

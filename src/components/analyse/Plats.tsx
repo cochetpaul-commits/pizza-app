@@ -43,6 +43,8 @@ export function Plats() {
   const [categorie, setCategorie] = useState("toutes");
   const [affichage, setAffichage] = useState<"classement" | "categories">("classement");
   const [groupe, setGroupe] = useState<Groupe | "tous">("tous");
+  /** Rentabilité d'un plat pour le classement : sa marge en % ou en € par plat vendu */
+  const [critere, setCritere] = useState<"pct" | "euros">("pct");
   const [q, setQ] = useState("");
   const cle = `${etabId}|${range.from}|${range.to}`;
   useEffect(() => {
@@ -63,17 +65,20 @@ export function Plats() {
   const chargement = etat.cle !== cle;
   const donnees = etat.donnees;
 
-  // Classement : popularité (quantité) et marge unitaire (%) comparées à la médiane des plats reliés
+  // Classement : popularité (quantité) et rentabilité comparées à la médiane des plats reliés. La rentabilité se lit
+  // en % (food cost : ce que le plat laisse sur son prix) ou en € par plat (menu engineering classique : ce que
+  // chaque plat vendu rapporte) : un plat à 60 % vendu 8 € rapporte moins qu'un plat à 50 % vendu 22 €.
   const classes = useMemo(() => {
     const relies = (donnees?.products ?? []).filter((p) => p.matched && p.marge_pct != null && p.qty > 0);
-    const medQ = mediane(relies.map((p) => p.qty)), medM = mediane(relies.map((p) => p.marge_pct ?? 0));
+    const rentabilite = (p: Produit) => (critere === "euros" ? (p.marge_brute ?? 0) / p.qty : p.marge_pct ?? 0);
+    const medQ = mediane(relies.map((p) => p.qty)), medM = mediane(relies.map(rentabilite));
     const m = new Map<string, Groupe>();
     for (const p of relies) {
-      const pop = p.qty >= medQ, rentable = (p.marge_pct ?? 0) >= medM;
+      const pop = p.qty >= medQ, rentable = rentabilite(p) >= medM;
       m.set(p.name, pop && rentable ? "stars" : !pop && rentable ? "pousser" : pop ? "repricer" : "retirer");
     }
     return { m, medQ, medM };
-  }, [donnees]);
+  }, [donnees, critere]);
   // Arborescence du menu Popina : catégories (ordre du CA) et leurs sous-catégories
   const arbo = useMemo(() => {
     const ordre = (donnees?.categories ?? []).map((c) => c.cat);
@@ -124,6 +129,16 @@ export function Plats() {
             <TuileVariation compacte={!bureau} icone="lien" couleur={k.nb_produits && k.nb_matched / k.nb_produits >= 0.8 ? VERT : AMBRE} libelle="Reliés à une fiche" valeur={k.nb_produits ? pct((k.nb_matched / k.nb_produits) * 100) : "—"} actuel={k.nb_matched} precedent={null} sous={nonRelies.length ? `${nonRelies.length} touches sans coût · ${euros(caNonRelie)} HT` : "toutes les touches ont un coût"} />
           </div>
 
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            <span style={{ fontSize: 12.5, color: MUTED }}>Classer la rentabilité par</span>
+            <span style={{ display: "inline-flex", background: "#ece4d4", borderRadius: 10, padding: 3, gap: 3 }}>
+              {(["pct", "euros"] as const).map((v) => (
+                <button key={v} type="button" onClick={() => setCritere(v)} aria-pressed={critere === v} style={{ padding: "5px 10px", borderRadius: 8, border: "none", fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", background: critere === v ? "#fff" : "transparent", color: critere === v ? "#1a1a1a" : MUTED, boxShadow: critere === v ? "0 1px 2px rgba(0,0,0,0.08)" : "none" }}>{v === "pct" ? "Marge en %" : "Marge en € par plat"}</button>
+              ))}
+            </span>
+            <span style={{ fontSize: 12, color: FAIBLE }}>{critere === "pct" ? "ce que le plat laisse sur son prix" : "ce que chaque plat vendu rapporte"}</span>
+          </div>
+
           <div style={{ display: "grid", gridTemplateColumns: bureau ? "repeat(4, 1fr)" : "repeat(2, 1fr)", gap: 10 }}>
             {(Object.keys(GROUPES) as Groupe[]).map((g) => {
               const liste = (donnees.products ?? []).filter((p) => classes.m.get(p.name) === g).sort((a, b) => (b.marge_brute ?? 0) - (a.marge_brute ?? 0));
@@ -141,7 +156,7 @@ export function Plats() {
             })}
           </div>
 
-          <Cadre titre="Plat par plat" sous={affichage === "classement" ? `Triés par marge totale sur la période. Popularité et marge comparées à la médiane des plats reliés (${nombre(classes.medQ)} vendus, ${pct(classes.medM)} de marge).` : "Catégories et sous-catégories du menu Popina, plats par marge décroissante dans chacune."} sansMarge
+          <Cadre titre="Plat par plat" sous={affichage === "classement" ? `Triés par marge totale sur la période. Popularité et marge comparées à la médiane des plats reliés (${nombre(classes.medQ)} vendus, ${critere === "euros" ? `${euros(classes.medM, 2)} de marge par plat` : `${pct(classes.medM)} de marge`}).` : "Catégories et sous-catégories du menu Popina, plats par marge décroissante dans chacune."} sansMarge
             droite={<div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", maxWidth: "100%" }}>
               <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Rechercher…" style={{ height: 32, padding: "0 10px", borderRadius: 8, border: "1px solid #ddd6c8", fontSize: 12.5, fontFamily: "inherit", width: bureau ? 150 : 120, minWidth: 0 }} />
               <select value={categorie} onChange={(e) => setCategorie(e.target.value)} style={{ height: 32, padding: "0 8px", borderRadius: 8, border: "1px solid #ddd6c8", fontSize: 12.5, fontFamily: "inherit", background: "#fff", maxWidth: 190 }}>
