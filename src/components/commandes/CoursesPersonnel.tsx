@@ -1,5 +1,6 @@
 "use client";
 
+import { couleurRayonMetro, estFournisseurMetro, rayonMetro } from "@/lib/metro/rayons";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toutesLesPages } from "@/lib/supabaseChunks";
 import Link from "next/link";
@@ -24,7 +25,7 @@ import { useVoirMontants } from "@/lib/useVoirMontants";
  * 3. Le relevé du mois pour le cabinet (avantages en nature, compte 647), d'après les factures importées.
  * Rien n'est écrit dans Pennylane : l'app constate et guide.
  */
-type Produit = { id: string; name: string; category: string; sub_category: string | null; import_name: string | null; supplier_id: string | null; order_unit_label: string | null; order_quantity: number | null; pour_personnel: boolean; personnel_tri_at: string | null };
+type Produit = { id: string; name: string; category: string; sub_category: string | null; import_name: string | null; supplier_sku?: string | null; supplier_id: string | null; order_unit_label: string | null; order_quantity: number | null; pour_personnel: boolean; personnel_tri_at: string | null };
 type Ligne = { nom: string; date: string; fournisseur: string; facture: string; quantite: number; unite: string; total: number };
 
 const euros = (n: number) => `${n.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
@@ -58,8 +59,8 @@ export function CoursesPersonnel({ bureau }: { bureau: boolean }) {
       const idsMetro = [...noms.entries()].filter(([, n]) => /metro/i.test(n)).map(([id]) => id);
       // Les fiches du personnel, plus les fiches Metro pas encore triées (proposition)
       const [{ data: p1, error: e1 }, { data: p2, error: e3 }] = await Promise.all([
-        supabase.from("ingredients").select("id, name, category, sub_category, import_name, supplier_id, order_unit_label, order_quantity, pour_personnel, personnel_tri_at").eq("pour_personnel", true).eq("is_active", true).order("name"),
-        idsMetro.length ? supabase.from("ingredients").select("id, name, category, sub_category, import_name, supplier_id, order_unit_label, order_quantity, pour_personnel, personnel_tri_at").in("supplier_id", idsMetro).eq("is_active", true).eq("pour_personnel", false).is("personnel_tri_at", null).order("name") : Promise.resolve({ data: [], error: null }),
+        supabase.from("ingredients").select("id, name, category, sub_category, import_name, supplier_sku, supplier_id, order_unit_label, order_quantity, pour_personnel, personnel_tri_at").eq("pour_personnel", true).eq("is_active", true).order("name"),
+        idsMetro.length ? supabase.from("ingredients").select("id, name, category, sub_category, import_name, supplier_sku, supplier_id, order_unit_label, order_quantity, pour_personnel, personnel_tri_at").in("supplier_id", idsMetro).eq("is_active", true).eq("pour_personnel", false).is("personnel_tri_at", null).order("name") : Promise.resolve({ data: [], error: null }),
       ]);
       if (e1) throw new Error(e1.message);
       if (e3) throw new Error(e3.message);
@@ -100,9 +101,16 @@ export function CoursesPersonnel({ bureau }: { bureau: boolean }) {
   }, [etabId, produits, perso, mois, voirMontants]);
 
   const groupes = useMemo(() => {
-    const m = new Map<string, Produit[]>();
-    for (const p of perso) { const nom = (p.supplier_id && fournisseurs.get(p.supplier_id)) || "Sans fournisseur"; (m.get(nom) ?? m.set(nom, []).get(nom)!).push(p); }
-    return [...m.entries()].map(([nom, items]) => ({ nom, couleur: nom === "Sans fournisseur" ? "#b0a894" : cachedSupplierColor(nom), items: items.sort((a, b) => a.name.localeCompare(b.name, "fr")) })).sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
+    // Par fournisseur ; chez Metro, par rayon du magasin dans l'ordre d'un passage (05/12/2026)
+    const m = new Map<string, { nom: string; couleur: string; ordre: number; items: Produit[] }>();
+    for (const p of perso) {
+      const nom = (p.supplier_id && fournisseurs.get(p.supplier_id)) || "Sans fournisseur";
+      const r = estFournisseurMetro(nom) ? rayonMetro(p) : null;
+      const cle = r ? `metro:${r.code}` : nom;
+      const g = m.get(cle) ?? { nom: r ? `Metro · ${r.libelle}` : nom, couleur: r ? couleurRayonMetro(r) : nom === "Sans fournisseur" ? "#b0a894" : cachedSupplierColor(nom), ordre: r ? r.ordre : 1000, items: [] };
+      g.items.push(p); m.set(cle, g);
+    }
+    return [...m.values()].map((g) => ({ ...g, items: g.items.sort((a, b) => a.name.localeCompare(b.name, "fr")) })).sort((a, b) => a.ordre - b.ordre || a.nom.localeCompare(b.nom, "fr"));
   }, [perso, fournisseurs]);
 
   // Coche partagée : écrite en base, visible par tous ; l'affichage suit tout de suite, la base confirme

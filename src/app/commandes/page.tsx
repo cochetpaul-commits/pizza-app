@@ -1,5 +1,6 @@
 "use client";
 
+import { cleRayonMetro, couleurRayonMetro, estFournisseurMetro, rayonDeCle, rayonMetro } from "@/lib/metro/rayons";
 import { useMajCommande } from "@/hooks/useMajCommande";
 import React, { Suspense, useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
@@ -77,6 +78,8 @@ type CatalogItem = {
   stock_objectif: number | null;
   stock_min: number | null;
   storage_zone: string | null;
+  supplier_sku?: string | null;
+  import_name?: string | null;
 };
 
 type StockInfo = { stock: number; unit: string | null; avg_daily: number; qty_to_order: number };
@@ -155,10 +158,11 @@ const tile: React.CSSProperties = {
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
-function groupCatalog(items: CatalogItem[]): Record<string, { favoris: CatalogItem[]; others: CatalogItem[] }> {
+/** `cle` : groupe d'un produit quand la liste ne se range pas par catégorie (rayons du magasin pour Metro) */
+function groupCatalog(items: CatalogItem[], cle?: (i: CatalogItem) => string): Record<string, { favoris: CatalogItem[]; others: CatalogItem[] }> {
   const result: Record<string, { favoris: CatalogItem[]; others: CatalogItem[] }> = {};
   for (const item of items) {
-    const cat = item.category ?? "autre";
+    const cat = cle ? cle(item) : item.category ?? "autre";
     if (!result[cat]) result[cat] = { favoris: [], others: [] };
     if (item.favori_commande) {
       result[cat].favoris.push(item);
@@ -622,7 +626,7 @@ function CommandesPage() {
 
     let items: CatalogItem[] = [];
     if (allIds.length > 0) {
-      const selectCols = "id, name, category, sub_category, default_unit, favori_commande, order_unit_label, order_quantity, piece_weight_g, piece_volume_ml, stock_objectif, stock_min, storage_zone, etablissement_id, " + ZONES_EMBED;
+      const selectCols = "id, name, category, sub_category, supplier_sku, import_name, default_unit, favori_commande, order_unit_label, order_quantity, piece_weight_g, piece_volume_ml, stock_objectif, stock_min, storage_zone, etablissement_id, " + ZONES_EMBED;
       // Par paquets : au-delà de ~200 identifiants l'URL dépasse la limite PostgREST (400 silencieux)
       const { data: ingRows, error: ingErrMsg } = await inChunks<Record<string, unknown>>(allIds, (batch) => {
         let q = supabase.from("ingredients").select(selectCols).in("id", batch);
@@ -1854,8 +1858,10 @@ function CommandesPage() {
   // ── Render: catalog (brouillon) ───────────────────────────────────────
 
   function renderCatalog() {
-    const grouped = groupCatalog(catalog);
-    const sortedCats = Object.keys(grouped).sort((a, b) => catCompare(a, b));
+    // Metro (05/12/2026) : la liste se range par rayon du magasin, dans l'ordre d'un passage, pour faire les courses
+    const metro = estFournisseurMetro(supplierLabel);
+    const grouped = groupCatalog(catalog, metro ? (i) => cleRayonMetro(rayonMetro(i)) : undefined);
+    const sortedCats = Object.keys(grouped).sort((a, b) => (metro ? (rayonDeCle(a)?.ordre ?? 99) - (rayonDeCle(b)?.ordre ?? 99) : catCompare(a, b)));
 
     return (
       <>
@@ -1901,7 +1907,8 @@ function CommandesPage() {
           const allItems = [...favoris, ...others];
           const selectedCount = allItems.filter((i) => Number(quantities[i.id] ?? 0) > 0).length;
           const isOpen = openCats[cat] ?? false;
-          const couleur = CAT_COLORS[cat] ?? "#6B7280";
+          const rayonM = rayonDeCle(cat);
+          const couleur = rayonM ? couleurRayonMetro(rayonM) : CAT_COLORS[cat] ?? "#6B7280";
 
           return (
             <div key={cat} style={{ marginTop: 10, marginBottom: 6 }}>
@@ -1910,7 +1917,7 @@ function CommandesPage() {
                 className={`barre-categorie${isOpen ? " ouverte" : ""}`}
                 style={{ ...styleBarreCategorie(couleur), minHeight: 46, gap: 12, padding: "0 16px", boxShadow: "none", borderRadius: isOpen ? "14px 14px 0 0" : 14 }}>
                 <span style={styleTitreCategorie(couleur)}>
-                  {catLabel(cat)} <span style={{ opacity: 0.75, fontWeight: 400 }}>({allItems.length})</span>
+                  {rayonM ? rayonM.libelle.toUpperCase() : catLabel(cat)} <span style={{ opacity: 0.75, fontWeight: 400 }}>({allItems.length})</span>
                 </span>
                 {selectedCount > 0 && <span style={stylePastilleBarre(couleur)}>{selectedCount}</span>}
                 <span style={styleChevronBarre(couleur, isOpen)}>▼</span>
