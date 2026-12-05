@@ -1,4 +1,6 @@
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import type { Category } from "@/types/ingredients";
+import { RAYON_PAR_CATEGORIE } from "@/lib/rayons";
 import { hasPermission } from "@/lib/permissions";
 import { normalizeRole } from "@/lib/rbac";
 import { libelleColisage, libelleElement, nomUnite, quantiteLisible, taille, type CommandeArticle } from "@/lib/commandeArticles";
@@ -180,7 +182,8 @@ export async function chargerEnvoi(sessionId: string, etabId: string, quand: Dat
       // Unité simple : « 4 pièces », « 9 pièces de 2,5 kg », « 1 colis de 2 kg »
       else texte = `${String(q).replace(".", ",")} ${nomUnite(a.unite_commande, q)}${a.element_qte != null && a.element_unite ? ` de ${taille(a.element_qte, a.element_unite)}` : ""}`;
     }
-    const rayon = ing?.rayon_commande ? rayonDe.get(ing.rayon_commande) : undefined;
+    const codeRayon = ing?.rayon_commande || RAYON_PAR_CATEGORIE[ing?.category as Category];
+    const rayon = codeRayon ? rayonDe.get(codeRayon) : undefined;
     return {
       rayon: rayon?.libelle ?? "Autres produits",
       rayonOrdre: rayon?.ordre ?? 99,

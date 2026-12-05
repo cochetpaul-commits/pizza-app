@@ -1,4 +1,6 @@
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { RAYON_PAR_CATEGORIE } from "@/lib/rayons";
+import type { Category } from "@/types/ingredients";
 import type { Acteur } from "@/lib/tablette/acteur";
 import { toutesLesPages } from "@/lib/supabaseChunks";
 import { zonesPour, type ZoneEtabRow } from "@/lib/zonesEtablissement";
@@ -21,7 +23,7 @@ import { calculerHabituels, lignesCommandesNonFacturees, type AchatBrut, type Fa
 const JOURS_HABITUELS = 90;
 const norm = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
 
-type ArticleRow = CommandeArticle & { ingredient_id: string; toujours_affiche?: boolean | null; ingredient: { id: string; name: string; is_active: boolean; rayon_commande: string | null; stock_objectif?: number | null; storage_zone?: string | null; ingredient_zones?: ZoneEtabRow[] | null } };
+type ArticleRow = CommandeArticle & { ingredient_id: string; toujours_affiche?: boolean | null; ingredient: { id: string; name: string; is_active: boolean; rayon_commande: string | null; category?: string | null; stock_objectif?: number | null; storage_zone?: string | null; ingredient_zones?: ZoneEtabRow[] | null } };
 type OffreRow = OffrePrix & { ingredient_id: string; supplier_id: string; supplier_sku: string | null; valid_from: string | null; created_at: string | null };
 
 export type Reponse = { status: number; body: unknown };
@@ -121,7 +123,7 @@ export async function ecranCommande(supplierId: string, etabId: string, userId: 
   const depuis = new Date(Date.now() - JOURS_HABITUELS * 86400000).toISOString().slice(0, 10);
   const [{ data: articlesData, error: errArt }, { data: rayons }, offres, { data: factures }, session, { data: zonesEtab }] = await Promise.all([
     supabaseAdmin.from("commande_articles")
-      .select("ingredient_id, unite_commande, contenu_nb, element, element_qte, element_unite, commande_element_permise, precommande, toujours_affiche, ingredient:ingredients!inner(id, name, is_active, rayon_commande, stock_objectif, storage_zone, ingredient_zones(etablissement_id, zone, rang))")
+      .select("ingredient_id, unite_commande, contenu_nb, element, element_qte, element_unite, commande_element_permise, precommande, toujours_affiche, ingredient:ingredients!inner(id, name, is_active, rayon_commande, category, stock_objectif, storage_zone, ingredient_zones(etablissement_id, zone, rang))")
       .eq("supplier_id", f.ficheId),
     supabaseAdmin.from("rayons_commande").select("code, libelle, ordre").order("ordre"),
     chargerOffres(f.aliasIds),
@@ -155,7 +157,9 @@ export async function ecranCommande(supplierId: string, etabId: string, userId: 
     return {
       ingredient_id: a.ingredient_id,
       nom: a.ingredient.name,
-      rayon: a.ingredient.rayon_commande,
+      // Sans rayon de commande sur la fiche, le rayon vient de la catégorie (05/12/2026 : les vins Oenoplaisir
+      // ajoutés récemment, bien catégorisés dans la base produits, tombaient dans « Autres produits »)
+      rayon: a.ingredient.rayon_commande || RAYON_PAR_CATEGORIE[a.ingredient.category as Category] || null,
       precommande: a.precommande,
       // Épinglé dans la liste (02/11/2026) : affiché sans passer par la recherche
       toujours: !!a.toujours_affiche,
