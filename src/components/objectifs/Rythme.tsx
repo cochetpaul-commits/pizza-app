@@ -42,7 +42,8 @@ export function Rythme({ d }: { d: ReponseObjectifs }) {
         <Cadre titre="Un service type" sous={`Moyenne par service des huit dernières semaines pleines · ${nbServices} services par semaine`} sansMarge>
           <div style={{ ...CADRE, border: 0, borderRadius: 0, marginTop: 10 }}>
             <table style={{ borderCollapse: "collapse", width: "100%", tableLayout: "fixed" }}>
-              <colgroup><col style={{ width: 6 }} /><col /><col style={{ width: 70 }} /><col style={{ width: bureau ? 80 : 0 }} /><col style={{ width: 70 }} /><col style={{ width: 110 }} /></colgroup>
+              {/* Autant de colonnes que de cellules : sur téléphone la colonne CA HT n'existe pas (06/12/2026 : une colonne vide de largeur 0 décalait tout, le ticket moyen passait sous la pastille) */}
+              <colgroup><col style={{ width: 6 }} /><col /><col style={{ width: bureau ? 70 : 62 }} />{bureau && <col style={{ width: 80 }} />}<col style={{ width: bureau ? 70 : 66 }} /><col style={{ width: bureau ? 110 : 92 }} /></colgroup>
               <thead><tr>
                 <th style={{ ...TH, padding: 0 }} /><th style={TH}>Service</th><th style={{ ...TH, textAlign: "right" }}>Couverts</th>
                 {bureau && <th style={{ ...TH, textAlign: "right" }}>CA HT</th>}<th style={{ ...TH, textAlign: "right" }}>TM TTC</th><th style={{ ...TH, textAlign: "right" }}>vs plancher</th>
@@ -56,8 +57,8 @@ export function Rythme({ d }: { d: ReponseObjectifs }) {
                       <td style={{ ...TD, whiteSpace: "nowrap", fontWeight: 600 }}>{t.libelle}</td>
                       <td style={{ ...TD, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{num(t.couverts)}</td>
                       {bureau && <td style={{ ...TD, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{eur(t.ca_ht)}</td>}
-                      <td style={{ ...TD, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{eur(t.tmTtc, 1)}</td>
-                      <td style={{ ...TD, textAlign: "right" }}><Pastille niveau={ecart >= 0 ? "bon" : "mauvais"}>{ecart >= 0 ? "+" : "−"}{num(Math.abs(ecart))} €</Pastille></td>
+                      <td style={{ ...TD, textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{eur(t.tmTtc, 1)}</td>
+                      <td style={{ ...TD, textAlign: "right", whiteSpace: "nowrap", paddingLeft: 4 }}><Pastille niveau={ecart >= 0 ? "bon" : "mauvais"}>{ecart >= 0 ? "+" : "−"}{num(Math.abs(ecart))} €</Pastille></td>
                     </tr>
                   );
                 })}
