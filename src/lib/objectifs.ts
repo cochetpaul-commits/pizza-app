@@ -175,3 +175,60 @@ export function entreesParDefaut(types: ServiceType[], moisClos: { ca_ht: number
     fixes: Math.round(parMois("energie", 1000)),
   };
 }
+
+// ── Les trois seuils du rythme de croisière (06/12/2026, demande de Paul) ──────────────────────────────────────
+/**
+ * À partir de quel chiffre d'affaires le restaurant tient, puis gagne de l'argent. Trois marches :
+ *   1. il couvre ses achats, son équipe et ses charges d'exploitation (EBE à zéro, avant la direction) ;
+ *   2. il paie aussi la direction ;
+ *   3. il paie aussi les emprunts : au-dessus, il reste de l'argent (avant amortissements et impôt, que l'appli
+ *      ne connaît pas).
+ * Les achats sont variables (leur part réelle du CA HT) ; l'équipe et les charges sont prises comme fixes, à leur
+ * niveau récent. Le loyer, la direction et les emprunts viennent des réglages : dans Pennylane ils passent de façon
+ * irrégulière (loyer absent certains mois, direction versée par à-coups).
+ */
+export type MoisSeuil = { ca_ht: number; couverts: number; services: number; postes: Record<string, number>; paie_connue?: boolean };
+export type Seuil = { cle: "exploitation" | "direction" | "emprunts"; libelle: string; detail: string; caHt: number; couverts: number; couvertsService: number; moisAuDessus: number };
+export type SeuilsCroisiere = {
+  seuils: Seuil[];
+  /** Hypothèses retenues */
+  tauxMatiere: number; equipe: number; exploitation: number; loyer: number; direction: number; emprunts: number;
+  ticketHt: number; servicesMois: number; nbMois: number; caMoyen: number;
+  /** Mois de paie utilisés pour l'équipe (0 : estimée d'après l'objectif de masse salariale) */
+  moisPaie: number;
+};
+
+const POSTES_EXPLOITATION_HORS_LOYER = ["energie", "entretien", "autres_charges", "commissions_cb", "assurances", "honoraires", "locations", "a_categoriser"];
+
+export function seuilsCroisiere(moisClos: MoisSeuil[], r: Pick<Reglages, "objectifs" | "emprunts">): SeuilsCroisiere | null {
+  const mois = moisClos.filter((m) => m.ca_ht > 0);
+  const n = mois.length;
+  const ca = mois.reduce((t, m) => t + m.ca_ht, 0), couverts = mois.reduce((t, m) => t + m.couverts, 0), services = mois.reduce((t, m) => t + m.services, 0);
+  if (!n || ca <= 0 || couverts <= 0 || services <= 0) return null;
+  const achats = mois.reduce((t, m) => t + (m.postes.achats_matieres ?? 0), 0);
+  // Part des achats : la vraie si elle est plausible, sinon l'objectif (achats non importés)
+  const reel = achats / ca;
+  const tauxMatiere = reel > 0.15 && reel < 0.6 ? reel : (r.objectifs.achats_matieres ?? 30) / 100;
+  // Équipe : les trois dernières paies connues (les mois d'avant sont parfois incomplets dans Pennylane)
+  const paies = mois.filter((m) => m.paie_connue !== false && (m.postes.masse_salariale ?? 0) > 0).slice(-3);
+  const equipe = paies.length ? paies.reduce((t, m) => t + (m.postes.masse_salariale ?? 0), 0) / paies.length : ((r.objectifs.masse_salariale ?? 31) / 100) * (ca / n);
+  const horsLoyer = mois.reduce((t, m) => t + POSTES_EXPLOITATION_HORS_LOYER.reduce((s, k) => s + (m.postes[k] ?? 0), 0), 0) / n;
+  const loyer = r.objectifs.loyer ?? 0, direction = r.objectifs.remuneration_gerants ?? 0, emprunts = r.emprunts ?? 0;
+  const exploitation = Math.max(0, horsLoyer) + loyer;
+  const ticketHt = ca / couverts, servicesMois = services / n;
+  const marge = 1 - tauxMatiere;
+  const seuil = (cle: Seuil["cle"], libelle: string, detail: string, fixes: number): Seuil => {
+    const caHt = fixes / marge;
+    return { cle, libelle, detail, caHt: Math.round(caHt), couverts: Math.round(caHt / ticketHt), couvertsService: Math.round(caHt / ticketHt / servicesMois), moisAuDessus: mois.filter((m) => m.ca_ht >= caHt).length };
+  };
+  const base = equipe + exploitation;
+  return {
+    seuils: [
+      seuil("exploitation", "Le restaurant tient", "achats, équipe et charges payés", base),
+      seuil("direction", "Il paie la direction", "en plus du premier seuil", base + direction),
+      seuil("emprunts", "Il rembourse les emprunts", "au-dessus, il reste de l'argent", base + direction + emprunts),
+    ],
+    tauxMatiere: Math.round(tauxMatiere * 1000) / 10, equipe: Math.round(equipe), exploitation: Math.round(exploitation), loyer, direction, emprunts,
+    ticketHt: Math.round(ticketHt * 100) / 100, servicesMois: Math.round(servicesMois * 10) / 10, nbMois: n, caMoyen: Math.round(ca / n), moisPaie: paies.length,
+  };
+}

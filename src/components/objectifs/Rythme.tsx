@@ -3,10 +3,10 @@
 import { Cadre, Note } from "@/components/analyse/Blocs";
 import { GraphBarres } from "@/components/analyse/GraphBarres";
 import { Tuile } from "@/components/ui/Tuile";
-import { ACCENT, CADRE, TD, TH, liseret, MUTED, BON, MAUVAIS } from "@/components/ui/charte";
+import { ACCENT, ATTENTION, CADRE, TD, TH, liseret, MUTED, BON, MAUVAIS } from "@/components/ui/charte";
 import { useBureau } from "@/hooks/useBureau";
 import type { ReponseObjectifs } from "@/app/api/objectifs/route";
-import { plancherHebdoTtc, plancherMensuelHt, servicesType } from "@/lib/objectifs";
+import { plancherHebdoTtc, plancherMensuelHt, servicesType, seuilsCroisiere } from "@/lib/objectifs";
 import { eur, libMois, num, pct, Pastille } from "./commun";
 
 /** Onglet Rythme de croisière : le plancher, le CA par mois face au plancher, le service type */
@@ -19,6 +19,10 @@ export function Rythme({ d }: { d: ReponseObjectifs }) {
   const dernierClos = [...mois].reverse().find((m) => m.clos && m.ca_ht > 0);
   const enCours = d.mois[d.mois.length - 1];
   const types = servicesType(d.services);
+  // Les trois seuils : d'après les mois clos (le mois en cours est partiel)
+  const seuils = seuilsCroisiere(d.mois.filter((m) => m.clos && m.ca_ht > 0), r);
+  const COULEUR_SEUIL = { exploitation: MAUVAIS, direction: ATTENTION, emprunts: BON } as const;
+  const atteint = seuils ? [...seuils.seuils].reverse().find((x) => seuils.caMoyen >= x.caHt) ?? null : null;
   const nbServices = types.length;
   return (
     <div style={{ display: "grid", gap: 14 }}>
@@ -32,9 +36,43 @@ export function Rythme({ d }: { d: ReponseObjectifs }) {
           sous={enCours.services ? `${num(enCours.couverts / enCours.services)} couverts / service · ${enCours.couverts ? eur(enCours.ca_ttc / enCours.couverts, 1) : "—"} TTC` : "pas encore de vente"} />
       </div>
 
-      <Cadre titre="Chiffre d'affaires HT par mois" sous="Ventes Popina, hors annulations. Le trait est le plancher du rythme de croisière.">
+      {seuils && (
+        <Cadre titre="Les trois seuils" sous={`À partir de quel chiffre d'affaires le restaurant tient, puis gagne de l'argent. Calculé sur les ${seuils.nbMois} derniers mois clos.`} sansMarge>
+          <div style={{ padding: "10px 16px 0", fontSize: 13.5 }}>
+            Moyenne des {seuils.nbMois} mois : <b>{eur(seuils.caMoyen)} HT par mois</b>.{" "}
+            {atteint ? <>C&apos;est au-dessus du seuil « {atteint.libelle.toLowerCase()} » ({eur(atteint.caHt)}).</> : <>C&apos;est en dessous du premier seuil ({eur(seuils.seuils[0].caHt)}).</>}
+            {atteint && atteint.cle !== "emprunts" ? <> Il manque {eur(seuils.seuils[seuils.seuils.indexOf(atteint) + 1].caHt - seuils.caMoyen)} par mois pour le seuil suivant.</> : null}
+          </div>
+          <div style={{ ...CADRE, border: 0, borderRadius: 0, marginTop: 10, overflowX: "auto" }}>
+            <table style={{ borderCollapse: "collapse", width: "100%" }}>
+              <thead><tr>
+                <th style={{ ...TH, padding: 0, width: 6 }} /><th style={TH}>Seuil</th><th style={{ ...TH, textAlign: "right" }}>{bureau ? "CA HT par mois" : "CA HT / mois"}</th>
+                {bureau && <th style={{ ...TH, textAlign: "right" }}>Couverts par mois</th>}<th style={{ ...TH, textAlign: "right" }}>{bureau ? "Couverts par service" : "Couv. / service"}</th><th style={{ ...TH, textAlign: "right" }}>{bureau ? "Mois au-dessus" : "Mois"}</th>
+              </tr></thead>
+              <tbody>
+                {seuils.seuils.map((x, i) => (
+                  <tr key={x.cle}>
+                    <td style={liseret(COULEUR_SEUIL[x.cle])} />
+                    <td style={TD}><div style={{ fontWeight: 600 }}>{i + 1}. {x.libelle}</div><div style={{ fontSize: 11.5, color: MUTED }}>{x.detail}</div></td>
+                    <td style={{ ...TD, textAlign: "right", fontVariantNumeric: "tabular-nums", fontWeight: 700, whiteSpace: "nowrap" }}>{eur(x.caHt)}</td>
+                    {bureau && <td style={{ ...TD, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{num(x.couverts)}</td>}
+                    <td style={{ ...TD, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{num(x.couvertsService)}</td>
+                    <td style={{ ...TD, textAlign: "right", whiteSpace: "nowrap" }}><Pastille niveau={x.moisAuDessus >= seuils.nbMois / 2 ? "bon" : "mauvais"}>{x.moisAuDessus} / {seuils.nbMois}</Pastille></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div style={{ padding: "10px 16px 14px" }}>
+            <Note>Hypothèses : achats à {pct(seuils.tauxMatiere, 1)} du CA HT (réel) ; équipe à {eur(seuils.equipe)} par mois ({seuils.moisPaie ? `moyenne des ${seuils.moisPaie} dernières paies, hors primes et soldes` : "estimée d'après l'objectif de masse salariale"}) ; charges d&apos;exploitation à {eur(seuils.exploitation)} par mois, loyer de {eur(seuils.loyer)} compris ; direction {eur(seuils.direction)} et emprunts {eur(seuils.emprunts)} par mois, repris des réglages. Ticket moyen {eur(seuils.ticketHt, 2)} HT par couvert, {num(seuils.servicesMois)} services par mois. L&apos;équipe et les charges sont comptées comme fixes. Les amortissements et l&apos;impôt ne sont pas dans l&apos;appli : au-dessus du troisième seuil il reste de la trésorerie, pas encore le bénéfice comptable.</Note>
+          </div>
+        </Cadre>
+      )}
+
+      <Cadre titre="Chiffre d'affaires HT par mois" sous="Ventes Popina, hors annulations. Trait noir : le plancher réglé. Trait vert : le troisième seuil, au-dessus duquel il reste de l'argent.">
         <GraphBarres etiquettes={mois.map((m) => libMois(m.mois))} format={(v) => eur(v)}
-          series={[{ libelle: "CA HT réalisé", couleur: ACCENT, valeurs: mois.map((m) => m.ca_ht) }, { libelle: "Plancher", couleur: "#1a1a1a", valeurs: mois.map(() => plancherMois), courbe: true }]} />
+          series={[{ libelle: "CA HT réalisé", couleur: ACCENT, valeurs: mois.map((m) => m.ca_ht) }, { libelle: "Plancher", couleur: "#1a1a1a", valeurs: mois.map(() => plancherMois), courbe: true },
+            ...(seuils ? [{ libelle: "Seuil 3 : direction et emprunts payés", couleur: BON, valeurs: mois.map(() => seuils.seuils[2].caHt), courbe: true }] : [])]} />
         <Note>Le mois en cours est partiel. Objectif : chaque mois au-dessus du plancher, et un été qui finance l&apos;hiver.</Note>
       </Cadre>
 
