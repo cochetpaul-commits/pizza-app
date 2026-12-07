@@ -209,14 +209,16 @@ export async function runImport(options: {
     .join(" ");
   let supplierId: string | null = null;
   let existingCat: string | null = null;
+  // Usage des fiches créées par ce fournisseur (Sum à Piccola Mia : épicerie, vendu tel quel)
+  let usageDefaut: string | null = null;
   {
-    let q = supabase.from("suppliers").select("id,category,is_active").eq("name", normalizedName);
+    let q = supabase.from("suppliers").select("id,category,is_active,usage_defaut").eq("name", normalizedName);
     q = etabId ? q.eq("etablissement_id", etabId) : q.is("etablissement_id", null);
     const { data: found, error: eFound } = await q.limit(1);
     if (eFound) throw new Error(eFound.message);
-    const f = found?.[0] as { id: string; category: string | null; is_active: boolean } | undefined;
+    const f = found?.[0] as { id: string; category: string | null; is_active: boolean; usage_defaut?: string | null } | undefined;
     if (f && f.is_active === false) throw new Error(`Fournisseur « ${normalizedName} » désactivé (fusionné ?) : import refusé, à rattacher au bon fournisseur`);
-    if (f) { supplierId = f.id; existingCat = f.category ?? null; }
+    if (f) { supplierId = f.id; existingCat = f.category ?? null; usageDefaut = f.usage_defaut === "epicerie" || f.usage_defaut === "les_deux" ? f.usage_defaut : null; }
   }
   if (!supplierId) {
     const supplierRow: Record<string, unknown> = { user_id: userId, name: normalizedName, is_active: true };
@@ -446,6 +448,7 @@ export async function runImport(options: {
       if (etabId) ingRow.etablissement_id = etabId;
       // La fiche appartient à l'établissement qui importe (les deux seulement si l'import ne le précise pas)
       ingRow.establishments = etabsFiche;
+      if (usageDefaut) ingRow.usage = usageDefaut;
       toCreate.push(ingRow);
     }
 

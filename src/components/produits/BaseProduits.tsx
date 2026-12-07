@@ -206,6 +206,7 @@ const LigneProduit = React.memo(function LigneProduit({ x, offer, fournisseur, a
           {x.is_derived && <span style={{ fontSize: 8, fontWeight: 800, padding: "1px 5px", borderRadius: 4, background: "rgba(124,58,237,0.10)", color: "#7C3AED" }}>DÉRIVÉ</span>}
           {etat && <span className="bp-etat-inline"><Chip fond={etat.fond} couleur={etat.couleur}>{etat.libelle}</Chip></span>}
           {x.pour_personnel && <Chip fond="rgba(26,26,26,0.08)" couleur="#1a1a1a">Personnel</Chip>}
+          {(x.usage === "epicerie" || x.usage === "les_deux") && <Chip fond="rgba(37,99,235,0.10)" couleur="#2563EB">{x.usage === "les_deux" ? "Cuisine et épicerie" : "Épicerie"}</Chip>}
         </div>
         <div style={{ fontSize: 11.5, color: MUTED }}>
           {!sansCategorie && <span className="bp-cat-inline" style={{ color: texteCat, fontWeight: 700 }}>{CAT_LABELS[x.category] ?? x.category}{sousProduit ? " · " : ""}</span>}{sousProduit}
@@ -292,6 +293,10 @@ export type BaseProduitsProps = {
   setFournisseur: (f: "all" | string) => void;
   zone: "all" | string;
   setZone: (z: "all" | string) => void;
+  /** Cuisine ou épicerie ; le filtre ne s'affiche que si l'établissement a des produits d'épicerie */
+  usage: "all" | "cuisine" | "epicerie";
+  setUsage: (u: "all" | "cuisine" | "epicerie") => void;
+  avecEpicerie: boolean;
   showInactive: boolean;
   setShowInactive: (v: boolean) => void;
   selectedIds: Set<string>;
@@ -328,7 +333,7 @@ export function BaseProduits(p: BaseProduitsProps) {
   );
   const nbCategories = useMemo(() => new Set(p.produits.map((x) => x.category)).size, [p.produits]);
   const toutCoche = tries.length > 0 && p.selectedIds.size === tries.length;
-  const filtresActifs = p.categorie !== "all" || p.fournisseur !== "all" || p.zone !== "all" || p.q.trim() !== "";
+  const filtresActifs = p.categorie !== "all" || p.fournisseur !== "all" || p.zone !== "all" || p.usage !== "all" || p.q.trim() !== "";
   const compteur = `${nombre(tries.length)} produit${tries.length > 1 ? "s" : ""}${p.hasMore ? " chargés" : filtresActifs ? " trouvés" : ""}`;
 
   const selectCategorie = (style: CSSProperties) => (
@@ -347,6 +352,13 @@ export function BaseProduits(p: BaseProduitsProps) {
     <select value={p.zone} onChange={(e) => p.setZone(e.target.value)} style={style} aria-label="Zone de stockage">
       <option value="all">{p.bureau ? "Toutes" : "Toutes zones"}</option>
       {triParLibelle(p.zones, (z) => z.name).map((z) => <option key={z.id} value={z.name}>{z.name}</option>)}
+    </select>
+  );
+  const selectUsage = (style: CSSProperties) => (
+    <select value={p.usage} onChange={(e) => p.setUsage(e.target.value as "all" | "cuisine" | "epicerie")} style={style} aria-label="Cuisine ou épicerie">
+      <option value="all">{p.bureau ? "Tout" : "Cuisine et épicerie"}</option>
+      <option value="cuisine">Cuisine</option>
+      <option value="epicerie">Épicerie</option>
     </select>
   );
   const caseInactives = (
@@ -521,6 +533,7 @@ export function BaseProduits(p: BaseProduitsProps) {
             {selectCategorie({ ...SELECT_MOBILE, color: p.categorie !== "all" ? "#D4775A" : "#1a1a1a", borderColor: p.categorie !== "all" ? "#D4775A" : BORD })}
             {selectFournisseur({ ...SELECT_MOBILE, color: p.fournisseur !== "all" ? "#D4775A" : "#1a1a1a", borderColor: p.fournisseur !== "all" ? "#D4775A" : BORD })}
             {selectZone({ ...SELECT_MOBILE, color: p.zone !== "all" ? "#D4775A" : "#1a1a1a", borderColor: p.zone !== "all" ? "#D4775A" : BORD })}
+            {p.avecEpicerie && selectUsage({ ...SELECT_MOBILE, color: p.usage !== "all" ? "#D4775A" : "#1a1a1a", borderColor: p.usage !== "all" ? "#D4775A" : BORD })}
           </div>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, color: MUTED, fontSize: 12.5, flexWrap: "wrap" }}>
             <span>{p.loading ? "Chargement…" : compteur}</span>
@@ -629,6 +642,7 @@ export function BaseProduits(p: BaseProduitsProps) {
         <label style={FILTRE}>Catégorie :{selectCategorie(SELECT)}</label>
         <label style={FILTRE}>Fournisseur :{selectFournisseur(SELECT)}</label>
         <label style={FILTRE}>Zone :{selectZone(SELECT)}</label>
+        {p.avecEpicerie && <label style={FILTRE}>Usage :{selectUsage(SELECT)}</label>}
         {caseInactives}
         <span style={{ marginLeft: "auto", color: MUTED, fontSize: 12.5, whiteSpace: "nowrap" }}>{compteur}</span>
         {boutonPrets}{boutonTout}

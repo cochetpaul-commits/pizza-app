@@ -125,6 +125,8 @@ export type Ingredient = {
   purchase_unit: number | null;
   purchase_unit_label: string | null;
   purchase_unit_name: string | null;
+  /** Cuisine (on le travaille dans les recettes), épicerie (on le vend tel quel) ou les deux */
+  usage?: UsageProduit | null;
   /** TVA à l'achat (%) et d'où elle vient : « facture », « categorie », « manuel » */
   tva_achat?: number | null;
   tva_achat_source?: string | null;
@@ -226,4 +228,14 @@ export type IngredientUpsert = {
   order_unit_label?: string | null;
   tva_achat?: number | null;
   tva_achat_source?: string | null;
+  usage?: string | null;
 };
+
+/** Usage d'un produit (07/12/2026) : ce qu'on travaille en cuisine, ce qu'on vend à l'épicerie, ou les deux */
+export type UsageProduit = "cuisine" | "epicerie" | "les_deux";
+export const USAGES_PRODUIT: { cle: UsageProduit; libelle: string }[] = [
+  { cle: "cuisine", libelle: "Cuisine" }, { cle: "epicerie", libelle: "Épicerie" }, { cle: "les_deux", libelle: "Cuisine et épicerie" },
+];
+/** Le produit entre-t-il dans le filtre « cuisine » ou « epicerie » ? (« les deux » entre dans les deux) */
+export const dansUsage = (usage: string | null | undefined, filtre: "all" | "cuisine" | "epicerie") =>
+  filtre === "all" || (usage ?? "cuisine") === filtre || usage === "les_deux";

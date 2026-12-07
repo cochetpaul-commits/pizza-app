@@ -44,7 +44,8 @@ async function charger(slug: string): Promise<ReferentielFiche> {
     supabase.from("familles").select("*"),
     supabase.from("categories").select("*").order("sort_order").order("nom").or(`establishments.cs.{"${etab}"},establishments.is.null`),
     toutesLesPages((de, a) => supabase.from("ingredients").select("id, name, category, allergens, cost_per_unit, cost_per_kg, purchase_price, purchase_unit, purchase_unit_label, density_g_per_ml, piece_weight_g, piece_volume_ml, establishments, source, tva_achat")
-      .or(`establishments.cs.{"${etab}"},establishments.is.null`).order("id").range(de, a)),
+      // Les produits d'épicerie (vendus tels quels, 07/12/2026) ne se proposent pas comme ingrédients de recette
+      .or(`establishments.cs.{"${etab}"},establishments.is.null`).neq("usage", "epicerie").order("id").range(de, a)),
     supabase.from("recipes").select("id, name").order("name"),
     toutesLesPages((de, a) => supabase.from("v_latest_offers").select("*").order("ingredient_id").order("supplier_id").range(de, a)),
     supabase.from("popina_products").select("id, name, category, price_ttc, kitchen_recipe_id").eq("active", true).order("name"),

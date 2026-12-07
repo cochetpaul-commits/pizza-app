@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import { USAGES_PRODUIT } from "@/types/ingredients";
 import { triParLibelle } from "@/lib/tri";
 import { fetchApi } from "@/lib/fetchApi";
 import { TYPES_COLISAGE, libelleType, libelleColisage, libelleElement, type UniteCommande, type ElementCommande, estUniteCommande } from "@/lib/commandeArticles";
@@ -263,6 +264,8 @@ export type EditState = {
   supplierSku: string;
   /** TVA à l'achat en % (« » : inconnue) */
   tvaAchat: string;
+  /** Cuisine, épicerie ou les deux */
+  usage: string;
 };
 
 /** Alias de références fournisseur d'une fiche (autre calibre, autre origine, code changé) : lus par le rapprochement des factures et des bons */
@@ -845,6 +848,14 @@ export const IngredientRow = React.memo(function IngredientRow({
               );
             })}
           </div>
+          {/* Usage (07/12/2026) : ce qu'on travaille en cuisine ou ce qu'on vend à l'épicerie */}
+          <label style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10, fontSize: 12.5, fontWeight: 600, flexWrap: "wrap" }}>
+            Usage
+            <select value={edit.usage} onChange={(e) => onEditChange({ ...edit, usage: e.target.value })} style={{ height: 32, padding: "0 8px", borderRadius: 8, border: "1.5px solid #e5ddd0", fontSize: 12.5, fontFamily: "inherit", background: "#fff" }}>
+              {USAGES_PRODUIT.map((u) => <option key={u.cle} value={u.cle}>{u.libelle}</option>)}
+            </select>
+            <span style={{ fontWeight: 400, color: "#999" }}>{edit.usage === "epicerie" ? "vendu tel quel : absent de la recherche d'ingrédients des fiches techniques" : edit.usage === "les_deux" ? "travaillé en cuisine et vendu à l'épicerie" : "travaillé en cuisine"}</span>
+          </label>
           {/* Courses du personnel (29/10/2026) : le produit garde sa catégorie, mais il est acheté pour l'équipe */}
           <label style={{ display: "inline-flex", alignItems: "center", gap: 6, marginBottom: 10, fontSize: 12.5, fontWeight: 600, cursor: "pointer" }}>
             <input type="checkbox" checked={edit.pourPersonnel} onChange={(e) => onEditChange({ ...edit, pourPersonnel: e.target.checked })} style={{ margin: 0, accentColor: "#b7791f" }} />

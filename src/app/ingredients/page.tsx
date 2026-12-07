@@ -1,5 +1,6 @@
 "use client";
 
+import { dansUsage } from "@/types/ingredients";
 import { useEffect, useMemo, useState, useCallback, useRef, Suspense } from "react";
 import dynamic from "next/dynamic";
 import { triParLibelle } from "@/lib/tri";
@@ -144,6 +145,8 @@ function IngredientsPageInner() {
   const [filterSupplier, setFilterSupplier] = useState<"all" | string>(supplierParam ?? "all");
   // Zone de stockage (vue bureau) : sur les zones de l'établissement courant (storage_zone / storage_zone_2)
   const [filterZone, setFilterZone] = useState<"all" | string>("all");
+  /** Cuisine ou épicerie (07/12/2026) : ce qu'on travaille, ce qu'on vend tel quel */
+  const [filterUsage, setFilterUsage] = useState<"all" | "cuisine" | "epicerie">("all");
   // Ordinateur / tablette (tableau + volet à droite) ou téléphone (cartes + feuille du bas)
   const bureau = useBureau();
   const [storageZones, setStorageZones] = useState<StorageZoneOption[]>([]);
@@ -232,8 +235,9 @@ function IngredientsPageInner() {
       });
     }
     if (filterZone !== "all") base = base.filter((x) => x.storage_zone === filterZone || x.storage_zone_2 === filterZone);
+    if (filterUsage !== "all") base = base.filter((x) => dansUsage(x.usage, filterUsage));
     return base;
-  }, [visibleItems, tab, filterCategory, filterSupplier, filterZone, supplierAliases, offersByIngredientId, stockMap]);
+  }, [visibleItems, tab, filterCategory, filterSupplier, filterZone, filterUsage, supplierAliases, offersByIngredientId, stockMap]);
 
   // Categories sorted alphabetically by label (French locale)
   const CATEGORIES_ALPHA = useMemo(
@@ -805,6 +809,7 @@ function IngredientsPageInner() {
       pourPersonnel: !!x.pour_personnel,
       supplierSku: x.supplier_sku ?? "",
       tvaAchat: x.tva_achat != null ? String(Number(x.tva_achat)) : "",
+      usage: x.usage ?? "cuisine",
     };
 
     // Run auto-calc to fill missing prices (e.g. kgL from base price). Source déduite du champ rempli si inconnue.
@@ -968,6 +973,7 @@ function IngredientsPageInner() {
     const avantTva = items.find((i) => i.id === editingId)?.tva_achat ?? null;
     const up: Partial<IngredientUpsert> = {
       name, category: edit.category, sub_category: normaliserSousCategorie(edit.subCategory, sousCategoriesParCategorie[edit.category] ?? []), is_active: edit.is_active, pour_personnel: edit.pourPersonnel, supplier_sku: edit.supplierSku.trim() || null,
+      usage: edit.usage === "epicerie" || edit.usage === "les_deux" ? edit.usage : "cuisine",
       // TVA à l'achat : marquée « manuel » seulement si on l'a changée, pour que l'import ne la remplace plus
       ...((edit.tvaAchat ? Number(edit.tvaAchat) : null) !== (avantTva != null ? Number(avantTva) : null) ? { tva_achat: edit.tvaAchat ? Number(edit.tvaAchat) : null, tva_achat_source: edit.tvaAchat ? "manuel" : null } : {}),
       ...(edit.useOffer ? {} : { supplier_id }), // Don't update supplier_id when using offers (managed via supplier_offers table)
@@ -1442,6 +1448,9 @@ function IngredientsPageInner() {
                 setFournisseur={setFilterSupplier}
                 zone={filterZone}
                 setZone={setFilterZone}
+                usage={filterUsage}
+                setUsage={setFilterUsage}
+                avecEpicerie={visibleItems.some((x) => x.usage === "epicerie" || x.usage === "les_deux")}
                 showInactive={showInactive}
                 setShowInactive={setShowInactive}
                 selectedIds={selectedIds}
