@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { devinerRayonEpicerie } from "@/lib/rayonsEpicerie";
 import { normaliserTvaAchat } from "@/lib/tvaAchat";
 import { rattraperFacture } from "@/lib/stock/receptionFacture";
 import { promisify } from "node:util";
@@ -448,7 +449,7 @@ export async function runImport(options: {
       if (etabId) ingRow.etablissement_id = etabId;
       // La fiche appartient à l'établissement qui importe (les deux seulement si l'import ne le précise pas)
       ingRow.establishments = etabsFiche;
-      if (usageDefaut) ingRow.usage = usageDefaut;
+      if (usageDefaut) { ingRow.usage = usageDefaut; ingRow.rayon_epicerie = devinerRayonEpicerie({ category: cat, name: nm }); }
       toCreate.push(ingRow);
     }
 

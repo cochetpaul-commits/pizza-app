@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import { RAYONS_EPICERIE } from "@/lib/rayonsEpicerie";
 import { USAGES_PRODUIT } from "@/types/ingredients";
 import { triParLibelle } from "@/lib/tri";
 import { fetchApi } from "@/lib/fetchApi";
@@ -266,6 +267,8 @@ export type EditState = {
   tvaAchat: string;
   /** Cuisine, épicerie ou les deux */
   usage: string;
+  /** Rayon de l'épicerie (code), « » : aucun */
+  rayonEpicerie: string;
 };
 
 /** Alias de références fournisseur d'une fiche (autre calibre, autre origine, code changé) : lus par le rapprochement des factures et des bons */
@@ -854,6 +857,12 @@ export const IngredientRow = React.memo(function IngredientRow({
             <select value={edit.usage} onChange={(e) => onEditChange({ ...edit, usage: e.target.value })} style={{ height: 32, padding: "0 8px", borderRadius: 8, border: "1.5px solid #e5ddd0", fontSize: 12.5, fontFamily: "inherit", background: "#fff" }}>
               {USAGES_PRODUIT.map((u) => <option key={u.cle} value={u.cle}>{u.libelle}</option>)}
             </select>
+            {edit.usage !== "cuisine" && (
+              <select value={edit.rayonEpicerie} onChange={(e) => onEditChange({ ...edit, rayonEpicerie: e.target.value })} aria-label="Rayon de l'épicerie" style={{ height: 32, padding: "0 8px", borderRadius: 8, border: "1.5px solid #e5ddd0", fontSize: 12.5, fontFamily: "inherit", background: "#fff", maxWidth: "100%" }}>
+                <option value="">Rayon : à choisir</option>
+                {RAYONS_EPICERIE.map((r) => <option key={r.code} value={r.code}>{r.libelle}</option>)}
+              </select>
+            )}
             <span style={{ fontWeight: 400, color: "#999" }}>{edit.usage === "epicerie" ? "vendu tel quel : absent de la recherche d'ingrédients des fiches techniques" : edit.usage === "les_deux" ? "travaillé en cuisine et vendu à l'épicerie" : "travaillé en cuisine"}</span>
           </label>
           {/* Courses du personnel (29/10/2026) : le produit garde sa catégorie, mais il est acheté pour l'équipe */}

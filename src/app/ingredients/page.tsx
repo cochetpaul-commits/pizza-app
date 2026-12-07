@@ -810,6 +810,7 @@ function IngredientsPageInner() {
       supplierSku: x.supplier_sku ?? "",
       tvaAchat: x.tva_achat != null ? String(Number(x.tva_achat)) : "",
       usage: x.usage ?? "cuisine",
+      rayonEpicerie: x.rayon_epicerie ?? "",
     };
 
     // Run auto-calc to fill missing prices (e.g. kgL from base price). Source déduite du champ rempli si inconnue.
@@ -974,6 +975,7 @@ function IngredientsPageInner() {
     const up: Partial<IngredientUpsert> = {
       name, category: edit.category, sub_category: normaliserSousCategorie(edit.subCategory, sousCategoriesParCategorie[edit.category] ?? []), is_active: edit.is_active, pour_personnel: edit.pourPersonnel, supplier_sku: edit.supplierSku.trim() || null,
       usage: edit.usage === "epicerie" || edit.usage === "les_deux" ? edit.usage : "cuisine",
+      rayon_epicerie: edit.usage === "epicerie" || edit.usage === "les_deux" ? edit.rayonEpicerie || null : null,
       // TVA à l'achat : marquée « manuel » seulement si on l'a changée, pour que l'import ne la remplace plus
       ...((edit.tvaAchat ? Number(edit.tvaAchat) : null) !== (avantTva != null ? Number(avantTva) : null) ? { tva_achat: edit.tvaAchat ? Number(edit.tvaAchat) : null, tva_achat_source: edit.tvaAchat ? "manuel" : null } : {}),
       ...(edit.useOffer ? {} : { supplier_id }), // Don't update supplier_id when using offers (managed via supplier_offers table)

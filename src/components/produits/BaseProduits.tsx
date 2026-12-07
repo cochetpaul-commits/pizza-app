@@ -1,5 +1,6 @@
 "use client";
 
+import { rayonEpicerie } from "@/lib/rayonsEpicerie";
 import { LIBELLE_POINT, pointsAControler } from "@/lib/produits/aControler";
 import React, { useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { triParLibelle } from "@/lib/tri";
@@ -206,7 +207,7 @@ const LigneProduit = React.memo(function LigneProduit({ x, offer, fournisseur, a
           {x.is_derived && <span style={{ fontSize: 8, fontWeight: 800, padding: "1px 5px", borderRadius: 4, background: "rgba(124,58,237,0.10)", color: "#7C3AED" }}>DÉRIVÉ</span>}
           {etat && <span className="bp-etat-inline"><Chip fond={etat.fond} couleur={etat.couleur}>{etat.libelle}</Chip></span>}
           {x.pour_personnel && <Chip fond="rgba(26,26,26,0.08)" couleur="#1a1a1a">Personnel</Chip>}
-          {(x.usage === "epicerie" || x.usage === "les_deux") && <Chip fond="rgba(37,99,235,0.10)" couleur="#2563EB">{x.usage === "les_deux" ? "Cuisine et épicerie" : "Épicerie"}</Chip>}
+          {(x.usage === "epicerie" || x.usage === "les_deux") && <Chip fond="rgba(37,99,235,0.10)" couleur="#2563EB">{x.rayon_epicerie ? rayonEpicerie(x.rayon_epicerie).libelle : x.usage === "les_deux" ? "Cuisine et épicerie" : "Épicerie"}</Chip>}
         </div>
         <div style={{ fontSize: 11.5, color: MUTED }}>
           {!sansCategorie && <span className="bp-cat-inline" style={{ color: texteCat, fontWeight: 700 }}>{CAT_LABELS[x.category] ?? x.category}{sousProduit ? " · " : ""}</span>}{sousProduit}

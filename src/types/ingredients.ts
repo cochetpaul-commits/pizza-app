@@ -127,6 +127,8 @@ export type Ingredient = {
   purchase_unit_name: string | null;
   /** Cuisine (on le travaille dans les recettes), épicerie (on le vend tel quel) ou les deux */
   usage?: UsageProduit | null;
+  /** Rayon de l'épicerie ou de la cave (code de src/lib/rayonsEpicerie.ts), pour les produits vendus tels quels */
+  rayon_epicerie?: string | null;
   /** TVA à l'achat (%) et d'où elle vient : « facture », « categorie », « manuel » */
   tva_achat?: number | null;
   tva_achat_source?: string | null;
@@ -229,6 +231,7 @@ export type IngredientUpsert = {
   tva_achat?: number | null;
   tva_achat_source?: string | null;
   usage?: string | null;
+  rayon_epicerie?: string | null;
 };
 
 /** Usage d'un produit (07/12/2026) : ce qu'on travaille en cuisine, ce qu'on vend à l'épicerie, ou les deux */

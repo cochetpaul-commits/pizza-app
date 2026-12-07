@@ -1,5 +1,6 @@
 "use client";
 
+import { cleRayonEpicerie, couleurRayonEpicerie, rayonEpicerie, rayonEpicerieDeCle } from "@/lib/rayonsEpicerie";
 import { cleRayonMetro, couleurRayonMetro, estFournisseurMetro, rayonDeCle, rayonMetro } from "@/lib/metro/rayons";
 import { useMajCommande } from "@/hooks/useMajCommande";
 import React, { Suspense, useCallback, useEffect, useState } from "react";
@@ -80,6 +81,8 @@ type CatalogItem = {
   storage_zone: string | null;
   supplier_sku?: string | null;
   import_name?: string | null;
+  usage?: string | null;
+  rayon_epicerie?: string | null;
 };
 
 type StockInfo = { stock: number; unit: string | null; avg_daily: number; qty_to_order: number };
@@ -626,7 +629,7 @@ function CommandesPage() {
 
     let items: CatalogItem[] = [];
     if (allIds.length > 0) {
-      const selectCols = "id, name, category, sub_category, supplier_sku, import_name, default_unit, favori_commande, order_unit_label, order_quantity, piece_weight_g, piece_volume_ml, stock_objectif, stock_min, storage_zone, etablissement_id, " + ZONES_EMBED;
+      const selectCols = "id, name, category, sub_category, supplier_sku, import_name, usage, rayon_epicerie, default_unit, favori_commande, order_unit_label, order_quantity, piece_weight_g, piece_volume_ml, stock_objectif, stock_min, storage_zone, etablissement_id, " + ZONES_EMBED;
       // Par paquets : au-delà de ~200 identifiants l'URL dépasse la limite PostgREST (400 silencieux)
       const { data: ingRows, error: ingErrMsg } = await inChunks<Record<string, unknown>>(allIds, (batch) => {
         let q = supabase.from("ingredients").select(selectCols).in("id", batch);
@@ -1860,8 +1863,14 @@ function CommandesPage() {
   function renderCatalog() {
     // Metro (05/12/2026) : la liste se range par rayon du magasin, dans l'ordre d'un passage, pour faire les courses
     const metro = estFournisseurMetro(supplierLabel);
-    const grouped = groupCatalog(catalog, metro ? (i) => cleRayonMetro(rayonMetro(i)) : undefined);
-    const sortedCats = Object.keys(grouped).sort((a, b) => (metro ? (rayonDeCle(a)?.ordre ?? 99) - (rayonDeCle(b)?.ordre ?? 99) : catCompare(a, b)));
+    // Épicerie de Piccola Mia (07/12/2026) : les produits vendus tels quels se rangent par rayon d'épicerie, les mêmes que dans Kezia
+    const epicerie = !metro && catalog.some((i) => i.usage === "epicerie");
+    const cleGroupe = metro ? (i: CatalogItem) => cleRayonMetro(rayonMetro(i))
+      : epicerie ? (i: CatalogItem) => (i.usage === "epicerie" || (i.usage === "les_deux" && i.rayon_epicerie) ? cleRayonEpicerie(rayonEpicerie(i.rayon_epicerie)) : i.category ?? "autre")
+      : undefined;
+    const grouped = groupCatalog(catalog, cleGroupe);
+    const ordreGroupe = (k: string) => rayonDeCle(k)?.ordre ?? rayonEpicerieDeCle(k)?.ordre ?? 1000;
+    const sortedCats = Object.keys(grouped).sort((a, b) => (metro || epicerie ? ordreGroupe(a) - ordreGroupe(b) || catCompare(a, b) : catCompare(a, b)));
 
     return (
       <>
@@ -1908,7 +1917,8 @@ function CommandesPage() {
           const selectedCount = allItems.filter((i) => Number(quantities[i.id] ?? 0) > 0).length;
           const isOpen = openCats[cat] ?? false;
           const rayonM = rayonDeCle(cat);
-          const couleur = rayonM ? couleurRayonMetro(rayonM) : CAT_COLORS[cat] ?? "#6B7280";
+          const rayonE = rayonEpicerieDeCle(cat);
+          const couleur = rayonM ? couleurRayonMetro(rayonM) : rayonE ? couleurRayonEpicerie(rayonE) : CAT_COLORS[cat] ?? "#6B7280";
 
           return (
             <div key={cat} style={{ marginTop: 10, marginBottom: 6 }}>
@@ -1917,7 +1927,7 @@ function CommandesPage() {
                 className={`barre-categorie${isOpen ? " ouverte" : ""}`}
                 style={{ ...styleBarreCategorie(couleur), minHeight: 46, gap: 12, padding: "0 16px", boxShadow: "none", borderRadius: isOpen ? "14px 14px 0 0" : 14 }}>
                 <span style={styleTitreCategorie(couleur)}>
-                  {rayonM ? rayonM.libelle.toUpperCase() : catLabel(cat)} <span style={{ opacity: 0.75, fontWeight: 400 }}>({allItems.length})</span>
+                  {rayonM ? rayonM.libelle.toUpperCase() : rayonE ? rayonE.libelle.toUpperCase() : catLabel(cat)} <span style={{ opacity: 0.75, fontWeight: 400 }}>({allItems.length})</span>
                 </span>
                 {selectedCount > 0 && <span style={stylePastilleBarre(couleur)}>{selectedCount}</span>}
                 <span style={styleChevronBarre(couleur, isOpen)}>▼</span>
