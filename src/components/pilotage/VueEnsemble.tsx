@@ -2,7 +2,6 @@
 
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
-import { useEtabAuto } from "@/lib/useEtabAuto";
 import { useEtablissement } from "@/lib/EtablissementContext";
 import { useBureau } from "@/hooks/useBureau";
 import { fetchApi } from "@/lib/fetchApi";
@@ -74,10 +73,14 @@ function GraphAnnee({ mois }: { mois: ReponsePoint["annee"] }) {
 }
 
 export function VueEnsemble() {
-  useEtabAuto();
   const bureau = useBureau();
-  const { current: etab, etablissements, setCurrent } = useEtablissement();
-  const etabId = etab?.id ?? "";
+  const { current: etab, etablissements, isGroupView, loading } = useEtablissement();
+  // Le choix reste dans la page : « Les deux » additionne les restaurants, sans changer l'établissement du reste de l'appli
+  const [choix, setChoix] = useState<string | null>(null);
+  const plusieurs = etablissements.length > 1;
+  const defaut = plusieurs && (isGroupView || !etab) ? "groupe" : etab?.id ?? etablissements[0]?.id ?? "";
+  const actif = choix ?? defaut;
+  const etabId = loading ? "" : actif === "groupe" ? etablissements.map((e) => e.id).join(",") : actif;
   const [mois, setMois] = useState<string | null>(null);
   const [d, setD] = useState<ReponsePoint | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
@@ -101,7 +104,7 @@ export function VueEnsemble() {
         <h1 style={h1(bureau)}>Vue d&apos;ensemble</h1>
         <div style={{ color: MUTED, fontSize: 13, marginTop: 4 }}>{d ? `${jourLong(d.aujourdhui).replace(/^./, (c) => c.toUpperCase())} : voici où vous en êtes.` : "Où en est le restaurant."}</div>
       </div>
-      {etablissements.length > 1 && <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{etablissements.map((e) => <button key={e.id} type="button" onClick={() => { setD(null); setMois(null); setCurrent(e); }} aria-pressed={e.id === etabId} style={filtre(e.id === etabId)}>{e.nom}</button>)}</div>}
+      {plusieurs && <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{[{ id: "groupe", nom: "Les deux" }, ...etablissements].map((e) => <button key={e.id} type="button" onClick={() => { if (e.id !== actif) { setD(null); setMois(null); setChoix(e.id); } }} aria-pressed={e.id === actif} style={filtre(e.id === actif)}>{e.nom}</button>)}</div>}
     </div>
   );
   if (erreur) return <div style={{ maxWidth: 1100, margin: "0 auto", padding: bureau ? "18px 28px 60px" : "12px 14px 60px", display: "grid", gap: 14 }}>{entete}<EtatVide titre="Chargement impossible" texte={erreur} /></div>;
@@ -113,7 +116,7 @@ export function VueEnsemble() {
 /** Le contenu de la page, une fois les chiffres chargés */
 export function PointContenu({ d, bureau, entete, onMois }: { d: ReponsePoint; bureau: boolean; entete: ReactNode; onMois: (m: string) => void }) {
   const deux = bureau ? "1fr 1fr" : "1fr";
-  const { lecture: l, semaine: s, seuils } = d;
+  const { lecture: l, semaine: s, reperes: seuils } = d;
   const base = l.paliers[0] ?? null;
   const part = 1 - (seuils?.tauxMatiere ?? 30) / 100;
   const manque = base && l.reste < 0 ? Math.round(-l.reste / part) : 0;
@@ -238,6 +241,7 @@ export function PointContenu({ d, bureau, entete, onMois }: { d: ReponsePoint; b
             </table>
           </div>
         )}
+        {d.sansReperes.length > 0 && <div style={{ ...SOUS, padding: "10px 16px 0", marginTop: 0, color: ATTENTION }}>{d.sansReperes.join(", ")} : pas assez d&apos;historique pour estimer ses charges. Ses ventes sont comptées, pas ses charges.</div>}
         {base && <div style={{ ...SOUS, padding: "10px 16px 14px", marginTop: 0 }}>Le cumul part de −{eur(base.fixes)} : l&apos;équipe ({eur(seuils!.equipe)}) et les charges avec le loyer ({eur(seuils!.exploitation)}), à leur niveau des derniers mois. Chaque journée y ajoute ce qu&apos;elle laisse une fois la matière payée ({pct(seuils!.tauxMatiere)} du CA). C&apos;est une estimation : le résultat réel du mois se lit dans Résultat, une fois les factures et la paie passées.</div>}
       </section>
     </div>

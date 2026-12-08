@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lireMois, lireSemaine, lundiDe, numeroSemaine, resultatMois } from "@/lib/pilotage/point";
+import { additionnerJours, lireMois, lireSemaine, lundiDe, numeroSemaine, resultatMois } from "@/lib/pilotage/point";
 
 const j = (date: string, ca_ht: number, couverts = 100) => ({ date, ca_ht, ca_ttc: ca_ht * 1.1, couverts });
 
@@ -44,5 +44,15 @@ describe("semaine", () => {
 describe("résultat d'un mois clos", () => {
   it("CA moins tous les postes", () => {
     expect(resultatMois(100000, { achats_matieres: 30000, masse_salariale: 31000, loyer: 4300 })).toBe(34700);
+  });
+});
+
+describe("deux restaurants additionnés", () => {
+  it("chaque journée garde la marge de chaque restaurant à son propre taux", () => {
+    const jours = additionnerJours([{ jours: [j("2026-12-01", 4000), j("2026-12-02", 2000)], tauxMatiere: 30 }, { jours: [j("2026-12-01", 1000, 0)], tauxMatiere: 50 }]);
+    expect(jours.map((x) => [x.date, x.ca_ht, x.couverts, x.marge])).toEqual([["2026-12-01", 5000, 100, 3300], ["2026-12-02", 2000, 100, 1400]]);
+    const mois = lireMois(jours, 0, [{ cle: "exploitation", libelle: "", fixes: 4000 }]);
+    expect(mois.jours.map((x) => x.cumul)).toEqual([-700, 700]);
+    expect(mois.paliers[0].atteintLe).toBe("2026-12-02");
   });
 });
