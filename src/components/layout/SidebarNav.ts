@@ -46,6 +46,8 @@ export const RENTABILITE_ITEMS: NavItemV2[] = [
   // 08/12/2026 : la vue d'ensemble (jour, semaine, mois, année) ouvre le groupe
   { label: "Vue d'ensemble", href: "/analyse/vue-ensemble", icon: "dashboard", permission: "performances.pilotage" },
   { label: "Résultat", href: "/analyse/marge", icon: "wallet", permission: "performances.pilotage" },
+  // 08/12/2026 : les charges du mois poste par poste, avec repère et correction
+  { label: "Charges", href: "/analyse/charges", icon: "wallet", permission: "performances.pilotage" },
   { label: "Rentabilité des plats", href: "/analyse/plats", icon: "book", permission: "performances.pilotage" },
   { label: "Objectifs", href: "/objectifs", icon: "dashboard", permission: "performances.pilotage" },
 ];

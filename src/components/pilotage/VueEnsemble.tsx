@@ -188,7 +188,7 @@ export function PointContenu({ d, bureau, entete, onMois }: { d: ReponsePoint; b
         </div>
       </Bloc>
 
-      <Bloc titre={`L'année ${d.mois.slice(0, 4)}`} droite={<Link href="/analyse/depenses" style={LIEN}>Toutes les dépenses →</Link>}>
+      <Bloc titre={`L'année ${d.mois.slice(0, 4)}`} droite={<Link href="/analyse/charges" style={LIEN}>Les charges, poste par poste →</Link>}>
         <div style={{ display: "grid", gridTemplateColumns: bureau ? "minmax(240px, 2fr) 3fr" : "1fr", gap: 18, alignItems: "center" }}>
           <div>
             <Ligne libelle={`Résultat cumulé (${connus.length} mois connus)`} valeur={connus.length ? signe(resultatAnnee) : "—"} couleur={connus.length ? (resultatAnnee >= 0 ? BON : MAUVAIS) : undefined} />
