@@ -6,6 +6,7 @@ import { useVoirMontants } from "@/lib/useVoirMontants";
 import { useBureau } from "@/hooks/useBureau";
 import { VoletDroit } from "@/components/produits/BaseProduits";
 import type { VinCave } from "@/app/api/cave/route";
+import type { GrilleVins, PrixVin, TarifVin } from "@/lib/cave/grilleTarifs";
 import { Tuile } from "@/components/ui/Tuile";
 import { getCategoryColor } from "@/lib/categoryColors";
 import { styleBarreCategorie, stylePastilleBarre, styleTitreCategorie } from "@/lib/styleCategories";
@@ -21,7 +22,7 @@ import { ACCENT, ATTENTION, BON, BORD, BTN, CADRE, CHAMP, MAUVAIS, MUTED, OSWALD
  *   accords). La direction édite, valide, ajoute ou retire des accords, voit prix d'achat et coefficient.
  */
 type Plat = { id: string; nom: string; categorie: string; prix: number };
-type Donnees = { vins: VinCave[]; edition: boolean; argent: boolean; plats: Plat[] };
+type Donnees = { vins: VinCave[]; edition: boolean; argent: boolean; plats: Plat[]; grille: GrilleVins | null };
 
 const VERT = BON, ROUGE = MAUVAIS, AMBRE = ATTENTION;
 const SERIF = "var(--font-cormorant), 'Cormorant Garamond', Georgia, serif";
@@ -49,6 +50,59 @@ function Prix({ v }: { v: VinCave }) {
   );
 }
 
+const FORMATS: [keyof PrixVin, string][] = [["v", "Verre"], ["d", "50 cl"], ["b", "Bouteille"], ["m", "Magnum"]];
+const dateFr = (d: string) => d.slice(0, 10).split("-").reverse().join("/");
+const signe = (x: number) => `${x > 0 ? "+" : "−"}${Math.abs(Math.round(x * 100))} %`;
+/** Ce qui est à revoir sur le tarif d'un vin, en pastilles (direction seulement) */
+function alertesTarif(t: TarifVin | null): { texte: string; couleur: string }[] {
+  if (!t) return [];
+  const out: { texte: string; couleur: string }[] = [];
+  if (t.alertes.includes("sans_achat")) out.push({ texte: "Sans prix d'achat", couleur: ROUGE });
+  if (t.alertes.includes("achat_ancien")) out.push({ texte: "Prix d'achat ancien", couleur: AMBRE });
+  if (t.alertes.includes("ecart")) { const e = t.ecarts.b ?? t.ecarts.v ?? t.ecarts.d ?? t.ecarts.m ?? 0; out.push({ texte: `Écart ${signe(e)}`, couleur: AMBRE }); }
+  if (t.alertes.includes("hors_prix_fixe")) out.push({ texte: "Carte ≠ prix fixé", couleur: AMBRE });
+  return out;
+}
+
+/** Cadre direction de la fiche : prix d'achat, prix conseillés par la grille, prix fixés, écarts avec la carte */
+function TarifDirection({ v }: { v: VinCave }) {
+  const t = v.tarif;
+  const carte = v.prix ?? {};
+  const lignes = FORMATS.filter(([k]) => carte[k] != null || t?.fixe?.[k] != null || (t?.suggere?.[k] != null && (k !== "d" || carte.d != null || carte.v != null)));
+  const cell: CSSProperties = { padding: "3px 0", fontVariantNumeric: "tabular-nums", textAlign: "right" };
+  return (
+    <div style={{ border: `1px dashed ${BORD}`, borderRadius: 10, padding: "8px 12px", fontSize: 13, display: "grid", gap: 6 }}>
+      <span style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: ".08em", color: MUTED, fontWeight: 700 }}>Direction</span>
+      <div>
+        {v.achat?.prix_ht != null
+          ? <>Prix d&apos;achat {eur(v.achat.prix_ht)} HT{t && t.format_ml !== 750 && <> les {t.format_ml / 10} cl</>}{t?.achat_date ? <>, du {dateFr(t.achat_date)}</> : <>, date inconnue</>}{v.achat.coefficient != null && <> · coefficient {v.achat.coefficient.toLocaleString("fr-FR")} sur la bouteille</>}</>
+          : v.ingredient_id ? "Prix d'achat inconnu : le produit n'a pas d'offre fournisseur avec un prix à la bouteille." : "Prix d'achat inconnu : aucun produit relié à ce vin."}
+      </div>
+      {t && lignes.length > 0 && (
+        <table style={{ borderCollapse: "collapse", width: "100%", fontSize: 12.5 }}>
+          <thead><tr>{["", "Carte", "Conseillé", "Fixé", ""].map((x, i) => <th key={i} style={{ fontSize: 10.5, textTransform: "uppercase", letterSpacing: ".06em", color: MUTED, fontWeight: 700, textAlign: i ? "right" : "left", padding: "2px 0" }}>{x}</th>)}</tr></thead>
+          <tbody>
+            {lignes.map(([k, l]) => {
+              const ecart = t.ecarts[k], hors = t.fixe?.[k] != null && carte[k] != null && t.fixe[k] !== carte[k];
+              return (
+                <tr key={k} style={{ borderTop: `1px solid ${BORD}` }}>
+                  <td style={{ padding: "3px 0" }}>{l}</td>
+                  <td style={{ ...cell, fontWeight: 600 }}>{carte[k] != null ? eur(carte[k]!) : "—"}</td>
+                  <td style={{ ...cell, color: t.fixe?.[k] != null ? MUTED : undefined }}>{t.suggere?.[k] != null ? eur(t.suggere[k]!) : "—"}</td>
+                  <td style={cell}>{t.fixe?.[k] != null ? eur(t.fixe[k]!) : "—"}</td>
+                  <td style={{ ...cell, width: 86 }}>{ecart != null ? <span style={pastille(AMBRE)}>{signe(ecart)}</span> : hors ? <span style={pastille(AMBRE)}>≠ fixé</span> : null}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+      {t && alertesTarif(t).some((x) => x.texte.startsWith("Prix d'achat ancien")) && <div style={{ color: AMBRE }}>Ce prix d&apos;achat a plus de six mois : à vérifier sur la prochaine facture.</div>}
+      {v.note && <div><b>À vérifier :</b> {v.note}</div>}
+    </div>
+  );
+}
+
 function Profil({ p }: { p: VinCave["profil"] }) {
   if (!p) return null;
   const lignes: [string, number][] = [["Corps", p.corps], ["Fruit", p.fruit], ["Fraîcheur", p.fraicheur], ...(p.tanins ? [["Tanins", p.tanins] as [string, number]] : [])];
@@ -69,10 +123,21 @@ function Fiche({ v, donnees, onFermer, onRecharger }: { v: VinCave; donnees: Don
   // Prix d'achat et coefficient : administrateurs et managers, jamais la tablette (05/11/2026) ; les prix de vente restent visibles
   const voirMontants = useVoirMontants();
   const champs: [keyof VinCave, string, boolean][] = [["nom", "Nom", false], ["nom_complet", "Nom complet", false], ["domaine", "Domaine", false], ["region", "Région", false], ["appellation", "Appellation", false], ["cepages", "Cépages", false], ["millesime", "Millésime", false], ["degre", "Degré", false], ["garde", "Garde", false], ["service", "Service", false], ["carafage", "Carafage", false], ["pitch", "Pitch à table", true], ["astuce", "Astuce salle", true], ["oeil", "Œil", true], ["nez", "Nez", true], ["bouche", "Bouche", true], ["histoire", "Histoire", true], ["vinification", "Vinification", true], ["accords_generiques", "Accords génériques", true], ["note", "À vérifier (direction)", true]];
-  const commencer = () => { setForm(Object.fromEntries(champs.map(([k]) => [k, String(v[k] ?? "")]))); setEdit(true); };
+  // Prix de la carte et prix fixés à la main (08/12/2026) : quatre formats, vide = pas de prix
+  const [prixForm, setPrixForm] = useState<Record<string, string>>({});
+  const commencer = () => {
+    setForm(Object.fromEntries(champs.map(([k]) => [k, String(v[k] ?? "")])));
+    setPrixForm(Object.fromEntries(FORMATS.flatMap(([k]) => [[`prix.${k}`, String(v.prix?.[k] ?? "")], [`prix_fixe.${k}`, String(v.prix_fixe?.[k] ?? "")]])));
+    setEdit(true);
+  };
+  const lirePrix = (champ: "prix" | "prix_fixe"): PrixVin | null => {
+    const out: PrixVin = {};
+    for (const [k] of FORMATS) { const n = Number(String(prixForm[`${champ}.${k}`] ?? "").replace(",", ".")); if (prixForm[`${champ}.${k}`]?.trim() && Number.isFinite(n) && n > 0) out[k] = n; }
+    return Object.keys(out).length ? out : null;
+  };
   const envoyer = async (extra: Record<string, unknown> = {}) => {
     setEtat("Enregistrement…");
-    const body = edit ? { id: v.id, ...Object.fromEntries(champs.map(([k]) => [k, form[k]?.trim() || null])), ...extra } : { id: v.id, ...extra };
+    const body = edit ? { id: v.id, ...Object.fromEntries(champs.map(([k]) => [k, form[k]?.trim() || null])), prix: lirePrix("prix"), prix_fixe: lirePrix("prix_fixe"), ...extra } : { id: v.id, ...extra };
     const r = await fetchApi("/api/cave", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const j = await r.json().catch(() => null);
     if (!r.ok) { setEtat(j?.error ?? "Enregistrement impossible"); return; }
@@ -115,6 +180,15 @@ function Fiche({ v, donnees, onFermer, onRecharger }: { v: VinCave; donnees: Don
                 : <input value={form[k] ?? ""} onChange={(e) => setForm((f) => ({ ...f, [k]: e.target.value }))} style={input} />}
             </label>
           ))}
+          {(["prix", "prix_fixe"] as const).map((champ) => (
+            <div key={champ} style={{ display: "grid", gap: 3 }}>
+              <span style={{ fontSize: 12, color: MUTED }}>{champ === "prix" ? "Prix à la carte (€ TTC)" : "Prix fixés à la main, hors grille (€ TTC)"}</span>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6 }}>
+                {FORMATS.map(([k, l]) => <input key={k} inputMode="decimal" placeholder={l} aria-label={`${champ === "prix" ? "Prix carte" : "Prix fixé"} ${l}`} value={prixForm[`${champ}.${k}`] ?? ""} onChange={(e) => setPrixForm((f) => ({ ...f, [`${champ}.${k}`]: e.target.value }))} style={{ ...input, minWidth: 0 }} />)}
+              </div>
+              {champ === "prix_fixe" && <span style={{ fontSize: 11.5, color: MUTED }}>Un prix fixé prime sur le prix conseillé par la grille (champagnes, grands vins, Vin Santo au verre).{voirMontants && v.tarif?.suggere ? ` Conseillé : ${FORMATS.filter(([k]) => v.tarif!.suggere![k] != null).map(([k, l]) => `${l.toLowerCase()} ${eur(v.tarif!.suggere![k]!)}`).join(", ")}.` : ""}</span>}
+            </div>
+          ))}
         </div>
       ) : (
         <div style={{ display: "grid", gap: 12, alignContent: "start" }}>
@@ -130,7 +204,7 @@ function Fiche({ v, donnees, onFermer, onRecharger }: { v: VinCave; donnees: Don
           {v.pitch && <div style={{ fontFamily: SERIF, fontSize: 20, lineHeight: 1.3 }}>{v.pitch}</div>}
           {v.astuce && <div style={{ fontSize: 14, padding: "10px 12px", borderLeft: `3px solid ${ACCENT}`, background: "#f2ede4", borderRadius: "0 8px 8px 0" }}><b>Astuce salle.</b> {v.astuce}</div>}
           <Prix v={v} />
-          {voirMontants && donnees.argent && v.achat && <div style={{ border: `1px dashed ${BORD}`, borderRadius: 10, padding: "8px 12px", fontSize: 13 }}><span style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: ".08em", color: MUTED, fontWeight: 700 }}>Direction</span><br />{v.achat.prix_ht != null ? <>Prix d&apos;achat {eur(v.achat.prix_ht)} HT{v.achat.coefficient != null && <> · coefficient {v.achat.coefficient.toLocaleString("fr-FR")} sur la bouteille</>}</> : "Prix d'achat inconnu (produit sans prix)"}{v.note && <><br /><b>À vérifier :</b> {v.note}</>}</div>}
+          {voirMontants && donnees.argent && v.achat && <TarifDirection v={v} />}
           <div style={{ borderTop: `1px solid ${BORD}` }}>
             {([["Cépages", v.cepages], ["Région", v.region], ["Millésime", v.millesime ?? "à compléter"], ["Degré", v.degre], ["Garde", v.garde], ["Service", v.service], ["Carafage", v.carafage]] as [string, string | null][]).filter(([, x]) => x).map(([l, x]) => (
               <div key={l} style={{ display: "grid", gridTemplateColumns: "90px 1fr", gap: 8, padding: "6px 0", borderBottom: `1px solid ${BORD}`, fontSize: 13 }}><span style={{ color: MUTED, fontSize: 11, textTransform: "uppercase", letterSpacing: ".06em", paddingTop: 2 }}>{l}</span><span>{x}</span></div>
@@ -289,6 +363,7 @@ export function Cave({ vueInitiale }: { vueInitiale?: "service" | "cave" }) {
       if (filtre === "tous") return true;
       if (filtre === "a_valider") return v.statut !== "valide";
       if (filtre === "stock") return v.stock != null && v.stock <= 3;
+      if (filtre === "tarifs") return (v.tarif?.alertes.length ?? 0) > 0;
       return v.couleur === filtre;
     };
     return donnees.vins.filter(garde)
@@ -301,6 +376,10 @@ export function Cave({ vueInitiale }: { vueInitiale?: "service" | "cave" }) {
   const aValider = donnees?.vins.filter((v) => v.sur_carte && v.statut !== "valide").length ?? 0;
   const surCarte = donnees?.vins.filter((v) => v.sur_carte).length ?? 0;
   const stockFaible = donnees?.vins.filter((v) => v.sur_carte && v.stock != null && v.stock <= 3).length ?? 0;
+  const voirMontants = useVoirMontants();
+  // Grille des vins : prix d'achat manquant ou ancien, prix carte loin du prix conseillé (direction seulement)
+  const voirTarifs = voirMontants && !!donnees?.argent;
+  const tarifsARevoir = voirTarifs ? donnees!.vins.filter((v) => v.sur_carte && (v.tarif?.alertes.length ?? 0) > 0).length : 0;
   const basculerFiltre = (f: string) => setFiltre((x) => (x === f ? "tous" : f));
   return (
     <div style={{ maxWidth: 900, margin: "0 auto", padding: bureau ? "18px 28px 60px" : "12px 14px 60px" }}>
@@ -323,15 +402,17 @@ export function Cave({ vueInitiale }: { vueInitiale?: "service" | "cave" }) {
       {donnees && vue === "cave" && (
         <div style={{ display: "grid", gap: 10 }}>
           <style>{`.cave-ligne:hover td{background:#f7f3ec}`}</style>
-          <div style={{ display: "grid", gridTemplateColumns: bureau ? "repeat(3, 1fr)" : "repeat(2, 1fr)", gap: 8 }}>
+          <div style={{ display: "grid", gridTemplateColumns: bureau ? `repeat(${voirTarifs ? 4 : 3}, 1fr)` : "repeat(2, 1fr)", gap: 8 }}>
             <Tuile compacte icone="produit" libelle="À la carte" valeur={surCarte} couleur="#1a1a1a" active={filtre === "tous"} onClick={() => setFiltre("tous")} />
             <Tuile compacte icone="fiche" libelle="Fiches à valider" valeur={aValider} couleur={aValider ? AMBRE : MUTED} active={filtre === "a_valider"} onClick={() => basculerFiltre("a_valider")} />
             <Tuile compacte icone="alerte" libelle="Plus que 3 bouteilles" valeur={stockFaible} couleur={stockFaible ? ROUGE : MUTED} active={filtre === "stock"} onClick={() => basculerFiltre("stock")} />
+            {voirTarifs && <Tuile compacte icone="alerte" libelle="Tarifs à revoir" valeur={tarifsARevoir} couleur={tarifsARevoir ? AMBRE : MUTED} active={filtre === "tarifs"} onClick={() => basculerFiltre("tarifs")} />}
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
             {[...ORDRE, "archive"].map((f) => <Chip key={f} on={filtre === f} onClick={() => basculerFiltre(f)}>{f === "archive" ? "Archive" : COULEURS[f].lib}</Chip>)}
             <input value={recherche} onChange={(e) => setRecherche(e.target.value)} placeholder="Chercher un vin, un cépage…" style={{ ...CHAMP, borderRadius: 20, flex: "1 1 160px", minWidth: 0 }} />
           </div>
+          {voirTarifs && filtre === "tarifs" && donnees.grille && <div style={{ fontSize: 12.5, color: MUTED }}>Grille du 08/12/2026 : plancher {eur(donnees.grille.plancher)} la bouteille, verre de {donnees.grille.verreCl.toLocaleString("fr-FR")} cl, pichet à {Math.round(donnees.grille.pichetCoef * 100)} % de la bouteille. Un écart se signale au delà de {Math.round(donnees.grille.ecartMax * 100)} %, un prix d&apos;achat au delà de {donnees.grille.achatPerimeMois} mois. La caisse n&apos;est pas modifiée : l&apos;appli constate.</div>}
           {donnees.edition && aValider > 0 && filtre === "a_valider" && <div style={{ fontSize: 12.5, color: AMBRE }}>Ouvre, relis, puis « Valider la fiche ».</div>}
           <div style={CADRE}>
             <table style={{ borderCollapse: "collapse", width: "100%", tableLayout: "fixed" }}>
@@ -358,12 +439,14 @@ export function Cave({ vueInitiale }: { vueInitiale?: "service" | "cave" }) {
                         <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                           <span style={{ fontWeight: 600, fontSize: 13.5 }}>{v.nom}</span>
                           {v.statut !== "valide" && v.sur_carte && <span style={pastille(AMBRE)}>À valider</span>}
+                          {voirTarifs && filtre === "tarifs" && alertesTarif(v.tarif).map((x) => <span key={x.texte} style={pastille(x.couleur)}>{x.texte}</span>)}
                         </div>
                         <div style={{ fontSize: 12, color: MUTED, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{[v.cepages, v.region].filter(Boolean).join(" · ")}</div>
                       </td>
                       {bureau && <td style={{ ...TD, textAlign: "right", fontVariantNumeric: "tabular-nums", color: MUTED }}>{v.prix?.v != null ? eur(v.prix.v) : ""}</td>}
                       <td style={{ ...TD, textAlign: "right", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
                         <div style={{ fontWeight: 600 }}>{v.prix?.b != null ? eur(v.prix.b) : v.prix?.v != null ? `${eur(v.prix.v)} verre` : ""}</div>
+                        {voirTarifs && filtre === "tarifs" && (v.tarif?.fixe?.b ?? v.tarif?.suggere?.b) != null && <div style={{ fontSize: 11.5, color: MUTED }}>{v.tarif?.fixe?.b != null ? `fixé ${eur(v.tarif.fixe.b)}` : `conseillé ${eur(v.tarif!.suggere!.b!)}`}</div>}
                         {stock && <div style={{ marginTop: 2 }}>{stock}</div>}
                       </td>
                       {bureau && (

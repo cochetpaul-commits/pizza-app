@@ -1,4 +1,5 @@
 import { estHorsAccords } from "@/lib/cave/horsAccords";
+import { analyserTarif, CLE_GRILLE_VINS, lireGrille, prixBouteilleOffre, type PrixVin, type TarifVin } from "@/lib/cave/grilleTarifs";
 import { calculerStock } from "@/lib/stock/calculStock";
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
@@ -13,6 +14,7 @@ export const dynamic = "force-dynamic";
  * Cave Bello Mio (27/10/2026) : les fiches vin pour la salle, les accords avec la carte, le stock à J-1.
  * GET : vins de la carte (?tous=1 : aussi l'archive), accords, plats de la carte, stock par vin ; les prix
  *      d'achat et la marge seulement avec « Voir les valeurs monétaires ». ?plat=NOM : les vins d'un plat.
+ *      Grille des vins (08/12/2026) : avec les montants, chaque vin porte son tarif (prix conseillé, prix fixé, alertes).
  * PUT { id, ...champs } : modifie une fiche (« Créer et modifier les recettes ») ; { id, valider: true } la valide.
  * POST { vin_id, plat_nom, raison } : ajoute un accord ; DELETE ?accord= : le retire.
  */
@@ -23,15 +25,19 @@ export type VinCave = {
   oeil: string | null; nez: string | null; bouche: string | null; garde: string | null; service: string | null; carafage: string | null;
   histoire: string | null; anecdote: string | null; accords_generiques: string | null; pitch: string | null; astuce: string | null; note: string | null;
   sources: unknown[]; statut: string; sur_carte: boolean; carte_popina: string | null; ingredient_id: string | null;
-  prix: { b?: number; v?: number; d?: number; m?: number } | null;
+  prix: PrixVin | null;
+  /** Prix fixés à la main (champagnes, grands vins…) : ils priment sur le prix conseillé par la grille */
+  prix_fixe: PrixVin | null;
   /** Bouteilles en cave à J-1 (stock théorique du produit relié), null si pas de produit */
   stock: number | null;
   /** Direction seulement */
   achat: { prix_ht: number | null; coefficient: number | null } | null;
+  /** Direction seulement : prix conseillés par la grille, écarts avec la carte, prix d'achat manquant ou ancien */
+  tarif: TarifVin | null;
   accords: { id: string; plat_nom: string; plat_popina_id: string | null; raison: string | null; ordre: number; source: string }[];
 };
 
-const CHAMPS = ["nom", "couleur", "nom_complet", "domaine", "region", "appellation", "cepages", "vinification", "degre", "millesime", "profil", "oeil", "nez", "bouche", "garde", "service", "carafage", "histoire", "anecdote", "accords_generiques", "pitch", "astuce", "note", "sur_carte", "carte_popina", "ingredient_id", "prix"] as const;
+const CHAMPS = ["nom", "couleur", "nom_complet", "domaine", "region", "appellation", "cepages", "vinification", "degre", "millesime", "profil", "oeil", "nez", "bouche", "garde", "service", "carafage", "histoire", "anecdote", "accords_generiques", "pitch", "astuce", "note", "sur_carte", "carte_popina", "ingredient_id", "prix", "prix_fixe"] as const;
 const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
 
 async function acces(req: NextRequest) {
@@ -72,21 +78,38 @@ export async function GET(req: NextRequest) {
   const touchePar = new Map((touches ?? []).map((t) => [norm(String(t.name)), t]));
   const ingredientDe = (v: { ingredient_id: string | null; carte_popina: string | null }) => v.ingredient_id ?? (v.carte_popina ? (touchePar.get(norm(v.carte_popina))?.ingredient_id as string | null) ?? null : null);
   const ids = [...new Set((vins ?? []).map(ingredientDe).filter((x): x is string => !!x))];
-  const [stock, { data: produits }] = await Promise.all([
+  type Produit = { id: string; purchase_price: number | null; purchase_unit: number | null; piece_volume_ml: number | null };
+  type Offre = { ingredient_id: string; price_kind: string | null; unit: string | null; unit_price: number | null; pack_price: number | null; pack_count: number | null; price: number | null; valid_from: string | null };
+  const avecArgent = a.argent && ids.length > 0;
+  const [stock, { data: produits }, { data: offres }, { data: reglage }] = await Promise.all([
     stockProduits(a.etabId, ids),
-    a.argent && ids.length ? supabaseAdmin.from("ingredients").select("id, purchase_price, cost_per_unit, purchase_unit").in("id", ids) : Promise.resolve({ data: [] as { id: string; purchase_price: number | null; cost_per_unit: number | null; purchase_unit: number | null }[] }),
+    avecArgent ? supabaseAdmin.from("ingredients").select("id, purchase_price, purchase_unit, piece_volume_ml").in("id", ids) : Promise.resolve({ data: [] as Produit[] }),
+    avecArgent ? supabaseAdmin.from("supplier_offers").select("ingredient_id, price_kind, unit, unit_price, pack_price, pack_count, price, valid_from").in("ingredient_id", ids).eq("is_active", true).eq("etablissement_id", a.etabId).order("valid_from", { ascending: false, nullsFirst: false }) : Promise.resolve({ data: [] as Offre[] }),
+    a.argent ? supabaseAdmin.from("etablissement_params").select("valeur").eq("etablissement_id", a.etabId).eq("cle", CLE_GRILLE_VINS).maybeSingle() : Promise.resolve({ data: null }),
   ]);
-  const produitPar = new Map((produits ?? []).map((p) => [p.id as string, p]));
+  const produitPar = new Map(((produits ?? []) as Produit[]).map((p) => [p.id, p]));
+  // Dernier prix d'achat : l'offre fournisseur la plus récente du produit, sinon le prix saisi sur la fiche (sans date)
+  const achatPar = new Map<string, { prix: number; date: string | null }>();
+  for (const o of (offres ?? []) as Offre[]) {
+    if (achatPar.has(o.ingredient_id)) continue;
+    const prix = prixBouteilleOffre(o);
+    if (prix != null) achatPar.set(o.ingredient_id, { prix, date: o.valid_from });
+  }
+  const grille = lireGrille(reglage?.valeur);
+  const aujourdhui = new Date().toISOString().slice(0, 10);
   const platPar = new Map((plats ?? []).map((p) => [norm(String(p.name)), p]));
   const sortie: VinCave[] = (vins ?? []).map((v) => {
     const ingredientId = ingredientDe(v);
     const prod = ingredientId ? produitPar.get(ingredientId) : null;
-    const prixHt = prod ? Number(prod.purchase_price) || null : null;
+    const fiche = prod && Number(prod.purchase_price) > 0 ? Number(prod.purchase_price) / (Number(prod.purchase_unit) > 0 ? Number(prod.purchase_unit) : 1) : null;
+    const achat = (ingredientId ? achatPar.get(ingredientId) : null) ?? (fiche != null ? { prix: Math.round(fiche * 100) / 100, date: null } : null);
+    const prixHt = achat?.prix ?? null;
     const prixB = (v.prix as { b?: number } | null)?.b ?? null;
     return {
       ...(v as unknown as VinCave), ingredient_id: ingredientId,
       stock: ingredientId && stock.has(ingredientId) ? Math.round(stock.get(ingredientId)! * 100) / 100 : null,
       achat: a.argent ? { prix_ht: prixHt, coefficient: prixHt && prixB ? Math.round((prixB / 1.2 / prixHt) * 10) / 10 : null } : null,
+      tarif: a.argent ? analyserTarif({ achatHt: prixHt, achatDate: achat?.date ?? null, formatMl: prod ? Number(prod.piece_volume_ml) || null : null, carte: v.prix as PrixVin | null, fixe: v.prix_fixe as PrixVin | null, aujourdhui }, grille) : null,
       accords: (accords ?? []).filter((x, i, l) => x.vin_id === v.id && l.findIndex((y) => y.vin_id === v.id && norm(y.plat_nom) === norm(x.plat_nom)) === i).map((x) => ({ id: x.id, plat_nom: x.plat_nom, plat_popina_id: x.plat_popina_id ?? platPar.get(norm(x.plat_nom))?.id ?? null, raison: x.raison, ordre: x.ordre, source: x.source })),
     };
   });
@@ -97,7 +120,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ plat, vins: pour });
   }
   return NextResponse.json({
-    vins: sortie, edition: a.edition, argent: a.argent,
+    vins: sortie, edition: a.edition, argent: a.argent, grille: a.argent ? grille : null,
     // Pas de plats enfants, de contorni ni de glaces dans le choix du service (29/10) : ils n'appellent pas de vin.
     // La caisse ne renseigne pas de sous-catégorie : on reconnaît ces touches à leur nom.
     plats: (plats ?? []).filter((p) => !["BAMBINI", "SIDES"].includes(String(p.sub_category ?? "").toUpperCase()) && !estHorsAccords(String(p.name)))
