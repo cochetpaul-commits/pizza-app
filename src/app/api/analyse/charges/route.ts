@@ -4,7 +4,7 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { callerProfile, etabAccessDenied } from "@/lib/getEtablissement";
 import { LIBELLES } from "@/lib/pennylane/syncCharges";
 import { chargesParMois, dernierJourMois, moisPlus } from "@/lib/analyse/chargesParMois";
-import { ORDRE_POSTES, etatCharge, libelleRepere, type EtatCharge } from "@/lib/analyse/charges";
+import { ORDRE_POSTES, LIBELLE_PROFIL, etatCharge, libelleRepere, profilRepere, type EtatCharge } from "@/lib/analyse/charges";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -25,7 +25,9 @@ export type PosteCharge = {
   historique: { mois: string; montant: number; part: number | null }[];
   lignes: LigneCharge[];
 };
-export type ReponseCharges = { mois: string; clos: boolean; paie_connue: boolean; ca_ht: number; total: number; postes: PosteCharge[]; admin: boolean; synchro: string | null };
+export type ReponseCharges = { mois: string; clos: boolean; paie_connue: boolean; ca_ht: number; total: number; postes: PosteCharge[]; admin: boolean; synchro: string | null;
+  /** À quel métier les repères correspondent (« un restaurant traditionnel ») */
+  profil: string };
 
 export async function GET(req: NextRequest) {
   const sp = req.nextUrl.searchParams;
@@ -39,7 +41,7 @@ export async function GET(req: NextRequest) {
   const mois = demande && /^\d{4}-\d{2}$/.test(demande) && demande <= aujourdhui.slice(0, 7) ? demande : aujourdhui.slice(0, 7);
   const moisListe = Array.from({ length: 12 }, (_, i) => moisPlus(mois, i - 11));
 
-  const [cas, { parMois, error }, { data: detail }, { data: derniere }] = await Promise.all([
+  const [cas, { parMois, error }, { data: detail }, { data: derniere }, { data: fiche }] = await Promise.all([
     Promise.all(moisListe.map(async (m) => {
       const [{ data }, { data: evt }] = await Promise.all([
         supabaseAdmin.rpc("ventes_ca_periode", { p_etab: etabId, p_from: `${m}-01`, p_to: dernierJourMois(m) }),
@@ -52,8 +54,10 @@ export async function GET(req: NextRequest) {
     // Les lignes du mois ; la paie est payée le mois suivant, ses lignes sont donc dans le mois d'après
     supabaseAdmin.from("charges_detail").select("mois, date, poste, categorie, fournisseur, libelle, montant_ht").eq("etablissement_id", etabId).in("mois", [`${mois}-01`, `${moisPlus(mois, 1)}-01`]).order("montant_ht", { ascending: false }).limit(2000),
     supabaseAdmin.from("charges_detail").select("created_at").eq("etablissement_id", etabId).order("created_at", { ascending: false }).limit(1).maybeSingle(),
+    supabaseAdmin.from("etablissements").select("slug").eq("id", etabId).maybeSingle(),
   ]);
   if (error) return NextResponse.json({ error }, { status: 500 });
+  const profilEtab = profilRepere(fiche?.slug as string | null);
   const caPar = new Map(cas);
   const ca = caPar.get(mois) ?? 0;
   const duMois = parMois.get(mois);
@@ -67,10 +71,10 @@ export async function GET(req: NextRequest) {
   const postes: PosteCharge[] = ordre.map((poste) => {
     const montant = arrondi(duMois?.postes[poste] ?? 0);
     const incomplet = !clos || (poste === "masse_salariale" && !paie);
-    const { etat, part } = etatCharge(poste, montant, ca, incomplet);
+    const { etat, part } = etatCharge(poste, montant, ca, incomplet, profilEtab);
     const moisDetail = poste === "masse_salariale" ? moisPlus(mois, 1) : mois;
     return {
-      poste, libelle: LIBELLES[poste] ?? poste, montant, part, repere: libelleRepere(poste), etat,
+      poste, libelle: LIBELLES[poste] ?? poste, montant, part, repere: libelleRepere(poste, profilEtab), etat,
       correction: duMois?.corrections?.[poste] ?? null,
       historique: moisListe.map((m) => { const v = arrondi(parMois.get(m)?.postes[poste] ?? 0), c = caPar.get(m) ?? 0; return { mois: m, montant: v, part: c > 0 ? Math.round((v / c) * 1000) / 10 : null }; }),
       lignes: (detail ?? []).filter((l) => l.poste === poste && String(l.mois).slice(0, 7) === moisDetail)
@@ -78,7 +82,7 @@ export async function GET(req: NextRequest) {
     };
   }).filter((p) => p.poste !== "a_categoriser" || Math.abs(p.montant) >= 1 || p.historique.some((h) => Math.abs(h.montant) >= 1));
 
-  const reponse: ReponseCharges = { mois, clos, paie_connue: paie, ca_ht: arrondi(ca), total: arrondi(postes.reduce((t, p) => t + p.montant, 0)), postes, admin: profil?.role === "group_admin", synchro: (derniere?.created_at as string | undefined) ?? null };
+  const reponse: ReponseCharges = { mois, clos, paie_connue: paie, ca_ht: arrondi(ca), total: arrondi(postes.reduce((t, p) => t + p.montant, 0)), postes, admin: profil?.role === "group_admin", synchro: (derniere?.created_at as string | undefined) ?? null, profil: LIBELLE_PROFIL[profilEtab] };
   return NextResponse.json(reponse);
 }
 

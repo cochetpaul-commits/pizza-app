@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { etatCharge, libelleRepere } from "@/lib/analyse/charges";
+import { etatCharge, libelleRepere, profilRepere } from "@/lib/analyse/charges";
 
 describe("état d'un poste de charges", () => {
   it("situe la part du CA face au repère", () => {
@@ -21,5 +21,12 @@ describe("état d'un poste de charges", () => {
   it("libellé du repère", () => {
     expect(libelleRepere("assurances")).toBe("0,5 à 1,5 %");
     expect(libelleRepere("remuneration_gerants")).toBe("");
+  });
+  it("Piccola Mia : repères traiteur, épicerie fine et événementiel", () => {
+    expect(profilRepere("piccola")).toBe("traiteur_epicerie");
+    expect(profilRepere("bello_mio")).toBe("restaurant");
+    expect(etatCharge("achats_matieres", 7708, 16000, false, "traiteur_epicerie").etat).toBe("dans");
+    expect(etatCharge("achats_matieres", 7708, 16000, false, "restaurant").etat).toBe("au_dessus");
+    expect(libelleRepere("masse_salariale", "traiteur_epicerie")).toBe("20 à 30 %");
   });
 });

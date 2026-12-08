@@ -60,7 +60,7 @@ function Poste({ p, d, etabId, onFermer, onChange }: { p: PosteCharge; d: Repons
             ))}
           </div>
           <div style={{ display: "flex", gap: 4, marginTop: 4 }}>{p.historique.map((h) => <div key={h.mois} style={{ flex: 1, minWidth: 0, textAlign: "center", fontSize: 10, color: h.mois === d.mois ? "#1a1a1a" : FAIBLE, fontWeight: h.mois === d.mois ? 700 : 400 }}>{libMois(h.mois, { month: "short" }).replace(".", "").slice(0, 4)}</div>)}</div>
-          {p.repere && <div style={{ fontSize: 12.5, color: MUTED, marginTop: 8 }}>Repère de la profession : {p.repere} du CA HT. Indicatif, pour un restaurant traditionnel.</div>}
+          {p.repere && <div style={{ fontSize: 12.5, color: MUTED, marginTop: 8 }}>Repère de la profession : {p.repere} du CA HT. Indicatif, pour {d.profil}.</div>}
         </div>
 
         <div>
@@ -186,7 +186,7 @@ export function Charges() {
         </section>
         <div style={{ fontSize: 12.5, color: MUTED, lineHeight: 1.5 }}>
           Montants : factures et écritures Pennylane du mois, hors taxes. L&apos;équipe est rattachée au mois travaillé (la paie passe en banque le mois suivant).
-          Les repères sont ceux d&apos;un restaurant traditionnel, en part du chiffre d&apos;affaires : ils situent un poste, ils ne valent pas pour une épicerie.
+          Les repères sont ceux d&apos;{d.profil}, en part du chiffre d&apos;affaires : ils situent un poste, ils ne le jugent pas.
           {d.synchro && <> Dernière synchronisation Pennylane : {new Date(d.synchro).toLocaleDateString("fr-FR", { day: "numeric", month: "long" })}.</>}
           {" "}<Link href="/analyse/depenses" style={{ color: ACCENT, fontWeight: 700, textDecoration: "none" }}>Voir toutes les dépenses, fournisseur par fournisseur →</Link>
         </div>

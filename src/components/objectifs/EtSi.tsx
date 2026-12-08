@@ -3,11 +3,12 @@
 import { useMemo, useState } from "react";
 import { Cadre, Note } from "@/components/analyse/Blocs";
 import { Tuile } from "@/components/ui/Tuile";
-import { ACCENT, BON, BORD, BTN, CADRE, MAUVAIS, MUTED, OSWALD, TD, TH, liseret } from "@/components/ui/charte";
+import { ACCENT, BON, BORD, BTN, CADRE, MAUVAIS, MUTED, OSWALD, TD, TH, filtre, liseret } from "@/components/ui/charte";
 import { useBureau } from "@/hooks/useBureau";
 import type { ReponseObjectifs } from "@/app/api/objectifs/route";
 import { calculerSimulation, entreesParDefaut, heuresEquipe, masseSalariale, personneAjoutee, servicesType, type EntreesSimulateur, type Personne } from "@/lib/objectifs";
 import { Champ, eur, num, pct } from "./commun";
+import { Scenarios } from "./Scenarios";
 import Link from "next/link";
 
 /**
@@ -36,9 +37,20 @@ export function EtSi({ d, onMemoriser }: { d: ReponseObjectifs; onMemoriser: (s:
   const ajouter = (type: "35" | "39" | "extra") => { const n = nAjout + 1; setNAjout(n); setEquipe((e) => [...e, personneAjoutee(type, n, v.brutH)]); };
   const memoriser = async () => { setEtat("Enregistrement…"); await onMemoriser(v); setEtat("Hypothèses mémorisées"); setTimeout(() => setEtat(null), 1800); };
   const colonnes = bureau ? "repeat(3, 1fr)" : "1fr 1fr";
+  // 08/12/2026 : les questions simples d'abord ; la simulation complète (équipe personne par personne) reste à côté
+  const [mode, setMode] = useState<"questions" | "complete">("questions");
+  const choix = (
+    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+      <button type="button" onClick={() => setMode("questions")} aria-pressed={mode === "questions"} style={filtre(mode === "questions")}>Questions simples</button>
+      <button type="button" onClick={() => setMode("complete")} aria-pressed={mode === "complete"} style={filtre(mode === "complete")}>Simulation complète</button>
+      <span style={{ fontSize: 12.5, color: MUTED }}>{mode === "questions" ? "Une question, une réponse." : "Tout le compte du mois, équipe personne par personne."}</span>
+    </div>
+  );
+  if (mode === "questions") return <div style={{ display: "grid", gap: 14 }}>{choix}<Scenarios d={d} /></div>;
 
   return (
     <div style={{ display: "grid", gap: 14 }}>
+      {choix}
       <div style={{ fontSize: 12.5, color: MUTED }}>Pour les hypothèses détaillées (embauche, statut, équipe de croisière) : <Link href="/analyse/simulations" style={{ color: ACCENT, fontWeight: 600, textDecoration: "none" }}>Simulations →</Link></div>
       <div style={{ display: "grid", gridTemplateColumns: bureau ? "repeat(4, 1fr)" : "repeat(2, 1fr)", gap: 8 }}>
         <Tuile libelle="CA HT par mois" valeur={eur(res.caHt)} couleur="#1a1a1a" icone="euro" sous={`${num(res.couverts)} couverts`} />
