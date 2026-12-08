@@ -55,6 +55,7 @@ export const ROUTE_PERMISSION: Record<string, string> = {
   "/analyse":         "performances.view",
   "/analyse/depenses": "performances.pilotage",
   "/analyse/marge":   "performances.pilotage",
+  "/analyse/vue-ensemble": "performances.pilotage",
   "/analyse/masse-salariale": "performances.pilotage",
   "/analyse/ca-personne": "performances.pilotage",
   "/analyse/plats":   "performances.pilotage",

@@ -43,6 +43,8 @@ export const VENTES_ITEMS: NavItemV2[] = [
 ];
 export const RENTABILITE_ITEMS: NavItemV2[] = [
   // 30/10/2026 : Résultat et Marge fusionnés (une seule page, du CA à l'EBE) ; Simulations accessible depuis Objectifs › Et si…
+  // 08/12/2026 : la vue d'ensemble (jour, semaine, mois, année) ouvre le groupe
+  { label: "Vue d'ensemble", href: "/analyse/vue-ensemble", icon: "dashboard", permission: "performances.pilotage" },
   { label: "Résultat", href: "/analyse/marge", icon: "wallet", permission: "performances.pilotage" },
   { label: "Rentabilité des plats", href: "/analyse/plats", icon: "book", permission: "performances.pilotage" },
   { label: "Objectifs", href: "/objectifs", icon: "dashboard", permission: "performances.pilotage" },
