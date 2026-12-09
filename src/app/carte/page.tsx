@@ -5,12 +5,13 @@ import { useSearchParams } from "next/navigation";
 import { RequireRole } from "@/components/RequireRole";
 import { Carte, type VueCarte } from "@/components/carte/Carte";
 
-const VUES: VueCarte[] = ["articles", "fiches", "preparations"];
+const VUES: VueCarte[] = ["articles", "fiches"];
 
 function Inner() {
   const sp = useSearchParams();
   const vue = sp.get("vue");
-  return <Carte vueInitiale={VUES.includes(vue as VueCarte) ? (vue as VueCarte) : null} />;
+  // L'ancien onglet Préparations est devenu une barre de la vue Fiches techniques (09/12/2026)
+  return <Carte vueInitiale={vue === "preparations" ? "fiches" : VUES.includes(vue as VueCarte) ? (vue as VueCarte) : null} />;
 }
 
 export default function CartePage() {
