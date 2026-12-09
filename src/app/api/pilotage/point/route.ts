@@ -5,6 +5,7 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { etabAccessDenied } from "@/lib/getEtablissement";
 import { chargesParMois, dernierJourMois, moisPlus } from "@/lib/analyse/chargesParMois";
 import { fusionnerReglages, seuilsCroisiere, type Reglages } from "@/lib/objectifs";
+import { exercice, moisAnneeCivile, moisExercice } from "@/lib/exercice";
 import { additionnerJours, jourPlus, lireMois, lireSemaine, resultatMois, type JourVente, type LectureMois, type MoisAnnee, type Semaine } from "@/lib/pilotage/point";
 
 export const runtime = "nodejs";
@@ -37,6 +38,9 @@ export type ReponsePoint = {
   ratios: { mois: string; matiere: number; masse: number; prime: number } | null;
   objectifs: { matiere: number; masse: number };
   annee: MoisAnnee[];
+  /** Découpage de l'année affichée : exercice (octobre → septembre, par défaut) ou année civile, et son titre */
+  anneeMode: "exercice" | "civile";
+  anneeLibelle: string;
 };
 
 type MoisRef = { mois: string; ca_ht: number; couverts: number; services: number; postes: Record<string, number>; paie_connue: boolean };
@@ -98,12 +102,14 @@ export async function GET(req: NextRequest) {
   const moisCourant = aujourdhui.slice(0, 7);
   const demande = searchParams.get("mois");
   const mois = demande && /^\d{4}-\d{2}$/.test(demande) && demande <= moisCourant ? demande : moisCourant;
-  const cle = `point|${ids.join("+")}|${mois}`;
+  const anneeMode: "exercice" | "civile" = searchParams.get("annee") === "civile" ? "civile" : "exercice";
+  const cle = `point|${ids.join("+")}|${mois}|${anneeMode}`;
   const enMemoire = searchParams.get("fresh") === "1" ? null : lireCache<object>(cle);
   if (enMemoire) return NextResponse.json(enMemoire);
 
-  // De janvier de l'année précédente à aujourd'hui : l'année affichée, le même mois un an plus tôt, les douze mois des repères
+  // De janvier de l'année précédente à aujourd'hui : l'année ou l'exercice affiché, le même mois un an plus tôt, les douze mois des repères
   const annee = Number(mois.slice(0, 4));
+  const moisAffiches = anneeMode === "civile" ? moisAnneeCivile(mois) : moisExercice(mois);
   const debut = `${Math.min(annee, Number(moisCourant.slice(0, 4))) - 1}-01`;
   const moisListe: string[] = [];
   for (let m = debut; m <= moisCourant && moisListe.length < 36; m = moisPlus(m, 1)) moisListe.push(m);
@@ -140,8 +146,8 @@ export async function GET(req: NextRequest) {
     return { mois: moisRatio, matiere: pc(achats, ca), masse: pc(masse, ca), prime: pc(achats + masse, ca) };
   })() : null;
 
-  const anneeMois: MoisAnnee[] = Array.from({ length: 12 }, (_, i) => {
-    const m = `${annee}-${String(i + 1).padStart(2, "0")}`, ca = Math.round(caDe(duMois(m)));
+  const anneeMois: MoisAnnee[] = moisAffiches.map((m) => {
+    const ca = Math.round(caDe(duMois(m)));
     // Un restaurant sans vente ce mois-là n'empêche pas de lire le résultat des autres
     const actifs = etabs.filter((e) => e.jours.some((j) => j.date.startsWith(m) && j.ca_ht > 0));
     const paie = actifs.length > 0 && actifs.every((e) => !!e.parMois.get(m)?.paie_connue);
@@ -165,6 +171,7 @@ export async function GET(req: NextRequest) {
     ratios,
     objectifs: { matiere: moyenne("achats_matieres", 28), masse: moyenne("masse_salariale", 31) },
     annee: anneeMois,
+    anneeMode, anneeLibelle: anneeMode === "civile" ? `Année ${annee}` : exercice(`${mois}-01`).libelle,
   };
   return NextResponse.json(ecrireCache(cle, reponse));
 }

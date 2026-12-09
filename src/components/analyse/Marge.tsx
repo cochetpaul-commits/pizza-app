@@ -1,16 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import type { DateRange } from "@/components/ui/DateRangePicker";
 import { useEtabAuto } from "@/lib/useEtabAuto";
 import { useEtablissement } from "@/lib/EtablissementContext";
-import { usePilotageRange } from "@/lib/pilotageRange";
+import { useRentabiliteRange } from "@/lib/pilotageRange";
 import { useBureau } from "@/hooks/useBureau";
 import { fetchApi } from "@/lib/fetchApi";
 import { EnteteAnalyse, TuileVariation, Cadre, Note, Chargement, TH, TD, TDN } from "@/components/analyse/Blocs";
 import { GraphBarres } from "@/components/analyse/GraphBarres";
 import { DepensesCategories } from "@/components/analyse/DepensesCategories";
-import { AMBRE, BLEU, FAIBLE, MUTED, ROUGE, TERRACOTTA, VERT, derniersMois, euros, libelleMois, libelleMoisLong, pct, variation, texteVariation } from "@/components/analyse/gabarit";
+import { AMBRE, BLEU, FAIBLE, MUTED, ROUGE, TERRACOTTA, VERT, derniersMois, exerciceEnCours, raccourcisRentabilite, euros, libelleMois, libelleMoisLong, pct, variation, texteVariation } from "@/components/analyse/gabarit";
 import type { MoisMarge } from "@/app/api/analyse/marge/route";
 import { EtatVide } from "@/components/ui/EtatVide";
 import Link from "next/link";
@@ -31,7 +30,7 @@ export function Marge() {
   useEtabAuto();
   const bureau = useBureau();
   const { current: etab } = useEtablissement();
-  const [range, setRange] = usePilotageRange(() => derniersMois(6));
+  const [range, setRange] = useRentabiliteRange(exerciceEnCours);
   const etabId = etab?.id ?? "";
   const [etat, setEtat] = useState<{ cle: string; donnees: Reponse | null; erreur: string | null }>({ cle: "", donnees: null, erreur: null });
   const { isGroupAdmin } = useProfile();
@@ -99,7 +98,7 @@ export function Marge() {
     }).catch(() => { if (!annule) setTheorique({ mois: moisRef, v: null }); });
     return () => { annule = true; };
   }, [etabId, moisRef]);
-  const raccourcis: { libelle: string; r: DateRange }[] = [{ libelle: "3 mois", r: derniersMois(3) }, { libelle: "6 mois", r: derniersMois(6) }, { libelle: "12 mois", r: derniersMois(12) }];
+  const raccourcis = [...raccourcisRentabilite().slice(0, 4), { libelle: "12 mois", r: derniersMois(12) }];
   const nbMois = lignes.length;
 
   return (

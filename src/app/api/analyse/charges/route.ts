@@ -4,6 +4,8 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { callerProfile, etabAccessDenied } from "@/lib/getEtablissement";
 import { LIBELLES } from "@/lib/pennylane/syncCharges";
 import { chargesParMois, dernierJourMois, moisPlus } from "@/lib/analyse/chargesParMois";
+import type { InfoCorrection } from "@/lib/analyse/chargesParMois";
+import { correctionPour, type Correction } from "@/lib/analyse/corrections";
 import { ORDRE_POSTES, LIBELLE_PROFIL, etatCharge, libelleRepere, profilRepere, type EtatCharge } from "@/lib/analyse/charges";
 
 export const runtime = "nodejs";
@@ -13,14 +15,15 @@ export const dynamic = "force-dynamic";
  * GET /api/analyse/charges?etablissement_id=X&mois=AAAA-MM   (08/12/2026)
  * Toutes les charges Pennylane d'un mois, poste par poste : montant, part du CA HT, repère de la profession, état,
  * les douze derniers mois et les lignes du mois. Administrateurs et managers.
- * PUT { etablissement_id, mois, poste, montant_ht | null, note } : fixe à la main le montant d'un poste pour ce mois
+ * PUT { etablissement_id, mois, poste, montant_ht | null, note, taux_tva, recurrent } : fixe à la main le montant d'un poste
+ * pour ce mois, ou pour tous les mois à partir de celui-ci (recurrent)
  * (null retire la correction). Administrateurs seulement. Pennylane n'est jamais modifié.
  */
 export type LigneCharge = { date: string | null; categorie: string; fournisseur: string | null; libelle: string | null; montant_ht: number };
 export type PosteCharge = {
   poste: string; libelle: string; montant: number; part: number | null; repere: string; etat: EtatCharge;
   /** Montant Pennylane d'origine et note, quand le montant a été fixé à la main */
-  correction: { pennylane: number; note: string | null } | null;
+  correction: InfoCorrection | null;
   /** Douze mois, du plus ancien au mois affiché */
   historique: { mois: string; montant: number; part: number | null }[];
   lignes: LigneCharge[];
@@ -87,20 +90,32 @@ export async function GET(req: NextRequest) {
 }
 
 export async function PUT(req: NextRequest) {
-  const body = await req.json().catch(() => null) as { etablissement_id?: string; mois?: string; poste?: string; montant_ht?: number | null; note?: string | null } | null;
+  const body = await req.json().catch(() => null) as { etablissement_id?: string; mois?: string; poste?: string; montant_ht?: number | null; note?: string | null; taux_tva?: number | null; recurrent?: boolean } | null;
   const etabId = body?.etablissement_id, mois = body?.mois, poste = body?.poste;
   if (!etabId || !mois || !/^\d{4}-\d{2}$/.test(mois) || !poste || !(poste in LIBELLES)) return NextResponse.json({ error: "etablissement_id, mois (AAAA-MM) et poste requis" }, { status: 400 });
   const denied = await etabAccessDenied(req, etabId, ["group_admin"]);
   if (denied) return denied;
   const profil = await callerProfile(req);
   if (body.montant_ht == null) {
-    const { error } = await supabaseAdmin.from("charges_corrections").delete().eq("etablissement_id", etabId).eq("mois", `${mois}-01`).eq("poste", poste);
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    // Retour à Pennylane : la correction du mois est retirée ; si le montant venait d'un « tous les mois » posé
+    // plus tôt, c'est cette répétition qui s'arrête au mois d'avant (les mois déjà passés gardent leur montant)
+    const { data: existantes, error: e0 } = await supabaseAdmin.from("charges_corrections").select("id, mois, poste, montant_ht, note, taux_tva, recurrent, jusqua").eq("etablissement_id", etabId).eq("poste", poste).lte("mois", `${mois}-01`);
+    if (e0) return NextResponse.json({ error: e0.message }, { status: 500 });
+    const liste = (existantes ?? []).map((c) => ({ id: c.id as string, mois: String(c.mois).slice(0, 7), poste, montant_ht: Number(c.montant_ht ?? 0), note: null, taux_tva: null, recurrent: !!c.recurrent, jusqua: c.jusqua ? String(c.jusqua).slice(0, 7) : null })) satisfies (Correction & { id: string })[];
+    const active = correctionPour(liste, poste, mois) as (Correction & { id: string }) | null;
+    if (active) {
+      const { error } = active.mois === mois
+        ? await supabaseAdmin.from("charges_corrections").delete().eq("id", active.id)
+        : await supabaseAdmin.from("charges_corrections").update({ jusqua: `${moisPlus(mois, -1)}-01`, updated_by: profil?.userId ?? null, updated_at: new Date().toISOString() }).eq("id", active.id);
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    }
   } else {
     const montant = Number(body.montant_ht);
     if (!Number.isFinite(montant) || montant < 0) return NextResponse.json({ error: "montant invalide" }, { status: 400 });
+    const taux = body.taux_tva == null ? null : Number(body.taux_tva);
+    if (taux != null && (!Number.isFinite(taux) || taux < 0 || taux > 100)) return NextResponse.json({ error: "taux de TVA invalide" }, { status: 400 });
     const { error } = await supabaseAdmin.from("charges_corrections").upsert(
-      { etablissement_id: etabId, mois: `${mois}-01`, poste, montant_ht: Math.round(montant * 100) / 100, note: body.note?.trim() || null, updated_by: profil?.userId ?? null, updated_at: new Date().toISOString() },
+      { etablissement_id: etabId, mois: `${mois}-01`, poste, montant_ht: Math.round(montant * 100) / 100, note: body.note?.trim() || null, taux_tva: taux, recurrent: body.recurrent === true, jusqua: null, updated_by: profil?.userId ?? null, updated_at: new Date().toISOString() },
       { onConflict: "etablissement_id,mois,poste" },
     );
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });

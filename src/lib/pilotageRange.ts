@@ -63,6 +63,26 @@ export function usePilotageRange(initial: () => DateRange, force = false): [Date
   return [range, setRange];
 }
 
+/**
+ * Période des pages Rentabilité (Résultat, Rentabilité des plats) : elle part toujours de l'exercice en cours
+ * (1er octobre → 30 septembre) à l'ouverture de l'appli, puis suit le choix fait d'une page à l'autre, le temps
+ * de la visite. Séparée de la période des ventes, qui se compte en jours (09/12/2026).
+ */
+const KEY_RENTA = "rentabilite:range";
+export function useRentabiliteRange(initial: () => DateRange): [DateRange, (r: DateRange) => void] {
+  const [range, setRangeState] = useState<DateRange>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const v = JSON.parse(sessionStorage.getItem(KEY_RENTA) ?? "null") as Partial<DateRange> | null;
+        if (v && typeof v.from === "string" && typeof v.to === "string" && ISO.test(v.from) && ISO.test(v.to) && v.from <= v.to) return { from: v.from, to: v.to };
+      } catch { /* navigation privée */ }
+    }
+    return initial();
+  });
+  const setRange = useCallback((r: DateRange) => { setRangeState(r); try { sessionStorage.setItem(KEY_RENTA, JSON.stringify(r)); } catch { /* navigation privée */ } }, []);
+  return [range, setRange];
+}
+
 /* ── Mode de comparaison partagé (29/10/2026) : période précédente ou même période l'an dernier ── */
 export type ModeComparaison = "precedente" | "an_dernier";
 const KEY_CMP = "pilotage:comparaison";

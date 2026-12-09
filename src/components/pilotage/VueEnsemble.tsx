@@ -82,6 +82,7 @@ export function VueEnsemble() {
   const actif = choix ?? defaut;
   const etabId = loading ? "" : actif === "groupe" ? etablissements.map((e) => e.id).join(",") : actif;
   const [mois, setMois] = useState<string | null>(null);
+  const [annee, setAnnee] = useState<"exercice" | "civile">("exercice");
   const [d, setD] = useState<ReponsePoint | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   useEffect(() => {
@@ -89,14 +90,14 @@ export function VueEnsemble() {
     let annule = false;
     (async () => {
       try {
-        const res = await fetchApi(`/api/pilotage/point?etablissement_id=${etabId}${mois ? `&mois=${mois}` : ""}`);
+        const res = await fetchApi(`/api/pilotage/point?etablissement_id=${etabId}${mois ? `&mois=${mois}` : ""}${annee === "civile" ? "&annee=civile" : ""}`);
         const j = await res.json().catch(() => null);
         if (annule) return;
         if (!res.ok) { setErreur(j?.error ?? `Erreur ${res.status}`); setD(null); } else { setErreur(null); setD(j as ReponsePoint); }
       } catch (e) { if (!annule) setErreur(e instanceof Error ? e.message : "Chargement impossible"); }
     })();
     return () => { annule = true; };
-  }, [etabId, mois]);
+  }, [etabId, mois, annee]);
 
   const entete = (
     <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", justifyContent: "space-between", gap: 10 }}>
@@ -110,11 +111,11 @@ export function VueEnsemble() {
   if (erreur) return <div style={{ maxWidth: 1100, margin: "0 auto", padding: bureau ? "18px 28px 60px" : "12px 14px 60px", display: "grid", gap: 14 }}>{entete}<EtatVide titre="Chargement impossible" texte={erreur} /></div>;
   if (!d) return <div style={{ maxWidth: 1100, margin: "0 auto", padding: bureau ? "18px 28px 60px" : "12px 14px 60px", display: "grid", gap: 14 }}>{entete}<Chargement texte="Ventes et charges…" /></div>;
 
-  return <PointContenu d={d} bureau={bureau} entete={entete} onMois={setMois} />;
+  return <PointContenu d={d} bureau={bureau} entete={entete} onMois={setMois} onAnnee={setAnnee} />;
 }
 
 /** Le contenu de la page, une fois les chiffres chargés */
-export function PointContenu({ d, bureau, entete, onMois }: { d: ReponsePoint; bureau: boolean; entete: ReactNode; onMois: (m: string) => void }) {
+export function PointContenu({ d, bureau, entete, onMois, onAnnee }: { d: ReponsePoint; bureau: boolean; entete: ReactNode; onMois: (m: string) => void; onAnnee?: (a: "exercice" | "civile") => void }) {
   const deux = bureau ? "1fr 1fr" : "1fr";
   const { lecture: l, semaine: s, reperes: seuils } = d;
   const base = l.paliers[0] ?? null;
@@ -188,11 +189,14 @@ export function PointContenu({ d, bureau, entete, onMois }: { d: ReponsePoint; b
         </div>
       </Bloc>
 
-      <Bloc titre={`L'année ${d.mois.slice(0, 4)}`} droite={<Link href="/analyse/charges" style={LIEN}>Les charges, poste par poste →</Link>}>
+      <Bloc titre={d.anneeLibelle} droite={<span style={{ display: "inline-flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+        {onAnnee && <span style={{ display: "inline-flex", gap: 6 }}>{([["exercice", "Exercice (oct. → sept.)"], ["civile", "Année civile"]] as ["exercice" | "civile", string][]).map(([k, lib]) => <button key={k} type="button" onClick={() => onAnnee(k)} aria-pressed={d.anneeMode === k} style={filtre(d.anneeMode === k)}>{lib}</button>)}</span>}
+        <Link href="/analyse/charges" style={LIEN}>Les charges, poste par poste →</Link>
+      </span>}>
         <div style={{ display: "grid", gridTemplateColumns: bureau ? "minmax(240px, 2fr) 3fr" : "1fr", gap: 18, alignItems: "center" }}>
           <div>
             <Ligne libelle={`Résultat cumulé (${connus.length} mois connus)`} valeur={connus.length ? signe(resultatAnnee) : "—"} couleur={connus.length ? (resultatAnnee >= 0 ? BON : MAUVAIS) : undefined} />
-            <Ligne libelle="CA HT de l'année" valeur={eur(caAnnee)} />
+            <Ligne libelle={d.anneeMode === "civile" ? "CA HT de l'année" : "CA HT de l'exercice"} valeur={eur(caAnnee)} />
             <Ligne libelle="Résultat sur CA" valeur={caConnus > 0 ? pct((resultatAnnee / caConnus) * 100) : "—"} />
             <div style={SOUS}>Résultat : CA HT moins toutes les dépenses Pennylane du mois, direction comprise, avant emprunts et impôt. Un mois n&apos;apparaît qu&apos;une fois sa paie passée en banque.</div>
           </div>

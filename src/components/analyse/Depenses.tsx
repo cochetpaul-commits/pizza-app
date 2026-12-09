@@ -10,7 +10,7 @@ import { useBureau } from "@/hooks/useBureau";
 import { fetchApi } from "@/lib/fetchApi";
 import { EnteteAnalyse, TuileVariation, Cadre, Note, Chargement, TH, TD, TDN } from "@/components/analyse/Blocs";
 import { GraphBarres } from "@/components/analyse/GraphBarres";
-import { AMBRE, FAIBLE, MUTED, ROUGE, VERT, dateCourte, derniersMois, euros, libelleMois, texteVariation, variation } from "@/components/analyse/gabarit";
+import { AMBRE, FAIBLE, MUTED, ROUGE, VERT, dateCourte, derniersMois, exerciceEnCours, euros, libelleMois, texteVariation, variation } from "@/components/analyse/gabarit";
 import { EtatVide } from "@/components/ui/EtatVide";
 import { CHAMP, liseret, pastille } from "@/components/ui/charte";
 import type { Depenses as Donnees, PosteDepense } from "@/lib/analyse/depenses";
@@ -72,7 +72,7 @@ export function DepensesVue({ etabId }: { etabId: string }) {
   const poste = (k: string) => d?.postes.find((p) => p.poste === k);
   const aCat = poste("a_categoriser");
   const nbMois = d?.mois.length ?? 0;
-  const raccourcis: { libelle: string; r: DateRange }[] = [{ libelle: "Ce mois", r: derniersMois(1) }, { libelle: "3 mois", r: derniersMois(3) }, { libelle: "6 mois", r: derniersMois(6) }, { libelle: "12 mois", r: derniersMois(12) }];
+  const raccourcis: { libelle: string; r: DateRange }[] = [{ libelle: "Exercice", r: exerciceEnCours() }, { libelle: "Ce mois", r: derniersMois(1) }, { libelle: "3 mois", r: derniersMois(3) }, { libelle: "6 mois", r: derniersMois(6) }, { libelle: "12 mois", r: derniersMois(12) }];
   const tuile = (k: string, libelle: string) => { const p = poste(k); return <TuileVariation compacte={!bureau} inverse couleur={couleurPoste(k)} libelle={libelle} valeur={euros(p?.total ?? 0)} actuel={p?.total ?? 0} precedent={p?.totalPrec ?? null} sous={d && d.total ? `${Math.round(((p?.total ?? 0) / d.total) * 100)} % des dépenses` : undefined} />; };
   // Graphique : les six plus gros postes empilés, le reste en « autres »
   const graph = useMemo(() => {

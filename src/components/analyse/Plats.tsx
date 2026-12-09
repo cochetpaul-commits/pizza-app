@@ -3,11 +3,11 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useEtabAuto } from "@/lib/useEtabAuto";
 import { useEtablissement } from "@/lib/EtablissementContext";
-import { usePilotageRange } from "@/lib/pilotageRange";
+import { useRentabiliteRange } from "@/lib/pilotageRange";
 import { useBureau } from "@/hooks/useBureau";
 import { fetchApi } from "@/lib/fetchApi";
 import { EnteteAnalyse, TuileVariation, Cadre, Note, Chargement, TH, TD, TDN } from "@/components/analyse/Blocs";
-import { AMBRE, BLEU, FAIBLE, MUTED, ROUGE, VERT, derniersJours, euros, nombre, pct } from "@/components/analyse/gabarit";
+import { AMBRE, BLEU, FAIBLE, MUTED, ROUGE, VERT, exerciceEnCours, raccourcisRentabilite, euros, nombre, pct } from "@/components/analyse/gabarit";
 import { EtatVide } from "@/components/ui/EtatVide";
 import { CelluleProduit, TableauMobile } from "@/components/ui/TableauMobile";
 import Link from "next/link";
@@ -36,7 +36,7 @@ export function Plats() {
   useEtabAuto();
   const bureau = useBureau();
   const { current: etab } = useEtablissement();
-  const [range, setRange] = usePilotageRange(() => derniersJours(30));
+  const [range, setRange] = useRentabiliteRange(exerciceEnCours);
   const etabId = etab?.id ?? "";
   const [etat, setEtat] = useState<{ cle: string; donnees: Reponse | null; erreur: string | null }>({ cle: "", donnees: null, erreur: null });
   // Filtre « cat » ou « cat|sous-catégorie » ; affichage classement (marge décroissante) ou par catégorie Popina
@@ -121,7 +121,7 @@ export function Plats() {
 
   return (
     <div style={{ maxWidth: 1100, margin: "0 auto", padding: bureau ? "18px 28px 60px" : "12px 14px 60px", display: "grid", gap: 14, alignContent: "start" }}>
-      <EnteteAnalyse titre="Rentabilité plats" question="Quels plats garder, repricer, retirer ? Ce que chaque plat rapporte vraiment, une fois la matière payée." range={range} onRange={setRange} comparaison="ventes × coût des fiches techniques" />
+      <EnteteAnalyse titre="Rentabilité plats" question="Quels plats garder, repricer, retirer ? Ce que chaque plat rapporte vraiment, une fois la matière payée." range={range} onRange={setRange} raccourcis={raccourcisRentabilite()} comparaison="ventes × coût des fiches techniques" />
 
       {etat.erreur && <div style={{ padding: "10px 14px", borderRadius: 10, background: "rgba(180,68,58,0.08)", color: ROUGE, fontSize: 13 }}>{etat.erreur}</div>}
       {chargement && !donnees && <Chargement texte="Calcul des marges (ventes × fiches)…" />}

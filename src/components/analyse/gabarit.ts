@@ -1,4 +1,5 @@
 import type { DateRange } from "@/components/ui/DateRangePicker";
+import { exercice } from "@/lib/exercice";
 
 /**
  * Pages Analyse (10/10/2026) : une page par question du quotidien, même gabarit partout
@@ -81,5 +82,15 @@ export function derniersMois(n: number): DateRange {
   const d = new Date();
   return { from: iso(new Date(d.getFullYear(), d.getMonth() - n + 1, 1, 12)), to: iso(d) };
 }
+/** Exercice comptable (1er octobre → 30 septembre) : celui en cours jusqu'à aujourd'hui, le précédent en entier */
+export function exerciceEnCours(): DateRange { const auj = iso(new Date()); return { from: exercice(auj).from, to: auj }; }
+export function exercicePrecedent(): DateRange { const e = exercice(iso(new Date()), -1); return { from: e.from, to: e.to }; }
+/** Année civile en cours, du 1er janvier à aujourd'hui */
+export function anneeCivile(): DateRange { const d = new Date(); return { from: `${d.getFullYear()}-01-01`, to: iso(d) }; }
+/** Raccourcis des pages Rentabilité : l'exercice d'abord */
+export const raccourcisRentabilite = (): { libelle: string; r: DateRange }[] => [
+  { libelle: "Exercice", r: exerciceEnCours() }, { libelle: "Exercice préc.", r: exercicePrecedent() }, { libelle: "Année civile", r: anneeCivile() },
+  { libelle: "3 mois", r: derniersMois(3) }, { libelle: "Ce mois", r: derniersMois(1) },
+];
 export const libelleMois = (m: string) => new Date(m + "-01T12:00:00").toLocaleDateString("fr-FR", { month: "short", year: "2-digit" });
 export const libelleMoisLong = (m: string) => new Date(m + "-01T12:00:00").toLocaleDateString("fr-FR", { month: "long", year: "numeric" });

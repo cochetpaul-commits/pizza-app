@@ -12,6 +12,7 @@ import { VoletDroit } from "@/components/produits/BaseProduits";
 import { ACCENT, ATTENTION, BON, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, FAIBLE, INTERTITRE, MAUVAIS, MUTED, OSWALD, TD, TH, filtre, h1, liseret, pastille } from "@/components/ui/charte";
 import type { PosteCharge, ReponseCharges } from "@/app/api/analyse/charges/route";
 import type { EtatCharge } from "@/lib/analyse/charges";
+import { TAUX_TVA, decomposer } from "@/lib/tva";
 
 /**
  * Pilotage › Charges (08/12/2026) : toutes les charges Pennylane d'un mois, poste par poste, avec leur part du
@@ -32,15 +33,23 @@ const N: CSSProperties = { ...TD, textAlign: "right", fontVariantNumeric: "tabul
 function Poste({ p, d, etabId, onFermer, onChange }: { p: PosteCharge; d: ReponseCharges; etabId: string; onFermer: () => void; onChange: () => void }) {
   const [montant, setMontant] = useState(p.correction ? String(p.montant) : "");
   const [note, setNote] = useState(p.correction?.note ?? "");
+  // Saisie en HT ou en TTC : le montant retenu est toujours le HT, la TVA sert au calcul
+  const [saisie, setSaisie] = useState<"ht" | "ttc">("ht");
+  const [taux, setTaux] = useState<number>(p.correction?.taux_tva ?? 20);
+  const [recurrent, setRecurrent] = useState(p.correction?.recurrent ?? false);
   const [etat, setEtat] = useState<string | null>(null);
   const envoyer = async (valeur: number | null) => {
     setEtat("Enregistrement…");
-    const r = await fetchApi("/api/analyse/charges", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ etablissement_id: etabId, mois: d.mois, poste: p.poste, montant_ht: valeur, note }) });
+    const r = await fetchApi("/api/analyse/charges", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ etablissement_id: etabId, mois: d.mois, poste: p.poste, montant_ht: valeur, note, taux_tva: taux, recurrent }) });
     const j = await r.json().catch(() => null);
     if (!r.ok) { setEtat(j?.error ?? "Enregistrement impossible"); return; }
     setEtat(null); onChange();
   };
-  const saisi = Number(montant.replace(",", "."));
+  const saisi = Number(montant.replace(/\s/g, "").replace(",", "."));
+  const valide = !!montant.trim() && Number.isFinite(saisi) && saisi >= 0;
+  const calcul = valide ? decomposer(saisi, saisie, taux) : null;
+  const changerSaisie = (vers: "ht" | "ttc") => { if (vers === saisie) return; if (calcul) setMontant(String(vers === "ttc" ? calcul.ttc : calcul.ht)); setSaisie(vers); };
+  const bascule = (actif: boolean): CSSProperties => ({ border: "none", borderRadius: 8, padding: "6px 12px", fontSize: 12.5, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", background: actif ? "#fff" : "transparent", color: actif ? "#1a1a1a" : MUTED });
   const max = Math.max(1, ...p.historique.map((h) => h.montant));
   const parCategorie = new Map<string, { total: number; lignes: PosteCharge["lignes"] }>();
   for (const l of p.lignes) { const c = parCategorie.get(l.categorie) ?? { total: 0, lignes: [] }; c.total += l.montant_ht; c.lignes.push(l); parCategorie.set(l.categorie, c); }
@@ -48,7 +57,7 @@ function Poste({ p, d, etabId, onFermer, onChange }: { p: PosteCharge; d: Repons
   return (
     <VoletDroit titre={p.libelle} sousTitre={`${libMois(d.mois)} · ${eur(p.montant)} · ${pct(p.part)} du CA HT`} onFermer={onFermer}>
       <div style={{ display: "grid", gap: 16 }}>
-        {p.correction && <div style={{ ...CADRE, padding: "10px 14px", boxShadow: `inset 6px 0 0 ${ATTENTION}`, fontSize: 13 }}><b>Montant fixé à la main.</b> Pennylane donne {eur(p.correction.pennylane)} pour ce mois.{p.correction.note && <> Note : {p.correction.note}</>}</div>}
+        {p.correction && <div style={{ ...CADRE, padding: "10px 14px", boxShadow: `inset 6px 0 0 ${ATTENTION}`, fontSize: 13 }}><b>Montant fixé à la main{p.correction.depuis ? `, tous les mois depuis ${libMois(p.correction.depuis)}` : p.correction.recurrent ? ", pour ce mois et les suivants" : ""}.</b> Pennylane donne {eur(p.correction.pennylane)} pour ce mois.{p.correction.note && <> Note : {p.correction.note}</>}</div>}
 
         <div>
           <div style={INTERTITRE}>Douze derniers mois</div>
@@ -81,14 +90,34 @@ function Poste({ p, d, etabId, onFermer, onChange }: { p: PosteCharge; d: Repons
         {d.admin && p.poste !== "a_categoriser" && (
           <div style={{ ...CADRE, padding: "12px 14px", display: "grid", gap: 8 }}>
             <div style={INTERTITRE}>Montant à retenir pour {libMois(d.mois)}</div>
-            <div style={{ fontSize: 12.5, color: MUTED }}>Quand Pennylane est incomplet ce mois-là (loyer pas encore passé, facture rangée ailleurs, versement par à-coups). Le montant saisi remplace celui de Pennylane dans Résultat, Objectifs et la vue d&apos;ensemble. Pennylane n&apos;est pas modifié.</div>
-            <div style={{ display: "grid", gridTemplateColumns: "140px 1fr", gap: 8 }}>
-              <input inputMode="decimal" placeholder="Montant HT" aria-label="Montant HT à retenir" value={montant} onChange={(e) => setMontant(e.target.value)} style={{ ...CHAMP, minWidth: 0 }} />
-              <input placeholder="Pourquoi (facultatif)" aria-label="Note" value={note} onChange={(e) => setNote(e.target.value)} style={{ ...CHAMP, minWidth: 0 }} />
+            <div style={{ fontSize: 12.5, color: MUTED }}>Quand Pennylane est incomplet ce mois-là (loyer pas encore passé, facture rangée ailleurs, versement par à-coups). Saisissez-le hors taxe ou TTC : c&apos;est le hors taxe qui est retenu, à la place de celui de Pennylane, dans Résultat, Objectifs et la vue d&apos;ensemble. Pennylane n&apos;est pas modifié.</div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+              <input inputMode="decimal" placeholder={saisie === "ttc" ? "Montant TTC" : "Montant HT"} aria-label={saisie === "ttc" ? "Montant TTC" : "Montant HT"} value={montant} onChange={(e) => setMontant(e.target.value)} style={{ ...CHAMP, width: 130, minWidth: 0, textAlign: "right" }} />
+              <span style={{ display: "inline-flex", background: "#ece4d4", borderRadius: 10, padding: 3, gap: 3 }}>
+                <button type="button" onClick={() => changerSaisie("ht")} aria-pressed={saisie === "ht"} style={bascule(saisie === "ht")}>HT</button>
+                <button type="button" onClick={() => changerSaisie("ttc")} aria-pressed={saisie === "ttc"} style={bascule(saisie === "ttc")}>TTC</button>
+              </span>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5, color: MUTED }}>TVA
+                <select value={taux} onChange={(e) => setTaux(Number(e.target.value))} aria-label="Taux de TVA" style={{ ...CHAMP, width: 86, minWidth: 0 }}>
+                  {TAUX_TVA.map((t) => <option key={t} value={t}>{t === 0 ? "sans" : `${String(t).replace(".", ",")} %`}</option>)}
+                </select>
+              </label>
             </div>
+            {calcul && (
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8, background: "#faf7f1", borderRadius: 10, padding: "8px 12px" }}>
+                {([["Hors taxe", calcul.ht, true], ["TVA", calcul.tva, false], ["TTC", calcul.ttc, false]] as [string, number, boolean][]).map(([lib, v, fort]) => (
+                  <div key={lib}><div style={{ fontSize: 11, color: MUTED, textTransform: "uppercase", letterSpacing: ".06em" }}>{lib}</div><div style={{ fontSize: 14, fontWeight: fort ? 700 : 500, fontVariantNumeric: "tabular-nums", color: fort ? "#1a1a1a" : MUTED }}>{eur(v)}</div></div>
+                ))}
+              </div>
+            )}
+            <input placeholder="Pourquoi (facultatif)" aria-label="Note" value={note} onChange={(e) => setNote(e.target.value)} style={{ ...CHAMP, minWidth: 0 }} />
+            <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, cursor: "pointer" }}>
+              <input type="checkbox" checked={recurrent} onChange={(e) => setRecurrent(e.target.checked)} />
+              Le même montant tous les mois à partir de {libMois(d.mois)}
+            </label>
             <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-              <button type="button" disabled={!montant.trim() || !Number.isFinite(saisi) || saisi < 0} onClick={() => void envoyer(saisi)} style={{ ...BTN, background: ACCENT, borderColor: ACCENT, color: "#fff", fontWeight: 700, opacity: !montant.trim() || !Number.isFinite(saisi) || saisi < 0 ? 0.5 : 1 }}>Retenir ce montant</button>
-              {p.correction && <button type="button" onClick={() => void envoyer(null)} style={{ ...BTN, color: MAUVAIS }}>Revenir à Pennylane</button>}
+              <button type="button" disabled={!calcul} onClick={() => calcul && void envoyer(calcul.ht)} style={{ ...BTN, background: ACCENT, borderColor: ACCENT, color: "#fff", fontWeight: 700, opacity: calcul ? 1 : 0.5 }}>{calcul ? `Retenir ${eur(calcul.ht)} HT` : "Retenir ce montant"}</button>
+              {p.correction && <button type="button" onClick={() => void envoyer(null)} style={{ ...BTN, color: MAUVAIS }}>{p.correction.depuis ? `Revenir à Pennylane à partir de ${libMois(d.mois, { month: "long" })}` : "Revenir à Pennylane"}</button>}
               {etat && <span style={{ fontSize: 12.5, color: etat.startsWith("Enregistrement") ? MUTED : MAUVAIS }}>{etat}</span>}
             </div>
           </div>
