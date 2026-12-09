@@ -21,6 +21,8 @@ export type FicheTechniquePdfData = {
   logo: string | null;
   lignes: LigneFiche[];
   etapes: string[];
+  /** Préparations maison de la fiche (cuisson, sauce…) : leur recette pour la quantité utilisée, et leurs étapes */
+  preparations?: { titre: string; pour: string | null; lignes: LigneFiche[]; etapes: string[] }[];
   /** Bloc « À retenir » (notes de la fiche), s'il y en a */
   notes?: string | null;
 };
@@ -97,11 +99,15 @@ function lignesTitre(titre: string): { lignes: string[]; taille: number } {
 export function FicheTechniquePdf({ data }: { data: FicheTechniquePdfData }) {
   const c = data.couleur, clair = data.clair;
   // Une seule page A4 : au-delà d'un certain volume de texte, la fiche passe en corps plus petit
-  const volume = data.etapes.join(" ").length + data.lignes.length * 45 + (data.notes?.length ?? 0);
+  const preps = data.preparations ?? [];
+  const volume = data.etapes.join(" ").length + data.lignes.length * 45 + (data.notes?.length ?? 0) + preps.reduce((t, p) => t + p.etapes.join(" ").length + p.lignes.length * 45 + 90, 0);
   const echelle = volume > 2400 ? 0.86 : volume > 1700 ? 0.93 : 1;
   const titre = lignesTitre(data.nom);
   // Groupes : avant / après cuisson quand la recette a les deux, sinon un seul groupe au nom de la recette
-  const groupes = grouperIngredients(data.lignes).map((g) => ({ ...g, titre: g.titre ?? data.nom }));
+  const groupes = [
+    ...grouperIngredients(data.lignes).map((g) => ({ ...g, titre: g.titre ?? data.nom })),
+    ...preps.filter((p) => p.lignes.length > 0).map((p) => ({ titre: p.pour ? `${p.titre} · pour ${p.pour}` : p.titre, lignes: p.lignes })),
+  ];
   const phases = decouperProcede(data.etapes);
   const sousTitre = [data.categorie, data.portions].filter(Boolean).join("  ·  ");
   return (
@@ -155,6 +161,19 @@ export function FicheTechniquePdf({ data }: { data: FicheTechniquePdfData }) {
 
           <View style={s.colD}>
             <Text style={s.titreSection}>Instructions</Text>
+            {/* Les préparations maison d'abord : on les fait avant de dresser */}
+            {preps.filter((p) => p.etapes.length > 0).map((p, pi) => (
+              <View key={`prep-${pi}`} style={{ marginBottom: 4 }}>
+                <Text style={[s.phase, { backgroundColor: clair, color: c, borderLeftColor: c }]} minPresenceAhead={30}>{p.titre}</Text>
+                {p.etapes.map((e, i) => (
+                  <View key={i} style={[s.etape, { marginBottom: 5.7 * echelle }]} wrap={false}>
+                    <View style={[s.pastille, { backgroundColor: c }]}><Text style={s.pastilleN}>{i + 1}</Text></View>
+                    <Text style={[s.etapeTexte, { fontSize: 8.5 * echelle }]}>{e}</Text>
+                  </View>
+                ))}
+              </View>
+            ))}
+            {preps.some((p) => p.etapes.length > 0) && phases.length > 0 && !phases[0].phase && <Text style={[s.phase, { backgroundColor: clair, color: c, borderLeftColor: c }]} minPresenceAhead={30}>{data.nom}</Text>}
             {phases.length === 0 && <Text style={s.vide}>Instructions à rédiger dans la fiche.</Text>}
             {phases.map((p, pi) => (
               <View key={pi}>

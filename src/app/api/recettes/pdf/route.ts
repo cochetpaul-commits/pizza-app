@@ -4,6 +4,8 @@ import fs from "fs";
 import path from "path";
 import { renderToBuffer, type DocumentProps } from "@react-pdf/renderer";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { chargerSousFiches } from "@/lib/sousFichesServeur";
+import { facteurSousFiche, type SousFiche } from "@/lib/sousFiches";
 import { FicheTechniquePdf, type FicheTechniquePdfData } from "@/lib/ficheTechniquePdf";
 import { clairCategorie, couleurCategorie, LIBELLES_CATEGORIE, moisAnnee, nomLisible, titreFiche } from "@/lib/ficheTechnique";
 
@@ -60,6 +62,25 @@ export async function GET(req: NextRequest) {
     lignesPdf.unshift({ name: pate, qty: r2(Number(r.ball_weight_g) * facteur), unit: "g", stage: "pre" });
   }
 
+  // Préparations maison (09/12/2026) : la recette de chacune, ramenée à la quantité que la fiche en utilise, à plat
+  // sur trois niveaux (une préparation dans une préparation a aussi son tableau)
+  const { sousFiches } = await chargerSousFiches(ids);
+  const preparations: NonNullable<FicheTechniquePdfData["preparations"]> = [];
+  const quantiteTexte = (q: number, u: string) => { const g = u.toLowerCase() === "g"; return g && q >= 1000 ? `${(Math.round(q / 10) / 100).toLocaleString("fr-FR")} kg` : `${(Math.round(q * 10) / 10).toLocaleString("fr-FR")} ${u}`; };
+  const ajouterPreparation = (sf: SousFiche, qty: number | null, unit: string, niveau: number) => {
+    if (preparations.length >= 12) return;
+    const f = qty != null ? facteurSousFiche(qty, unit, sf.poids_g) : null, k = f ?? 1;
+    preparations.push({
+      titre: titreFiche(nomLisible(sf.nom)),
+      pour: f != null && qty != null ? quantiteTexte(qty, unit) : sf.poids_g ? quantiteTexte(sf.poids_g, "g") : null,
+      // Pesées lisibles : au gramme près au-dessus de 10, au dixième en dessous
+      lignes: sf.lignes.map((l) => { const q = l.qty * k; return { nom: nomLisible(l.nom), qte: q >= 10 ? Math.round(q) : Math.round(q * 10) / 10, unite: l.unit, stage: null }; }),
+      etapes: sf.etapes,
+    });
+    if (niveau < 2) for (const l of sf.lignes) { const sous = l.ingredient_id ? sousFiches[l.ingredient_id] : undefined; if (sous) ajouterPreparation(sous, l.qty * k, l.unit, niveau + 1); }
+  };
+  for (const l of lignes ?? []) { const sf = l.ingredient_id ? sousFiches[l.ingredient_id as string] : undefined; if (sf) ajouterPreparation(sf, l.qty == null ? null : Number(l.qty) * facteur, (l.unit as string | null) ?? "g", 0); }
+
   // Nouveau modèle (25/11/2026, brief de Paul) : pas de coûts, pas de fournisseur, pas d'allergènes
   const portionsTexte = (() => {
     const n = Math.round(portionsFiche * facteur * 10) / 10;
@@ -76,6 +97,7 @@ export async function GET(req: NextRequest) {
     miseAJour: moisAnnee(new Date(String(r.updated_at ?? new Date().toISOString()))),
     logo: logo(),
     lignes: lignesPdf.map((l) => ({ nom: l.name ? nomLisible(l.name) : "—", qte: l.qty, unite: l.unit ?? "g", stage: l.stage })),
+    preparations,
     etapes: listeEtapes(r.procedure).length ? listeEtapes(r.procedure) : listeEtapes(r.notes),
     // « À retenir » : les notes, seulement quand elles ne servent pas déjà d'instructions
     notes: listeEtapes(r.procedure).length && typeof r.notes === "string" ? r.notes : null,
