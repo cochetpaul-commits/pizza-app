@@ -130,7 +130,9 @@ export function SmartSelect(props: {
     if (isMobile()) {
       setPos({ left: 8, top, width: window.innerWidth - 16, maxHeight: Math.min(maxHeight, 340) });
     } else {
-      setPos({ left: r.left, top, width: Math.max(r.width, 320), maxHeight: Math.min(maxHeight, 400) });
+      // Liste large (560 au moins) pour lire les noms en entier, recalée si elle dépasserait à droite
+      const width = Math.min(Math.max(r.width, 560), window.innerWidth - 16);
+      setPos({ left: Math.max(8, Math.min(r.left, window.innerWidth - 8 - width)), top, width, maxHeight: Math.min(maxHeight, 400) });
     }
   }, []);
 
@@ -224,7 +226,7 @@ export function SmartSelect(props: {
                   boxShadow: o.isPreparation ? `0 0 0 2px rgba(192,38,211,0.20)` : "none"
                 }} />
                 <div style={{ flex: "1 1 auto", minWidth: 0 }}>
-                  <div style={{ fontWeight: 900, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontSize: 14 }}>
+                  <div style={{ fontWeight: 900, overflowWrap: "anywhere", fontSize: 14, lineHeight: 1.25 }}>
                     {o.name}
                     {o.isPreparation && (
                       <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, color: "#C026D3", opacity: 0.8 }}>MAISON</span>
