@@ -889,7 +889,7 @@ export default function EmployeDetailPage() {
             fontSize: 11, color: "#999", textAlign: "center",
             maxWidth: 360, lineHeight: 1.5, margin: 0,
           }}>
-            Action irreversible. La suppression efface definitivement l&apos;employe ainsi que ses contrats, absences et shifts.
+            Action irreversible. La suppression efface definitivement l&apos;employe ainsi que ses contrats, absences, shifts et corrections de pourboires.
           </p>
           <button type="button" onClick={async () => {
             if (!confirm("Supprimer definitivement cet employe ? Ses contrats, absences et shifts seront aussi supprimes. Irreversible.")) return;
@@ -902,7 +902,7 @@ export default function EmployeDetailPage() {
             await supabase.from("combo_presences").delete().eq("employe_id", empId);
             await supabase.from("signatures").delete().eq("employe_id", empId);
             const { error } = await supabase.from("employes").delete().eq("id", empId);
-            if (error) { alert("Erreur : " + error.message); return; }
+            if (error) { alert(error.message.includes("foreign key") ? "Suppression impossible : cet employe est encore rattache a d'autres donnees (" + (error.message.match(/on table "([^"]+)"\s*$/)?.[1] ?? "table inconnue") + "). Rien d'autre n'a ete modifie depuis, previens l'administrateur." : "Erreur : " + error.message); return; }
             window.location.href = "/settings/employes";
           }} style={{
             display: "inline-flex", alignItems: "center", gap: 8,
