@@ -13,7 +13,11 @@ export const dynamic = "force-dynamic";
  * Pilotage › Produits (/api/ventes/marges) pour que les deux pages racontent la même chose.
  */
 
-export type LigneRecette = { ingredient_id: string | null; nom: string; qty: number | null; unit: string | null; preparation: boolean };
+export type LigneRecette = {
+  ingredient_id: string | null; nom: string; qty: number | null; unit: string | null; preparation: boolean;
+  /** Produit acheté sans prix d'achat connu (ni offre active, ni prix sur la fiche produit) : la fiche ne peut pas être chiffrée */
+  sans_prix?: boolean;
+};
 
 export type ArticleCarte = {
   id: string;
@@ -215,14 +219,19 @@ export async function GET(req: NextRequest) {
       if (l.ingredient_id && !idsAvecSous.has(l.ingredient_id)) { idsAvecSous.add(l.ingredient_id); if (ficheParSortie.has(l.ingredient_id)) pile.push(l.ingredient_id); }
     }
   }
-  const [{ data: ingredients }, { data: offres }] = await Promise.all([
+  const [{ data: ingredients }, { data: offres }, { data: offresLignes }] = await Promise.all([
     idsAvecSous.size
       ? supabaseAdmin.from("ingredients").select("id, name, allergens, cost_per_unit, cost_per_kg, piece_volume_ml, source_prep_recipe_id").in("id", [...idsAvecSous])
       : Promise.resolve({ data: [] as never[] }),
     produitIds.length
       ? supabaseAdmin.from("supplier_offers").select("ingredient_id, unit_price, pack_price, pack_count, pack_each_qty").eq("is_active", true).in("ingredient_id", produitIds)
       : Promise.resolve({ data: [] as never[] }),
+    // Quels ingrédients des fiches ont une offre active avec un prix (09/12/2026) : les autres sont signalés « sans prix »
+    idsAvecSous.size
+      ? supabaseAdmin.from("supplier_offers").select("ingredient_id").eq("is_active", true).or("unit_price.gt.0,pack_price.gt.0").in("ingredient_id", [...idsAvecSous])
+      : Promise.resolve({ data: [] as never[] }),
   ]);
+  const avecOffre = new Set<string>((offresLignes ?? []).map((o) => o.ingredient_id as string));
   top("etape2");
   type Ingredient = NonNullable<typeof ingredients>[number];
   const ingParId = new Map<string, Ingredient>((ingredients ?? []).map((i) => [i.id, i]));
@@ -268,7 +277,9 @@ export async function GET(req: NextRequest) {
     allergenes: f.category === "pizza" ? [...new Set(["Gluten", ...allergenesFiche(f.id)])].sort() : allergenesFiche(f.id),
     lignes: (lignesParFiche.get(f.id) ?? []).map((l) => {
       const ing = l.ingredient_id ? ingParId.get(l.ingredient_id) : undefined;
-      return { ingredient_id: (l.ingredient_id as string | null) ?? null, nom: ing?.name ?? "?", qty: l.qty != null ? Number(l.qty) : null, unit: l.unit ?? null, preparation: !!(l.ingredient_id && ficheParSortie.has(l.ingredient_id)) };
+      const preparation = !!(l.ingredient_id && ficheParSortie.has(l.ingredient_id));
+      const sansPrix = !!ing && !preparation && !ing.source_prep_recipe_id && !(Number(ing.cost_per_unit) > 0) && !(Number(ing.cost_per_kg) > 0) && !avecOffre.has(ing.id);
+      return { ingredient_id: (l.ingredient_id as string | null) ?? null, nom: ing?.name ?? "?", qty: l.qty != null ? Number(l.qty) : null, unit: l.unit ?? null, preparation, ...(sansPrix ? { sans_prix: true } : {}) };
     }),
     total_cost: f.total_cost != null ? arrondi(Number(f.total_cost)) : null,
     pivot_ingredient_id: (f.pivot_ingredient_id as string | null) ?? null,

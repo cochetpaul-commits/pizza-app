@@ -646,7 +646,7 @@ const ICONES: Record<VueCarte, ReactNode> = {
   fiches: <svg {...svg}><path d="M5 4h14v16H5z" /><path d="M9 8h6M9 12h6M9 16h3" /></svg>,
 };
 
-export function Carte({ vueInitiale }: { vueInitiale?: VueCarte | null }) {
+export function Carte({ vueInitiale, ficheInitiale }: { vueInitiale?: VueCarte | null; ficheInitiale?: string | null }) {
   const bureau = useBureau();
   const { can, isGroupAdmin, loading } = useProfile();
   // Mode tablette (30/10/2026) : pas d'articles (prix, food cost, marge) sur l'écran partagé, quel que soit le compte
@@ -710,7 +710,7 @@ export function Carte({ vueInitiale }: { vueInitiale?: VueCarte | null }) {
         </div>
 
         {vue === "articles" && voitArticles && <VueArticles bureau={bureau} peutEcrire={peutEcrire} estAdmin={isGroupAdmin} onEditer={setEdition} editionOuverte={edition != null} source={source} />}
-        {vue === "fiches" && <VueFiches bureau={bureau} peutEcrire={peutEcrire} onEditer={setEdition} editionOuverte={edition != null} source={source} />}
+        {vue === "fiches" && <VueFiches ficheInitiale={ficheInitiale} bureau={bureau} peutEcrire={peutEcrire} onEditer={setEdition} editionOuverte={edition != null} source={source} />}
       </div>
       {edition && <VoletFiche edition={edition} onFermer={() => setEdition(null)} onEnregistre={() => { setEdition(null); setRechargeTick((t) => t + 1); }} />}
     </div>

@@ -196,6 +196,9 @@ export function ficheVersProduction(fiche: FicheCarte) {
 function VoletLecture({ fiche, groupe, peutEcrire, onFermer, onEditer }: { fiche: FicheCarte; groupe: Groupe; peutEcrire: boolean; onFermer: () => void; onEditer: (e: EditionFiche) => void }) {
   const v = verdict(fiche.food_cost);
   const prep = CATEGORIES_PREP.has(fiche.categorie);
+  const router = useRouter();
+  // Un clic sur un ingrédient ouvre sa fiche produit (09/12/2026, demande de Paul) ; l'enregistrement ramène sur cette fiche
+  const ouvrirProduit = (id: string) => router.push(`/ingredients?edit=${id}&back=${encodeURIComponent(`/carte?vue=fiches&fiche=${fiche.id}`)}`);
   // Montants réservés aux administrateurs et managers (05/11/2026)
   const voir = useVoirMontants();
   // Qui a créé et modifié la fiche (05/11/2026)
@@ -252,7 +255,13 @@ function VoletLecture({ fiche, groupe, peutEcrire, onFermer, onEditer }: { fiche
         {fiche.lignes.map((l, i) => (
           <div key={i}>
             <div style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "6px 0", borderBottom: i < fiche.lignes.length - 1 ? "1px solid #ece6db" : "none", fontSize: 13 }}>
-              <span style={{ fontWeight: 600 }}>{l.nom}{l.preparation && <span style={{ fontSize: 11, color: MUTED, fontWeight: 500 }}> · préparation</span>}</span>
+              <span style={{ fontWeight: 600, minWidth: 0 }}>
+                {peutEcrire && l.ingredient_id && !l.preparation
+                  ? <button type="button" onClick={() => ouvrirProduit(l.ingredient_id as string)} title="Ouvrir la fiche produit" style={{ border: "none", background: "none", padding: 0, font: "inherit", fontWeight: 600, color: "#1a1a1a", cursor: "pointer", textAlign: "left", textDecoration: "underline", textDecorationColor: BORD, textUnderlineOffset: 3 }}>{l.nom}</button>
+                  : l.nom}
+                {l.preparation && <span style={{ fontSize: 11, color: MUTED, fontWeight: 500 }}> · préparation</span>}
+                {voir && l.sans_prix && <span style={{ marginLeft: 8, fontSize: 11, fontWeight: 700, padding: "2px 7px", borderRadius: 8, background: "rgba(180,68,58,0.12)", color: MAUVAIS, whiteSpace: "nowrap" }}>sans prix</span>}
+              </span>
               <span style={{ color: MUTED, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{qte(l.qty, l.unit)}</span>
             </div>
             {l.ingredient_id && sousFiches[l.ingredient_id] && <DetailSousFiche sf={sousFiches[l.ingredient_id]} besoin={l.qty && l.unit ? { qty: l.qty, unit: l.unit } : null} toutes={sousFiches} />}
@@ -268,7 +277,9 @@ function VoletLecture({ fiche, groupe, peutEcrire, onFermer, onEditer }: { fiche
 
 /* ── Vue ─────────────────────────────────────────────────────────────────── */
 
-export function VueFiches({ bureau, peutEcrire, onEditer, editionOuverte, source }: {
+export function VueFiches({ bureau, peutEcrire, onEditer, editionOuverte, source, ficheInitiale }: {
+  /** Fiche à rouvrir à l'arrivée (retour depuis une fiche produit) */
+  ficheInitiale?: string | null;
   bureau: boolean; peutEcrire: boolean; onEditer: (e: EditionFiche) => void; editionOuverte: boolean; source: DonneesCarte;
 }) {
   const router = useRouter();
@@ -281,7 +292,7 @@ export function VueFiches({ bureau, peutEcrire, onEditer, editionOuverte, source
   const [q, setQ] = useState("");
   const [groupeFiltre, setGroupeFiltre] = useState("tous");
   const [statut, setStatut] = useState("tous");
-  const [ouvertId, setOuvertId] = useState<string | null>(null);
+  const [ouvertId, setOuvertId] = useState<string | null>(ficheInitiale ?? null);
   const [sectionsOuvertes, setSectionsOuvertes] = useState<Set<string>>(() => new Set());
   const [recalcul, setRecalcul] = useState(false);
   const [famille, setFamille] = useState("toutes");
