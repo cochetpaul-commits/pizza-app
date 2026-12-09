@@ -207,7 +207,7 @@ export function IngredientListDnD({
                           ) : <span>—</span>}
                         </div>
                         <div style={{ display: "flex", justifyContent: "center" }}>
-                          <StepperInput value={line.qty} onChange={v => updateLine(line.id, { qty: v })} step={1} min={0} placeholder="Qté" />
+                          <StepperInput value={line.qty} onChange={v => updateLine(line.id, { qty: v })} step={0.5} min={0} placeholder="Qté" />
                         </div>
                         <select value={line.unit} onChange={e => updateLine(line.id, { unit: e.target.value })} style={{ ...CHAMP_ING, padding: "0 4px", width: "100%" }}>
                           {units.map(u => <option key={u} value={u}>{u}</option>)}
@@ -322,7 +322,7 @@ export function IngredientListDnD({
                           <StepperInput
                             value={line.qty}
                             onChange={v => updateLine(line.id, { qty: v })}
-                            step={1} min={0}
+                            step={0.5} min={0}
                             placeholder="Qté"
                           />
 

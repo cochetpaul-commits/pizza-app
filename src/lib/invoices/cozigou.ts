@@ -99,6 +99,11 @@ function extractMeta(
  * Each product line starts with a 4-6 digit SKU code followed by quantities, name, and prices.
  * Price pattern: PU_HT (3 dec) + TVA code (1|2) + PU_NET (3 dec) + [ACCISE (3 dec)] + MONT_HT (2 dec)
  */
+/** Nombre de fûts quand la quantité lue est un nombre de litres (30 ou 60 pour des fûts de 30 L) */
+export function futsDepuisLitres(qty: number, litresParFut: number): number {
+  return litresParFut > 1 && qty >= litresParFut && qty % litresParFut === 0 ? qty / litresParFut : qty;
+}
+
 function parseLines(text: string): ParsedLine[] {
   const rows = text.split(/\r?\n/);
   const lines: ParsedLine[] = [];
@@ -150,6 +155,11 @@ function parseLines(text: string): ParsedLine[] {
       nameRaw = trailingMatch[1];
       containerCl = parseInt(trailingMatch[2], 10);
     }
+
+    // Fût : la colonne Col/Pack donne les litres (30 pour un fût de 30 L) et le PU est au litre. La quantité
+    // retenue est le nombre de fûts, pour que le prix unitaire soit celui du fût (120,27 €) et pas du litre (4,01 €).
+    const fut = nameRaw.match(/^FUT\s+(\d+)\s*L\b/i);
+    if (fut) qty = futsDepuisLitres(qty, parseInt(fut[1], 10));
 
     // Clean container-type prefix from name (FUT 30L, PET, 70CL …)
     nameRaw = nameRaw

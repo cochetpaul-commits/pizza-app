@@ -63,6 +63,8 @@ export type Changement = {
   ancien?: number | null;
   nouveau?: number | null;
   unite?: string | null;
+  /** Baisse à valider : identifiant de la demande, pour l'accepter ou la refuser depuis le compte rendu d'import */
+  a_valider_id?: string | null;
 };
 
 // ── Utilitaires ────────────────────────────────────────────────────────────────
@@ -675,9 +677,19 @@ export async function runImport(options: {
           }
         }
         if (lignesAValider.length) {
-          const ins = await supabase.from("supplier_offers_a_valider").insert(lignesAValider);
-          if (ins.error) throw new Error(ins.error.message);
-          offresAValider += lignesAValider.length;
+          // Une même baisse déjà en attente (facture réimportée, ou même prix sur la facture suivante) n'est pas redemandée
+          const { data: dejaLa } = await supabase.from("supplier_offers_a_valider").select("id, ingredient_id, nouveau_prix")
+            .eq("statut", "a_valider").in("supplier_id", supplierAliasIds).in("ingredient_id", lignesAValider.map((l) => String(l.ingredient_id)));
+          const cleAV = (ing: unknown, prixAV: unknown) => `${String(ing)}|${Math.round(Number(prixAV) * 1000)}`;
+          const idAV = new Map((dejaLa ?? []).map((r) => [cleAV(r.ingredient_id, r.nouveau_prix), String(r.id)]));
+          const nouvelles = lignesAValider.filter((l) => !idAV.has(cleAV(l.ingredient_id, l.nouveau_prix)));
+          if (nouvelles.length) {
+            const ins = await supabase.from("supplier_offers_a_valider").insert(nouvelles).select("id, ingredient_id, nouveau_prix");
+            if (ins.error) throw new Error(ins.error.message);
+            for (const r of ins.data ?? []) idAV.set(cleAV(r.ingredient_id, r.nouveau_prix), String(r.id));
+            offresAValider += nouvelles.length;
+          }
+          for (const c of changements) if (c.type === "a_valider" && c.ingredient_id && c.nouveau != null) c.a_valider_id = idAV.get(cleAV(c.ingredient_id, c.nouveau)) ?? null;
         }
       }
       const offerRowsAppliquees: Record<string, unknown>[] = offerRows
@@ -724,7 +736,7 @@ export async function runImport(options: {
           const nouveau = Number(row.unit_price ?? NaN);
           const nom = String(row.supplier_label ?? "");
           if (!avant || avant.unit_price == null) changements.push({ type: "premier_prix", nom, ingredient_id: ingId, nouveau: Number.isFinite(nouveau) ? nouveau : null, unite: (row.unit as string | null) ?? null });
-          else if (Number.isFinite(nouveau) && Math.abs(nouveau - avant.unit_price) > 0.005) changements.push({ type: "prix", nom, ingredient_id: ingId, ancien: avant.unit_price, nouveau, unite: (row.unit as string | null) ?? null });
+          else if (Number.isFinite(nouveau) && avant.unit_price > 0 && Math.abs(nouveau / avant.unit_price - 1) >= 0.001) changements.push({ type: "prix", nom, ingredient_id: ingId, ancien: avant.unit_price, nouveau, unite: (row.unit as string | null) ?? null });
         }
       }
     }

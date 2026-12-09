@@ -41,3 +41,14 @@ describe("corrections de charges", () => {
   });
   it("et s'arrête à sa date de fin", () => { expect(correctionPour(l, "loyer", "2026-08")?.montant_ht).toBe(4300); expect(correctionPour(l, "loyer", "2026-09")).toBeNull(); });
 });
+
+import { futsDepuisLitres, parseCozigouInvoiceText } from "@/lib/invoices/cozigou";
+describe("fûts Cozigou facturés au litre", () => {
+  it("30 litres d'un fût de 30 L font un fût, 60 en font deux", () => { expect(futsDepuisLitres(30, 30)).toBe(1); expect(futsDepuisLitres(60, 30)).toBe(2); });
+  it("une quantité déjà en fûts ne bouge pas", () => { expect(futsDepuisLitres(1, 30)).toBe(1); expect(futsDepuisLitres(2, 30)).toBe(2); });
+  it("la ligne de facture du fût Moretti donne un fût à 120,27 €, pas 30 pièces à 4,01 €", () => {
+    const l = parseCozigouInvoiceText("80911 1 30 FUT 30L MORETTI BLONDE 100 4.6 3.630 2 3.630 0.379 120.27 30.00 30.00 42 0.00\nORIGINALE 4.6°\n").lines;
+    expect(l).toHaveLength(1);
+    expect(l[0].quantity).toBe(1); expect(l[0].unit_price).toBe(120.27); expect(l[0].total_price).toBe(120.27);
+  });
+});
