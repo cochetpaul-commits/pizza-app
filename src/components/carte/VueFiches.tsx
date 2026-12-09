@@ -3,7 +3,7 @@
 import { openApiFile } from "@/lib/fetchApi";
 import { useSignature } from "@/components/v2/RecipeHero";
 import { useVoirMontants } from "@/lib/useVoirMontants";
-import { ProduireFiche } from "@/components/fiche/ProduireFiche";
+import { DetailSousFiche, ProduireFiche, useSousFiches } from "@/components/fiche/ProduireFiche";
 import { defaultFiche, type FicheState } from "@/components/fiche/ficheTypes";
 import React, { useMemo, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { triParLibelle } from "@/lib/tri";
@@ -194,6 +194,8 @@ function VoletLecture({ fiche, groupe, peutEcrire, onFermer, onEditer }: { fiche
   // Produire depuis la Carte (05/11/2026, demande de Paul) : la fiche mise à l'échelle sans passer par la modification
   const [produire, setProduire] = useState(false);
   const { ficheProduction, famProduction, poidsCru, estPizza } = ficheVersProduction(fiche);
+  // Recette des préparations maison de la fiche (09/12/2026) : sans elle l'équipe ne voit qu'un nom
+  const sousFiches = useSousFiches(fiche.lignes.map((l) => l.ingredient_id));
   const sousTitre = [groupe.libelle, fiche.sous_categorie, fiche.statut ? STATUTS[fiche.statut]?.libelle : null, `${fiche.lignes.length} ingrédient${fiche.lignes.length > 1 ? "s" : ""}`].filter(Boolean).join(" · ");
   const pied = (
     <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
@@ -239,9 +241,12 @@ function VoletLecture({ fiche, groupe, peutEcrire, onFermer, onEditer }: { fiche
         <div style={{ fontSize: 12, color: MUTED }}>{fiche.categorie === "pizza" ? "Quantités pour une pizza." : fiche.nb_parts > 1 ? `Quantités pour ${fiche.nb_parts} parts.` : "Quantités pour une portion."}</div>
         {fiche.lignes.length === 0 && <div style={{ fontSize: 13, color: FAIBLE }}>Aucune ligne dans la fiche.</div>}
         {fiche.lignes.map((l, i) => (
-          <div key={i} style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "6px 0", borderBottom: i < fiche.lignes.length - 1 ? "1px solid #ece6db" : "none", fontSize: 13 }}>
-            <span style={{ fontWeight: 600 }}>{l.nom}{l.preparation && <span style={{ fontSize: 11, color: MUTED, fontWeight: 500 }}> · préparation</span>}</span>
-            <span style={{ color: MUTED, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{qte(l.qty, l.unit)}</span>
+          <div key={i}>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "6px 0", borderBottom: i < fiche.lignes.length - 1 ? "1px solid #ece6db" : "none", fontSize: 13 }}>
+              <span style={{ fontWeight: 600 }}>{l.nom}{l.preparation && <span style={{ fontSize: 11, color: MUTED, fontWeight: 500 }}> · préparation</span>}</span>
+              <span style={{ color: MUTED, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{qte(l.qty, l.unit)}</span>
+            </div>
+            {l.ingredient_id && sousFiches[l.ingredient_id] && <DetailSousFiche sf={sousFiches[l.ingredient_id]} besoin={l.qty && l.unit ? { qty: l.qty, unit: l.unit } : null} toutes={sousFiches} />}
           </div>
         ))}
         {voir && <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 700, paddingTop: 8 }}>

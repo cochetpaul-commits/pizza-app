@@ -52,3 +52,11 @@ describe("fûts Cozigou facturés au litre", () => {
     expect(l[0].quantity).toBe(1); expect(l[0].unit_price).toBe(120.27); expect(l[0].total_price).toBe(120.27);
   });
 });
+
+import { facteurSousFiche, etapesDepuisProcedure } from "@/lib/sousFiches";
+describe("préparations maison dans une fiche", () => {
+  it("67 g d'une préparation qui en donne 1 010 g : la recette est réduite d'autant", () => { expect(facteurSousFiche(67, "g", 1010)).toBeCloseTo(0.0663, 4); });
+  it("mise à l'échelle depuis des kilos ou des centilitres", () => { expect(facteurSousFiche(2, "kg", 1000)).toBe(2); expect(facteurSousFiche(50, "cl", 1000)).toBe(0.5); });
+  it("sans rendement ou en pièces, pas de mise à l'échelle", () => { expect(facteurSousFiche(67, "g", null)).toBeNull(); expect(facteurSousFiche(2, "pcs", 1000)).toBeNull(); });
+  it("lit les étapes en liste ou en texte", () => { expect(etapesDepuisProcedure('["Cuire","Refroidir"]')).toEqual(["Cuire", "Refroidir"]); expect(etapesDepuisProcedure("Cuire\nRefroidir")).toEqual(["Cuire", "Refroidir"]); expect(etapesDepuisProcedure([])).toEqual([]); });
+});
