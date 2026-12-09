@@ -12,7 +12,7 @@ export default function Page() {
   return (
     <RequireRole permission="achats.edit">
       <div style={{ background: "#f2ede4", minHeight: "100vh" }}>
-        <div style={{ maxWidth: 1100, margin: "0 auto", padding: bureau ? "18px 28px 60px" : "12px 14px 90px", boxSizing: "border-box", display: "grid", gap: 14, alignContent: "start" }}>
+        <div style={{ maxWidth: 1100, margin: "0 auto", padding: bureau ? "18px 28px 60px" : "12px 14px 90px", boxSizing: "border-box", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14, alignContent: "start" }}>
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", justifyContent: "space-between", gap: 10 }}>
             <div>
               <h1 style={h1(bureau)}>Repas du personnel</h1>

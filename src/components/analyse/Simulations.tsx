@@ -25,7 +25,7 @@ export function Simulations() {
   const { current: etab } = useEtablissement();
   const [onglet, setOnglet] = useState<Onglet>("simulateur");
   return (
-    <div style={{ maxWidth: 1100, margin: "0 auto", padding: bureau ? "18px 28px 60px" : "12px 14px 60px", display: "grid", gap: 14, alignContent: "start" }}>
+    <div style={{ maxWidth: 1100, margin: "0 auto", padding: bureau ? "18px 28px 60px" : "12px 14px 60px", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14, alignContent: "start" }}>
       <div>
         <h1 style={{ fontFamily: OSWALD, fontWeight: 700, fontSize: bureau ? 28 : 22, textTransform: "uppercase", letterSpacing: ".02em", margin: 0, lineHeight: 1.05, color: "#1a1a1a" }}>Simulations</h1>
         <div style={{ color: MUTED, fontSize: 13, marginTop: 4 }}>Et si ? Les hypothèses à part des chiffres réels : embauches, statuts, équipe de croisière.</div>

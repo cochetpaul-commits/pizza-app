@@ -20,7 +20,7 @@ export function AccueilTabletteVue({ prenom, etabNom, meteo, sections, bureau }:
   const date = new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
   const largeur = bureau ? 172 : 150;
   return (
-    <div style={{ maxWidth: 820, margin: "0 auto", padding: bureau ? "24px 28px 60px" : "16px 14px 60px", display: "grid", gap: 24, justifyItems: "center", textAlign: "center" }}>
+    <div style={{ maxWidth: 820, margin: "0 auto", padding: bureau ? "24px 28px 60px" : "16px 14px 60px", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 24, justifyItems: "center", textAlign: "center" }}>
       <div style={{ display: "grid", gap: 4, justifyItems: "center" }}>
         <div style={{ fontSize: 11, letterSpacing: 2, textTransform: "uppercase", color: MUTED, fontWeight: 700 }}>{date}</div>
         <h1 style={{ fontFamily: OSWALD, fontWeight: 700, fontSize: bureau ? 30 : 24, textTransform: "uppercase", margin: 0, color: "#1a1a1a", lineHeight: 1.05 }}>{prenom ? `Bonjour ${prenom}` : "Tablette"}</h1>

@@ -228,7 +228,7 @@ export function AccueilEtablissement({ slug, couleur, evenements = false }: { sl
   const nomEtab = etab?.nom ?? (slug === "piccola" ? "Piccola Mia" : "Bello Mio");
 
   return (
-    <div className="accueil-page" style={{ maxWidth: 1400, margin: "0 auto", padding: "22px 32px 60px", fontFamily: DM_SANS, display: "grid", gap: 16 }}>
+    <div className="accueil-page" style={{ maxWidth: 1400, margin: "0 auto", padding: "22px 32px 60px", fontFamily: DM_SANS, display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 16 }}>
 
       {/* En-tête */}
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", justifyContent: "space-between", gap: 10 }}>

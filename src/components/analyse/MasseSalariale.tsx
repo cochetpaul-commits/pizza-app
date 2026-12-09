@@ -211,7 +211,7 @@ export function MasseSalariale() {
   const BTN: React.CSSProperties = { height: 34, padding: "0 12px", borderRadius: 10, border: "1px solid #ddd6c8", background: "#fff", fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit", color: "#1a1a1a", whiteSpace: "nowrap", display: "inline-flex", alignItems: "center", gap: 6 };
 
   return (
-    <div style={{ maxWidth: 1100, margin: "0 auto", padding: bureau ? "18px 28px 60px" : "12px 14px 60px", display: "grid", gap: 14, alignContent: "start" }}>
+    <div style={{ maxWidth: 1100, margin: "0 auto", padding: bureau ? "18px 28px 60px" : "12px 14px 60px", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14, alignContent: "start" }}>
       <EnteteAnalyse titre="Masse salariale" question="L'équipe coûte combien ? Les heures du planning Combo valorisées aux contrats, face au CA et à l'objectif." range={range} onRange={setRange}
         raccourcis={raccourcis} comparaison={`${selection.libelle} · heures Combo`}
         droite={<>

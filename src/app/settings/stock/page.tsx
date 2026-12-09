@@ -67,7 +67,7 @@ function Contenu() {
   }
 
   return (
-    <div style={{ maxWidth: 900, margin: "0 auto", padding: "20px 16px 60px", display: "grid", gap: 14 }}>
+    <div style={{ maxWidth: 900, margin: "0 auto", padding: "20px 16px 60px", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14 }}>
       <div>
         <h1 style={{ fontFamily: OSWALD, fontWeight: 700, fontSize: 26, textTransform: "uppercase", letterSpacing: ".02em", margin: 0, color: "#1a1a1a" }}>Stock et doses</h1>
         <div style={{ color: MUTED, fontSize: 13, marginTop: 4 }}>Le stock théorique vit dans la Base produits : dernier inventaire clôturé + réceptions − ventes. Ici, les réglages qui le font tourner.</div>

@@ -155,7 +155,7 @@ export function Charges() {
   const posteOuvert = d?.postes.find((p) => p.poste === ouvert) ?? null;
 
   return (
-    <div style={{ maxWidth: 1100, margin: "0 auto", padding: bureau ? "18px 28px 60px" : "12px 14px 60px", display: "grid", gap: 14, alignContent: "start" }}>
+    <div style={{ maxWidth: 1100, margin: "0 auto", padding: bureau ? "18px 28px 60px" : "12px 14px 60px", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14, alignContent: "start" }}>
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", justifyContent: "space-between", gap: 10 }}>
         <div>
           <h1 style={h1(bureau)}>Charges</h1>
@@ -185,7 +185,7 @@ export function Charges() {
                 <th style={{ ...TH, textAlign: "right" }}>Montant HT</th>
                 <th style={{ ...TH, textAlign: "right" }}>% du CA</th>
                 {bureau && <th style={TH}>Repère</th>}
-                <th style={TH}>État</th>
+                {bureau && <th style={TH}>État</th>}
               </tr></thead>
               <tbody>
                 {d.postes.map((p) => {
@@ -193,21 +193,23 @@ export function Charges() {
                   return (
                     <tr key={p.poste} className="charge-ligne" onClick={() => setOuvert(p.poste)} style={{ cursor: "pointer" }}>
                       <td style={liseret(e && p.etat !== "incomplet" && p.etat !== "en_dessous" ? e.couleur : BORD)} />
-                      <td style={{ ...TD, fontWeight: 600 }}>{p.libelle}{p.correction && <span style={{ ...pastille(ATTENTION), marginLeft: 8 }}>fixé à la main</span>}</td>
-                      <td style={N}>{eur(p.montant)}</td>
+                      <td style={{ ...TD, fontWeight: 600 }}>{p.libelle}{p.correction && <span style={{ ...pastille(ATTENTION), marginLeft: 8 }}>fixé à la main</span>}
+                        {/* Téléphone : l'état passe sous le nom du poste, la colonne ne tient pas */}
+                        {!bureau && e && <div style={{ marginTop: 4 }}><span style={pastille(e.couleur, e.couleur === MUTED ? "rgba(0,0,0,0.06)" : undefined)}>{e.texte}</span></div>}</td>
+                      <td style={N}>{bureau ? eur(p.montant) : eur0(p.montant)}</td>
                       <td style={{ ...N, fontWeight: 600 }}>{pct(p.part)}</td>
                       {bureau && <td style={{ ...TD, color: MUTED, whiteSpace: "nowrap" }}>{p.repere}</td>}
-                      <td style={TD}>{e && <span style={pastille(e.couleur, e.couleur === MUTED ? "rgba(0,0,0,0.06)" : undefined)}>{e.texte}</span>}</td>
+                      {bureau && <td style={TD}>{e && <span style={pastille(e.couleur, e.couleur === MUTED ? "rgba(0,0,0,0.06)" : undefined)}>{e.texte}</span>}</td>}
                     </tr>
                   );
                 })}
                 <tr>
                   <td style={{ ...liseret("transparent"), borderBottom: 0 }} />
-                  <td style={{ ...TD, fontWeight: 700, borderBottom: 0 }}>Total des charges du mois</td>
-                  <td style={{ ...N, fontWeight: 700, borderBottom: 0 }}>{eur(d.total)}</td>
+                  <td style={{ ...TD, fontWeight: 700, borderBottom: 0 }}>Total des charges du mois{!bureau && d.ca_ht > 0 && <div style={{ fontSize: 12.5, color: MUTED, fontWeight: 400, marginTop: 2 }}>reste {eur0(d.ca_ht - d.total)}</div>}</td>
+                  <td style={{ ...N, fontWeight: 700, borderBottom: 0 }}>{bureau ? eur(d.total) : eur0(d.total)}</td>
                   <td style={{ ...N, fontWeight: 700, borderBottom: 0 }}>{d.ca_ht > 0 ? pct(Math.round((d.total / d.ca_ht) * 1000) / 10) : "—"}</td>
                   {bureau && <td style={{ ...TD, borderBottom: 0 }} />}
-                  <td style={{ ...TD, borderBottom: 0, fontSize: 12.5, color: MUTED }}>{d.ca_ht > 0 ? <>reste {eur0(d.ca_ht - d.total)}</> : null}</td>
+                  {bureau && <td style={{ ...TD, borderBottom: 0, fontSize: 12.5, color: MUTED }}>{d.ca_ht > 0 ? <>reste {eur0(d.ca_ht - d.total)}</> : null}</td>}
                 </tr>
               </tbody>
             </table>

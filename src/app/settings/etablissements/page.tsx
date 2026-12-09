@@ -65,7 +65,7 @@ export default function EtablissementsListPage() {
     <RequireRole allowedRoles={["group_admin"]}>
       <div style={{ maxWidth: 900, margin: "0 auto", padding: "24px 16px 60px" }}>
         {/* Header */}
-        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", marginBottom: 8 }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "flex-start", justifyContent: "space-between", marginBottom: 8 }}>
           <div>
             <h1 style={{ fontFamily: "var(--font-oswald), Oswald, sans-serif", fontSize: 26, fontWeight: 700, letterSpacing: 1, color: "#1a1a1a", marginBottom: 6 }}>
               Etablissements
@@ -90,18 +90,18 @@ export default function EtablissementsListPage() {
         </div>
 
         {/* Search + filter */}
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, margin: "20px 0 16px" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 12, margin: "20px 0 16px" }}>
           <input
             type="text"
             placeholder="Rechercher un etablissement"
             value={search}
             onChange={e => setSearch(e.target.value)}
-            style={{ ...INPUT, color: "#D4775A" }}
+            style={{ ...INPUT, color: "#D4775A", flex: "1 1 160px", minWidth: 0 }}
           />
           <select
             value={filter}
             onChange={e => setFilter(e.target.value as typeof filter)}
-            style={{ ...INPUT, width: 200 }}
+            style={{ ...INPUT, width: "auto", flex: "1 1 160px", minWidth: 0 }}
           >
             <option value="actifs">Etablissements actifs</option>
             <option value="inactifs">Etablissements inactifs</option>

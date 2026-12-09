@@ -79,7 +79,7 @@ export function Quiz({ themeInitial }: { themeInitial?: "carte" | "vins" }) {
   const moisCourant = etat && (moisVu ?? etat.mois);
 
   return (
-    <div style={{ maxWidth: 760, margin: "0 auto", padding: bureau ? "18px 28px 60px" : "12px 14px 60px", display: "grid", gap: 14 }}>
+    <div style={{ maxWidth: 760, margin: "0 auto", padding: bureau ? "18px 28px 60px" : "12px 14px 60px", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14 }}>
       <div>
         <h1 style={h1(bureau)}>Quiz</h1>
         <div style={{ color: MUTED, fontSize: 13 }}>La carte et les vins, en 10 questions tirées des fiches.</div>

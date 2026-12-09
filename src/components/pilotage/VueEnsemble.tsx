@@ -108,8 +108,8 @@ export function VueEnsemble() {
       {plusieurs && <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{[{ id: "groupe", nom: "Les deux" }, ...etablissements].map((e) => <button key={e.id} type="button" onClick={() => { if (e.id !== actif) { setD(null); setMois(null); setChoix(e.id); } }} aria-pressed={e.id === actif} style={filtre(e.id === actif)}>{e.nom}</button>)}</div>}
     </div>
   );
-  if (erreur) return <div style={{ maxWidth: 1100, margin: "0 auto", padding: bureau ? "18px 28px 60px" : "12px 14px 60px", display: "grid", gap: 14 }}>{entete}<EtatVide titre="Chargement impossible" texte={erreur} /></div>;
-  if (!d) return <div style={{ maxWidth: 1100, margin: "0 auto", padding: bureau ? "18px 28px 60px" : "12px 14px 60px", display: "grid", gap: 14 }}>{entete}<Chargement texte="Ventes et charges…" /></div>;
+  if (erreur) return <div style={{ maxWidth: 1100, margin: "0 auto", padding: bureau ? "18px 28px 60px" : "12px 14px 60px", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14 }}>{entete}<EtatVide titre="Chargement impossible" texte={erreur} /></div>;
+  if (!d) return <div style={{ maxWidth: 1100, margin: "0 auto", padding: bureau ? "18px 28px 60px" : "12px 14px 60px", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14 }}>{entete}<Chargement texte="Ventes et charges…" /></div>;
 
   return <PointContenu d={d} bureau={bureau} entete={entete} onMois={setMois} onAnnee={setAnnee} />;
 }
@@ -128,7 +128,7 @@ export function PointContenu({ d, bureau, entete, onMois, onAnnee }: { d: Repons
   const enCours = !d.moisClos;
 
   return (
-    <div style={{ maxWidth: 1100, margin: "0 auto", padding: bureau ? "18px 28px 60px" : "12px 14px 60px", display: "grid", gap: 14, alignContent: "start" }}>
+    <div style={{ maxWidth: 1100, margin: "0 auto", padding: bureau ? "18px 28px 60px" : "12px 14px 60px", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14, alignContent: "start" }}>
       {entete}
 
       <div style={{ display: "grid", gridTemplateColumns: deux, gap: 14 }}>
@@ -172,7 +172,7 @@ export function PointContenu({ d, bureau, entete, onMois, onAnnee }: { d: Repons
             {d.ratios ? ([["matière", d.ratios.matiere, d.objectifs.matiere], ["équipe", d.ratios.masse, d.objectifs.masse], ["matière + équipe", d.ratios.prime, 68]] as [string, number, number][]).map(([lib, v, cible]) => (
               <div key={lib} style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 13.5, marginTop: 6 }}>
                 <span><span style={{ display: "inline-block", width: 8, height: 8, borderRadius: "50%", background: couleurRatio(v, cible), marginRight: 7 }} />{lib}</span>
-                <span style={{ fontWeight: 700, fontVariantNumeric: "tabular-nums" }} title={`objectif ${pct(cible)}`}>{pct(v)}</span>
+                <span style={{ fontWeight: 700, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }} title={`objectif ${pct(cible)}`}>{pct(v)}</span>
               </div>
             )) : <div style={SOUS}>aucun mois clos avec la paie connue</div>}
             {d.ratios && <div style={{ ...SOUS, fontSize: 11.5 }}>dernier mois dont la paie est connue</div>}

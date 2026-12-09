@@ -871,7 +871,7 @@ export default function InventairePage() {
   if (!isActive && !isViewing) {
     return (
       <RequireRole permission="achats.inventaire">
-        <div style={{ maxWidth: 900, margin: "0 auto", padding: bureau ? "18px 28px 60px" : "12px 14px 60px", display: "grid", gap: 14 }}>
+        <div style={{ maxWidth: 900, margin: "0 auto", padding: bureau ? "18px 28px 60px" : "12px 14px 60px", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14 }}>
           <style>{`.inv-ligne:hover td{background:#f7f3ec}`}</style>
           <div>
             <h1 style={h1(bureau)}>Inventaire</h1>

@@ -85,7 +85,7 @@ export function VariationsPrix({ enOnglet }: { enOnglet?: boolean }) {
   const parMois = (dir: "up" | "down") => mois.map((m) => etat.alertes.filter((a) => a.new_offer_date.startsWith(m) && a.direction === dir && Math.abs(a.change_pct) >= seuil / 100 && (fournisseur === "tous" || a.supplier_id === fournisseur)).length);
 
   return (
-    <div style={enOnglet ? { display: "grid", gap: 14 } : { maxWidth: 1100, margin: "0 auto", padding: bureau ? "18px 28px 60px" : "12px 14px 60px", display: "grid", gap: 14, alignContent: "start" }}>
+    <div style={enOnglet ? { display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14 } : { maxWidth: 1100, margin: "0 auto", padding: bureau ? "18px 28px 60px" : "12px 14px 60px", display: "grid", gap: 14, alignContent: "start" }}>
       <style>{`.vp-ligne:hover td{background:#f7f3ec}`}</style>
       {!enOnglet && (
         <div>

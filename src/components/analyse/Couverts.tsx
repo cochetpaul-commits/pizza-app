@@ -96,7 +96,7 @@ export function Couverts() {
   };
 
   return (
-    <div style={{ maxWidth: 1100, margin: "0 auto", padding: bureau ? "18px 28px 60px" : "12px 14px 60px", display: "grid", gap: 14, alignContent: "start" }}>
+    <div style={{ maxWidth: 1100, margin: "0 auto", padding: bureau ? "18px 28px 60px" : "12px 14px 60px", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14, alignContent: "start" }}>
       <EnteteAnalyse titre="Couverts" question="Qui vient, quand ? La fréquentation par service et par jour, pour ajuster l'équipe et les commandes." range={range} onRange={setRange} />
 
       {erreur && <div style={{ padding: "10px 14px", borderRadius: 10, background: "rgba(180,68,58,0.08)", color: ROUGE, fontSize: 13 }}>{erreur}</div>}

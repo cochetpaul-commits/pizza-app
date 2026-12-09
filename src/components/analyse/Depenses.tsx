@@ -89,7 +89,7 @@ export function DepensesVue({ etabId }: { etabId: string }) {
   }, [d]);
 
   return (
-    <div style={{ maxWidth: 1100, margin: "0 auto", padding: bureau ? "18px 28px 60px" : "12px 14px 60px", display: "grid", gap: 14, alignContent: "start" }}>
+    <div style={{ maxWidth: 1100, margin: "0 auto", padding: bureau ? "18px 28px 60px" : "12px 14px 60px", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14, alignContent: "start" }}>
       <EnteteAnalyse titre="Toutes les dépenses" question="Où part l'argent ? Toutes les factures et prélèvements classés dans Pennylane, par poste et par catégorie."
         range={range} onRange={setRange} raccourcis={raccourcis} comparaison={nbMois ? `${nbMois} mois · comparés aux ${nbMois} mois d'avant` : undefined} />
 

@@ -94,7 +94,7 @@ export function CaPersonne() {
   const couleurCaH = (v: number | null) => (v == null ? FAIBLE : caH && v >= caH * 1.1 ? VERT : caH && v <= caH * 0.85 ? ROUGE : "#1a1a1a");
 
   return (
-    <div style={{ maxWidth: 1100, margin: "0 auto", padding: bureau ? "18px 28px 60px" : "12px 14px 60px", display: "grid", gap: 14, alignContent: "start" }}>
+    <div style={{ maxWidth: 1100, margin: "0 auto", padding: bureau ? "18px 28px 60px" : "12px 14px 60px", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14, alignContent: "start" }}>
       <EnteteAnalyse titre="CA / personne" question="L'équipe est-elle bien dimensionnée ? Le CA produit par heure planifiée, jour par jour, pour caler le prochain planning." range={range} onRange={setRange} />
 
       {(erreurVentes || etat.erreur) && <div style={{ padding: "10px 14px", borderRadius: 10, background: "rgba(180,68,58,0.08)", color: ROUGE, fontSize: 13 }}>{erreurVentes ?? etat.erreur}</div>}

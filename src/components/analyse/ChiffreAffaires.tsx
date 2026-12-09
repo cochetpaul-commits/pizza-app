@@ -52,7 +52,7 @@ export function ChiffreAffaires() {
   }, [stats, prec]);
 
   return (
-    <div style={{ maxWidth: 1100, margin: "0 auto", padding: bureau ? "18px 28px 60px" : "12px 14px 60px", display: "grid", gap: 14, alignContent: "start" }}>
+    <div style={{ maxWidth: 1100, margin: "0 auto", padding: bureau ? "18px 28px 60px" : "12px 14px 60px", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14, alignContent: "start" }}>
       <EnteteAnalyse titre="Chiffre d'affaires" question="Comment se porte le CA ? Ce qui rentre, par service et par jour, face aux jours d'avant." range={range} onRange={setRange} />
 
       {erreur && <div style={{ padding: "10px 14px", borderRadius: 10, background: "rgba(180,68,58,0.08)", color: ROUGE, fontSize: 13 }}>{erreur}</div>}

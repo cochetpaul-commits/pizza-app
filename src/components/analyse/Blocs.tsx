@@ -22,19 +22,22 @@ export function EnteteAnalyse({ titre, question, range, onRange, droite, raccour
   const raccourcis: { libelle: string; r: DateRange }[] = raccourcisProp ?? [
     { libelle: "7 j", r: derniersJours(7) }, { libelle: "30 j", r: derniersJours(30) }, { libelle: "90 j", r: derniersJours(90) }, { libelle: "Ce mois", r: moisEnCours() },
   ];
-  const actif = (r: DateRange) => r.from === range.from && r.to === range.to;
+  // Un seul raccourci allumé : le premier dont la période est celle affichée (exercice et « 3 mois » coïncident en décembre)
+  const premier = raccourcis.find((x) => x.r.from === range.from && x.r.to === range.to);
+  const actif = (r: DateRange) => r === premier?.r;
   return (
     <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", justifyContent: "space-between", gap: 10 }}>
       <div style={{ minWidth: 0 }}>
         <h1 style={{ fontFamily: OSWALD, fontWeight: 700, fontSize: bureau ? 28 : 22, textTransform: "uppercase", letterSpacing: ".02em", margin: 0, lineHeight: 1.05, color: "#1a1a1a" }}>{titre}</h1>
         <div style={{ color: MUTED, fontSize: 13, marginTop: 4 }}>{question}</div>
       </div>
-      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, minWidth: 0, maxWidth: "100%" }}>
         {droite}
-        <span style={{ display: "inline-flex", background: "#ece4d4", borderRadius: 10, padding: 3, gap: 3 }}>
+        {/* Téléphone : les raccourcis défilent dans leur bandeau au lieu d'élargir la page */}
+        <span style={{ display: "inline-flex", background: "#ece4d4", borderRadius: 10, padding: 3, gap: 3, maxWidth: "100%", overflowX: "auto", scrollbarWidth: "none" }}>
           {raccourcis.map((x) => (
             <button key={x.libelle} type="button" onClick={() => onRange(x.r)} aria-pressed={actif(x.r)} style={{
-              border: "none", borderRadius: 8, padding: "5px 10px", fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap",
+              border: "none", borderRadius: 8, padding: "5px 10px", fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap", flexShrink: 0,
               background: actif(x.r) ? "#fff" : "transparent", color: actif(x.r) ? "#1a1a1a" : MUTED, boxShadow: actif(x.r) ? "0 1px 4px rgba(0,0,0,0.08)" : "none",
             }}>{x.libelle}</button>
           ))}

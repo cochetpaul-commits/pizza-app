@@ -139,7 +139,7 @@ export default function HaccpHome() {
           <div
             style={{
               display: "grid",
-              gridTemplateColumns: "repeat(3, 1fr)",
+              gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
               gap: 14,
               marginBottom: 14
             }}
@@ -166,7 +166,7 @@ export default function HaccpHome() {
           <div
             style={{
               display: "grid",
-              gridTemplateColumns: "repeat(4, 1fr)",
+              gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
               gap: 14,
               marginBottom: 14
             }}
@@ -180,7 +180,7 @@ export default function HaccpHome() {
           <div
             style={{
               display: "grid",
-              gridTemplateColumns: "repeat(4, 1fr)",
+              gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
               gap: 14
             }}
           >

@@ -58,7 +58,7 @@ export function Objectifs() {
   const memoriser = useCallback(async (s: Partial<EntreesSimulateur>) => { if (d) await enregistrer({ ...d.reglages, simulateur: s }); }, [d, enregistrer]);
 
   return (
-    <div style={{ maxWidth: 1100, margin: "0 auto", padding: bureau ? "18px 28px 60px" : "12px 14px 60px", display: "grid", gap: 14, alignContent: "start" }}>
+    <div style={{ maxWidth: 1100, margin: "0 auto", padding: bureau ? "18px 28px 60px" : "12px 14px 60px", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14, alignContent: "start" }}>
       <div>
         <h1 style={h1(bureau)}>Objectifs</h1>
         <div style={{ color: MUTED, fontSize: 13, marginTop: 4 }}>Un rythme de croisière, un budget par poste, et ce que donnerait un autre réglage.</div>
