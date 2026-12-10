@@ -488,7 +488,7 @@ export function VueFiches({ bureau, peutEcrire, onEditer, editionOuverte, source
       )}
 
       {donnees && filtrees.length > 0 && !bureau && (
-        <div style={{ display: "grid", gap: 10 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 10 }}>
           {affichage === "az"
             ? tableauMobile(filtrees, false)
             : parGroupe.map(([g, liste]) => {
@@ -518,7 +518,7 @@ export function VueFiches({ bureau, peutEcrire, onEditer, editionOuverte, source
       )}
 
       {donnees && filtrees.length > 0 && bureau && affichage === "cat" && (
-        <div style={{ display: "grid", gap: 10 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 10 }}>
           {parGroupe.map(([g, liste]) => {
             const ouv = enRecherche || sectionsOuvertes.has(g.cle);
             const texte = couleurTexteSur(g.couleur);
