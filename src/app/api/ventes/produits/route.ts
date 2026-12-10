@@ -22,8 +22,8 @@ export async function GET(req: NextRequest) {
   const PAGE = 1000;
   const data: LigneAgregee[] = [];
   for (let i = 0; ; i += PAGE) {
-    const { data: page, error } = await supabaseAdmin.rpc("ventes_produits_periode", { p_etab: etabId, p_from: from, p_to: to })
-      .order("date_service").order("service").order("categorie").order("description").range(i, i + PAGE - 1);
+    const { data: page, error } = await supabaseAdmin.rpc("ventes_produits_periode_v2", { p_etab: etabId, p_from: from, p_to: to })
+      .order("date_service").order("service").order("categorie").order("sous_categorie").order("description").range(i, i + PAGE - 1);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     data.push(...((page ?? []) as LigneAgregee[]));
     if (!page || page.length < PAGE) break;

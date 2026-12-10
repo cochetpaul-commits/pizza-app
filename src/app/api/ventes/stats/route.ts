@@ -190,7 +190,7 @@ type Stats = ReturnType<typeof aggregate>;
  * relu tel quel ; sinon les lignes sont chargées, agrégées, et le résultat remplace le cache.
  * Vécu 08/10 : chaque ouverture de la page rechargeait trois périodes complètes de lignes.
  */
-const VERSION_CALCUL = "2026-11-22a"; // 22/11 : sur place / emporté de Kezia ; avant : 2026-11-03a // 03/11 : pagination à ordre strict, plus de résultat partiel en cache
+const VERSION_CALCUL = "2026-12-10a"; // 10/12 : SPIRITUEUX rangé avec Digestifs ; avant : 2026-11-22a // 22/11 : sur place / emporté de Kezia ; avant : 2026-11-03a // 03/11 : pagination à ordre strict, plus de résultat partiel en cache
 
 /** Ce que le tableau de l'équipe a le droit de voir : CA, tickets, couverts et ticket moyen par service, à emporter. Rien d'autre. */
 function resumeEquipe(s: Record<string, unknown> | null): Record<string, unknown> | null {
@@ -275,6 +275,8 @@ const CAT_MAP: Record<string, string> = {
   PIZZE: "Pizze", CUCINA: "Cuisine", DOLCI: "Dolci", VINI: "Vins",
   ALCOOL: "Alcool", ANTIPASTI: "Antipasti", BEVANDE: "Boissons",
   "BEVANDE CALDE": "Boissons chaudes", DIGESTIVI: "Digestifs",
+  // Ancien nom de la catégorie Popina (jusqu'en février 2026), mêmes sous-catégories que DIGESTIVI : un seul historique
+  SPIRITUEUX: "Digestifs",
   MESSAGES: "__skip__",
 };
 

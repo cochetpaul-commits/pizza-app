@@ -3,14 +3,14 @@
  * par jour, semaine ou mois selon la longueur de la période, par catégorie ; et le midi / soir par catégorie
  * et par produit. Logique pure, testée.
  */
-export type LigneAgregee = { date_service: string; service: string; categorie: string; description: string; qty: number | string; ht: number | string; ttc: number | string };
+export type LigneAgregee = { date_service: string; service: string; categorie: string; sous_categorie?: string | null; description: string; qty: number | string; ht: number | string; ttc: number | string };
 export type Pas = "jour" | "semaine" | "mois";
 export type ProduitsPeriode = {
   pas: Pas;
   cles: string[];
   etiquettes: string[];
   /** Par produit : service et séries par période (le client regroupe selon les catégories affichées) */
-  produits: Record<string, { cat: string; midi_qty: number; soir_qty: number; qty: number[]; ht: number[] }>;
+  produits: Record<string, { cat: string; sous: string; midi_qty: number; soir_qty: number; qty: number[]; ht: number[] }>;
 };
 
 const estMessage = (cat: string) => /^messages?$/i.test(cat.trim());
@@ -94,16 +94,28 @@ export function construireProduitsPeriode(lignes: LigneAgregee[], from: string, 
   const cles = clesEntre(from, to, pas);
   const index = new Map(cles.map((k, i) => [k, i]));
   const produits: ProduitsPeriode["produits"] = {};
+  // Catégorie et sous-catégorie d'un produit : celles sous lesquelles il s'est le plus vendu sur la période
+  // (un spritz passé une fois en « MENU ANNIVERSAIRE » reste un spritz)
+  const poids = new Map<string, Map<string, number>>();
   for (const l of lignes) {
     const cat = (l.categorie || "Autre").trim();
     if (estMessage(cat)) continue;
     const q = Number(l.qty) || 0, h = Number(l.ht) || 0;
     const midi = (l.service ?? "midi").toLowerCase() === "midi";
-    const p = produits[l.description] ?? { cat, midi_qty: 0, soir_qty: 0, qty: cles.map(() => 0), ht: cles.map(() => 0) };
+    const pw = poids.get(l.description) ?? new Map<string, number>();
+    const paire = `${cat}\u0000${(l.sous_categorie ?? "").trim()}`;
+    pw.set(paire, (pw.get(paire) ?? 0) + q);
+    poids.set(l.description, pw);
+    const p = produits[l.description] ?? { cat, sous: "", midi_qty: 0, soir_qty: 0, qty: cles.map(() => 0), ht: cles.map(() => 0) };
     if (midi) p.midi_qty += q; else p.soir_qty += q;
     const i = index.get(cleBucket(l.date_service, pas));
     if (i != null) { p.qty[i] += q; p.ht[i] += h; }
     produits[l.description] = p;
+  }
+  for (const [nom, pw] of poids) {
+    const [paire] = [...pw.entries()].sort((a, b) => b[1] - a[1])[0];
+    const [cat, sous] = paire.split("\u0000");
+    produits[nom].cat = cat; produits[nom].sous = sous;
   }
   return { pas, cles, etiquettes: cles.map((k) => etiquetteBucket(k, pas)), produits };
 }

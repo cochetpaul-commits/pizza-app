@@ -20,8 +20,8 @@ describe("par produit : tendance et midi / soir", () => {
     ], "2026-10-28", "2026-10-29");
     expect(r.pas).toBe("jour");
     expect(r.cles).toEqual(["2026-10-28", "2026-10-29"]);
-    expect(r.produits.REGINA).toEqual({ cat: "PIZZE", midi_qty: 3, soir_qty: 5, qty: [8, 0], ht: [80, 0] });
-    expect(r.produits["TIRAMISÙ"]).toEqual({ cat: "DOLCI", midi_qty: 0, soir_qty: 2, qty: [0, 2], ht: [0, 12] });
+    expect(r.produits.REGINA).toEqual({ cat: "PIZZE", sous: "", midi_qty: 3, soir_qty: 5, qty: [8, 0], ht: [80, 0] });
+    expect(r.produits["TIRAMISÙ"]).toEqual({ cat: "DOLCI", sous: "", midi_qty: 0, soir_qty: 2, qty: [0, 2], ht: [0, 12] });
     expect(r.produits["SANS OIGNON"]).toBeUndefined();
   });
   it("zoom sur un produit : midi / soir par période et par jour de semaine", () => {

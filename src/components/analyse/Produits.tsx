@@ -17,6 +17,7 @@ import { GraphBarres } from "@/components/analyse/GraphBarres";
 import { COULEUR_MIDI, COULEUR_SOIR, periodeEffective } from "@/components/analyse/gabarit";
 import type { ProduitsPeriode } from "@/lib/analyse/produitsPeriode";
 import { ZoomProduit } from "@/components/analyse/ZoomProduit";
+import { grouperParSous, libelleSous } from "@/lib/analyse/sousCategories";
 
 /**
  * Ventes › Par produit (29/10/2026) : « Qu'est-ce qui se vend ? »
@@ -67,7 +68,10 @@ export function Produits() {
   const [periode, setPeriode] = useState<{ cle: string; d: ProduitsPeriode | null }>({ cle: "", d: null });
   const [mesure, setMesure] = useState<"qty" | "ht">("qty");
   // Tendance : toutes les catégories empilées, c'est illisible ; par défaut le total, et un sélecteur par catégorie
-  const [catTendance, setCatTendance] = useState<string>("total");
+  const [catTendance, setCatTendanceBrut] = useState<string>("total");
+  // Sous-catégorie de la caisse ouverte dans la catégorie (10/12/2026) : trois niveaux, catégorie › sous-catégorie › produit
+  const [sousTendance, setSousTendance] = useState<string | null>(null);
+  const setCatTendance = (c: string) => { setCatTendanceBrut(c); setSousTendance(null); };
   // Zoom sur un produit : un clic sur une ligne ouvre le volet
   const [zoom, setZoom] = useState<string | null>(null);
   const clePeriode = `${etabId}|${eff.from}|${eff.to}`;
@@ -92,9 +96,11 @@ export function Produits() {
       const avant = new Map((precParCat[cat] ?? []).map((p) => [p.n, p]));
       const lignes = produits.map((p) => ({ ...p, avant: avant.get(p.n) ?? null })).sort((a, b) => a.n.localeCompare(b.n, "fr"));
       const qty = lignes.reduce((t, p) => t + p.qty, 0), ht = lignes.reduce((t, p) => t + p.ca_ht, 0), ttc = lignes.reduce((t, p) => t + p.ca_ttc, 0);
-      return { cat, couleur: getCategoryColor(cat), qty, ht, ttc, lignes: q ? lignes.filter((p) => norm(p.n).includes(q)) : lignes };
+      // La recherche porte sur les trois niveaux : le produit, sa sous-catégorie de caisse, sa catégorie
+      const trouve = (p: ProduitVendu) => norm(p.n).includes(q) || norm(cat).includes(q) || (!!pp?.produits[p.n]?.sous && norm(libelleSous(pp.produits[p.n].sous)).includes(q));
+      return { cat, couleur: getCategoryColor(cat), qty, ht, ttc, lignes: q ? lignes.filter(trouve) : lignes };
     }).filter((c) => c.lignes.length > 0).sort((a, b) => a.cat.localeCompare(b.cat, "fr"));
-  }, [stats, prec, q]);
+  }, [stats, prec, q, pp]);
   // Tendances par catégorie (31/10/2026, demande de Paul) : quantités et CA de chaque catégorie face à la période comparée,
   // sans le filtre de recherche, classées par CA
   const tendancesCat = useMemo(() => {
@@ -185,12 +191,32 @@ export function Produits() {
             const n = pp.cles.length;
             const serie = (noms: string[], champ: "qty" | "ht") => { const out = Array.from({ length: n }, () => 0); for (const nom of noms) { const v = pp.produits[nom]?.[champ]; if (v) for (let i = 0; i < n; i++) out[i] += v[i] ?? 0; } return out; };
             const cat = categories.find((c) => c.cat === catTendance) ?? null;
-            const noms = cat ? cat.lignes.map((l) => l.n) : categories.flatMap((c) => c.lignes.map((l) => l.n));
+            // Sous-catégories de la caisse dans la catégorie ouverte ; vide quand il n'y en a qu'une (Pizze, Dolci)
+            const sousGroupes = cat ? grouperParSous(cat.lignes, (nom) => pp.produits[nom]?.sous) : [];
+            const sousActive = sousGroupes.find((g) => g.sous === sousTendance) ?? null;
+            const noms = sousActive ? sousActive.lignes.map((l) => l.n) : cat ? cat.lignes.map((l) => l.n) : categories.flatMap((c) => c.lignes.map((l) => l.n));
             const series = cat
-              ? [{ libelle: cat.cat, couleur: cat.couleur, valeurs: serie(noms, mesure) }]
+              ? [{ libelle: sousActive ? `${cat.cat} · ${sousActive.sous}` : cat.cat, couleur: cat.couleur, valeurs: serie(noms, mesure) }]
               : [{ libelle: "Tous produits", couleur: "#1a1a1a", valeurs: serie(noms, mesure) }];
             const maxHt = Math.max(1, ...categories.map((x) => x.ht));
-            const lignesCat = cat ? [...cat.lignes].sort((a, b) => b.qty - a.qty) : [];
+            const parQty = <T extends { qty: number }>(l: T[]) => [...l].sort((a, b) => b.qty - a.qty);
+            const lignesCat = sousActive ? parQty(sousActive.lignes) : cat ? parQty(cat.lignes) : [];
+            const blocs = sousActive || !cat ? [] : sousGroupes;
+            const totalVu = sousActive ?? cat;
+            // Sous-catégorie dans la colonne de gauche : même teinte que la catégorie, plus claire, barre plus fine, part dans la catégorie
+            const ligneSous = (g: typeof sousGroupes[number], couleur: string, htCat: number) => {
+              const active = sousActive?.sous === g.sous;
+              return (
+                <div key={`sous-${g.sous}`} className="pr-mix" onClick={() => setSousTendance(active ? null : g.sous)} aria-pressed={active} style={{ cursor: "pointer", borderRadius: 8, padding: "4px 8px 4px 10px", marginLeft: 14, background: active ? "#f7f3ec" : undefined, boxShadow: active ? `inset 3px 0 0 ${couleur}` : undefined }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 12, marginBottom: 2 }}>
+                    <span style={{ fontWeight: 600, color: "#1a1a1a" }}>{g.sous}</span>
+                    <span style={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", color: MUTED }}>{nombre(g.qty)}</span>
+                  </div>
+                  <div style={{ height: 3, borderRadius: 2, background: "#f0ebe3", overflow: "hidden" }}><div style={{ width: `${htCat ? Math.min(100, (g.ht / htCat) * 100) : 0}%`, height: "100%", background: couleur, opacity: 0.55, borderRadius: 2 }} /></div>
+                  <div style={{ fontSize: 10.5, color: FAIBLE, marginTop: 2 }}>{euros(g.ht)} HT · {htCat ? pct((g.ht / htCat) * 100) : "—"}</div>
+                </div>
+              );
+            };
             const ligneCat = (libelle: string, couleur: string, ht: number, qty: number, active: boolean, onClick: () => void) => (
               <div key={libelle} className="pr-mix" onClick={onClick} aria-pressed={active} style={{ cursor: "pointer", borderRadius: 10, padding: "6px 8px", background: active ? "#f7f3ec" : undefined, boxShadow: active ? `inset 3px 0 0 ${couleur}` : undefined }}>
                 <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 12.5, marginBottom: 3 }}>
@@ -203,7 +229,7 @@ export function Produits() {
             );
             return (
               <div id="tendance" style={{ scrollMarginTop: 70 }}>
-                <Cadre titre="Tendance des ventes" sous={`Par catégorie de la carte, puis par ${pp.pas === "jour" ? "jour" : pp.pas === "semaine" ? "semaine" : "mois"}. Une catégorie à gauche, ses plats dessous, un clic sur un plat ouvre le zoom.`}
+                <Cadre titre="Tendance des ventes" sous={`Par catégorie de la carte, puis par ${pp.pas === "jour" ? "jour" : pp.pas === "semaine" ? "semaine" : "mois"}. Une catégorie à gauche, ses sous-catégories de caisse puis ses produits ; un clic sur un produit ouvre le zoom.`}
                   droite={<span style={{ display: "inline-flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                     <input value={recherche} onChange={(e) => setRecherche(e.target.value)} placeholder="Chercher un produit…" style={{ ...CHAMP, height: 32, borderRadius: 20, width: 200, fontSize: 12.5 }} />
                     <span style={{ display: "inline-flex", background: "#ece4d4", borderRadius: 10, padding: 3, gap: 3 }}>
@@ -213,21 +239,26 @@ export function Produits() {
                   <div style={{ display: "grid", gridTemplateColumns: bureau ? "250px 1fr" : "1fr", gap: 14, alignItems: "start" }}>
                     <div style={{ display: "grid", gap: 2, borderRight: bureau ? `1px solid ${BORD}` : undefined, paddingRight: bureau ? 10 : 0 }}>
                       {ligneCat("Toutes les catégories", "#1a1a1a", stats.ca_ht, totalQty, !cat, () => setCatTendance("total"))}
-                      {[...categories].sort((a, b) => b.ht - a.ht).map((c) => ligneCat(c.cat, c.couleur, c.ht, c.qty, cat?.cat === c.cat, () => setCatTendance(c.cat)))}
+                      {[...categories].sort((a, b) => b.ht - a.ht).flatMap((c) => [
+                        ligneCat(c.cat, c.couleur, c.ht, c.qty, cat?.cat === c.cat, () => setCatTendance(c.cat)),
+                        ...(cat?.cat === c.cat ? sousGroupes.map((g) => ligneSous(g, c.couleur, c.ht)) : []),
+                      ])}
                     </div>
                     <div style={{ minWidth: 0 }}>
                       <GraphBarres sansValeurs={n > 12} format={(v) => (mesure === "qty" ? nombre(v) : euros(v))} etiquettes={pp.etiquettes} libelleAxe="Ventes" series={series} />
                       {cat ? (
                         <div style={{ marginTop: 14, borderTop: `1px solid ${BORD}`, paddingTop: 10 }}>
                           <div style={{ display: "flex", alignItems: "baseline", gap: 8, marginBottom: 6, flexWrap: "wrap" }}>
-                            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: ".08em", textTransform: "uppercase", color: couleurTexte(cat.couleur) }}>{cat.cat}</span>
-                            <span style={{ fontSize: 12.5, color: MUTED }}>{lignesCat.length} produit{lignesCat.length > 1 ? "s" : ""} · {nombre(cat.qty)} vendus · {euros(cat.ht)} HT</span>
+                            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: ".08em", textTransform: "uppercase", color: couleurTexte(cat.couleur) }}>{cat.cat}{sousActive ? ` › ${sousActive.sous}` : ""}</span>
+                            <span style={{ fontSize: 12.5, color: MUTED }}>{lignesCat.length} produit{lignesCat.length > 1 ? "s" : ""} · {nombre(totalVu!.qty)} vendus · {euros(totalVu!.ht)} HT</span>
+                            {sousActive && <button type="button" onClick={() => setSousTendance(null)} style={{ border: "none", background: "none", padding: 0, fontSize: 12.5, color: MUTED, textDecoration: "underline", cursor: "pointer", fontFamily: "inherit" }}>Toute la catégorie</button>}
                           </div>
                           <div style={{ overflowX: "auto" }}>
                             <table style={{ borderCollapse: "collapse", width: "100%" }}>
                               <thead><tr><th style={{ ...TH, padding: 0, width: 6 }} /><th style={TH}>Produit</th><th style={{ ...TH, textAlign: "right" }}>Qté</th><th style={{ ...TH, textAlign: "right", color: COULEUR_MIDI }}>Midi</th><th style={{ ...TH, textAlign: "right", color: COULEUR_SOIR }}>Soir</th><th style={{ ...TH, textAlign: "right" }}>CA HT</th><th style={{ ...TH, textAlign: "right" }}>Part</th><th style={{ ...TH, textAlign: "right" }}>vs avant</th></tr></thead>
                               <tbody>
-                                {lignesCat.map((p) => { const sv = svcProduit(p.n); return (
+                                {(() => {
+                                  const ligneProduit = (p: typeof lignesCat[number], base: number) => { const sv = svcProduit(p.n); return (
                                   <tr key={p.n} className="pr-ligne" onClick={() => setZoom(p.n)}>
                                     <td style={liseret(cat.couleur)} />
                                     <td style={{ ...TD, fontWeight: 600 }}>{p.n}</td>
@@ -235,10 +266,25 @@ export function Produits() {
                                     <td style={{ ...TDN, color: MUTED }}>{sv ? nombre(sv.midi_qty) : "—"}</td>
                                     <td style={{ ...TDN, color: MUTED }}>{sv ? nombre(sv.soir_qty) : "—"}</td>
                                     <td style={TDN}>{euros(p.ca_ht)}</td>
-                                    <td style={{ ...TDN, color: MUTED }}>{cat.qty ? pct((p.qty / cat.qty) * 100) : "—"}</td>
+                                    <td style={{ ...TDN, color: MUTED }}>{base ? pct((p.qty / base) * 100) : "—"}</td>
                                     <td style={TDN}>{delta(p, p.avant)}</td>
                                   </tr>
-                                ); })}
+                                  ); };
+                                  if (blocs.length === 0) return lignesCat.map((p) => ligneProduit(p, totalVu!.qty));
+                                  // Catégorie ouverte : une ligne d'en-tête par sous-catégorie (total, CA, part dans la catégorie), ses produits dessous
+                                  return blocs.flatMap((g) => [
+                                    <tr key={`entete-${g.sous}`} className="pr-ligne" onClick={() => setSousTendance(g.sous)} title="Voir seulement cette sous-catégorie">
+                                      <td style={{ ...liseret(cat.couleur), background: "#faf7f1" }} />
+                                      <td style={{ ...TD, background: "#faf7f1", fontSize: 11, fontWeight: 700, letterSpacing: ".06em", textTransform: "uppercase", color: couleurTexte(cat.couleur) }}>{g.sous} <span style={{ color: FAIBLE, fontWeight: 500, letterSpacing: 0, textTransform: "none" }}>· {g.lignes.length} produit{g.lignes.length > 1 ? "s" : ""}</span></td>
+                                      <td style={{ ...TDN, background: "#faf7f1", fontWeight: 700 }}>{nombre(g.qty)}</td>
+                                      <td style={{ ...TDN, background: "#faf7f1" }} /><td style={{ ...TDN, background: "#faf7f1" }} />
+                                      <td style={{ ...TDN, background: "#faf7f1", fontWeight: 700 }}>{euros(g.ht)}</td>
+                                      <td style={{ ...TDN, background: "#faf7f1", color: MUTED }}>{cat.ht ? pct((g.ht / cat.ht) * 100) : "—"}</td>
+                                      <td style={{ ...TDN, background: "#faf7f1" }} />
+                                    </tr>,
+                                    ...parQty(g.lignes).map((p) => ligneProduit(p, g.qty)),
+                                  ]);
+                                })()}
                               </tbody>
                             </table>
                           </div>
@@ -252,7 +298,7 @@ export function Produits() {
                               {categories.flatMap((c) => c.lignes.map((p) => { const sv = svcProduit(p.n); return (
                                 <tr key={p.n} className="pr-ligne" onClick={() => setZoom(p.n)}>
                                   <td style={liseret(c.couleur)} />
-                                  <td style={{ ...TD, fontWeight: 600 }}>{p.n}<div style={{ fontSize: 11, color: couleurTexte(c.couleur), fontWeight: 600 }}>{c.cat}</div></td>
+                                  <td style={{ ...TD, fontWeight: 600 }}>{p.n}<div style={{ fontSize: 11, color: couleurTexte(c.couleur), fontWeight: 600 }}>{c.cat}{pp.produits[p.n]?.sous && !/^aucune$/i.test(pp.produits[p.n].sous) && norm(pp.produits[p.n].sous) !== norm(c.cat) ? ` › ${libelleSous(pp.produits[p.n].sous)}` : ""}</div></td>
                                   <td style={TDN}>{nombre(p.qty)}</td>
                                   <td style={{ ...TDN, color: MUTED }}>{sv ? nombre(sv.midi_qty) : "—"}</td>
                                   <td style={{ ...TDN, color: MUTED }}>{sv ? nombre(sv.soir_qty) : "—"}</td>
