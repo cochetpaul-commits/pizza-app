@@ -5,7 +5,7 @@ import { useSignature } from "@/components/v2/RecipeHero";
 import { useVoirMontants } from "@/lib/useVoirMontants";
 import { DetailSousFiche, ProduireFiche, useSousFiches } from "@/components/fiche/ProduireFiche";
 import { defaultFiche, type FicheState } from "@/components/fiche/ficheTypes";
-import React, { useMemo, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import React, { useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { triParLibelle } from "@/lib/tri";
 import { useRouter } from "next/navigation";
 import { VoletDroit } from "@/components/produits/BaseProduits";
@@ -18,6 +18,7 @@ import type { DonneesCarte, EditionFiche } from "./Carte";
 import { calculKilo } from "@/lib/fiche/modeVente";
 import { useEtablissement } from "@/lib/EtablissementContext";
 import { RecalculCouts } from "./RecalculCouts";
+import { ouvrirVoletProduit, quandProduitEnregistre } from "@/lib/voletProduit";
 import type { FicheCarte, ReponseCarte } from "@/app/api/carte/route";
 
 /**
@@ -198,7 +199,8 @@ function VoletLecture({ fiche, groupe, peutEcrire, onFermer, onEditer }: { fiche
   const prep = CATEGORIES_PREP.has(fiche.categorie);
   const router = useRouter();
   // Un clic sur un ingrédient ouvre sa fiche produit (09/12/2026, demande de Paul) ; l'enregistrement ramène sur cette fiche
-  const ouvrirProduit = (id: string) => router.push(`/ingredients?edit=${id}&back=${encodeURIComponent(`/carte?vue=fiches&fiche=${fiche.id}`)}`);
+  // En volet par-dessus la fiche (10/12/2026) ; à défaut, la Base produits puis retour sur la fiche
+  const ouvrirProduit = (id: string) => { if (!ouvrirVoletProduit(id)) router.push(`/ingredients?edit=${id}&back=${encodeURIComponent(`/carte?vue=fiches&fiche=${fiche.id}`)}`); };
   // Montants réservés aux administrateurs et managers (05/11/2026)
   const voir = useVoirMontants();
   // Qui a créé et modifié la fiche (05/11/2026)
@@ -296,6 +298,9 @@ export function VueFiches({ bureau, peutEcrire, onEditer, editionOuverte, source
   const [sectionsOuvertes, setSectionsOuvertes] = useState<Set<string>>(() => new Set());
   const [recalcul, setRecalcul] = useState(false);
   const [famille, setFamille] = useState("toutes");
+  // Un produit corrigé dans le volet : la pastille « sans prix » se relit
+  const { recharger } = source;
+  useEffect(() => quandProduitEnregistre(() => recharger()), [recharger]);
 
   const { lignes, groupes } = useMemo(() => (donnees ? construire(donnees, piccola) : { lignes: [], groupes: [] }), [donnees, piccola]);
   const groupeParCle = useMemo(() => new Map(groupes.map((g) => [g.cle, g])), [groupes]);

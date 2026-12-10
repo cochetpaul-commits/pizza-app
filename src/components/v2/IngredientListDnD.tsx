@@ -1,5 +1,6 @@
 "use client";
 
+import { ouvrirVoletProduit } from "@/lib/voletProduit";
 import { useVoirMontants } from "@/lib/useVoirMontants";
 import type { CSSProperties } from "react";
 import { DragDropContext, Droppable, Draggable, type DropResult } from "@hello-pangea/dnd";
@@ -190,7 +191,7 @@ export function IngredientListDnD({
                             <SmartSelect options={ingredientOptions} value={line.ingredient_id} onChange={changerIngredient} placeholder="Ingrédient…" inputStyle={{ height: HAUTEUR, fontSize: 13, fontWeight: 600, boxSizing: "border-box" }} />
                           </div>
                           {line.ingredient_id && (
-                            <a href={`/ingredients?edit=${line.ingredient_id}${returnUrl ? `&back=${encodeURIComponent(returnUrl)}` : ""}`} title="Modifier le produit" style={{ flexShrink: 0, color: "#9a8f84", display: "flex" }}>
+                            <a href={`/ingredients?edit=${line.ingredient_id}${returnUrl ? `&back=${encodeURIComponent(returnUrl)}` : ""}`} onClick={(e) => { if (ouvrirVoletProduit(line.ingredient_id)) e.preventDefault(); }} title="Modifier le produit" style={{ flexShrink: 0, color: "#9a8f84", display: "flex" }}>
                               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M7 17L17 7" /><path d="M7 7h10v10" /></svg>
                             </a>
                           )}
@@ -268,6 +269,7 @@ export function IngredientListDnD({
                           {line.ingredient_id && (
                             <a
                               href={`/ingredients?edit=${line.ingredient_id}${returnUrl ? `&back=${encodeURIComponent(returnUrl)}` : ""}`}
+                              onClick={(e) => { if (ouvrirVoletProduit(line.ingredient_id)) e.preventDefault(); }}
                               title="Modifier"
                               style={{
                                 flexShrink: 0, width: 24, height: 24, borderRadius: 6,

@@ -16,6 +16,7 @@ import { EtatVide } from "@/components/ui/EtatVide";
 import { CelluleProduit, TableauMobile } from "@/components/ui/TableauMobile";
 import { couleurTexteSur, styleBarreCategorie } from "@/lib/styleCategories";
 import { VueFiches } from "./VueFiches";
+import { VoletProduitHote } from "@/components/produits/VoletProduitHote";
 import { useDonneesCarte } from "./useDonneesCarte";
 import FicheWizard from "@/components/fiche/FicheWizard";
 import { useEtablissement } from "@/lib/EtablissementContext";
@@ -712,7 +713,9 @@ export function Carte({ vueInitiale, ficheInitiale }: { vueInitiale?: VueCarte |
         {vue === "articles" && voitArticles && <VueArticles bureau={bureau} peutEcrire={peutEcrire} estAdmin={isGroupAdmin} onEditer={setEdition} editionOuverte={edition != null} source={source} />}
         {vue === "fiches" && <VueFiches ficheInitiale={ficheInitiale} bureau={bureau} peutEcrire={peutEcrire} onEditer={setEdition} editionOuverte={edition != null} source={source} />}
       </div>
+      {/* La fiche produit s'ouvre en volet par-dessus la fiche technique (10/12/2026) */}
       {edition && <VoletFiche edition={edition} onFermer={() => setEdition(null)} onEnregistre={() => { setEdition(null); setRechargeTick((t) => t + 1); }} />}
+      <VoletProduitHote />
     </div>
   );
 }

@@ -2,7 +2,7 @@
 
 import { rayonEpicerie } from "@/lib/rayonsEpicerie";
 import { LIBELLE_POINT, pointsAControler } from "@/lib/produits/aControler";
-import React, { useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { triParLibelle } from "@/lib/tri";
 import { CAT_COLORS, CAT_LABELS, type Category, type Ingredient, type IngredientStatus, type LatestOffer, type Supplier, type Tab } from "@/types/ingredients";
 import type { StorageZoneOption } from "@/components/IngredientRow";
@@ -727,6 +727,8 @@ export function BaseProduits(p: BaseProduitsProps) {
  * Volet de droite (comme ComandR) : par-dessus la liste, sous la barre du haut, à droite de la barre latérale ;
  * plein écran sur téléphone. Échap ou clic à côté : `onFermer`. Le pied reçoit les boutons d'action de l'écran appelant.
  */
+const PILE_VOLETS: object[] = [];
+
 export function VoletDroit({ titre, sousTitre, onFermer, pied, largeur = 640, children }: {
   titre: ReactNode;
   sousTitre?: ReactNode;
@@ -735,8 +737,15 @@ export function VoletDroit({ titre, sousTitre, onFermer, pied, largeur = 640, ch
   largeur?: number;
   children: ReactNode;
 }) {
+  // Volets empilés (fiche produit par-dessus une fiche technique) : Échap ne ferme que celui du dessus
+  const jeton = useRef<object>({});
   useEffect(() => {
-    const h = (e: KeyboardEvent) => { if (e.key === "Escape") onFermer(); };
+    const moi = jeton.current;
+    PILE_VOLETS.push(moi);
+    return () => { const i = PILE_VOLETS.indexOf(moi); if (i >= 0) PILE_VOLETS.splice(i, 1); };
+  }, []);
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => { if (e.key === "Escape" && PILE_VOLETS[PILE_VOLETS.length - 1] === jeton.current) onFermer(); };
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
   }, [onFermer]);

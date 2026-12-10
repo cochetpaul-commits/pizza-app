@@ -27,12 +27,55 @@ import { MODES_VENTE, estModeVente, modeVenteParDefaut, avecRestaurant, avecTrai
 import { filtre } from "@/components/ui/charte";
 import { fermerOffresActives } from "@/lib/offerClosing";
 import { chargerReferentielFicheSur, invaliderReferentielFiche } from "@/lib/referentielFiche";
+import { quandProduitEnregistre } from "@/lib/voletProduit";
 
 // ── Brouillons non enregistrés ──────────────────────────────────────
 // Le 03/09/2026, des fiches saisies sur un appareil dont la session était
 // figée n'ont jamais atteint la base : un seul brouillon par point d'entrée
 // survivait, 6 h. Désormais chaque fiche en cours a son entrée (72 h, 20 max)
 // et l'assistant propose de les reprendre.
+/** Prix, libellés et repères des produits depuis le référentiel : à l'ouverture de la fiche et après la correction d'un produit */
+function prixDepuisReferentiel(ref: Awaited<ReturnType<typeof chargerReferentielFicheSur>>) {
+  const offerRows = (ref.offres ?? []) as Record<string, unknown>[];
+  const ingList = (ref.ingredients ?? []) as Record<string, unknown>[];
+  const { cpuMap, offerByIng, mercs } = construireMercuriale(ingList, offerRows);
+
+  // Noms des fournisseurs pour l'affichage (depuis le référentiel)
+  const supNameById: Record<string, string> = ref.fournisseurs;
+  // Build price labels: "METRO · 9,30 €/kg"
+  const supByIng: Record<string, string | null> = {};
+  for (const o of offerRows) {
+    const iid = String(o.ingredient_id ?? "");
+    const sid = String(o.supplier_id ?? "");
+    if (iid && sid) supByIng[iid] = supNameById[sid] ?? null;
+  }
+
+
+  // Build price labels for dropdown: "METRO · 9,30 €/kg"
+  const labelMap: Record<string, string> = {};
+  const metaMap: Record<string, RecipeIngredientMeta> = {};
+  for (const i of ingList) {
+    const id = i.id as string;
+    const cpu = cpuMap[id] ?? {};
+    const meta = {
+      density_kg_per_l: (i.density_g_per_ml as number) ?? null,
+      piece_weight_g: (i.piece_weight_g as number) ?? null,
+    };
+    const pvml = (i.piece_volume_ml as number) ?? null;
+    const label = i.source === "recette_maison" && estParPiece(i.purchase_unit_label) && cpu.pcs
+      ? `${cpu.pcs.toFixed(2).replace(".", ",")} € la pièce`
+      : formatCpuLabel(cpu, meta, pvml, null);
+    if (label && label !== "Prix ND") labelMap[id] = label;
+    metaMap[id] = buildRecipeMeta(
+      i as unknown as Parameters<typeof buildRecipeMeta>[0],
+      offerByIng[id] ?? null,
+      supByIng[id] ?? null,
+    );
+    if (!metaMap[id].prix && labelMap[id]) metaMap[id].prix = labelMap[id];
+  }
+  return { mercs, labelMap, metaMap };
+}
+
 type DraftEntry = {
   id: string; ts: number; nom: string; categorie_slug: string; sous_categorie: string;
   step: number; fiche: FicheState; linkedPopina: string | null;
@@ -149,7 +192,7 @@ export default function FicheWizard({ recipeId, recipeType, initialCategorie, in
       recipeId ? supabase.from("kitchen_recipes").select("*").eq("id", recipeId).single() : Promise.resolve(null),
       recipeId ? supabase.from("kitchen_recipe_lines").select("*").eq("recipe_id", recipeId) : Promise.resolve(null),
     ]);
-    const fRes = { data: ref.familles }, cRes = { data: ref.categories }, iRes = { data: ref.ingredients }, empRes = { data: ref.empatements }, offRes = { data: ref.offres }, popRes = { data: ref.popina };
+    const fRes = { data: ref.familles }, cRes = { data: ref.categories }, empRes = { data: ref.empatements }, popRes = { data: ref.popina };
     {
       setFamilles((fRes.data ?? []) as Famille[]);
       setCategories((cRes.data ?? []) as Categorie[]);
@@ -176,44 +219,8 @@ export default function FicheWizard({ recipeId, recipeType, initialCategorie, in
       for (const [k, v] of Object.entries(scMap)) scResult[k] = [...v.values()].sort((a, b) => a.localeCompare(b, "fr"));
       setExistingSubCats(scResult);
 
-      const offerRows = (offRes.data ?? []) as Record<string, unknown>[];
-      const ingList = (iRes.data ?? []) as Record<string, unknown>[];
-      const { cpuMap, offerByIng, mercs } = construireMercuriale(ingList, offerRows);
-
-      // Noms des fournisseurs pour l'affichage (depuis le référentiel)
-      const supNameById: Record<string, string> = ref.fournisseurs;
-      // Build price labels: "METRO · 9,30 €/kg"
-      const supByIng: Record<string, string | null> = {};
-      for (const o of offerRows) {
-        const iid = String(o.ingredient_id ?? "");
-        const sid = String(o.supplier_id ?? "");
-        if (iid && sid) supByIng[iid] = supNameById[sid] ?? null;
-      }
-
+      const { mercs, labelMap, metaMap } = prixDepuisReferentiel(ref);
       setMercuriale(mercs);
-
-      // Build price labels for dropdown: "METRO · 9,30 €/kg"
-      const labelMap: Record<string, string> = {};
-      const metaMap: Record<string, RecipeIngredientMeta> = {};
-      for (const i of ingList) {
-        const id = i.id as string;
-        const cpu = cpuMap[id] ?? {};
-        const meta = {
-          density_kg_per_l: (i.density_g_per_ml as number) ?? null,
-          piece_weight_g: (i.piece_weight_g as number) ?? null,
-        };
-        const pvml = (i.piece_volume_ml as number) ?? null;
-        const label = i.source === "recette_maison" && estParPiece(i.purchase_unit_label) && cpu.pcs
-          ? `${cpu.pcs.toFixed(2).replace(".", ",")} € la pièce`
-          : formatCpuLabel(cpu, meta, pvml, null);
-        if (label && label !== "Prix ND") labelMap[id] = label;
-        metaMap[id] = buildRecipeMeta(
-          i as unknown as Parameters<typeof buildRecipeMeta>[0],
-          offerByIng[id] ?? null,
-          supByIng[id] ?? null,
-        );
-        if (!metaMap[id].prix && labelMap[id]) metaMap[id].prix = labelMap[id];
-      }
       setPriceLabelByIngredient(labelMap);
       setMetaByIngredient(metaMap);
 
@@ -275,7 +282,7 @@ export default function FicheWizard({ recipeId, recipeType, initialCategorie, in
             sell_price_per_portion: rec.sell_price_per_portion ? Number(rec.sell_price_per_portion) : null,
             cooked_weight_g: rec.cooked_weight_g ? Number(rec.cooked_weight_g) : null,
             comme_ingredient: !!rec.output_ingredient_id,
-            ingredient_par_piece: estParPiece(ingList.find(x => x.id === rec.output_ingredient_id)?.purchase_unit_label),
+            ingredient_par_piece: estParPiece(((ref.ingredients ?? []) as Record<string, unknown>[]).find(x => x.id === rec.output_ingredient_id)?.purchase_unit_label as string | null | undefined),
             output_ingredient_id: (rec.output_ingredient_id as string) ?? null,
             prix_lignes: Array.isArray(rec.prix_lignes) ? rec.prix_lignes as PrixLigne[] : [],
             description: (rec.description_courte as string) ?? "",
@@ -342,6 +349,18 @@ export default function FicheWizard({ recipeId, recipeType, initialCategorie, in
 
   const showToast = (msg: string) => { setToast(msg); setTimeout(() => setToast(""), 2600); };
 
+  // Produit corrigé dans le volet ouvert par-dessus la fiche (10/12/2026) : on relit les prix sans rien perdre de la saisie
+  useEffect(() => quandProduitEnregistre(() => {
+    void (async () => {
+      invaliderReferentielFiche(etabSlug);
+      const p = prixDepuisReferentiel(await chargerReferentielFicheSur(etabSlug));
+      setMercuriale(p.mercs);
+      setPriceLabelByIngredient(p.labelMap);
+      setMetaByIngredient(p.metaMap);
+      setFiche(f => ({ ...f, lignes: f.lignes.map(l => ({ ...l, ingredient: p.mercs.find((m: IngredientRef) => m.id === l.ingredient_id) ?? l.ingredient })) }));
+    })();
+  }), [etabSlug]);
+
   // ── Brouillon en cache ──────────────────────────────────────────────
   // Corriger un ingrédient depuis la recette navigue vers /ingredients puis
   // revient : sans cache, la recette en cours était perdue. On persiste le
@@ -360,7 +379,9 @@ export default function FicheWizard({ recipeId, recipeType, initialCategorie, in
     try {
       // Retour depuis la fiche produit (?draft=…) : on reprend ce brouillon précis
       const wanted = new URLSearchParams(window.location.search).get("draft");
-      const entry = wanted ? readArchive(etabSlug).find(d => d.id === wanted) : undefined;
+      // Seulement pour la fiche qu'on ouvre (10/12/2026) : le ?draft= resté dans l'adresse rouvrait une autre fiche à sa place
+      const pourCetteFiche = !!wanted && (recipeId ? wanted === recipeId : wanted.startsWith("new-"));
+      const entry = pourCetteFiche ? readArchive(etabSlug).find(d => d.id === wanted) : undefined;
       if (entry?.fiche) {
         draftIdRef.current = entry.id;
         setFiche(entry.fiche);
