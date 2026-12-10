@@ -440,7 +440,7 @@ export function VueFiches({ bureau, peutEcrire, onEditer, editionOuverte, source
   };
   const tableauMobile = (liste: Ligne[], enSection: boolean, prep = false) => (
     <TableauMobile enSection={enSection} colonnes={[{ libelle: prep ? "Préparation" : "Fiche" }, { libelle: !voir ? "Ingrédients" : prep ? "Coût" : "Prix · food cost", align: "right", largeur: 136 }, { largeur: 24 }]}>
-      {prep ? lignesPrep(liste, (l) => ligneMobile(l, enSection), 3) : liste.map((l) => ligneMobile(l, enSection))}
+      {prep ? lignesPrep(liste, (l) => ligneMobile(l, enSection), 4) : liste.map((l) => ligneMobile(l, enSection))}
     </TableauMobile>
   );
 
