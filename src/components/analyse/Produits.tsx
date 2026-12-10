@@ -255,7 +255,7 @@ export function Produits() {
                           </div>
                           <div style={{ overflowX: "auto" }}>
                             <table style={{ borderCollapse: "collapse", width: "100%" }}>
-                              <thead><tr><th style={{ ...TH, padding: 0, width: 6 }} /><th style={TH}>Produit</th><th style={{ ...TH, textAlign: "right" }}>Qté</th><th style={{ ...TH, textAlign: "right", color: COULEUR_MIDI }}>Midi</th><th style={{ ...TH, textAlign: "right", color: COULEUR_SOIR }}>Soir</th><th style={{ ...TH, textAlign: "right" }}>CA HT</th><th style={{ ...TH, textAlign: "right" }}>Part</th><th style={{ ...TH, textAlign: "right" }}>vs avant</th></tr></thead>
+                              <thead><tr><th style={{ ...TH, padding: 0, width: 6 }} /><th style={TH}>Produit</th><th style={{ ...TH, textAlign: "right" }}>Qté</th>{bureau && <><th style={{ ...TH, textAlign: "right", color: COULEUR_MIDI }}>Midi</th><th style={{ ...TH, textAlign: "right", color: COULEUR_SOIR }}>Soir</th></>}<th style={{ ...TH, textAlign: "right" }}>CA HT</th><th style={{ ...TH, textAlign: "right" }}>Part</th>{bureau && <th style={{ ...TH, textAlign: "right" }}>vs avant</th>}</tr></thead>
                               <tbody>
                                 {(() => {
                                   const ligneProduit = (p: typeof lignesCat[number], base: number) => { const sv = svcProduit(p.n); return (
@@ -263,11 +263,11 @@ export function Produits() {
                                     <td style={liseret(cat.couleur)} />
                                     <td style={{ ...TD, fontWeight: 600 }}>{p.n}</td>
                                     <td style={TDN}>{nombre(p.qty)}</td>
-                                    <td style={{ ...TDN, color: MUTED }}>{sv ? nombre(sv.midi_qty) : "—"}</td>
-                                    <td style={{ ...TDN, color: MUTED }}>{sv ? nombre(sv.soir_qty) : "—"}</td>
+                                    {bureau && <><td style={{ ...TDN, color: MUTED }}>{sv ? nombre(sv.midi_qty) : "—"}</td>
+                                    <td style={{ ...TDN, color: MUTED }}>{sv ? nombre(sv.soir_qty) : "—"}</td></>}
                                     <td style={TDN}>{euros(p.ca_ht)}</td>
                                     <td style={{ ...TDN, color: MUTED }}>{base ? pct((p.qty / base) * 100) : "—"}</td>
-                                    <td style={TDN}>{delta(p, p.avant)}</td>
+                                    {bureau && <td style={TDN}>{delta(p, p.avant)}</td>}
                                   </tr>
                                   ); };
                                   if (blocs.length === 0) return lignesCat.map((p) => ligneProduit(p, totalVu!.qty));
@@ -277,10 +277,10 @@ export function Produits() {
                                       <td style={{ ...liseret(cat.couleur), background: "#faf7f1" }} />
                                       <td style={{ ...TD, background: "#faf7f1", fontSize: 11, fontWeight: 700, letterSpacing: ".06em", textTransform: "uppercase", color: couleurTexte(cat.couleur) }}>{g.sous} <span style={{ color: FAIBLE, fontWeight: 500, letterSpacing: 0, textTransform: "none" }}>· {g.lignes.length} produit{g.lignes.length > 1 ? "s" : ""}</span></td>
                                       <td style={{ ...TDN, background: "#faf7f1", fontWeight: 700 }}>{nombre(g.qty)}</td>
-                                      <td style={{ ...TDN, background: "#faf7f1" }} /><td style={{ ...TDN, background: "#faf7f1" }} />
+                                      {bureau && <><td style={{ ...TDN, background: "#faf7f1" }} /><td style={{ ...TDN, background: "#faf7f1" }} /></>}
                                       <td style={{ ...TDN, background: "#faf7f1", fontWeight: 700 }}>{euros(g.ht)}</td>
                                       <td style={{ ...TDN, background: "#faf7f1", color: MUTED }}>{cat.ht ? pct((g.ht / cat.ht) * 100) : "—"}</td>
-                                      <td style={{ ...TDN, background: "#faf7f1" }} />
+                                      {bureau && <td style={{ ...TDN, background: "#faf7f1" }} />}
                                     </tr>,
                                     ...parQty(g.lignes).map((p) => ligneProduit(p, g.qty)),
                                   ]);
