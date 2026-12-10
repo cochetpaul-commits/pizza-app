@@ -63,13 +63,21 @@ export function normalizeUnit(u: string | null | undefined): string {
 }
 
 /** Returns true if the ingredient is liquid and has no density set */
-function isMissingDensity(ing: Ingredient | undefined, line: IngredientLine): boolean {
-  if (!ing) return false;
+/**
+ * Densité manquante ET utile au coût (10/12/2026) : le prix n'existe que dans l'autre dimension
+ * (liquide acheté au kilo et dosé en cl, ou l'inverse), donc le coût repose sur 1 g/ml.
+ * Un liquide acheté au litre et dosé en cl n'est plus signalé : sa densité ne change rien au coût.
+ */
+function isMissingDensity(ing: Ingredient | undefined, line: IngredientLine, cpu?: CpuByUnit): boolean {
+  if (!ing || !cpu) return false;
+  if (ing.density_g_per_ml != null && ing.density_g_per_ml > 0) return false;
   const unit = line.unit.toLowerCase();
-  const isLiquidLine = unit === "cl" || unit === "ml" || unit === "l";
-  const isLiquidDefault = ["ml", "cl", "l"].includes((ing.default_unit ?? "").toLowerCase());
-  if (!isLiquidLine && !isLiquidDefault) return false;
-  return ing.density_g_per_ml == null || ing.density_g_per_ml === 0;
+  const parPiece = cpu.pcs != null && cpu.pcs > 0;
+  const aMl = (cpu.ml != null && cpu.ml > 0) || (parPiece && !!ing.piece_volume_ml && ing.piece_volume_ml > 0);
+  const aG = (cpu.g != null && cpu.g > 0) || (parPiece && !!ing.piece_weight_g && ing.piece_weight_g > 0);
+  if (unit === "cl" || unit === "ml" || unit === "l") return !aMl && aG;
+  if (unit === "g" || unit === "kg") return !aG && aMl;
+  return false;
 }
 
 function computeCost(line: IngredientLine, cpu: CpuByUnit | undefined, ing?: Ingredient): number | null {
@@ -167,7 +175,7 @@ export function IngredientListDnD({
                 const cpu = priceByIngredient[line.ingredient_id];
                 const ing = ingredients.find(ig => ig.id === line.ingredient_id);
                 const cost = voirMontants ? computeCost(line, cpu, ing) : null;
-                const densityMissing = isMissingDensity(ing, line);
+                const densityMissing = isMissingDensity(ing, line, cpu);
                 const meta = line.ingredient_id ? metaByIngredient?.[line.ingredient_id] : undefined;
                 const changerIngredient = (id: string) => {
                   const ingFound = ingredients.find(ii => ii.id === id);
