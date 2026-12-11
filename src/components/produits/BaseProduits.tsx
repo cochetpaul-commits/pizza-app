@@ -765,6 +765,8 @@ export function VoletDroit({ titre, sousTitre, onFermer, pied, largeur = 640, ch
           /* Les boutons du pied passent à la ligne au lieu de déborder */
           .volet-pied { flex-wrap: wrap; justify-content: flex-end; }
           .volet-pied > * { margin-left: 0 !important; }
+          /* Même chose quand l'écran appelant a groupé ses boutons dans un cadre (fiche technique : quatre boutons) */
+          .volet-pied > div { flex-wrap: wrap; justify-content: flex-end; min-width: 0; max-width: 100%; }
         }
         @keyframes voletMonte { from { transform: translateY(100%); } to { transform: none; } }
       `}</style>
