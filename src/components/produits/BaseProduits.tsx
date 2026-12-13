@@ -766,7 +766,8 @@ export function VoletDroit({ titre, sousTitre, onFermer, pied, largeur = 640, ch
           .volet-pied { flex-wrap: wrap; justify-content: flex-end; }
           .volet-pied > * { margin-left: 0 !important; }
           /* Même chose quand l'écran appelant a groupé ses boutons dans un cadre (fiche technique : quatre boutons) */
-          .volet-pied > div { flex-wrap: wrap; justify-content: flex-end; min-width: 0; max-width: 100%; }
+          .volet-pied > div { flex-wrap: wrap; justify-content: flex-end; min-width: 0; max-width: 100%; flex: 1 1 100%; }
+          .volet-pied > div > button { flex: 1 1 auto; justify-content: center; text-align: center; }
         }
         @keyframes voletMonte { from { transform: translateY(100%); } to { transform: none; } }
       `}</style>
