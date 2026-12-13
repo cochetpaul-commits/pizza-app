@@ -591,7 +591,7 @@ export function VueFiches({ bureau, peutEcrire, onEditer, editionOuverte, source
 
       {donnees && filtrees.length > 0 && bureau && affichage === "az" && (
         <div style={{ background: "#fff", border: `1px solid ${BORD}`, borderRadius: 14, overflowX: "auto" }}>
-          <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 820, fontSize: 13 }}>
+          <table style={{ borderCollapse: "collapse", width: "100%", minWidth: salle ? 0 : 820, fontSize: 13 }}>
             <thead>{entete(false)}</thead>
             <tbody>{filtrees.map((l) => ligne(l, false))}</tbody>
           </table>
@@ -624,7 +624,7 @@ export function VueFiches({ bureau, peutEcrire, onEditer, editionOuverte, source
                 {ouv && prepG && sousMenuPrep(liste)}
                 {ouv && (
                   <div style={{ background: "#fff", border: `1px solid ${BORD}`, borderTop: 0, borderRadius: "0 0 14px 14px", overflowX: "auto" }}>
-                    <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 780, fontSize: 13 }}>
+                    <table style={{ borderCollapse: "collapse", width: "100%", minWidth: salle ? 0 : 780, fontSize: 13 }}>
                       <thead>{entete(true, prepG)}</thead>
                       <tbody>{prepG ? lignesPrep(liste, (l) => ligne(l, true, true), 12) : liste.map((l) => ligne(l, true))}</tbody>
                     </table>
