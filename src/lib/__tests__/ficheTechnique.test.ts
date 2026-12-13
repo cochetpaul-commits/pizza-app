@@ -3,14 +3,17 @@ import { clairCategorie, couleurCategorie, decouperProcede, grouperIngredients, 
 
 describe("fiche technique PDF", () => {
   it("couleurs par catégorie", () => {
-    expect(couleurCategorie("entree")).toBe("#c49a3c");
-    expect(couleurCategorie("plat_cuisine")).toBe("#a63d2f");
-    expect(couleurCategorie("dessert")).toBe("#8b4572");
-    expect(couleurCategorie("preparation")).toBe("#2d5c4f");
-    expect(couleurCategorie("inconnue")).toBe("#2d5c4f");
-    expect(clairCategorie("entree")).toBe("#faf5eb");
-    expect(clairCategorie("dessert")).toBe("#f9f0f5");
-    expect(clairCategorie("inconnue")).toBe("#e8f0ed");
+    expect(couleurCategorie("plat_cuisine")).toBe("#0F4C81");
+    expect(couleurCategorie("dessert")).toBe("#F0C05A");
+    expect(couleurCategorie("preparation")).toBe("#6667AB");
+    // Les sauces suivent les préparations, une catégorie inconnue aussi
+    expect(couleurCategorie("sauce")).toBe("#6667AB");
+    expect(couleurCategorie("inconnue")).toBe("#6667AB");
+    // La table des catégories passe avant la copie de secours
+    expect(couleurCategorie("dessert", { dessert: "#123456" })).toBe("#123456");
+    expect(couleurCategorie("sauce", { preparation: "#abcdef", sauce: "#000000" })).toBe("#abcdef");
+    expect(clairCategorie("plat_cuisine")).toBe("#e7edf2");
+    expect(clairCategorie("dessert", { dessert: "#000000" })).toBe("#e6e6e6");
   });
   it("découpe le procédé en phases, numérotation continue", () => {
     const p = decouperProcede(["PESTO : Mettre basilic dans le robot.", "Mixer.", "BASE : Chauffer l'huile.", "FAÇONNAGE : Remplir les moules."]);

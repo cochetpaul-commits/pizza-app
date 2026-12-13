@@ -6,7 +6,8 @@ import { BORD, CHAMP, MUTED, OSWALD, h1 } from "@/components/ui/charte";
 import { useBureau } from "@/hooks/useBureau";
 import { useVoirMontants } from "@/lib/useVoirMontants";
 import { ProduireFiche, quantiteLisible } from "@/components/fiche/ProduireFiche";
-import { clairCategorie, couleurCategorie, LIBELLES_CATEGORIE, nomLisible, titreFiche } from "@/lib/ficheTechnique";
+import { clairCategorie, couleurCategorie, LIBELLES_CATEGORIE, nomLisible, paletteDepuis, titreFiche } from "@/lib/ficheTechnique";
+import { couleurTexte, couleurTexteSur } from "@/lib/styleCategories";
 import { useDonneesCarte } from "./useDonneesCarte";
 import { ficheVersProduction } from "./VueFiches";
 import type { FicheCarte } from "@/app/api/carte/route";
@@ -26,6 +27,8 @@ export function ProduireListe() {
   const [choisie, setChoisie] = useState<FicheCarte | null>(null);
 
   const fiches = useMemo(() => donnees?.fiches ?? [], [donnees]);
+  // Mêmes couleurs que les barres de la page Fiches techniques (13/12/2026)
+  const palette = useMemo(() => paletteDepuis(donnees?.categories), [donnees]);
   const etoilees = useMemo(() => fiches
     .filter((f) => f.pivot_ingredient_id && f.lignes.some((l) => l.ingredient_id === f.pivot_ingredient_id))
     .sort((a, b) => titreFiche(a.nom).localeCompare(titreFiche(b.nom), "fr")), [fiches]);
@@ -42,7 +45,7 @@ export function ProduireListe() {
     return (
       <div style={page}>
         <ProduireFiche pleinePage fiche={ficheProduction} fam={famProduction} poidsCru={poidsCru} totalCost={choisie.total_cost ?? 0} voirMontants={voirMontants} estPizza={estPizza}
-          habillage={{ couleur: couleurCategorie(choisie.categorie), clair: clairCategorie(choisie.categorie), categorie: LIBELLES_CATEGORIE[choisie.categorie] ?? choisie.categorie }}
+          habillage={{ couleur: couleurCategorie(choisie.categorie, palette), clair: clairCategorie(choisie.categorie, palette), categorie: LIBELLES_CATEGORIE[choisie.categorie] ?? choisie.categorie }}
           onFermer={() => { setChoisie(null); window.scrollTo(0, 0); }} />
       </div>
     );
@@ -68,23 +71,23 @@ export function ProduireListe() {
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: 12 }}>
         {filtrees.map((f) => {
-          const c = couleurCategorie(f.categorie);
+          const c = couleurCategorie(f.categorie, palette); const sur = couleurTexteSur(c);
           const phare = f.lignes.find((l) => l.ingredient_id === f.pivot_ingredient_id);
           const parts = Math.max(1, f.nb_parts);
           return (
             <button key={f.id} type="button" onClick={() => { setChoisie(f); window.scrollTo(0, 0); }}
               style={{ display: "grid", gridTemplateRows: "auto 1fr", padding: 0, border: `1px solid ${BORD}`, borderRadius: 16, background: "#fff", cursor: "pointer", textAlign: "left", fontFamily: "inherit", overflow: "hidden", touchAction: "manipulation", minHeight: 150 }}>
               {/* Bandeau à la couleur de la catégorie, comme la fiche imprimable */}
-              <span style={{ background: c, color: "#fff", padding: "12px 16px 10px", display: "grid", gap: 2 }}>
+              <span style={{ background: c, color: sur, padding: "12px 16px 10px", display: "grid", gap: 2 }}>
                 <span style={{ fontSize: 10.5, fontWeight: 700, fontStyle: "italic", letterSpacing: ".06em", textTransform: "uppercase" }}>{LIBELLES_CATEGORIE[f.categorie] ?? f.categorie}</span>
                 <span style={{ fontFamily: OSWALD, fontWeight: 700, fontSize: 24, lineHeight: 1.05, textTransform: "uppercase", overflowWrap: "anywhere" }}>{titreFiche(f.nom)}</span>
               </span>
               <span style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, padding: "12px 16px" }}>
                 <span style={{ fontSize: 14, color: MUTED, minWidth: 0 }}>
-                  {phare && <b style={{ color: c, display: "block", fontSize: 15 }}>★ {nomLisible(phare.nom)}</b>}
+                  {phare && <b style={{ color: couleurTexte(c), display: "block", fontSize: 15 }}>★ {nomLisible(phare.nom)}</b>}
                   {phare?.qty != null ? `${quantiteLisible(phare.qty, phare.unit ?? "g")} pour ${parts} ${parts > 1 ? "portions" : "portion"}` : ""}
                 </span>
-                <span style={{ flex: "0 0 auto", background: c, color: "#fff", fontWeight: 700, fontSize: 15, padding: "10px 16px", borderRadius: 12 }}>Produire</span>
+                <span style={{ flex: "0 0 auto", background: c, color: sur, fontWeight: 700, fontSize: 15, padding: "10px 16px", borderRadius: 12 }}>Produire</span>
               </span>
             </button>
           );

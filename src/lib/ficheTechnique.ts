@@ -5,21 +5,30 @@
  * - Ingrédients : séparés « avant / après cuisson » seulement quand la recette a les deux (les lignes ne disent
  *   pas à quelle phase du procédé elles appartiennent).
  */
+import { eclaircir } from "@/lib/styleCategories";
+/**
+ * Couleurs des fiches (imprimable, Produire) : celles des catégories de la page Fiches techniques (13/12/2026, demande de Paul),
+ * palette Pantone. La table `categories` fait foi quand elle est fournie (`palette`) ; ces valeurs en sont la copie de secours.
+ */
 export const COULEURS_CATEGORIE: Record<string, string> = {
-  entree: "#c49a3c", antipasti: "#c49a3c",
-  plat_cuisine: "#a63d2f", pizza: "#a63d2f", accompagnement: "#a63d2f",
-  dessert: "#8b4572",
-  preparation: "#2d5c4f", sauce: "#2d5c4f",
+  accompagnement: "#009473", antipasti: "#FF6F61", entree: "#8B6914",
+  plat_cuisine: "#0F4C81", pizza: "#DD4124", dessert: "#F0C05A",
+  preparation: "#6667AB", cocktail: "#B163A3", mocktail: "#7BC4C4", boissons_chaudes: "#A47864",
 };
-export const COULEUR_DEFAUT = "#2d5c4f";
-/** Teinte claire (fond alterné des tableaux, badge portions, onglets de phase) — brief du 26/11/2026 */
-const CLAIRS: Record<string, string> = { "#c49a3c": "#faf5eb", "#a63d2f": "#faf0ee", "#8b4572": "#f9f0f5", "#2d5c4f": "#e8f0ed" };
-export const clairCategorie = (c: string | null | undefined) => CLAIRS[couleurCategorie(c)] ?? "#e8f0ed";
+export const COULEUR_DEFAUT = "#6667AB";
+export type PaletteCategories = Record<string, string>;
+/** Les sauces sont rangées avec les préparations (même barre, même couleur) */
+const cleCategorie = (c: string | null | undefined) => (c === "sauce" ? "preparation" : c ?? "");
+export const couleurCategorie = (c: string | null | undefined, palette?: PaletteCategories) => palette?.[cleCategorie(c)] ?? COULEURS_CATEGORIE[cleCategorie(c)] ?? COULEUR_DEFAUT;
+/** Teinte claire (fond alterné des tableaux, onglets de phase) : la couleur fondue à 90 % dans le blanc */
+export const clairCategorie = (c: string | null | undefined, palette?: PaletteCategories) => eclaircir(couleurCategorie(c, palette), 0.9);
+/** Palette à partir des lignes de la table `categories` */
+export const paletteDepuis = (lignes: { slug: string; couleur: string | null }[] | null | undefined): PaletteCategories =>
+  Object.fromEntries((lignes ?? []).filter((l) => l.couleur).map((l) => [l.slug, l.couleur as string]));
 export const LIBELLES_CATEGORIE: Record<string, string> = {
   entree: "Entrée", antipasti: "Antipasti", plat_cuisine: "Plat", pizza: "Pizza", accompagnement: "Accompagnement",
   dessert: "Dessert", preparation: "Préparation", sauce: "Sauce", cocktail: "Cocktail", mocktail: "Mocktail",
 };
-export const couleurCategorie = (c: string | null | undefined) => COULEURS_CATEGORIE[c ?? ""] ?? COULEUR_DEFAUT;
 
 export type PhaseProcede = { phase: string | null; etapes: { n: number; texte: string }[] };
 /** « PESTO : Mettre basilic… » → phase « Pesto », étape « Mettre basilic… ». Numérotation continue sur toute la fiche. */

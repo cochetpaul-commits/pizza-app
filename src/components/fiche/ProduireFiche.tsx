@@ -1,5 +1,6 @@
 "use client";
 
+import { couleurTexte, couleurTexteSur } from "@/lib/styleCategories";
 import { useEffect, useMemo, useState } from "react";
 import { VoletDroit } from "@/components/produits/BaseProduits";
 import { fetchApi, openApiFile } from "@/lib/fetchApi";
@@ -136,7 +137,7 @@ export function ProduireFiche({ fiche, fam, poidsCru, totalCost, voirMontants, e
   const blocBandeau = (
     <>
         {habillage && (
-          <div style={{ background: habillage.couleur, color: "#fff", borderRadius: 14, padding: "14px 18px 12px", display: "grid", gap: 2 }}>
+          <div style={{ background: habillage.couleur, color: couleurTexteSur(habillage.couleur), borderRadius: 14, padding: "14px 18px 12px", display: "grid", gap: 2 }}>
             <span style={{ fontSize: 11, fontWeight: 700, fontStyle: "italic", letterSpacing: ".04em" }}>PRODUCTION</span>
             <span style={{ fontFamily: OSWALD, fontWeight: 700, fontSize: 30, lineHeight: 1.05, textTransform: "uppercase", overflowWrap: "anywhere" }}>{titreFiche(fiche.nom)}</span>
             <span style={{ display: "flex", justifyContent: "space-between", gap: 10, fontSize: 12, marginTop: 4 }}>
@@ -199,7 +200,7 @@ export function ProduireFiche({ fiche, fam, poidsCru, totalCost, voirMontants, e
             {lignes.map((l, i) => (
               <div key={l.key}>
               <Ligne nom={`${l.ingredient_id === fiche.pivot_ingredient_id ? "★ " : ""}${habillage ? nomLisible(nomLigne(l)) : nomLigne(l)}`} base={quantiteLisible(l.quantite, l.unite)} valeur={quantiteLisible(l.quantite * facteur, l.unite)} fort={l.ingredient_id === fiche.pivot_ingredient_id}
-                fond={habillage && i % 2 === 1 ? habillage.clair : undefined} couleurFort={habillage?.couleur} />
+                fond={habillage && i % 2 === 1 ? habillage.clair : undefined} couleurFort={habillage ? couleurTexte(habillage.couleur) : undefined} />
               {l.ingredient_id && sousFiches[l.ingredient_id] && <DetailSousFiche sf={sousFiches[l.ingredient_id]} besoin={{ qty: l.quantite * facteur, unit: l.unite }} toutes={sousFiches} couleur={habillage?.couleur} lisible={!!habillage} />}
               </div>
             ))}
@@ -215,10 +216,10 @@ export function ProduireFiche({ fiche, fam, poidsCru, totalCost, voirMontants, e
             <div style={{ display: "grid", gap: 8, marginTop: 6 }}>
               {decouperProcede(fiche.etapes).map((p, pi) => (
                 <div key={pi} style={{ display: "grid", gap: 8 }}>
-                  {p.phase && <div style={{ background: habillage.clair, color: habillage.couleur, borderLeft: `3px solid ${habillage.couleur}`, borderRadius: "0 8px 8px 0", padding: "6px 10px", fontWeight: 700, fontSize: 13.5 }}>{p.phase}</div>}
+                  {p.phase && <div style={{ background: habillage.clair, color: couleurTexte(habillage.couleur), borderLeft: `3px solid ${habillage.couleur}`, borderRadius: "0 8px 8px 0", padding: "6px 10px", fontWeight: 700, fontSize: 13.5 }}>{p.phase}</div>}
                   {p.etapes.map((e) => (
                     <div key={e.n} style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
-                      <span style={{ flex: "0 0 auto", width: 26, height: 26, borderRadius: 6, background: habillage.couleur, color: "#fff", fontWeight: 700, fontSize: 13, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{e.n}</span>
+                      <span style={{ flex: "0 0 auto", width: 26, height: 26, borderRadius: 6, background: habillage.couleur, color: couleurTexteSur(habillage.couleur), fontWeight: 700, fontSize: 13, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{e.n}</span>
                       <span style={{ fontSize: 15, lineHeight: 1.4, paddingTop: 2 }}>{e.texte}</span>
                     </div>
                   ))}

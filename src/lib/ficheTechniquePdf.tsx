@@ -1,4 +1,5 @@
 /* eslint-disable jsx-a11y/alt-text */
+import { couleurTexte, couleurTexteSur } from "@/lib/styleCategories";
 import React from "react";
 import path from "path";
 import { Document, Page, View, Text, Image, StyleSheet, Font } from "@react-pdf/renderer";
@@ -98,6 +99,8 @@ function lignesTitre(titre: string): { lignes: string[]; taille: number } {
 
 export function FicheTechniquePdf({ data }: { data: FicheTechniquePdfData }) {
   const c = data.couleur, clair = data.clair;
+  // Texte écrit sur la couleur (bandeau, pastilles) et couleur utilisée comme texte : lisibles même sur une teinte claire (13/12/2026)
+  const sur = couleurTexteSur(c), encre = couleurTexte(c);
   // Une seule page A4 : au-delà d'un certain volume de texte, la fiche passe en corps plus petit
   const preps = data.preparations ?? [];
   const volume = data.etapes.join(" ").length + data.lignes.length * 45 + (data.notes?.length ?? 0) + preps.reduce((t, p) => t + p.etapes.join(" ").length + p.lignes.length * 45 + 90, 0);
@@ -117,14 +120,14 @@ export function FicheTechniquePdf({ data }: { data: FicheTechniquePdfData }) {
 
         {/* Bandeau */}
         <View style={[s.bandeau, { backgroundColor: c }]}>
-          <Text style={s.surtitre}>FICHE TECHNIQUE</Text>
+          <Text style={[s.surtitre, { color: sur }]}>FICHE TECHNIQUE</Text>
           {titre.lignes.length === 1 ? (
-            <Text style={{ position: "absolute", left: 14 * MM, top: 28 * MM - titre.taille * 1.2, fontFamily: TITRE, fontSize: titre.taille, color: "#ffffff", lineHeight: 1 }}>{titre.lignes[0]}</Text>
+            <Text style={{ position: "absolute", left: 14 * MM, top: 28 * MM - titre.taille * 1.2, fontFamily: TITRE, fontSize: titre.taille, color: sur, lineHeight: 1 }}>{titre.lignes[0]}</Text>
           ) : titre.lignes.map((l, i) => (
-            <Text key={i} style={{ position: "absolute", left: 14 * MM, top: (i === 0 ? 21 : 32) * MM - titre.taille * 1.2, fontFamily: TITRE, fontSize: titre.taille, color: "#ffffff", lineHeight: 1 }}>{l}</Text>
+            <Text key={i} style={{ position: "absolute", left: 14 * MM, top: (i === 0 ? 21 : 32) * MM - titre.taille * 1.2, fontFamily: TITRE, fontSize: titre.taille, color: sur, lineHeight: 1 }}>{l}</Text>
           ))}
-          <Text style={s.basGauche}>{sousTitre}</Text>
-          <Text style={s.basDroite}>iFRATELLI GROUP</Text>
+          <Text style={[s.basGauche, { color: sur }]}>{sousTitre}</Text>
+          <Text style={[s.basDroite, { color: sur }]}>iFRATELLI GROUP</Text>
         </View>
 
         <View style={s.corps}>
@@ -132,7 +135,7 @@ export function FicheTechniquePdf({ data }: { data: FicheTechniquePdfData }) {
             <Text style={s.titreSection}>Ingrédients</Text>
             {groupes.map((g, gi) => (
               <View key={gi} style={s.groupe} wrap={false}>
-                <View style={[s.groupeTete, { backgroundColor: c }]}><Text style={s.groupeTitre}>{g.titre.toUpperCase()}</Text></View>
+                <View style={[s.groupeTete, { backgroundColor: c }]}><Text style={[s.groupeTitre, { color: sur }]}>{g.titre.toUpperCase()}</Text></View>
                 <View style={s.tableau}>
                   <View style={[s.th, { borderBottomColor: c }]}>
                     <Text style={[s.thTxt, { width: "62%" }]}>INGRÉDIENT</Text>
@@ -153,7 +156,7 @@ export function FicheTechniquePdf({ data }: { data: FicheTechniquePdfData }) {
             ))}
             {data.notes && data.notes.trim() && (
               <View style={[s.retenir, { borderLeftColor: c }]} wrap={false}>
-                <Text style={[s.retenirTitre, { color: c }]}>À RETENIR</Text>
+                <Text style={[s.retenirTitre, { color: encre }]}>À RETENIR</Text>
                 <Text style={{ fontSize: 7.5 * echelle, color: MOYEN }}>{data.notes.trim()}</Text>
               </View>
             )}
@@ -164,23 +167,23 @@ export function FicheTechniquePdf({ data }: { data: FicheTechniquePdfData }) {
             {/* Les préparations maison d'abord : on les fait avant de dresser */}
             {preps.filter((p) => p.etapes.length > 0).map((p, pi) => (
               <View key={`prep-${pi}`} style={{ marginBottom: 4 }}>
-                <Text style={[s.phase, { backgroundColor: clair, color: c, borderLeftColor: c }]} minPresenceAhead={30}>{p.titre}</Text>
+                <Text style={[s.phase, { backgroundColor: clair, color: encre, borderLeftColor: c }]} minPresenceAhead={30}>{p.titre}</Text>
                 {p.etapes.map((e, i) => (
                   <View key={i} style={[s.etape, { marginBottom: 5.7 * echelle }]} wrap={false}>
-                    <View style={[s.pastille, { backgroundColor: c }]}><Text style={s.pastilleN}>{i + 1}</Text></View>
+                    <View style={[s.pastille, { backgroundColor: c }]}><Text style={[s.pastilleN, { color: sur }]}>{i + 1}</Text></View>
                     <Text style={[s.etapeTexte, { fontSize: 8.5 * echelle }]}>{e}</Text>
                   </View>
                 ))}
               </View>
             ))}
-            {preps.some((p) => p.etapes.length > 0) && phases.length > 0 && !phases[0].phase && <Text style={[s.phase, { backgroundColor: clair, color: c, borderLeftColor: c }]} minPresenceAhead={30}>{data.nom}</Text>}
+            {preps.some((p) => p.etapes.length > 0) && phases.length > 0 && !phases[0].phase && <Text style={[s.phase, { backgroundColor: clair, color: encre, borderLeftColor: c }]} minPresenceAhead={30}>{data.nom}</Text>}
             {phases.length === 0 && <Text style={s.vide}>Instructions à rédiger dans la fiche.</Text>}
             {phases.map((p, pi) => (
               <View key={pi}>
-                {p.phase && <Text style={[s.phase, { backgroundColor: clair, color: c, borderLeftColor: c }]} minPresenceAhead={30}>{p.phase}</Text>}
+                {p.phase && <Text style={[s.phase, { backgroundColor: clair, color: encre, borderLeftColor: c }]} minPresenceAhead={30}>{p.phase}</Text>}
                 {p.etapes.map((e) => (
                   <View key={e.n} style={[s.etape, { marginBottom: 5.7 * echelle }]} wrap={false}>
-                    <View style={[s.pastille, { backgroundColor: c }]}><Text style={s.pastilleN}>{e.n}</Text></View>
+                    <View style={[s.pastille, { backgroundColor: c }]}><Text style={[s.pastilleN, { color: sur }]}>{e.n}</Text></View>
                     <Text style={[s.etapeTexte, { fontSize: 8.5 * echelle }]}>{e.texte}</Text>
                   </View>
                 ))}

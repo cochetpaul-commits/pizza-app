@@ -7,7 +7,7 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { chargerSousFiches } from "@/lib/sousFichesServeur";
 import { facteurSousFiche, type SousFiche } from "@/lib/sousFiches";
 import { FicheTechniquePdf, type FicheTechniquePdfData } from "@/lib/ficheTechniquePdf";
-import { clairCategorie, couleurCategorie, LIBELLES_CATEGORIE, moisAnnee, nomLisible, titreFiche } from "@/lib/ficheTechnique";
+import { clairCategorie, couleurCategorie, LIBELLES_CATEGORIE, paletteDepuis, moisAnnee, nomLisible, titreFiche } from "@/lib/ficheTechnique";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -88,11 +88,14 @@ export async function GET(req: NextRequest) {
     if (CATEGORIES_AU_POIDS.has(String(r.category)) && poids) return poids >= 1000 ? `${(Math.round(poids / 10) / 100).toLocaleString("fr-FR")} kg` : `${Math.round(poids)} g`;
     return `${n.toLocaleString("fr-FR")} ${estPizza ? (n > 1 ? "pizzas" : "pizza") : n > 1 ? "portions" : "portion"}`;
   })();
+  // Mêmes couleurs que les barres de la page Fiches techniques (13/12/2026) : la table des catégories fait foi
+  const { data: categoriesRows } = await supabaseAdmin.from("categories").select("slug, couleur");
+  const palette = paletteDepuis(categoriesRows as { slug: string; couleur: string | null }[] | null);
   const data: FicheTechniquePdfData = {
     nom: titreFiche(String(r.name ?? "Recette")),
     categorie: LIBELLES_CATEGORIE[String(r.category)] ?? String(r.category ?? "Fiche"),
-    couleur: couleurCategorie(r.category as string | null),
-    clair: clairCategorie(r.category as string | null),
+    couleur: couleurCategorie(r.category as string | null, palette),
+    clair: clairCategorie(r.category as string | null, palette),
     portions: portionsTexte,
     miseAJour: moisAnnee(new Date(String(r.updated_at ?? new Date().toISOString()))),
     logo: logo(),
