@@ -647,7 +647,12 @@ const ICONES: Record<VueCarte, ReactNode> = {
   fiches: <svg {...svg}><path d="M5 4h14v16H5z" /><path d="M9 8h6M9 12h6M9 16h3" /></svg>,
 };
 
-export function Carte({ vueInitiale, ficheInitiale }: { vueInitiale?: VueCarte | null; ficheInitiale?: string | null }) {
+/**
+ * mode « carte » (Service) : les articles de caisse pour la direction, et les plats publiés pour la salle
+ * (ingrédients et allergènes). mode « atelier » (Cuisine › Fiches techniques, 13/12/2026) : toutes les fiches,
+ * préparations et brouillons compris, avec la création. Piccola Mia n'a pas de carte de caisse : toujours l'atelier.
+ */
+export function Carte({ vueInitiale, ficheInitiale, mode = "carte" }: { vueInitiale?: VueCarte | null; ficheInitiale?: string | null; mode?: "carte" | "atelier" }) {
   const bureau = useBureau();
   const { can, isGroupAdmin, loading } = useProfile();
   // Mode tablette (30/10/2026) : pas d'articles (prix, food cost, marge) sur l'écran partagé, quel que soit le compte
@@ -655,15 +660,15 @@ export function Carte({ vueInitiale, ficheInitiale }: { vueInitiale?: VueCarte |
   const { current: etabActuel } = useEtablissement();
   // Piccola Mia : la caisse (Kezia) n'est pas reliée, les articles n'existent pas ; seulement les fiches techniques
   const estPiccola = !!etabActuel?.slug?.includes("piccola");
-  const voitArticles = can("performances.show_money") && !tablette.actif && !estPiccola;
+  const atelier = mode === "atelier" || estPiccola;
+  const voitArticles = !atelier && can("performances.show_money") && !tablette.actif;
   const peutEcrire = can("operations.edit_recettes");
   const vues: { cle: VueCarte; libelle: string; icone: ReactNode }[] = [
     ...(voitArticles ? [{ cle: "articles" as const, libelle: "Articles", icone: ICONES.articles }] : []),
-    { cle: "fiches", libelle: "Fiches techniques", icone: ICONES.fiches },
+    { cle: "fiches", libelle: atelier ? "Fiches techniques" : "Plats", icone: ICONES.fiches },
   ];
   const [vueChoisie, setVueChoisie] = useState<VueCarte | null>(vueInitiale ?? null);
   const [edition, setEdition] = useState<EditionFiche | null>(null);
-  const routeur = useRouter();
   const [rechargeTick, setRechargeTick] = useState(0);
   const source = useDonneesCarte(rechargeTick);
   // Le référentiel des fiches (produits, offres, catégories…) est préchargé dès l'arrivée sur la Carte :
@@ -676,8 +681,9 @@ export function Carte({ vueInitiale, ficheInitiale }: { vueInitiale?: VueCarte |
     const d = source.donnees;
     if (!d) return null;
     // Fiches techniques : ce qui se vend et les préparations, sans les vins (09/12/2026)
-    return { articles: d.articles.filter((a) => a.categorie !== "MESSAGES").length, fiches: d.fiches.length + d.empatements.length + d.preparations_anciennes.length };
-  }, [source.donnees]);
+    const plats = d.fiches.filter((f) => f.statut === "publiee" && f.categorie !== "preparation" && f.categorie !== "sauce").length;
+    return { articles: d.articles.filter((a) => a.categorie !== "MESSAGES").length, fiches: atelier ? d.fiches.length + d.empatements.length + d.preparations_anciennes.length : plats };
+  }, [source.donnees, atelier]);
   const vue: VueCarte = vueChoisie && vues.some((v) => v.cle === vueChoisie) ? vueChoisie : voitArticles ? "articles" : "fiches";
 
   if (loading) return <div style={{ padding: 40, textAlign: "center", color: MUTED }}>Chargement…</div>;
@@ -687,14 +693,15 @@ export function Carte({ vueInitiale, ficheInitiale }: { vueInitiale?: VueCarte |
       <div style={{ padding: bureau ? "18px 28px 60px" : "12px 14px 60px", boxSizing: "border-box", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14, alignContent: "start" }}>
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", justifyContent: "space-between", gap: 10 }}>
           <div>
-            <h1 style={{ fontFamily: OSWALD, fontWeight: 700, fontSize: bureau ? 28 : 22, textTransform: "uppercase", letterSpacing: ".02em", margin: 0, lineHeight: 1.05, color: "#1a1a1a" }}>{estPiccola ? "Fiches techniques" : "Carte"}</h1>
+            <h1 style={{ fontFamily: OSWALD, fontWeight: 700, fontSize: bureau ? 28 : 22, textTransform: "uppercase", letterSpacing: ".02em", margin: 0, lineHeight: 1.05, color: "#1a1a1a" }}>{atelier ? "Fiches techniques" : "Carte"}</h1>
             <div style={{ color: MUTED, fontSize: 13 }}>
               {vue === "articles" ? "Ce qui se vend en caisse, relié à sa fiche technique : prix, coût matière, food cost, marge."
-                : "Les fiches techniques de ce qui se vend, et les préparations qui entrent dedans."}
+                : atelier ? "Toutes les fiches de la cuisine : ce qui se vend et les préparations qui entrent dedans."
+                : "Ce qu'il y a dans chaque plat de la carte : ingrédients, sous-recettes comprises, et allergènes."}
             </div>
           </div>
           <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", minWidth: 0, maxWidth: "100%" }}>
-            <span style={{ display: "flex", background: "#ece4d4", borderRadius: 10, padding: 3, gap: 3, overflowX: "auto", maxWidth: "100%", minWidth: 0 }}>
+            {vues.length > 1 && <span style={{ display: "flex", background: "#ece4d4", borderRadius: 10, padding: 3, gap: 3, overflowX: "auto", maxWidth: "100%", minWidth: 0 }}>
               {vues.map((v) => (
                 <button key={v.cle} type="button" onClick={() => setVueChoisie(v.cle)} title={v.libelle}
                   style={{ padding: "6px 12px", borderRadius: 8, border: "none", fontSize: 12.5, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap", background: vue === v.cle ? "#fff" : "transparent", color: vue === v.cle ? "#1a1a1a" : MUTED, boxShadow: vue === v.cle ? "0 1px 4px rgba(0,0,0,0.08)" : "none", display: "inline-flex", alignItems: "center", gap: 6 }}>
@@ -702,16 +709,15 @@ export function Carte({ vueInitiale, ficheInitiale }: { vueInitiale?: VueCarte |
                   {compteurs && <span style={{ fontWeight: 500, color: vue === v.cle ? MUTED : FAIBLE }}>({v.cle === "articles" ? compteurs.articles : compteurs.fiches})</span>}
                 </button>
               ))}
-            </span>
-            <button type="button" onClick={() => routeur.push("/produire")} style={{ ...BTN, background: "#1a1a1a", color: "#fff", border: "none", fontWeight: 700 }}>★ Produire</button>
-            {peutEcrire && (
+            </span>}
+            {atelier && peutEcrire && (
               <button type="button" onClick={() => setEdition({})} style={{ ...BTN, background: ACCENT, color: "#fff", border: "none", fontWeight: 700 }}>+ Nouvelle fiche</button>
             )}
           </div>
         </div>
 
         {vue === "articles" && voitArticles && <VueArticles bureau={bureau} peutEcrire={peutEcrire} estAdmin={isGroupAdmin} onEditer={setEdition} editionOuverte={edition != null} source={source} />}
-        {vue === "fiches" && <VueFiches ficheInitiale={ficheInitiale} bureau={bureau} peutEcrire={peutEcrire} onEditer={setEdition} editionOuverte={edition != null} source={source} />}
+        {vue === "fiches" && <VueFiches salle={!atelier} ficheInitiale={ficheInitiale} bureau={bureau} peutEcrire={peutEcrire} onEditer={setEdition} editionOuverte={edition != null} source={source} />}
       </div>
       {/* La fiche produit s'ouvre en volet par-dessus la fiche technique (10/12/2026) */}
       {edition && <VoletFiche edition={edition} onFermer={() => setEdition(null)} onEnregistre={() => { setEdition(null); setRechargeTick((t) => t + 1); }} />}

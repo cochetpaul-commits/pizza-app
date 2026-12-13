@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { EtabError, getEtablissement } from "@/lib/getEtablissement";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { detectAllergensFromName } from "@/lib/invoices/allergenDetector";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -95,6 +96,12 @@ export type FicheCarte = {
   pivot_ingredient_id: string | null;
   etapes: string[];
   paton_g: number | null;
+  /** Carte de la salle (13/12/2026) : chaque ligne et, pour une préparation maison, tout ce qu'elle contient (sous-recettes suivies) */
+  composition: { nom: string; contenu?: string[] }[];
+  /** Allergènes devinés d'après le nom des ingrédients mais pas déclarés sur le produit : à vérifier */
+  allergenes_a_verifier: string[];
+  /** Date de création (pastille « Nouveau » dans la Carte) */
+  cree_le: string | null;
 };
 export type CategorieFiche = { slug: string; nom: string; couleur: string; ordre: number; famille: string };
 export type VinCarte = { id: string; nom: string; domaine: string | null; couleur: string | null; prix: number | null };
@@ -165,7 +172,7 @@ export async function GET(req: NextRequest) {
     supabaseAdmin.rpc("ventes_par_produit", { p_etab: etabId, p_from: periode.from, p_to: periode.to }),
     supabaseAdmin
       .from("kitchen_recipes")
-      .select("id, name, category, sous_categorie, fiche_type, statut, nb_parts, portions_count, total_cost, cost_per_portion, cost_per_kg, sell_price_per_kg, vat_rate_kg, description_courte, resume_salle, photo_url, output_ingredient_id, sell_price, vat_rate, in_catalogue, establishments, is_active, yield_grams, procedure, pivot_ingredient_id, ball_weight_g"),
+      .select("id, name, category, sous_categorie, fiche_type, statut, nb_parts, portions_count, total_cost, cost_per_portion, cost_per_kg, sell_price_per_kg, vat_rate_kg, description_courte, resume_salle, photo_url, output_ingredient_id, sell_price, vat_rate, in_catalogue, establishments, is_active, yield_grams, procedure, pivot_ingredient_id, ball_weight_g, created_at"),
     supabaseAdmin.from("kitchen_recipe_lines").select("recipe_id, ingredient_id, qty, unit, sort_order").order("sort_order"),
     supabaseAdmin.from("popina_dose_map").select("popina_product_id, ingredient_id, dose, dose_unit"),
     supabaseAdmin.from("etablissements").select("slug").eq("id", etabId).maybeSingle(),
@@ -257,6 +264,21 @@ export async function GET(req: NextRequest) {
     }
     return [...out].sort();
   }
+
+  /** Tout ce que contient une préparation maison, sous-recettes suivies : les noms des produits achetés */
+  function feuilles(ficheId: string, vus = new Set<string>()): string[] {
+    const out: string[] = [];
+    for (const l of lignesParFiche.get(ficheId) ?? []) {
+      if (!l.ingredient_id || vus.has(l.ingredient_id)) continue;
+      vus.add(l.ingredient_id);
+      const sous = ficheParSortie.get(l.ingredient_id);
+      if (sous) out.push(...feuilles(sous, vus));
+      else { const nom = ingParId.get(l.ingredient_id)?.name; if (nom) out.push(nom); }
+    }
+    return out;
+  }
+  // « noix de muscade » et « noix de coco » ne sont pas des fruits à coque au sens des 14 allergènes
+  const allergenesDevines = (nom: string) => detectAllergensFromName(nom).filter((a) => !(a === "Fruits à coque" && /noix de (muscade|coco)/i.test(nom) && !/(amande|noisette|pistache|cajou|p[ée]can|pignon)/i.test(nom)));
 
   type FicheBrute = Fiche;
   const coutFiche = (f: FicheBrute): { cout: number | null; detail: string; parts: number } => {
@@ -385,6 +407,16 @@ export async function GET(req: NextRequest) {
       cout_kg: f.cost_per_kg != null && Number(f.cost_per_kg) > 0 ? arrondi(Number(f.cost_per_kg)) : null,
       prix_kg_ttc: f.sell_price_per_kg != null && Number(f.sell_price_per_kg) > 0 ? arrondi(Number(f.sell_price_per_kg)) : null,
       tva_kg: f.vat_rate_kg != null ? Number(f.vat_rate_kg) * 100 : 5.5,
+      ...(() => {
+        const composition = contenu.lignes.map((l) => {
+          const sous = l.ingredient_id ? ficheParSortie.get(l.ingredient_id) : undefined;
+          return sous ? { nom: l.nom, contenu: [...new Set(feuilles(sous, new Set([l.ingredient_id as string])))] } : { nom: l.nom };
+        });
+        const declares = new Set(contenu.allergenes);
+        const devines = new Set<string>();
+        for (const c of composition) for (const nom of c.contenu ?? [c.nom]) for (const a of allergenesDevines(nom)) if (!declares.has(a)) devines.add(a);
+        return { composition, allergenes_a_verifier: [...devines].sort(), cree_le: (f.created_at as string | null) ?? null };
+      })(),
     };
   });
   const categories: CategorieFiche[] = (categoriesRows ?? []).map((c) => ({ slug: c.slug, nom: c.nom, couleur: c.couleur ?? "#939597", ordre: Number(c.sort_order) || 0, famille: c.famille_id ?? "autre" }));

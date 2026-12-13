@@ -6,6 +6,6 @@ import { useRouter } from "next/navigation";
 /** Page remplacée par la Carte (09/10/2026) : on y envoie, vue « fiches ». */
 export default function Redirection() {
   const router = useRouter();
-  useEffect(() => { router.replace("/carte?vue=fiches"); }, [router]);
+  useEffect(() => { router.replace("/fiches-techniques"); }, [router]);
   return null;
 }

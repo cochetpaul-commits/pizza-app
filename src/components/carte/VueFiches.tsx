@@ -20,6 +20,7 @@ import { useEtablissement } from "@/lib/EtablissementContext";
 import { RecalculCouts } from "./RecalculCouts";
 import { ouvrirVoletProduit, quandProduitEnregistre } from "@/lib/voletProduit";
 import type { FicheCarte, ReponseCarte } from "@/app/api/carte/route";
+import { nomLisible } from "@/lib/ficheTechnique";
 
 /**
  * Vue « Fiches techniques » de la Carte (10/10/2026), sur le gabarit commun :
@@ -114,7 +115,31 @@ function prixAuKilo(f: FicheCarte): { prix: number | null; prixLibelle: string |
   return { prix: null, prixLibelle: null, foodCost: null };
 }
 
-function construire(d: ReponseCarte, piccola = false): { lignes: Ligne[]; groupes: Groupe[] } {
+/** Recherche sans accents ni majuscules : « fruits a coque » trouve « Fruits à coque » */
+const sansAccent = (t: string) => t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+/** Texte cherché d'une fiche : son nom, ses ingrédients (sous-recettes comprises), ses allergènes déclarés ou à vérifier */
+const texteFiche = (f: FicheCarte) => sansAccent([f.nom, f.description ?? "", ...f.allergenes, ...f.allergenes_a_verifier, ...f.composition.flatMap((c) => [c.nom, ...(c.contenu ?? [])])].join(" | "));
+/** Pourquoi la fiche sort dans la recherche quand ce n'est pas par son nom : l'allergène ou l'ingrédient trouvé */
+function indiceRecherche(f: FicheCarte, texte: string): string | null {
+  if (!texte || sansAccent(f.nom).includes(texte)) return null;
+  const a = f.allergenes.find((x) => sansAccent(x).includes(texte));
+  if (a) return `allergène : ${a}`;
+  for (const c of f.composition) {
+    const dans = (c.contenu ?? []).find((x) => sansAccent(x).includes(texte));
+    if (dans) return `contient : ${nomLisible(dans)} (dans ${nomLisible(c.nom)})`;
+    if (sansAccent(c.nom).includes(texte)) return `contient : ${nomLisible(c.nom)}`;
+  }
+  const v = f.allergenes_a_verifier.find((x) => sansAccent(x).includes(texte));
+  return v ? `à vérifier : ${v}` : null;
+}
+const NOUVEAU_JOURS = 45;
+const estNouveau = (f: FicheCarte | null) => !!f?.cree_le && Date.now() - new Date(f.cree_le).getTime() < NOUVEAU_JOURS * 86400000;
+
+/**
+ * salle : la Carte du service (13/12/2026). Seulement ce qui se vend et qui est publié, sans préparations ;
+ * l'atelier (Cuisine › Fiches techniques) garde tout.
+ */
+function construire(d: ReponseCarte, piccola = false, salle = false): { lignes: Ligne[]; groupes: Groupe[] } {
   const catParSlug = new Map(d.categories.map((c) => [c.slug, c]));
   const groupes = new Map<string, Groupe>();
   const lignes: Ligne[] = [];
@@ -132,6 +157,7 @@ function construire(d: ReponseCarte, piccola = false): { lignes: Ligne[]; groupe
   };
   for (const f of d.fiches) {
     const prep = CATEGORIES_PREP.has(f.categorie);
+    if (salle && (prep || f.statut !== "publiee")) continue;
     const g = prep ? groupePrep() : groupeDeFiche(f.categorie);
     // Poids réel seulement quand la fiche a été pesée (coût au kilo enregistré) : sinon c'est le « 1 kg » par défaut
     const poidsReel = f.cout_kg != null && f.poids_g ? f.poids_g : null;
@@ -151,7 +177,7 @@ function construire(d: ReponseCarte, piccola = false): { lignes: Ligne[]; groupe
       fiche: f, href: null,
     });
   }
-  {
+  if (!salle) {
     if (d.empatements.length) {
       groupePrep();
       for (const e of d.empatements) {
@@ -200,7 +226,7 @@ function VoletLecture({ fiche, groupe, peutEcrire, onFermer, onEditer }: { fiche
   const router = useRouter();
   // Un clic sur un ingrédient ouvre sa fiche produit (09/12/2026, demande de Paul) ; l'enregistrement ramène sur cette fiche
   // En volet par-dessus la fiche (10/12/2026) ; à défaut, la Base produits puis retour sur la fiche
-  const ouvrirProduit = (id: string) => { if (!ouvrirVoletProduit(id)) router.push(`/ingredients?edit=${id}&back=${encodeURIComponent(`/carte?vue=fiches&fiche=${fiche.id}`)}`); };
+  const ouvrirProduit = (id: string) => { if (!ouvrirVoletProduit(id)) router.push(`/ingredients?edit=${id}&back=${encodeURIComponent(`/fiches-techniques?fiche=${fiche.id}`)}`); };
   // Montants réservés aux administrateurs et managers (05/11/2026)
   const voir = useVoirMontants();
   // Qui a créé et modifié la fiche (05/11/2026)
@@ -277,16 +303,65 @@ function VoletLecture({ fiche, groupe, peutEcrire, onFermer, onEditer }: { fiche
   );
 }
 
+/* ── Volet de la salle : ce qu'il y a dans le plat, sans grammages ni coûts ── */
+
+function VoletSalle({ fiche, groupe, peutEcrire, onFermer }: { fiche: FicheCarte; groupe: Groupe; peutEcrire: boolean; onFermer: () => void }) {
+  const router = useRouter();
+  const nb = new Set(fiche.composition.flatMap((c) => c.contenu ?? [c.nom])).size;
+  const pied = (
+    <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+      <button type="button" onClick={onFermer} style={BTN}>Fermer</button>
+      {peutEcrire && <button type="button" onClick={() => router.push(`/fiches-techniques?fiche=${fiche.id}`)} style={{ ...BTN, background: "#1a1a1a", color: "#f2ede4", border: "none", fontWeight: 700 }}>Ouvrir la fiche technique</button>}
+    </div>
+  );
+  const pastilleAllergene = (a: string, couleur: string) => <span key={a} style={{ fontSize: 11, fontWeight: 700, padding: "3px 8px", borderRadius: 8, background: `${couleur}1f`, color: couleur }}>{a}</span>;
+  return (
+    <VoletDroit titre={fiche.nom} sousTitre={[groupe.libelle, `${nb} ingrédient${nb > 1 ? "s" : ""}`].filter(Boolean).join(" · ")} onFermer={onFermer} pied={pied}>
+      <div style={{ display: "grid", gap: 10, alignContent: "start" }}>
+        {fiche.photo_url && <div style={{ height: 160, borderRadius: 12, background: `url(${fiche.photo_url}) center/cover` }} />}
+        {fiche.description && <div style={{ fontSize: 14 }}>{fiche.description}</div>}
+        {fiche.resume_salle && (<><Titre>À dire au client</Titre><div style={{ fontSize: 13.5 }}>{fiche.resume_salle}</div></>)}
+        <Titre>Allergènes</Titre>
+        {fiche.allergenes.length > 0
+          ? <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{fiche.allergenes.map((a) => pastilleAllergene(a, MAUVAIS))}</div>
+          : <div style={{ fontSize: 13, color: MUTED }}>Aucun allergène déclaré sur les ingrédients.</div>}
+        {fiche.allergenes_a_verifier.length > 0 && (
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+            <span style={{ fontSize: 12, color: MUTED }}>À vérifier en cuisine :</span>
+            {fiche.allergenes_a_verifier.map((a) => pastilleAllergene(a, ATTENTION))}
+          </div>
+        )}
+        <Titre>Ce qu&apos;il y a dedans</Titre>
+        {fiche.categorie === "pizza" && <div style={{ fontSize: 13.5, fontWeight: 600, padding: "6px 0", borderBottom: "1px solid #ece6db" }}>Pâte à pizza <span style={{ fontSize: 11.5, color: MUTED, fontWeight: 500 }}>· farine de blé</span></div>}
+        {fiche.composition.length === 0 && <div style={{ fontSize: 13, color: FAIBLE }}>La recette n&apos;est pas encore détaillée.</div>}
+        {fiche.composition.map((c, i) => (
+          <div key={i} style={{ padding: "6px 0", borderBottom: i < fiche.composition.length - 1 ? "1px solid #ece6db" : "none" }}>
+            <div style={{ fontSize: 13.5, fontWeight: 600 }}>{nomLisible(c.nom)}{c.contenu && <span style={{ fontSize: 11.5, color: MUTED, fontWeight: 500 }}> · fait maison</span>}</div>
+            {c.contenu && (
+              <div style={{ margin: "4px 0 2px 10px", padding: "6px 10px", borderLeft: "3px solid #b9b2a5", background: "#faf7f1", borderRadius: "0 10px 10px 0", fontSize: 13, color: "#1a1a1a", lineHeight: 1.5 }}>
+                {c.contenu.length ? c.contenu.map(nomLisible).join(", ") : <span style={{ color: MUTED }}>Sa recette n&apos;est pas encore détaillée.</span>}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </VoletDroit>
+  );
+}
+
 /* ── Vue ─────────────────────────────────────────────────────────────────── */
 
-export function VueFiches({ bureau, peutEcrire, onEditer, editionOuverte, source, ficheInitiale }: {
+export function VueFiches({ bureau, peutEcrire, onEditer, editionOuverte, source, ficheInitiale, salle = false }: {
+  /** La Carte du service : ce qui se vend et qui est publié, ingrédients et allergènes, ni grammages ni coûts */
+  salle?: boolean;
   /** Fiche à rouvrir à l'arrivée (retour depuis une fiche produit) */
   ficheInitiale?: string | null;
   bureau: boolean; peutEcrire: boolean; onEditer: (e: EditionFiche) => void; editionOuverte: boolean; source: DonneesCarte;
 }) {
   const router = useRouter();
   const { donnees, erreur } = source;
-  const voir = useVoirMontants();
+  const voirMontants = useVoirMontants();
+  const voir = voirMontants && !salle;
   // Piccola Mia vend au kilo et à la portion : les deux coûts côte à côte (29/11/2026)
   const { current: etabCourant } = useEtablissement();
   const piccola = !!etabCourant?.slug?.includes("piccola");
@@ -302,7 +377,7 @@ export function VueFiches({ bureau, peutEcrire, onEditer, editionOuverte, source
   const { recharger } = source;
   useEffect(() => quandProduitEnregistre(() => recharger()), [recharger]);
 
-  const { lignes, groupes } = useMemo(() => (donnees ? construire(donnees, piccola) : { lignes: [], groupes: [] }), [donnees, piccola]);
+  const { lignes, groupes } = useMemo(() => (donnees ? construire(donnees, piccola, salle) : { lignes: [], groupes: [] }), [donnees, piccola, salle]);
   const groupeParCle = useMemo(() => new Map(groupes.map((g) => [g.cle, g])), [groupes]);
   // Les tuiles comptent ce qui se vend : les préparations n'ont pas de prix de vente
   const fiches = useMemo(() => lignes.filter((l) => l.fiche && l.groupe !== "preparations"), [lignes]);
@@ -316,11 +391,11 @@ export function VueFiches({ bureau, peutEcrire, onEditer, editionOuverte, source
   }, [fiches, lignes]);
 
   const filtrees = useMemo(() => {
-    const texte = q.trim().toLowerCase();
+    const texte = sansAccent(q.trim());
     return lignes.filter((l) => {
       if (groupeFiltre !== "tous" && l.groupe !== groupeFiltre) return false;
       if (statut === "sans_cout" ? l.cout != null || !l.fiche : statut === "sans_prix" ? l.prix != null || !l.fiche || l.groupe === "preparations" : statut !== "tous" && l.statut !== statut) return false;
-      if (texte && !`${l.nom} ${l.sous ?? ""} ${l.fiche?.description ?? ""}`.toLowerCase().includes(texte)) return false;
+      if (texte && !(l.fiche ? texteFiche(l.fiche) : "").includes(texte) && !sansAccent(`${l.nom} ${l.sous ?? ""}`).includes(texte)) return false;
       return true;
     }).sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
   }, [lignes, q, groupeFiltre, statut]);
@@ -330,6 +405,10 @@ export function VueFiches({ bureau, peutEcrire, onEditer, editionOuverte, source
     return groupes.filter((g) => m.has(g.cle)).map((g) => [g, m.get(g.cle) as Ligne[]] as const);
   }, [filtrees, groupes]);
   const enRecherche = q.trim().length > 0;
+  const texteCherche = sansAccent(q.trim());
+  const indice = (l: Ligne) => (l.fiche && texteCherche ? indiceRecherche(l.fiche, texteCherche) : null);
+  const allergenesTexte = (l: Ligne) => (l.fiche?.allergenes.length ? l.fiche.allergenes.join(", ") : "aucun déclaré");
+  const nouveau = (l: Ligne) => salle && estNouveau(l.fiche) && <span style={{ marginLeft: 8, fontSize: 11, fontWeight: 700, padding: "2px 7px", borderRadius: 8, background: "rgba(74,103,65,0.12)", color: BON, whiteSpace: "nowrap" }}>Nouveau</span>;
   const ouverte = ouvertId ? lignes.find((l) => l.id === ouvertId) ?? null : null;
 
   const ouvrir = (l: Ligne) => { if (l.href) router.push(l.href); else setOuvertId(l.id); };
@@ -338,10 +417,10 @@ export function VueFiches({ bureau, peutEcrire, onEditer, editionOuverte, source
   const entete = (enSection: boolean, prep = false) => (
     <tr>
       {enSection && <th style={{ ...TH, padding: 0, width: 4 }} />}
-      <th style={TH}>{prep ? "Préparation" : "Fiche"}</th>
+      <th style={TH}>{prep ? "Préparation" : salle ? "Plat" : "Fiche"}</th>
       {!enSection && <th style={TH}>Catégorie</th>}
-      <th style={TH}>Statut</th>
-      <th style={{ ...TH, textAlign: "right" }}>Ingrédients</th>
+      {salle ? <th style={TH}>Allergènes</th> : <><th style={TH}>Statut</th>
+      <th style={{ ...TH, textAlign: "right" }}>Ingrédients</th></>}
       {voir && !prep && piccola && <th style={{ ...TH, textAlign: "right" }}>Coût au kilo</th>}
       {voir && !prep && <th style={{ ...TH, textAlign: "right" }}>{piccola ? "Coût portion" : "Coût matière"}</th>}
       {prep && <th style={{ ...TH, textAlign: "right" }}>Poids</th>}
@@ -359,12 +438,13 @@ export function VueFiches({ bureau, peutEcrire, onEditer, editionOuverte, source
       <tr key={l.id} className={`cf-ligne${ouverte?.id === l.id ? " on" : ""}`} onClick={() => ouvrir(l)} style={{ cursor: "pointer" }}>
         {enSection && <td style={{ ...TD, padding: 0, width: 4, background: g?.couleur }} />}
         <td style={{ ...TD, minWidth: 240 }}>
-          <div style={{ fontWeight: 600 }}>{l.nom}</div>
+          <div style={{ fontWeight: 600 }}>{l.nom}{nouveau(l)}</div>
+          {indice(l) && <div style={{ fontSize: 12, color: ACCENT, fontWeight: 600, marginTop: 1 }}>{indice(l)}</div>}
           {l.sous && !(prep && l.sous === l.famille) && <div style={{ fontSize: 12, color: MUTED, marginTop: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 420 }}>{l.sous}</div>}
         </td>
         {!enSection && <td style={TD}><span style={{ fontSize: 12, fontWeight: 600, color: "#1a1a1a" }}><Point couleur={g?.couleur ?? FAIBLE} />{g?.libelle}</span></td>}
-        <td style={TD}><Statut s={l.statut} /></td>
-        <td style={{ ...TD, textAlign: "right", fontVariantNumeric: "tabular-nums", color: l.nbIngredients == null ? FAIBLE : "#1a1a1a" }}>{l.nbIngredients ?? "—"}</td>
+        {salle ? <td style={{ ...TD, fontSize: 12.5, color: l.fiche?.allergenes.length ? "#1a1a1a" : FAIBLE }}>{allergenesTexte(l)}</td> : <><td style={TD}><Statut s={l.statut} /></td>
+        <td style={{ ...TD, textAlign: "right", fontVariantNumeric: "tabular-nums", color: l.nbIngredients == null ? FAIBLE : "#1a1a1a" }}>{l.nbIngredients ?? "—"}</td></>}
         {voir && !prep && piccola && <td style={{ ...TD, textAlign: "right", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums", fontWeight: 700, color: l.coutKg == null ? FAIBLE : "#1a1a1a" }}>
           {l.coutKg != null ? `${euros(l.coutKg)} / kg` : "—"}
         </td>}
@@ -394,14 +474,15 @@ export function VueFiches({ bureau, peutEcrire, onEditer, editionOuverte, source
   const ligneMobile = (l: Ligne, enSection: boolean) => {
     const g = groupeParCle.get(l.groupe);
     const v = verdict(l.foodCost);
-    const valeur = !voir ? (l.nbIngredients != null ? `${l.nbIngredients} ingr.` : "") : !l.prep ? (l.prix != null ? euros(l.prix) : l.cout != null ? euros(l.cout) : "—") : (l.prep.kg != null ? `${euros(l.prep.kg)} / kg` : "—");
+    const valeur = salle ? "" : !voir ? (l.nbIngredients != null ? `${l.nbIngredients} ingr.` : "") : !l.prep ? (l.prix != null ? euros(l.prix) : l.cout != null ? euros(l.cout) : "—") : (l.prep.kg != null ? `${euros(l.prep.kg)} / kg` : "—");
     const detail = !voir ? null : l.prep ? <span style={{ color: FAIBLE }}>{[l.prep.poids ? poidsTexte(l.prep.poids) : null, l.prep.recette != null ? `recette ${euros(l.prep.recette)}` : null].filter(Boolean).join(" · ")}</span> : v && l.foodCost != null ? <span style={{ color: v.couleur, fontWeight: 600 }}>{pct(l.foodCost)}</span> : piccola && l.coutKg != null ? <span style={{ color: FAIBLE }}>{euros(l.coutKg)} / kg{l.cout != null && l.prix != null ? ` · portion ${euros(l.cout)}` : l.coutLibelle ? ` · ${l.coutLibelle}` : ""}</span> : l.cout != null && l.prix != null ? <span style={{ color: FAIBLE }}>coût {euros(l.cout)}</span> : l.coutLibelle ? <span style={{ color: FAIBLE }}>{l.coutLibelle}</span> : null;
     return (
       <tr key={l.id} className="cf-ligne" onClick={() => ouvrir(l)} style={{ cursor: "pointer" }}>
         <td style={{ ...TD, padding: 0, width: 4, background: g?.couleur }} />
         <CelluleProduit style={{ ...TD, padding: "10px 6px 10px 10px" }} titre={l.nom}
           droite={<><span style={{ fontWeight: 700 }}>{valeur}</span>{detail && <span style={{ fontSize: 12, marginLeft: 8 }}>{detail}</span>}</>}>
-          <div style={{ fontSize: 11.5, color: MUTED, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{[enSection ? null : g?.libelle, enSection && l.sous === l.famille ? null : l.sous, l.statut ? STATUTS[l.statut]?.libelle : null].filter(Boolean).join(" · ")}</div>
+          {indice(l) && <div style={{ fontSize: 12, color: ACCENT, fontWeight: 600 }}>{indice(l)}</div>}
+          <div style={{ fontSize: 11.5, color: MUTED, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{salle ? [enSection ? null : g?.libelle, estNouveau(l.fiche) ? "Nouveau" : null, `Allergènes : ${allergenesTexte(l)}`].filter(Boolean).join(" · ") : [enSection ? null : g?.libelle, enSection && l.sous === l.famille ? null : l.sous, l.statut ? STATUTS[l.statut]?.libelle : null].filter(Boolean).join(" · ")}</div>
         </CelluleProduit>
         <td style={{ ...TD, padding: "10px 12px 10px 0", textAlign: "right", width: 24, color: FAIBLE, fontWeight: 700 }}>→</td>
       </tr>
@@ -439,7 +520,7 @@ export function VueFiches({ bureau, peutEcrire, onEditer, editionOuverte, source
     );
   };
   const tableauMobile = (liste: Ligne[], enSection: boolean, prep = false) => (
-    <TableauMobile enSection={enSection} colonnes={[{ libelle: prep ? "Préparation" : "Fiche" }, { libelle: !voir ? "Ingrédients" : prep ? "Coût" : "Prix · food cost", align: "right", largeur: 136 }, { largeur: 24 }]}>
+    <TableauMobile enSection={enSection} colonnes={[{ libelle: prep ? "Préparation" : salle ? "Plat" : "Fiche" }, { libelle: salle ? "" : !voir ? "Ingrédients" : prep ? "Coût" : "Prix · food cost", align: "right", largeur: 136 }, { largeur: 24 }]}>
       {prep ? lignesPrep(liste, (l) => ligneMobile(l, enSection), 4) : liste.map((l) => ligneMobile(l, enSection))}
     </TableauMobile>
   );
@@ -450,28 +531,28 @@ export function VueFiches({ bureau, peutEcrire, onEditer, editionOuverte, source
     <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14, alignContent: "start" }}>
       <style>{`.cf-ligne:hover td{background:#f7f3ec}.cf-ligne.on td{background:rgba(212,119,90,0.12)}.cf-ligne:last-child td{border-bottom:0}`}</style>
 
-      <div style={{ display: "grid", gridTemplateColumns: bureau ? "repeat(4, minmax(0, 1fr))" : "repeat(2, minmax(0, 1fr))", gap: 10 }}>
+      {!salle && <div style={{ display: "grid", gridTemplateColumns: bureau ? "repeat(4, minmax(0, 1fr))" : "repeat(2, minmax(0, 1fr))", gap: 10 }}>
         <Tuile couleur="#1a1a1a" icone="fiche" libelle="Fiches techniques" valeur={String(compteurs.total)} sous={compteurs.autres ? `+ ${compteurs.autres} préparation${compteurs.autres > 1 ? "s" : ""}` : "pizze, cuisine, cocktails"} />
         <Tuile icone="recu" couleur={BON} libelle="Publiées" valeur={String(compteurs.publiees)} sous="visibles par l'équipe dans la Carte" active={statut === "publiee"} onClick={() => setStatut(statut === "publiee" ? "tous" : "publiee")} />
         {voir && <Tuile icone="sans" couleur={compteurs.sansCout ? MAUVAIS : BON} libelle="Sans coût" valeur={String(compteurs.sansCout)} sous="ingrédients sans prix d'achat" active={statut === "sans_cout"} onClick={() => setStatut(statut === "sans_cout" ? "tous" : "sans_cout")} />}
         {voir
           ? <Tuile icone="foodcost" couleur={compteurs.fcMoyen != null ? (verdict(compteurs.fcMoyen)?.couleur ?? undefined) : undefined} libelle="Food cost moyen" valeur={compteurs.fcMoyen != null ? pct(compteurs.fcMoyen) : "—"} sous={compteurs.sansPrix ? `${compteurs.sansPrix} fiche${compteurs.sansPrix > 1 ? "s" : ""} sans prix de vente` : "sur les fiches avec prix et coût"} active={statut === "sans_prix"} onClick={() => setStatut(statut === "sans_prix" ? "tous" : "sans_prix")} />
           : <Tuile icone="alerte" couleur={ATTENTION} libelle="Brouillons" valeur={String(fiches.filter((l) => l.statut === "brouillon").length)} sous="à valider ou à publier" active={statut === "brouillon"} onClick={() => setStatut(statut === "brouillon" ? "tous" : "brouillon")} />}
-      </div>
+      </div>}
 
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Rechercher une fiche…"
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={salle ? "Un plat, un ingrédient, un allergène (pignon, fruits à coque…)" : "Une fiche, un ingrédient, un allergène…"}
           style={{ flex: "1 1 220px", height: 36, padding: "0 12px", borderRadius: 10, border: `1px solid ${BORD}`, fontSize: 13, fontFamily: "inherit", outline: "none", background: "#fff", minWidth: 0 }} />
         <select value={groupeFiltre} onChange={(e) => setGroupeFiltre(e.target.value)} style={SELECT}>
           <option value="tous">Catégorie : toutes</option>
           {triParLibelle(groupes, (g) => g.libelle).map((g) => <option key={g.cle} value={g.cle}>{g.libelle}</option>)}
         </select>
-        <select value={statut} onChange={(e) => setStatut(e.target.value)} style={SELECT}>
+        {!salle && <select value={statut} onChange={(e) => setStatut(e.target.value)} style={SELECT}>
           <option value="tous">Statut : tous</option><option value="publiee">Publiées</option><option value="validee">Validées</option><option value="brouillon">Brouillons</option>{voir && <option value="sans_cout">Sans coût</option>}{voir && <option value="sans_prix">Sans prix de vente</option>}
-        </select>
+        </select>}
         {voir && peutEcrire && <button type="button" onClick={() => setRecalcul(true)} style={BTN}>Recalculer les coûts</button>}
         {recalcul && <RecalculCouts onFermer={() => setRecalcul(false)} onApplique={source.recharger} />}
-        {bureau && <span style={{ marginLeft: "auto", color: MUTED, fontSize: 12.5 }}>{filtrees.length} fiche{filtrees.length > 1 ? "s" : ""}</span>}
+        {bureau && <span style={{ marginLeft: "auto", color: MUTED, fontSize: 12.5 }}>{filtrees.length} {salle ? "plat" : "fiche"}{filtrees.length > 1 ? "s" : ""}</span>}
         <span style={{ display: "inline-flex", background: "#ece4d4", borderRadius: 10, padding: 3, gap: 3, marginLeft: bureau ? 0 : "auto" }}>
           {(["az", "cat"] as const).map((v) => (
             <button key={v} type="button" onClick={() => ecrire(v)} style={{ padding: "5px 10px", borderRadius: 8, border: "none", fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", background: affichage === v ? "#fff" : "transparent", color: affichage === v ? "#1a1a1a" : MUTED, boxShadow: affichage === v ? "0 1px 2px rgba(0,0,0,0.08)" : "none" }}>{v === "az" ? "A → Z" : "Par catégorie"}</button>
@@ -482,9 +563,9 @@ export function VueFiches({ bureau, peutEcrire, onEditer, editionOuverte, source
       {erreur && <div style={{ padding: 14, borderRadius: 12, background: "rgba(180,68,58,0.08)", color: MAUVAIS, fontSize: 13 }}>{erreur}</div>}
       {!donnees && !erreur && <div style={{ padding: 30, textAlign: "center", color: MUTED }}>Chargement des fiches…</div>}
       {donnees && filtrees.length === 0 && (
-        <EtatVide icone={enRecherche || statut !== "tous" || groupeFiltre !== "tous" ? "recherche" : "liste"} titre={enRecherche || statut !== "tous" || groupeFiltre !== "tous" ? "Aucune fiche ne correspond" : "Aucune fiche technique"}
-          texte={enRecherche || statut !== "tous" || groupeFiltre !== "tous" ? "Modifiez la recherche ou les filtres." : "Créez la première avec « + Nouvelle fiche »."}
-          action={peutEcrire && !enRecherche && statut === "tous" && groupeFiltre === "tous" ? <button type="button" onClick={() => onEditer(creation)} style={{ ...BTN, background: ACCENT, color: "#fff", border: "none", fontWeight: 700 }}>+ Nouvelle fiche</button> : undefined} />
+        <EtatVide icone={enRecherche || statut !== "tous" || groupeFiltre !== "tous" ? "recherche" : "liste"} titre={enRecherche || statut !== "tous" || groupeFiltre !== "tous" ? (salle ? "Aucun plat ne correspond" : "Aucune fiche ne correspond") : salle ? "Aucun plat publié" : "Aucune fiche technique"}
+          texte={enRecherche || statut !== "tous" || groupeFiltre !== "tous" ? (salle ? "Aucun plat de la carte ne contient ce mot. Essayez un autre ingrédient." : "Modifiez la recherche ou les filtres.") : salle ? "Les plats apparaissent ici dès que leur fiche technique est publiée." : "Créez la première avec « + Nouvelle fiche »."}
+          action={!salle && peutEcrire && !enRecherche && statut === "tous" && groupeFiltre === "tous" ? <button type="button" onClick={() => onEditer(creation)} style={{ ...BTN, background: ACCENT, color: "#fff", border: "none", fontWeight: 700 }}>+ Nouvelle fiche</button> : undefined} />
       )}
 
       {donnees && filtrees.length > 0 && !bureau && (
@@ -555,7 +636,10 @@ export function VueFiches({ bureau, peutEcrire, onEditer, editionOuverte, source
         </div>
       )}
 
-      {ouverte?.fiche && !editionOuverte && (
+      {ouverte?.fiche && !editionOuverte && salle && (
+        <VoletSalle fiche={ouverte.fiche} groupe={groupeParCle.get(ouverte.groupe) ?? { cle: "", libelle: "", couleur: FAIBLE, ordre: 0 }} peutEcrire={peutEcrire} onFermer={() => setOuvertId(null)} />
+      )}
+      {ouverte?.fiche && !editionOuverte && !salle && (
         <VoletLecture fiche={ouverte.fiche} groupe={groupeParCle.get(ouverte.groupe) ?? { cle: "", libelle: "", couleur: FAIBLE, ordre: 0 }} peutEcrire={peutEcrire} onFermer={() => setOuvertId(null)} onEditer={(e) => { setOuvertId(null); onEditer(e); }} />
       )}
     </div>

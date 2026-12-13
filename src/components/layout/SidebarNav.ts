@@ -117,7 +117,8 @@ export function navEtablissement(accueil: string, piccola: boolean): NavEntry[] 
     // Exploitation scindée en trois (29/10/2026) : la salle, la cuisine, les achats et le stock
     { kind: "divider", label: "Service" },
     // Piccola Mia (30/10/2026) : la caisse est Kezia, pas reliée ; la page ne sert qu'aux fiches techniques et préparations
-    { kind: "page", label: piccola ? "Fiches techniques" : "Carte", href: "/carte", icon: "book", permission: "operations.recettes" },
+    // La Carte est celle de la salle (13/12/2026) : les plats publiés, ingrédients et allergènes. Piccola Mia n'en a pas.
+    ...(piccola ? [] : [{ kind: "page", label: "Carte", href: "/carte", icon: "book", permission: "operations.recettes" } as NavEntry]),
     ...(piccola ? [] : [{ kind: "page", label: "Cave", href: "/cave", icon: "tag", permission: "operations.recettes" } as NavEntry]),
     // Quiz carte et vins, avec le quiz de la semaine et le classement du mois (12/11/2026)
     ...(piccola ? [] : [{ kind: "page", label: "Quiz", href: "/quiz", icon: "clipboard", permission: "operations.recettes" } as NavEntry]),
@@ -125,6 +126,8 @@ export function navEtablissement(accueil: string, piccola: boolean): NavEntry[] 
     ...(piccola ? [] : [{ kind: "page", label: "Clôture", href: "/cloture", icon: "calculator", permission: "caisse.cloture" } as NavEntry]),
     ...(piccola ? [{ kind: "group", label: "Événementiel", icon: "calendarEvent", roles: MANAGERS, items: EVENEMENTIEL_ITEMS } as NavEntry] : []),
     { kind: "divider", label: "Cuisine" },
+    // L'atelier de la cuisine (13/12/2026) : toutes les fiches, préparations comprises, et la création
+    { kind: "page", label: "Fiches techniques", href: "/fiches-techniques", icon: "fileText", permission: "operations.recettes" },
     // Les pâtons et la focaccia de tous les jours (28/10) : un geste au lieu de Carte > Préparations > Empâtements > fiche
     { kind: "page", label: "Empâtements", href: "/empatements", icon: "chefHat", permission: "operations.recettes" },
     // Produire les recettes étoilées (27/11/2026) : les deux restaurants
@@ -160,6 +163,7 @@ export const NAV_EQUIPIER: NavEntry[] = [
   { kind: "page", label: "Quiz", href: "/quiz", icon: "clipboard", permission: "operations.recettes" },
   { kind: "page", label: "Clôture", href: "/cloture", icon: "calculator", permission: "caisse.cloture" },
   { kind: "divider", label: "Cuisine" },
+  { kind: "page", label: "Fiches techniques", href: "/fiches-techniques", icon: "fileText", permission: "operations.recettes" },
   { kind: "page", label: "Empâtements", href: "/empatements", icon: "chefHat", permission: "operations.recettes" },
   { kind: "page", label: "Produire", href: "/produire", icon: "box", permission: "operations.recettes" },
   { kind: "divider", label: "Achats et stock" },

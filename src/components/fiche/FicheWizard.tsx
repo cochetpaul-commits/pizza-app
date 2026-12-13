@@ -715,7 +715,7 @@ export default function FicheWizard({ recipeId, recipeType, initialCategorie, in
   const fcCouleur = fcCol === "ok" ? "#4a6741" : fcCol === "warn" ? "#b7791f" : "#b4443a";
   const htEmporter = fiche.prix_ttc_emporter != null && fiche.prix_ttc_emporter > 0 ? prixHT(fiche.prix_ttc_emporter, fiche.tva_emporter) : null;
   const popinaLie = linkedPopina ? popinaProducts.find(p => p.id === linkedPopina) : null;
-  const retourCarte = () => { if (onFermer) onFermer(); else router.push("/carte?vue=fiches"); };
+  const retourCarte = () => { if (onFermer) onFermer(); else router.push("/fiches-techniques"); };
 
   // Lignes d'ingrédients : conversion vers l'éditeur commun (IngredientListDnD), par zone
   const toLines = (zone: string): IngredientLine[] =>

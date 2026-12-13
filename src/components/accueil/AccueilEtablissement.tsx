@@ -380,7 +380,7 @@ export function AccueilEtablissement({ slug, couleur, evenements = false }: { sl
         <div className="accueil-raccourcis" style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 12 }}>
           <Raccourci icone={<IconTruck size={18} />} href="/commandes" titre="Commandes" sous={compteurs ? `${compteurs.commandes_brouillon + compteurs.commandes_envoyees} en cours` : "…"} couleur={couleur} />
           <Raccourci icone={<IconPackage size={18} />} href="/ingredients" titre="Base produits" sous={compteurs ? `${compteurs.produits_actifs.toLocaleString("fr-FR")} produits actifs` : "…"} couleur={couleur} />
-          <Raccourci icone={<IconBook size={18} />} href="/carte?vue=fiches" titre="Fiches techniques" sous={compteurs ? `${compteurs.fiches} fiches` : "…"} couleur={couleur} />
+          <Raccourci icone={<IconBook size={18} />} href="/fiches-techniques" titre="Fiches techniques" sous={compteurs ? `${compteurs.fiches} fiches` : "…"} couleur={couleur} />
           <Raccourci icone={<IconUsers size={18} />} href="/rh/equipe" titre="Équipe" sous={compteurs ? `${compteurs.employes} employés` : "…"} couleur={couleur} />
         </div>
       </div>
