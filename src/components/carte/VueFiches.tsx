@@ -21,6 +21,7 @@ import { RecalculCouts } from "./RecalculCouts";
 import { ouvrirVoletProduit, quandProduitEnregistre } from "@/lib/voletProduit";
 import type { FicheCarte, ReponseCarte } from "@/app/api/carte/route";
 import { nomLisible } from "@/lib/ficheTechnique";
+import { supabase } from "@/lib/supabaseClient";
 
 /**
  * Vue « Fiches techniques » de la Carte (10/10/2026), sur le gabarit commun :
@@ -220,7 +221,18 @@ export function ficheVersProduction(fiche: FicheCarte) {
   return { ficheProduction, famProduction, poidsCru, estPizza };
 }
 
-function VoletLecture({ fiche, groupe, peutEcrire, onFermer, onEditer }: { fiche: FicheCarte; groupe: Groupe; peutEcrire: boolean; onFermer: () => void; onEditer: (e: EditionFiche) => void }) {
+function VoletLecture({ fiche: ficheRecue, groupe, peutEcrire, onFermer, onEditer, onChange }: { fiche: FicheCarte; groupe: Groupe; peutEcrire: boolean; onFermer: () => void; onEditer: (e: EditionFiche) => void; onChange: () => void }) {
+  // Ingrédient phare choisi d'ici (13/12/2026, demande de Paul) : l'étoile se coche dans le volet, sans ouvrir la modification
+  const [pivot, setPivot] = useState<string | null>(ficheRecue.pivot_ingredient_id);
+  const [erreurPivot, setErreurPivot] = useState<string | null>(null);
+  const fiche = useMemo(() => ({ ...ficheRecue, pivot_ingredient_id: pivot }), [ficheRecue, pivot]);
+  const choisirPivot = async (id: string) => {
+    const avant = pivot; const suivant = avant === id ? null : id;
+    setPivot(suivant); setErreurPivot(null);
+    const { error } = await supabase.from("kitchen_recipes").update({ pivot_ingredient_id: suivant }).eq("id", ficheRecue.id);
+    if (error) { setPivot(avant); setErreurPivot("L'ingrédient phare n'a pas pu être enregistré."); return; }
+    onChange();
+  };
   const v = verdict(fiche.food_cost);
   const prep = CATEGORIES_PREP.has(fiche.categorie);
   const router = useRouter();
@@ -279,11 +291,17 @@ function VoletLecture({ fiche, groupe, peutEcrire, onFermer, onEditer }: { fiche
         )}
         <Titre>Recette</Titre>
         <div style={{ fontSize: 12, color: MUTED }}>{fiche.categorie === "pizza" ? "Quantités pour une pizza." : fiche.nb_parts > 1 ? `Quantités pour ${fiche.nb_parts} parts.` : "Quantités pour une portion."}</div>
+        {peutEcrire && !pivot && fiche.lignes.some((l) => l.ingredient_id) && <div style={{ fontSize: 12, color: ATTENTION }}>Pas encore d&apos;ingrédient phare : touchez l&apos;étoile de celui qui sert de repère pour produire.</div>}
+        {erreurPivot && <div style={{ fontSize: 12, color: MAUVAIS }}>{erreurPivot}</div>}
         {fiche.lignes.length === 0 && <div style={{ fontSize: 13, color: FAIBLE }}>Aucune ligne dans la fiche.</div>}
         {fiche.lignes.map((l, i) => (
           <div key={i}>
             <div style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "6px 0", borderBottom: i < fiche.lignes.length - 1 ? "1px solid #ece6db" : "none", fontSize: 13 }}>
               <span style={{ fontWeight: 600, minWidth: 0 }}>
+                {peutEcrire && l.ingredient_id
+                  ? <button type="button" onClick={() => choisirPivot(l.ingredient_id as string)} aria-pressed={pivot === l.ingredient_id} aria-label={pivot === l.ingredient_id ? "Retirer l'ingrédient phare" : "Choisir comme ingrédient phare"} title={pivot === l.ingredient_id ? "Ingrédient phare (toucher pour retirer)" : "Choisir comme ingrédient phare"}
+                      className="etoile-phare" style={{ border: "none", background: "none", padding: "4px 8px 4px 0", margin: "-4px 0", font: "inherit", fontSize: 16, lineHeight: 1, cursor: "pointer", color: pivot === l.ingredient_id ? ATTENTION : "#c9c2b5", verticalAlign: "middle" }}>{pivot === l.ingredient_id ? "★" : "☆"}</button>
+                  : pivot && l.ingredient_id === pivot ? <span style={{ color: ATTENTION, marginRight: 6 }}>★</span> : null}
                 {peutEcrire && l.ingredient_id && !l.preparation
                   ? <button type="button" onClick={() => ouvrirProduit(l.ingredient_id as string)} title="Ouvrir la fiche produit" style={{ border: "none", background: "none", padding: 0, font: "inherit", fontWeight: 600, color: "#1a1a1a", cursor: "pointer", textAlign: "left", textDecoration: "underline", textDecorationColor: BORD, textUnderlineOffset: 3 }}>{l.nom}</button>
                   : l.nom}
@@ -640,7 +658,7 @@ export function VueFiches({ bureau, peutEcrire, onEditer, editionOuverte, source
         <VoletSalle fiche={ouverte.fiche} groupe={groupeParCle.get(ouverte.groupe) ?? { cle: "", libelle: "", couleur: FAIBLE, ordre: 0 }} peutEcrire={peutEcrire} onFermer={() => setOuvertId(null)} />
       )}
       {ouverte?.fiche && !editionOuverte && !salle && (
-        <VoletLecture fiche={ouverte.fiche} groupe={groupeParCle.get(ouverte.groupe) ?? { cle: "", libelle: "", couleur: FAIBLE, ordre: 0 }} peutEcrire={peutEcrire} onFermer={() => setOuvertId(null)} onEditer={(e) => { setOuvertId(null); onEditer(e); }} />
+        <VoletLecture key={ouverte.fiche.id} onChange={source.recharger} fiche={ouverte.fiche} groupe={groupeParCle.get(ouverte.groupe) ?? { cle: "", libelle: "", couleur: FAIBLE, ordre: 0 }} peutEcrire={peutEcrire} onFermer={() => setOuvertId(null)} onEditer={(e) => { setOuvertId(null); onEditer(e); }} />
       )}
     </div>
   );
