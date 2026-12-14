@@ -641,7 +641,22 @@ export default function FicheWizard({ recipeId, recipeType, initialCategorie, in
           establishments: (fiche.establishments ?? []).map((e: string) => (e.includes("piccola") ? "piccola" : "bellomio")),
           ...(liquide ? { density_g_per_ml: 1 } : {}),
         };
-        if (ingId) {
+        // Un produit du même nom existe déjà dans l'établissement (14/12/2026, la Nougatine Pistache de Paul) : la base refuse
+        // deux produits homonymes, et la fiche restait sans ingrédient. Un produit sans fournisseur ni recette devient celui
+        // de la fiche (les lignes qui l'utilisent déjà suivent) ; un vrai produit acheté bloque, avec un message qui reste.
+        let homonymeAchete = false;
+        if (!ingId && resolvedEtab?.id) {
+          const { data: memes } = await withTimeout(supabase.from("ingredients").select("id, supplier_id, source, recipe_id").eq("etablissement_id", resolvedEtab.id).ilike("name", payload.name.replace(/[%_\\]/g, "\\$&")).limit(1));
+          const meme = (memes as { id: string; supplier_id: string | null; source: string | null; recipe_id: string | null }[] | null)?.[0];
+          if (meme) {
+            const { count: offres } = await withTimeout(supabase.from("supplier_offers").select("id", { count: "exact", head: true }).eq("ingredient_id", meme.id));
+            if (!meme.supplier_id && !meme.recipe_id && !meme.source && !offres) ingId = meme.id;
+            else homonymeAchete = true;
+          }
+        }
+        if (homonymeAchete) {
+          window.alert(`La fiche est enregistrée, mais elle ne peut pas servir d'ingrédient : un produit « ${payload.name} » existe déjà dans la base produits. Renomme la fiche (par exemple « ${payload.name} maison ») puis enregistre à nouveau.`);
+        } else if (ingId) {
           const { error: e1 } = await withTimeout(supabase.from("ingredients").update(payload).eq("id", ingId));
           if (e1) showToast("Fiche enregistrée, mais l'ingrédient maison n'a pas pu être mis à jour : " + e1.message);
         } else {
