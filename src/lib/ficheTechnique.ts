@@ -22,6 +22,28 @@ const cleCategorie = (c: string | null | undefined) => (c === "sauce" ? "prepara
 export const couleurCategorie = (c: string | null | undefined, palette?: PaletteCategories) => palette?.[cleCategorie(c)] ?? COULEURS_CATEGORIE[cleCategorie(c)] ?? COULEUR_DEFAUT;
 /** Teinte claire (fond alterné des tableaux, onglets de phase) : la couleur fondue à 90 % dans le blanc */
 export const clairCategorie = (c: string | null | undefined, palette?: PaletteCategories) => eclaircir(couleurCategorie(c, palette), 0.9);
+/**
+ * Familles de préparations (15/12/2026) : chacune a sa couleur pour se repérer dans Produire.
+ * Les familles « de poste » reprennent la couleur de la catégorie qu'elles servent (table `categories`),
+ * les deux familles transversales ont la leur (Pantone Marsala et Greenery), « à classer » est gris.
+ */
+export const FAMILLE_SAUCES = "Sauces et crèmes";
+const FAMILLE_VERS_CATEGORIE: Record<string, string> = { "Desserts": "dessert", "Pizza": "pizza", "Entrées": "antipasti", "Plats et garnitures": "plat_cuisine" };
+const COULEURS_FAMILLE: Record<string, string> = { [FAMILLE_SAUCES]: "#955251", "Pestos et condiments": "#88B04B" };
+export const COULEUR_A_CLASSER = "#939597";
+export const couleurFamillePrep = (famille: string | null | undefined, palette?: PaletteCategories) => {
+  const f = (famille ?? "").trim();
+  const cat = FAMILLE_VERS_CATEGORIE[f];
+  if (cat) return couleurCategorie(cat, palette);
+  return COULEURS_FAMILLE[f] ?? COULEUR_A_CLASSER;
+};
+/** Couleur d'une fiche : celle de sa famille pour une préparation ou une sauce, celle de sa catégorie sinon */
+export const couleurFiche = (categorie: string | null | undefined, sousCategorie: string | null | undefined, palette?: PaletteCategories) =>
+  categorie === "preparation" || categorie === "sauce"
+    ? couleurFamillePrep(sousCategorie?.trim() || (categorie === "sauce" ? FAMILLE_SAUCES : null), palette)
+    : couleurCategorie(categorie, palette);
+export const clairFiche = (categorie: string | null | undefined, sousCategorie: string | null | undefined, palette?: PaletteCategories) =>
+  eclaircir(couleurFiche(categorie, sousCategorie, palette), 0.9);
 /** Palette à partir des lignes de la table `categories` */
 export const paletteDepuis = (lignes: { slug: string; couleur: string | null }[] | null | undefined): PaletteCategories =>
   Object.fromEntries((lignes ?? []).filter((l) => l.couleur).map((l) => [l.slug, l.couleur as string]));

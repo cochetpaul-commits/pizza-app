@@ -6,7 +6,7 @@ import { BORD, CHAMP, MUTED, OSWALD, h1 } from "@/components/ui/charte";
 import { useBureau } from "@/hooks/useBureau";
 import { useVoirMontants } from "@/lib/useVoirMontants";
 import { ProduireFiche, quantiteLisible } from "@/components/fiche/ProduireFiche";
-import { clairCategorie, couleurCategorie, LIBELLES_CATEGORIE, nomLisible, paletteDepuis, titreFiche } from "@/lib/ficheTechnique";
+import { clairFiche, couleurFiche, LIBELLES_CATEGORIE, nomLisible, paletteDepuis, titreFiche } from "@/lib/ficheTechnique";
 import { couleurTexte, couleurTexteSur } from "@/lib/styleCategories";
 import { useDonneesCarte } from "./useDonneesCarte";
 import { ficheVersProduction } from "./VueFiches";
@@ -45,7 +45,7 @@ export function ProduireListe() {
     return (
       <div style={page}>
         <ProduireFiche pleinePage fiche={ficheProduction} fam={famProduction} poidsCru={poidsCru} totalCost={choisie.total_cost ?? 0} voirMontants={voirMontants} estPizza={estPizza}
-          habillage={{ couleur: couleurCategorie(choisie.categorie, palette), clair: clairCategorie(choisie.categorie, palette), categorie: LIBELLES_CATEGORIE[choisie.categorie] ?? choisie.categorie }}
+          habillage={{ couleur: couleurFiche(choisie.categorie, choisie.sous_categorie, palette), clair: clairFiche(choisie.categorie, choisie.sous_categorie, palette), categorie: LIBELLES_CATEGORIE[choisie.categorie] ?? choisie.categorie }}
           onFermer={() => { setChoisie(null); window.scrollTo(0, 0); }} />
       </div>
     );
@@ -71,7 +71,7 @@ export function ProduireListe() {
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: 12 }}>
         {filtrees.map((f) => {
-          const c = couleurCategorie(f.categorie, palette); const sur = couleurTexteSur(c);
+          const c = couleurFiche(f.categorie, f.sous_categorie, palette); const sur = couleurTexteSur(c);
           const phare = f.lignes.find((l) => l.ingredient_id === f.pivot_ingredient_id);
           const parts = Math.max(1, f.nb_parts);
           return (

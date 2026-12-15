@@ -7,7 +7,7 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { chargerSousFiches } from "@/lib/sousFichesServeur";
 import { facteurSousFiche, type SousFiche } from "@/lib/sousFiches";
 import { FicheTechniquePdf, type FicheTechniquePdfData } from "@/lib/ficheTechniquePdf";
-import { clairCategorie, couleurCategorie, LIBELLES_CATEGORIE, paletteDepuis, moisAnnee, nomLisible, titreFiche } from "@/lib/ficheTechnique";
+import { clairFiche, couleurFiche, LIBELLES_CATEGORIE, paletteDepuis, moisAnnee, nomLisible, titreFiche } from "@/lib/ficheTechnique";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -94,8 +94,8 @@ export async function GET(req: NextRequest) {
   const data: FicheTechniquePdfData = {
     nom: titreFiche(String(r.name ?? "Recette")),
     categorie: LIBELLES_CATEGORIE[String(r.category)] ?? String(r.category ?? "Fiche"),
-    couleur: couleurCategorie(r.category as string | null, palette),
-    clair: clairCategorie(r.category as string | null, palette),
+    couleur: couleurFiche(r.category as string | null, r.sous_categorie as string | null, palette),
+    clair: clairFiche(r.category as string | null, r.sous_categorie as string | null, palette),
     portions: portionsTexte,
     miseAJour: moisAnnee(new Date(String(r.updated_at ?? new Date().toISOString()))),
     logo: logo(),

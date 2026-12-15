@@ -20,7 +20,7 @@ import { useEtablissement } from "@/lib/EtablissementContext";
 import { RecalculCouts } from "./RecalculCouts";
 import { ouvrirVoletProduit, quandProduitEnregistre } from "@/lib/voletProduit";
 import type { FicheCarte, ReponseCarte } from "@/app/api/carte/route";
-import { nomLisible } from "@/lib/ficheTechnique";
+import { couleurFamillePrep, nomLisible, paletteDepuis } from "@/lib/ficheTechnique";
 import { supabase } from "@/lib/supabaseClient";
 
 /**
@@ -397,6 +397,7 @@ export function VueFiches({ bureau, peutEcrire, onEditer, editionOuverte, source
 
   const { lignes, groupes } = useMemo(() => (donnees ? construire(donnees, piccola, salle) : { lignes: [], groupes: [] }), [donnees, piccola, salle]);
   const groupeParCle = useMemo(() => new Map(groupes.map((g) => [g.cle, g])), [groupes]);
+  const paletteFamilles = useMemo(() => paletteDepuis(donnees?.categories), [donnees]);
   // Les tuiles comptent ce qui se vend : les préparations n'ont pas de prix de vente
   const fiches = useMemo(() => lignes.filter((l) => l.fiche && l.groupe !== "preparations"), [lignes]);
   const compteurs = useMemo(() => {
@@ -506,6 +507,8 @@ export function VueFiches({ bureau, peutEcrire, onEditer, editionOuverte, source
       </tr>
     );
   };
+  /** Couleur de famille, la même que dans Produire et sur la fiche imprimée */
+  const couleurFamille = (f: string) => couleurFamillePrep(f, paletteFamilles);
   // Préparations : rangées par famille, un intertitre par famille quand elles sont toutes affichées
   const parFamille = (liste: Ligne[]) => {
     const m = new Map<string, Ligne[]>();
@@ -513,7 +516,7 @@ export function VueFiches({ bureau, peutEcrire, onEditer, editionOuverte, source
     return [...m.entries()].sort((a, b) => rangFamille(a[0]) - rangFamille(b[0]) || a[0].localeCompare(b[0], "fr"));
   };
   const intertitre = (f: string, n: number, colonnes: number) => (
-    <tr key={`fam-${f}`}><td colSpan={colonnes} style={{ padding: "12px 14px 6px", background: "#faf7f1", borderBottom: `1px solid ${BORD}`, fontSize: 11, textTransform: "uppercase", letterSpacing: ".1em", color: MUTED, fontWeight: 700 }}>{f} <span style={{ color: FAIBLE, fontWeight: 600 }}>{n}</span></td></tr>
+    <tr key={`fam-${f}`}><td colSpan={colonnes} style={{ padding: "12px 14px 6px", background: "#faf7f1", borderBottom: `1px solid ${BORD}`, fontSize: 11, textTransform: "uppercase", letterSpacing: ".1em", color: MUTED, fontWeight: 700, boxShadow: `inset 6px 0 0 ${couleurFamille(f)}` }}>{f} <span style={{ color: FAIBLE, fontWeight: 600 }}>{n}</span></td></tr>
   );
   const lignesPrep = (liste: Ligne[], rendu: (l: Ligne) => ReactNode, colonnes: number) => {
     const familles = parFamille(liste);
@@ -526,7 +529,7 @@ export function VueFiches({ bureau, peutEcrire, onEditer, editionOuverte, source
     const choisie = familles.some(([f]) => f === famille) ? famille : "toutes";
     const pilule = (cle: string, libelle: string, n: number) => (
       <button key={cle} type="button" onClick={() => setFamille(cle)} style={{ height: 30, padding: "0 12px", borderRadius: 20, border: `1px solid ${choisie === cle ? ACCENT : BORD}`, background: choisie === cle ? "#f5e9e2" : "#fff", fontSize: 12.5, fontWeight: choisie === cle ? 700 : 500, cursor: "pointer", fontFamily: "inherit", color: "#1a1a1a", whiteSpace: "nowrap", flexShrink: 0 }}>
-        {libelle} <span style={{ color: FAIBLE, fontWeight: 600 }}>{n}</span>
+        {cle !== "toutes" && <span aria-hidden style={{ display: "inline-block", width: 9, height: 9, borderRadius: 5, background: couleurFamille(cle), marginRight: 6 }} />}{libelle} <span style={{ color: FAIBLE, fontWeight: 600 }}>{n}</span>
       </button>
     );
     return (

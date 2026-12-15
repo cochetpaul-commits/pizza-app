@@ -56,3 +56,21 @@ describe("noms lisibles (brief V3)", () => {
     expect(nomLisible("BISCUIT CUILLÈRE")).toBe("Biscuit cuillère");
   });
 });
+
+describe("couleur des familles de préparations", () => {
+  it("reprend la couleur du poste servi, sinon la couleur propre de la famille", async () => {
+    const { couleurFiche, couleurFamillePrep, COULEUR_A_CLASSER } = await import("../ficheTechnique");
+    const palette = { dessert: "#111111", pizza: "#222222", antipasti: "#333333", plat_cuisine: "#444444", preparation: "#555555" };
+    expect(couleurFiche("preparation", "Desserts", palette)).toBe("#111111");
+    expect(couleurFiche("preparation", "Pizza", palette)).toBe("#222222");
+    expect(couleurFiche("preparation", "Entrées", palette)).toBe("#333333");
+    expect(couleurFiche("preparation", " Plats et garnitures ", palette)).toBe("#444444");
+    expect(couleurFiche("preparation", "Sauces et crèmes", palette)).toBe("#955251");
+    expect(couleurFiche("sauce", null, palette)).toBe("#955251");
+    expect(couleurFiche("preparation", "Pestos et condiments", palette)).toBe("#88B04B");
+    expect(couleurFiche("preparation", null, palette)).toBe(COULEUR_A_CLASSER);
+    expect(couleurFamillePrep("À classer", palette)).toBe(COULEUR_A_CLASSER);
+    expect(couleurFiche("dessert", "Desserts", palette)).toBe("#111111");
+    expect(couleurFiche("plat_cuisine", null, palette)).toBe("#444444");
+  });
+});
