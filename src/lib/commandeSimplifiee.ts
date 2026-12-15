@@ -23,7 +23,7 @@ import { calculerHabituels, lignesCommandesNonFacturees, type AchatBrut, type Fa
 const JOURS_HABITUELS = 90;
 const norm = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
 
-type ArticleRow = CommandeArticle & { ingredient_id: string; toujours_affiche?: boolean | null; ingredient: { id: string; name: string; is_active: boolean; rayon_commande: string | null; category?: string | null; stock_objectif?: number | null; storage_zone?: string | null; ingredient_zones?: ZoneEtabRow[] | null } };
+type ArticleRow = CommandeArticle & { ingredient_id: string; toujours_affiche?: boolean | null; hors_bon?: boolean | null; ingredient: { id: string; name: string; is_active: boolean; rayon_commande: string | null; category?: string | null; stock_objectif?: number | null; storage_zone?: string | null; ingredient_zones?: ZoneEtabRow[] | null } };
 type OffreRow = OffrePrix & { ingredient_id: string; supplier_id: string; supplier_sku: string | null; valid_from: string | null; created_at: string | null };
 
 export type Reponse = { status: number; body: unknown };
@@ -123,7 +123,7 @@ export async function ecranCommande(supplierId: string, etabId: string, userId: 
   const depuis = new Date(Date.now() - JOURS_HABITUELS * 86400000).toISOString().slice(0, 10);
   const [{ data: articlesData, error: errArt }, { data: rayons }, offres, { data: factures }, session, { data: zonesEtab }] = await Promise.all([
     supabaseAdmin.from("commande_articles")
-      .select("ingredient_id, unite_commande, contenu_nb, element, element_qte, element_unite, commande_element_permise, precommande, toujours_affiche, ingredient:ingredients!inner(id, name, is_active, rayon_commande, category, stock_objectif, storage_zone, ingredient_zones(etablissement_id, zone, rang))")
+      .select("ingredient_id, unite_commande, contenu_nb, element, element_qte, element_unite, commande_element_permise, precommande, toujours_affiche, hors_bon, ingredient:ingredients!inner(id, name, is_active, rayon_commande, category, stock_objectif, storage_zone, ingredient_zones(etablissement_id, zone, rang))")
       .eq("supplier_id", f.ficheId),
     supabaseAdmin.from("rayons_commande").select("code, libelle, ordre").order("ordre"),
     chargerOffres(f.aliasIds),
@@ -143,8 +143,8 @@ export async function ecranCommande(supplierId: string, etabId: string, userId: 
     return [...(z.zone1 ? [z.zone1] : []), ...(z.zone2 ? [z.zone2] : []), ...autres].map((nom) => ({ nom, couleur: couleurZone.get(nom) ?? null }));
   };
 
-  // Fiches désactivées : jamais proposées
-  const actifs = ((articlesData ?? []) as unknown as ArticleRow[]).filter((a) => a.ingredient?.is_active);
+  // Fiches désactivées et articles retirés du bon (hors_bon) : jamais proposés
+  const actifs = ((articlesData ?? []) as unknown as ArticleRow[]).filter((a) => a.ingredient?.is_active && !a.hors_bon);
   const aPrecommande = actifs.some((a) => a.precommande);
   // Précommande : seulement les produits cochés « précommande » (tous affichés, à 0 au départ)
   const articles = type === "precommande" ? actifs.filter((a) => a.precommande) : actifs;
@@ -309,7 +309,7 @@ export async function fixerApport(body: unknown, etabId: string, userId: string,
   // Lectures indépendantes en parallèle (chaque aller-retour vers la base compte, vécu 28/09 : latence des + / −)
   const [{ data: artData }, sessionTrouvee, { data: offresProduit }] = await Promise.all([
     supabaseAdmin.from("commande_articles")
-      .select("ingredient_id, unite_commande, contenu_nb, element, element_qte, element_unite, commande_element_permise, precommande, ingredient:ingredients!inner(id, name, is_active, rayon_commande)")
+      .select("ingredient_id, unite_commande, contenu_nb, element, element_qte, element_unite, commande_element_permise, precommande, hors_bon, ingredient:ingredients!inner(id, name, is_active, rayon_commande)")
       .eq("supplier_id", f.ficheId).eq("ingredient_id", ingredient_id).maybeSingle(),
     sessionEnCours(f.ficheId, etabId, type),
     supabaseAdmin.from("supplier_offers")
@@ -317,7 +317,7 @@ export async function fixerApport(body: unknown, etabId: string, userId: string,
       .eq("is_active", true).eq("ingredient_id", ingredient_id).in("supplier_id", f.aliasIds),
   ]);
   const article = artData as unknown as ArticleRow | null;
-  if (!article || !article.ingredient?.is_active) return rep({ error: "Produit introuvable chez ce fournisseur" }, 404);
+  if (!article || !article.ingredient?.is_active || article.hors_bon) return rep({ error: "Produit introuvable chez ce fournisseur" }, 404);
   if (mode === "element" && !article.commande_element_permise) return rep({ error: "Ce produit se commande uniquement par " + libelleColisage(article) }, 400);
   if (type === "precommande" && !article.precommande) return rep({ error: "Ce produit ne fait pas partie de la précommande du mercredi" }, 400);
 
