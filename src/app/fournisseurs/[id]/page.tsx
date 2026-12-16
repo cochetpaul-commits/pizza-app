@@ -37,7 +37,7 @@ type SupplierFull = {
   id: string; name: string; is_active: boolean;
   email: string | null; phone: string | null; contact_name: string | null;
   notes: string | null; franco_minimum: number | null; franco_bouteilles: number | null; franco_litres?: number | null;
-  franco_obligatoire: boolean | null; mercuriale_only: boolean | null;
+  franco_obligatoire: boolean | null; mercuriale_only: boolean | null; equipe?: string | null;
   delivery_schedule: DeliveryRule[] | null;
   address: string | null; city: string | null; postal_code: string | null;
   siret: string | null; category: string | null; payment_terms: string | null;
@@ -84,7 +84,7 @@ export default function FournisseurDetailPage({ params }: { params: Promise<{ id
 
   const [form, setForm] = useState({
     email: "", phone: "", contact_name: "", notes: "", franco_minimum: "", franco_bouteilles: "", franco_litres: "",
-    franco_obligatoire: false, mercuriale_only: false,
+    franco_obligatoire: false, mercuriale_only: false, equipe: "cuisine",
     address: "", city: "", postal_code: "", siret: "", category: "",
     payment_terms: "", delivery_days: "", website: "", tva_intra: "",
     color: "", portal_login: "", portal_password: "",
@@ -182,6 +182,7 @@ export default function FournisseurDetailPage({ params }: { params: Promise<{ id
           franco_litres: s.franco_litres != null ? String(s.franco_litres) : "",
           franco_obligatoire: s.franco_obligatoire ?? false,
           mercuriale_only: s.mercuriale_only ?? false,
+          equipe: s.equipe ?? "cuisine",
           address: s.address ?? "", city: s.city ?? "", postal_code: s.postal_code ?? "",
           siret: s.siret ?? "", category: s.category ?? "", payment_terms: s.payment_terms ?? "",
           delivery_days: (s.delivery_days ?? []).join(", "), website: s.website ?? "", tva_intra: s.tva_intra ?? "",
@@ -252,6 +253,7 @@ export default function FournisseurDetailPage({ params }: { params: Promise<{ id
       franco_litres: form.franco_litres.trim() ? parseFloat(form.franco_litres.replace(",", ".")) : null,
       franco_obligatoire: form.franco_obligatoire,
       mercuriale_only: form.mercuriale_only,
+      equipe: form.equipe,
       delivery_schedule: schedule.length > 0 ? schedule : null,
       address: form.address.trim() || null,
       city: form.city.trim() || null,
@@ -461,6 +463,14 @@ export default function FournisseurDetailPage({ params }: { params: Promise<{ id
             <div>
               <div style={labelStyle}>ou minimum en litres</div>
               <input style={{ ...inputStyle, width: 120 }} value={form.franco_litres} onChange={(e) => setForm((f) => ({ ...f, franco_litres: e.target.value }))} placeholder="ex: 10" type="number" min="0" step="0.5" />
+            </div>
+            <div>
+              <div style={labelStyle}>Équipe qui commande et reçoit</div>
+              <select style={{ ...inputStyle, width: 170 }} value={form.equipe} onChange={(e) => setForm((f) => ({ ...f, equipe: e.target.value }))}>
+                <option value="cuisine">Cuisine</option>
+                <option value="salle">Salle</option>
+                <option value="les_deux">Salle et cuisine</option>
+              </select>
             </div>
             <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", paddingTop: 16 }}>
               <input type="checkbox" checked={form.mercuriale_only} onChange={(e) => setForm((f) => ({ ...f, mercuriale_only: e.target.checked }))} />

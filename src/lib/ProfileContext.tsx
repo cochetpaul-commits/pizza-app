@@ -11,6 +11,8 @@ type ProfileCtx = {
   loading: boolean;
   isGroupAdmin: boolean;
   canWrite: boolean;
+  /** Équipes de planning de la fiche employé liée (Salle, Cuisine…) ; vide sans fiche */
+  equipes: string[];
   /** Check a specific permission for the current user */
   can: (permission: string) => boolean;
 };
@@ -21,6 +23,7 @@ const ProfileContext = createContext<ProfileCtx>({
   loading: true,
   isGroupAdmin: false,
   canWrite: false,
+  equipes: [],
   can: () => false,
 });
 
@@ -28,6 +31,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
   const [role, setRole] = useState<Role | null>(null);
   const [displayName, setDisplayName] = useState<string | null>(null);
   const [customPerms, setCustomPerms] = useState<Record<string, boolean>>({});
+  const [equipes, setEquipes] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   // Dernier utilisateur charge — evite de recharger (et de demonter toute
   // l'app via loading=true) quand supabase re-emet SIGNED_IN pour le meme
@@ -62,7 +66,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
       if (data?.desactive_le) {
         await supabase.auth.signOut();
         if (cancelled) return;
-        setRole(null); setCustomPerms({}); setLoading(false);
+        setRole(null); setCustomPerms({}); setEquipes([]); setLoading(false);
         return;
       }
       const profileRole = data ? normalizeRole(data.role as string) : "equipier";
@@ -73,7 +77,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
       // échouait alors et TOUTES les permissions accordées étaient ignorées.
       let { data: empRows } = await supabase
         .from("employes")
-        .select("custom_permissions, role")
+        .select("custom_permissions, role, equipes_access")
         .eq("auth_user_id", userId)
         .eq("actif", true);
       if (cancelled) return;
@@ -93,7 +97,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
             if (d?.linked > 0) {
               const { data: retry } = await supabase
                 .from("employes")
-                .select("custom_permissions, role")
+                .select("custom_permissions, role, equipes_access")
                 .eq("auth_user_id", userId)
                 .eq("actif", true);
               empRows = retry;
@@ -110,6 +114,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
         for (const [k, v] of Object.entries(perms)) mergedPerms[k] = mergedPerms[k] === true ? true : v;
       }
       setCustomPerms(mergedPerms);
+      setEquipes([...new Set((empRows ?? []).flatMap((e) => ((e as { equipes_access?: string[] | null }).equipes_access ?? [])))]);
 
       // Le rôle vient du compte (profiles) uniquement — c'est lui que la base et le serveur contrôlent
       setRole(profileRole);
@@ -139,13 +144,13 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
         if (session.user.id === lastUserIdRef.current) return;
         lastUserIdRef.current = session.user.id;
         setLoading(true);
-        setCustomPerms({});
+        setCustomPerms({}); setEquipes([]);
         fetchProfile(session.user.id);
       } else {
         lastUserIdRef.current = null;
         setRole(null);
         setDisplayName(null);
-        setCustomPerms({});
+        setCustomPerms({}); setEquipes([]);
         setLoading(false);
       }
     });
@@ -168,8 +173,9 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
     loading,
     isGroupAdmin: role === "group_admin",
     canWrite: role === "group_admin" || role === "manager",
+    equipes,
     can,
-  }), [role, displayName, loading, can]);
+  }), [role, displayName, loading, can, equipes]);
 
   return (
     <ProfileContext.Provider value={value}>

@@ -91,6 +91,9 @@ export type CommandesBureauProps = {
   onPointer: (c: CommandeLigne) => void;
 };
 
+/** Nom du fournisseur sans la mention « précommande » ajoutée au libellé de la commande */
+const nomFournisseur = (c: CommandeLigne) => c.supplier_name.replace(/ — précommande$/, "");
+
 export function CommandesBureau(p: CommandesBureauProps) {
   const bureau = p.bureau ?? true;
   // Montants réservés aux administrateurs et managers (05/11/2026)
@@ -99,11 +102,24 @@ export function CommandesBureau(p: CommandesBureauProps) {
   const [ouverteId, setOuverteId] = useState<string | null>(null);
   const [sectionsFermees, setSectionsFermees] = useState<Set<Section>>(() => new Set(["historique"]));
 
+  // Filtre par fournisseur (16/12/2026) : tuiles, liste et accordéons suivent le fournisseur choisi
+  const [fournisseur, setFournisseur] = useState("");
+  const fournisseurs = useMemo(() => {
+    const n = new Map<string, number>();
+    for (const c of [...p.enCours, ...p.aRecevoir, ...p.recentes]) n.set(nomFournisseur(c), (n.get(nomFournisseur(c)) ?? 0) + 1);
+    return [...n.entries()].sort((a, b) => a[0].localeCompare(b[0], "fr"));
+  }, [p.enCours, p.aRecevoir, p.recentes]);
+  // Un fournisseur qui n'a plus de commande ne laisse pas la liste vide
+  const choisi = fournisseurs.some(([f]) => f === fournisseur) ? fournisseur : "";
+  const enCours = useMemo(() => (choisi ? p.enCours.filter((c) => nomFournisseur(c) === choisi) : p.enCours), [p.enCours, choisi]);
+  const aRecevoir = useMemo(() => (choisi ? p.aRecevoir.filter((c) => nomFournisseur(c) === choisi) : p.aRecevoir), [p.aRecevoir, choisi]);
+  const recentes = useMemo(() => (choisi ? p.recentes.filter((c) => nomFournisseur(c) === choisi) : p.recentes), [p.recentes, choisi]);
+
   const section = (c: CommandeLigne): Section =>
-    p.enCours.some((x) => x.id === c.id) ? "en_cours" : p.aRecevoir.some((x) => x.id === c.id) ? "a_recevoir" : "historique";
+    enCours.some((x) => x.id === c.id) ? "en_cours" : aRecevoir.some((x) => x.id === c.id) ? "a_recevoir" : "historique";
   const toutes = useMemo(
-    () => [...p.enCours, ...p.aRecevoir, ...p.recentes].sort((a, b) => b.created_at.localeCompare(a.created_at)),
-    [p.enCours, p.aRecevoir, p.recentes],
+    () => [...enCours, ...aRecevoir, ...recentes].sort((a, b) => b.created_at.localeCompare(a.created_at)),
+    [enCours, aRecevoir, recentes],
   );
   // La commande ouverte suit la liste (statut changé, supprimée) : on ne garde que son id
   const ouverte = useMemo(() => (ouverteId ? toutes.find((c) => c.id === ouverteId) ?? null : null), [toutes, ouverteId]);
@@ -111,9 +127,9 @@ export function CommandesBureau(p: CommandesBureauProps) {
   useEffect(() => { if (ouverte?.id) chargerArticles(ouverte.id); }, [ouverte?.id, chargerArticles]);
 
   const debutMois = new Date(); debutMois.setDate(1); debutMois.setHours(0, 0, 0, 0);
-  const recuesMois = p.recentes.filter((c) => c.status === "recue" && new Date(c.created_at) >= debutMois);
-  const brouillons = p.enCours.filter((c) => c.status === "brouillon");
-  const enAttente = p.enCours.filter((c) => c.status === "en_attente");
+  const recuesMois = recentes.filter((c) => c.status === "recue" && new Date(c.created_at) >= debutMois);
+  const brouillons = enCours.filter((c) => c.status === "brouillon");
+  const enAttente = enCours.filter((c) => c.status === "en_attente");
   const noms = (l: CommandeLigne[]) => l.map((c) => c.supplier_name).join(", ");
 
   const statut = (c: CommandeLigne) => {
@@ -195,9 +211,9 @@ export function CommandesBureau(p: CommandesBureauProps) {
     );
   };
   const sections: { s: Section; titre: string; couleur: string; liste: CommandeLigne[]; vide: string }[] = [
-    { s: "en_cours", titre: "Commandes en cours", couleur: BRUN, liste: p.enCours, vide: "Aucune commande en cours." },
-    { s: "a_recevoir", titre: "Réceptions en attente", couleur: VERT, liste: p.aRecevoir, vide: "Rien à recevoir." },
-    { s: "historique", titre: "Historique récent", couleur: GRIS, liste: p.recentes, vide: "Aucune commande reçue récemment." },
+    { s: "en_cours", titre: "Commandes en cours", couleur: BRUN, liste: enCours, vide: "Aucune commande en cours." },
+    { s: "a_recevoir", titre: "Réceptions en attente", couleur: VERT, liste: aRecevoir, vide: "Rien à recevoir." },
+    { s: "historique", titre: "Historique récent", couleur: GRIS, liste: recentes, vide: "Aucune commande reçue récemment." },
   ];
 
   // ── Volet ──
@@ -240,7 +256,7 @@ export function CommandesBureau(p: CommandesBureauProps) {
           {bureau && <div style={{ color: MUTED, fontSize: 13, marginTop: 4 }}>Brouillons, envois et réceptions, par fournisseur.</div>}
         </div>
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end", maxWidth: "100%" }}>
-          <BoutonLitiges key={p.aRecevoir.length} bureau={bureau} />
+          <BoutonLitiges key={aRecevoir.length} bureau={bureau} />
           <a href="/commandes/personnel" style={{ ...BTN, display: "inline-flex", alignItems: "center", textDecoration: "none" }} title="La liste de courses des repas du personnel (Metro), partagée">{bureau ? "Repas du personnel" : "Personnel"}</a>
           <a href="/commandes/theoriques" style={{ ...BTN, display: "inline-flex", alignItems: "center", textDecoration: "none" }} title="Ce qu'il faudrait commander d'après le stock théorique">{bureau ? "Proposition de commande" : "Proposition"}</a>
           <button type="button" onClick={p.onCommander} style={{ ...BTN, background: p.accent, color: "#fff", border: "none", fontWeight: 700 }}>+ Commander</button>
@@ -250,12 +266,19 @@ export function CommandesBureau(p: CommandesBureauProps) {
       <div style={{ display: "grid", gridTemplateColumns: bureau ? "repeat(4, 1fr)" : "repeat(2, 1fr)", gap: bureau ? 10 : 8 }}>
         <Tuile compacte={!bureau} icone="brouillon" libelle="Brouillons" valeur={nombre(brouillons.length)} couleur={brouillons.length ? BRUN : FAIBLE} sous={!bureau ? "" : brouillons.length ? noms(brouillons) : "aucun brouillon"} />
         <Tuile compacte={!bureau} icone="attente" libelle={bureau ? "En attente de validation" : "À valider"} valeur={nombre(enAttente.length)} couleur={enAttente.length ? "#2563EB" : FAIBLE} sous={!bureau ? "" : enAttente.length ? noms(enAttente) : "aucune commande d'équipier à valider"} />
-        <Tuile compacte={!bureau} icone="camion" libelle="À recevoir" valeur={nombre(p.aRecevoir.length)} couleur={p.aRecevoir.length ? VERT : FAIBLE} sous={!bureau ? "" : p.aRecevoir.length ? p.aRecevoir.map((c) => (voirMontants ? `${c.supplier_name} ${euros(c.total_ht)}` : c.supplier_name)).join(" · ") : "rien en attente de livraison"} />
+        <Tuile compacte={!bureau} icone="camion" libelle="À recevoir" valeur={nombre(aRecevoir.length)} couleur={aRecevoir.length ? VERT : FAIBLE} sous={!bureau ? "" : aRecevoir.length ? aRecevoir.map((c) => (voirMontants ? `${c.supplier_name} ${euros(c.total_ht)}` : c.supplier_name)).join(" · ") : "rien en attente de livraison"} />
         <Tuile compacte={!bureau} icone="recu" libelle="Reçues ce mois" valeur={voirMontants ? euros(recuesMois.reduce((t, c) => t + c.total_ht, 0)) : nombre(recuesMois.length)} couleur={recuesMois.length ? "#16a34a" : FAIBLE} sous={!bureau ? "" : `${recuesMois.length} commande${recuesMois.length > 1 ? "s" : ""} depuis le 1er du mois`} />
       </div>
 
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-        <span style={{ color: MUTED, fontSize: 12.5 }}>{nombre(toutes.length)} commande{toutes.length > 1 ? "s" : ""}</span>
+        {fournisseurs.length > 1 && (
+          <select value={choisi} onChange={(e) => setFournisseur(e.target.value)} aria-label="Filtrer par fournisseur"
+            style={{ height: 36, borderRadius: 20, border: `1px solid ${choisi ? p.accent : BORD}`, background: choisi ? "#f5e9e2" : "#fff", padding: "0 12px", fontSize: 13, fontWeight: choisi ? 700 : 500, fontFamily: "inherit", color: "#1a1a1a", maxWidth: bureau ? 260 : "50%", minWidth: 0 }}>
+            <option value="">Tous les fournisseurs</option>
+            {fournisseurs.map(([f, n]) => <option key={f} value={f}>{f} · {n}</option>)}
+          </select>
+        )}
+        {(bureau || fournisseurs.length <= 1) && <span style={{ color: MUTED, fontSize: 12.5 }}>{nombre(toutes.length)} commande{toutes.length > 1 ? "s" : ""}</span>}
         <span style={{ marginLeft: "auto", display: "inline-flex", background: "#ece4d4", borderRadius: 10, padding: 3, gap: 3 }}>
           {(["plat", "sections"] as const).map((v) => (
             <button key={v} type="button" onClick={() => ecrire(v)} aria-pressed={affichage === v} style={{

@@ -13,6 +13,7 @@ import { supabase } from "@/lib/supabaseClient";
 import { fetchApi } from "@/lib/fetchApi";
 import { useEtablissement } from "@/lib/EtablissementContext";
 import { useProfile } from "@/lib/ProfileContext";
+import { voitFournisseur } from "@/lib/commandeEquipe";
 import { useVoirMontants } from "@/lib/useVoirMontants";
 import { BarreCommande, MenuCommande } from "@/components/commandes/BarreCommande";
 import { BottomSheet } from "@/components/layout/BottomSheet";
@@ -29,7 +30,7 @@ import { styleBarreCategorie, styleChevronBarre, stylePastilleBarre, styleSousCa
 // ── Types ────────────────────────────────────────────────────────────────────
 
 type DeliveryRule = { day: string; cutoff: string; delivery_day: string };
-type Supplier = { id: string; name: string; commande_simplifiee?: boolean; envoi_equipier?: boolean; franco_minimum: number | null; franco_bouteilles?: number | null; franco_litres?: number | null; delivery_schedule: DeliveryRule[] | null; color: string | null; website: string | null; portal_login: string | null; portal_password: string | null };
+type Supplier = { id: string; name: string; commande_simplifiee?: boolean; envoi_equipier?: boolean; equipe?: string | null; franco_minimum: number | null; franco_bouteilles?: number | null; franco_litres?: number | null; delivery_schedule: DeliveryRule[] | null; color: string | null; website: string | null; portal_login: string | null; portal_password: string | null };
 
 type Ligne = {
   id: string;
@@ -312,7 +313,7 @@ export default function CommandesPageWrapper() {
 
 function CommandesPage() {
   const { current: etab } = useEtablissement();
-  const { can } = useProfile();
+  const { can, role, equipes } = useProfile();
   // Montants réservés aux administrateurs et managers (05/11/2026) : prix, totaux, franco en euros, historique
   const voirMontants = useVoirMontants();
   const canValidateOrders = can("commandes.valider");
@@ -321,6 +322,11 @@ function CommandesPage() {
     if (canValidateOrders) return true;
     if (!supplierId) return false;
     return suppliers.some((s) => s.envoi_equipier && (s.id === supplierId || supplierAliases.get(s.id)?.has(supplierId)));
+  };
+  /** Un équipier de la salle ou de la cuisine ne voit que les commandes des fournisseurs de son équipe (16/12/2026) */
+  const voitCommande = (c: { supplier_id?: string | null }) => {
+    const f = c.supplier_id ? suppliers.find((s) => s.id === c.supplier_id || supplierAliases.get(s.id)?.has(c.supplier_id!)) : null;
+    return voitFournisseur(role, equipes, f?.equipe);
   };
   const searchParams = useSearchParams();
 
@@ -378,7 +384,7 @@ function CommandesPage() {
 
   // Global recent orders for dashboard
   const [recentOrders, setRecentOrders] = useState<{
-    id: string; supplier_name: string; status: string;
+    id: string; supplier_id?: string; supplier_name: string; status: string;
     created_at: string; total_ht: number;
   }[]>([]);
 
@@ -451,7 +457,7 @@ function CommandesPage() {
       const { data, error } = await Promise.race([
         supabase
           .from("suppliers")
-          .select("id, name, etablissement_id, commande_simplifiee, envoi_equipier, franco_minimum, franco_bouteilles, franco_litres, delivery_schedule, color, website")
+          .select("id, name, etablissement_id, commande_simplifiee, envoi_equipier, equipe, franco_minimum, franco_bouteilles, franco_litres, delivery_schedule, color, website")
           .eq("is_active", true)
           .order("name"),
         timeout,
@@ -539,6 +545,7 @@ function CommandesPage() {
         setRecentOrders(
           (recentData ?? []).map((r: { id: string; supplier_id: string; type?: string; status: string; created_at: string; total_ht: number }) => ({
             id: r.id,
+            supplier_id: r.supplier_id,
             supplier_name: `${supplierMap.get(r.supplier_id) ?? "Fournisseur"}${r.type === "precommande" ? " — précommande" : ""}`,
             status: r.status,
             created_at: r.created_at,
@@ -2012,9 +2019,9 @@ function CommandesPage() {
           <CommandesBureau
             bureau={bureau}
             accent={accentColor}
-            enCours={activeSessions}
-            aRecevoir={pendingReceptions.map((r) => ({ ...r, status: "validee" }))}
-            recentes={recentOrders}
+            enCours={activeSessions.filter(voitCommande)}
+            aRecevoir={pendingReceptions.filter(voitCommande).map((r) => ({ ...r, status: "validee" }))}
+            recentes={recentOrders.filter(voitCommande)}
             articles={sessionLignes}
             chargerArticles={chargerLignes}
             couleurFournisseur={supplierColor}
