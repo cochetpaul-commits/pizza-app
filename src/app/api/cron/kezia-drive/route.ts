@@ -13,7 +13,8 @@ export const maxDuration = 60;
  * Arborescence attendue : <dossier racine> / <année> / <MM - Mois> / JOURNAL_*.pdf
  * Config : KEZIA_DRIVE_FOLDER_ID (dossier racine ou dossier année, partagé
  * « tous les utilisateurs disposant du lien ») et GOOGLE_DRIVE_API_KEY.
- * ?days=N : ne regarde que les N derniers jours (défaut 10, max 400).
+ * ?days=N : ne regarde que les N derniers jours (défaut 45 depuis le 16/12/2026, pour rattraper un trou de plusieurs
+ * semaines ; max 400). Seuls les journaux manquants sont téléchargés.
  * ?refaire=1 : relit aussi les journées déjà importées (pour compléter l'historique, par exemple le
  * sur place / à emporter ajouté le 22/11/2026) ; 40 journaux par appel, les plus récents d'abord.
  */
@@ -59,7 +60,7 @@ export async function GET(req: NextRequest) {
   if (!key || !folderId) {
     return NextResponse.json({ ok: false, error: "GOOGLE_DRIVE_API_KEY / KEZIA_DRIVE_FOLDER_ID non configurés — dépôt via /api/cron/kezia-ingest en attendant" }, { status: 200 });
   }
-  const days = Math.min(Math.max(parseInt(req.nextUrl.searchParams.get("days") ?? "10", 10) || 10, 1), 400);
+  const days = Math.min(Math.max(parseInt(req.nextUrl.searchParams.get("days") ?? "45", 10) || 45, 1), 400);
   const refaire = req.nextUrl.searchParams.get("refaire") === "1";
   const sauter = Math.max(0, parseInt(req.nextUrl.searchParams.get("sauter") ?? "0", 10) || 0);
   const depuis = new Date(); depuis.setDate(depuis.getDate() - days);
