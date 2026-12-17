@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type CSSProperties, type DragEvent } from "react";
+import Link from "next/link";
 import { supabase } from "@/lib/supabaseClient";
 import { useEtablissement } from "@/lib/EtablissementContext";
 import { useBureau, useLarge } from "@/hooks/useBureau";
@@ -10,6 +11,8 @@ import { EtatVide } from "@/components/ui/EtatVide";
 import { ACCENT, ATTENTION, BON, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, FAIBLE, FOND_SURVOL, INTERTITRE, MAUVAIS, MUTED, OSWALD, SOMBRE, TH, alpha, filtre, h1, pastille } from "@/components/ui/charte";
 import { couleurTexteSur, degradeCategorie, stylePastilleBarre } from "@/lib/styleCategories";
 import type { ContratInput } from "@/hooks/useConventionLegale";
+import { loadEtabParam } from "@/lib/etabParams";
+import { CLE_HORAIRES, CLE_SHIFTS_TYPES, joursFermes, normaliserHoraires, normaliserShiftsTypes, type ShiftType } from "@/lib/planning/config";
 import {
   ajouterJours, bilanPersonne, dureeBruteMinutes, etatSemaine, formatDuree, heuresNettes, hhmm, jourSemaine, joursSemaine, lundiDe,
   numeroSemaine, pauseProposee, seChevauchent, type AlertePlan, type ShiftPlan,
@@ -22,14 +25,14 @@ import {
  */
 
 type Employe = { id: string; prenom: string; nom: string; poste_id: string | null; equipes_access: string[] | null; affichage_planning: boolean | null };
-type Poste = { id: string; nom: string; equipe: string; couleur: string };
+type Poste = { id: string; nom: string; equipe: string; couleur: string; type: "metier" | "etiquette"; actif: boolean };
+type Equipe = { nom: string; couleur: string | null; ordre: number };
 type Contrat = { employe_id: string; type: string; heures_semaine: number; date_debut: string };
 type Absence = { employe_id: string; type: string; date_debut: string; date_fin: string; statut: string };
 type Edition = { shift: ShiftPlan | null; employe_id: string; date: string };
 type Ligne = { employe: Employe; poste: Poste | null; equipe: string; contratHeures: number | null; heures: number; alertes: AlertePlan[]; shifts: ShiftPlan[] };
 
-const COULEURS_EQUIPE: Record<string, string> = { Cuisine: "#0F4C81", Salle: "#2D6A4F", Shop: "#A47864" };
-const couleurEquipe = (nom: string) => COULEURS_EQUIPE[nom] ?? "#6667AB";
+const COULEUR_EQUIPE_DEFAUT = "#6667AB";
 const ABSENCES: Record<string, string> = { CP: "Congé payé", conge_special: "Congé", maladie: "Maladie" };
 const SHIFT_COLONNES = "id, employe_id, poste_id, date, heure_debut, heure_fin, pause_minutes, note, statut";
 const JOURS_COURTS = ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."];
@@ -59,6 +62,9 @@ export function Planning() {
   const [equipe, setEquipe] = useState<string | null>(null);
   const [employes, setEmployes] = useState<Employe[]>([]);
   const [postes, setPostes] = useState<Poste[]>([]);
+  const [equipesConfig, setEquipesConfig] = useState<Equipe[]>([]);
+  const [fermesConfig, setFermesConfig] = useState<number[] | null>(null);
+  const [shiftsTypes, setShiftsTypes] = useState<ShiftType[]>([]);
   const [contrats, setContrats] = useState<Contrat[]>([]);
   const [shifts, setShifts] = useState<ShiftPlan[]>([]);
   const [absences, setAbsences] = useState<Absence[]>([]);
@@ -78,14 +84,20 @@ export function Planning() {
     if (!etabId) return;
     let annule = false;
     (async () => {
-      const [e, p] = await Promise.all([
+      const [e, p, q, h, t] = await Promise.all([
         supabase.from("employes").select("id, prenom, nom, poste_id, equipes_access, affichage_planning").contains("etablissements_ids", [etabId]).eq("actif", true).order("prenom"),
-        supabase.from("postes").select("id, nom, equipe, couleur").eq("etablissement_id", etabId),
+        supabase.from("postes").select("id, nom, equipe, couleur, type, actif").eq("etablissement_id", etabId),
+        supabase.from("equipes").select("nom, couleur, ordre").eq("etablissement_id", etabId).eq("actif", true),
+        loadEtabParam<unknown>(etabId, CLE_HORAIRES),
+        loadEtabParam<unknown>(etabId, CLE_SHIFTS_TYPES),
       ]);
       if (annule) return;
       const liste = ((e.data ?? []) as Employe[]).filter((x) => x.affichage_planning !== false);
       setEmployes(liste);
       setPostes((p.data ?? []) as Poste[]);
+      setEquipesConfig((q.data ?? []) as Equipe[]);
+      setFermesConfig(h ? joursFermes(normaliserHoraires(h, [])) : null);
+      setShiftsTypes(normaliserShiftsTypes(t));
       if (liste.length > 0) {
         const c = await supabase.from("contrats").select("employe_id, type, heures_semaine, date_debut").in("employe_id", liste.map((x) => x.id)).eq("actif", true);
         if (!annule) setContrats((c.data ?? []) as Contrat[]);
@@ -124,7 +136,11 @@ export function Planning() {
     return { employe, poste, equipe: poste?.equipe ?? employe.equipes_access?.[0] ?? "Autres", contratHeures: contrat?.heures_semaine ?? null, heures: bilan.heures, alertes: bilan.alertes, shifts: siens };
   }), [employes, posteDe, contrats, shiftsSemaine, shifts, veille, convention]);
 
-  const equipes = useMemo(() => [...new Set(lignes.map((l) => l.equipe))].sort((a, b) => a.localeCompare(b, "fr")), [lignes]);
+  const couleurEquipe = useCallback((nom: string) => equipesConfig.find((e) => e.nom === nom)?.couleur ?? COULEUR_EQUIPE_DEFAUT, [equipesConfig]);
+  const equipes = useMemo(() => {
+    const rang = (nom: string) => equipesConfig.find((e) => e.nom === nom)?.ordre ?? 99;
+    return [...new Set(lignes.map((l) => l.equipe))].sort((a, b) => rang(a) - rang(b) || a.localeCompare(b, "fr"));
+  }, [lignes, equipesConfig]);
   const groupes = useMemo(() => equipes.filter((n) => !equipe || n === equipe).map((nom) => ({ nom, lignes: lignes.filter((l) => l.equipe === nom) })), [equipes, equipe, lignes]);
   const visibles = useMemo(() => groupes.flatMap((g) => g.lignes), [groupes]);
 
@@ -133,12 +149,14 @@ export function Planning() {
   const toutesAlertes = visibles.flatMap((l) => l.alertes);
   const etat = etatSemaine(shiftsSemaine);
   const brouillons = shiftsSemaine.filter((s) => s.statut === "brouillon").length;
-  const fermes = useMemo(() => new Set(etab?.jours_fermeture ?? []), [etab?.jours_fermeture]);
+  const fermes = useMemo(() => new Set(fermesConfig ?? etab?.jours_fermeture ?? []), [fermesConfig, etab?.jours_fermeture]);
   const absenceDe = useCallback((employeId: string, date: string) => absences.find((a) => a.employe_id === employeId && a.date_debut <= date && a.date_fin >= date) ?? null, [absences]);
   const joursAbsence = visibles.reduce((t, l) => t + jours.filter((j) => absenceDe(l.employe.id, j)?.statut === "valide").length, 0);
   const coutHeure = (etab?.taux_horaire_moyen ?? 0) * (1 + (etab?.cotisations_patronales ?? 0) / 100);
   const heuresJour = (j: string) => visibles.reduce((t, l) => t + l.shifts.filter((s) => s.date === j).reduce((x, s) => x + heuresNettes(s), 0), 0);
   const couleurShift = (s: ShiftPlan, l: Ligne) => (s.poste_id ? posteDe.get(s.poste_id)?.couleur : null) ?? l.poste?.couleur ?? couleurEquipe(l.equipe);
+
+  const derniereEtiquette = (employeId: string) => [...shifts].reverse().find((s) => s.employe_id === employeId && s.poste_id && posteDe.get(s.poste_id)?.type === "etiquette")?.poste_id ?? "";
 
   /* ── Actions ── */
   const agir = async (action: () => PromiseLike<{ error: { message: string } | null }>, message: string) => {
@@ -157,9 +175,9 @@ export function Planning() {
     if (absenceDe(employeId, date)?.statut === "valide") { setErreur("Cette personne est absente ce jour-là."); return; }
     if (shiftsSemaine.some((x) => x.id !== id && x.employe_id === employeId && x.date === date && seChevauchent(x, s))) { setErreur("Ce shift chevauche un autre shift de la même personne."); return; }
     if (copie) {
-      void agir(() => supabase.from("shifts").insert({ employe_id: employeId, etablissement_id: etabId, poste_id: s.employe_id === employeId ? s.poste_id : null, date, heure_debut: s.heure_debut, heure_fin: s.heure_fin, pause_minutes: s.pause_minutes ?? 0, note: s.note, statut: "brouillon" }), "Le shift n'a pas pu être copié.");
+      void agir(() => supabase.from("shifts").insert({ employe_id: employeId, etablissement_id: etabId, poste_id: s.poste_id, date, heure_debut: s.heure_debut, heure_fin: s.heure_fin, pause_minutes: s.pause_minutes ?? 0, note: s.note, statut: "brouillon" }), "Le shift n'a pas pu être copié.");
     } else {
-      void agir(() => supabase.from("shifts").update({ employe_id: employeId, date, poste_id: s.employe_id === employeId ? s.poste_id : null, statut: "brouillon" }).eq("id", id), "Le shift n'a pas pu être déplacé.");
+      void agir(() => supabase.from("shifts").update({ employe_id: employeId, date, poste_id: s.poste_id, statut: "brouillon" }).eq("id", id), "Le shift n'a pas pu être déplacé.");
     }
   };
 
@@ -374,6 +392,7 @@ export function Planning() {
           </span>
         )}
         <span style={{ flex: 1 }} />
+        <Link href="/rh/planning/configuration" style={{ ...BTN, textDecoration: "none", color: SOMBRE }}>Configurer</Link>
         <button type="button" style={{ ...BTN, opacity: etat === "vide" && !occupe ? 1 : 0.5 }} disabled={etat !== "vide" || occupe} onClick={copierSemaineAvant} title={etat === "vide" ? undefined : "Possible seulement sur une semaine vide"}>Copier la semaine d’avant</button>
         <button type="button" disabled={brouillons === 0 || occupe} onClick={() => void publier()} style={{ ...BTN, background: ACCENT, borderColor: ACCENT, color: "#fff", fontWeight: 700, opacity: brouillons === 0 || occupe ? 0.5 : 1 }}>{etat === "modifie" ? "Publier les modifications" : "Publier la semaine"}</button>
       </div>
@@ -396,7 +415,10 @@ export function Planning() {
         <ShiftModal
           edition={edition}
           employe={employes.find((e) => e.id === edition.employe_id) ?? null}
-          postes={postes}
+          postes={postes.filter((p) => p.type === "etiquette" && (p.actif || p.id === edition.shift?.poste_id))}
+          equipe={lignes.find((l) => l.employe.id === edition.employe_id)?.equipe ?? null}
+          etiquetteDefaut={derniereEtiquette(edition.employe_id)}
+          shiftsTypes={shiftsTypes}
           autres={shiftsSemaine.filter((s) => s.employe_id === edition.employe_id && s.date === edition.date && s.id !== edition.shift?.id)}
           reglage={etab as unknown as Parameters<typeof pauseProposee>[2]}
           occupe={occupe}
@@ -420,10 +442,13 @@ export function Planning() {
 
 type Valeurs = { heure_debut: string; heure_fin: string; pause_minutes: number; poste_id: string | null; note: string | null };
 
-function ShiftModal({ edition, employe, postes, autres, reglage, occupe, onFermer, onEnregistrer, onSupprimer }: {
+function ShiftModal({ edition, employe, postes, equipe, etiquetteDefaut, shiftsTypes, autres, reglage, occupe, onFermer, onEnregistrer, onSupprimer }: {
   edition: Edition;
   employe: Employe | null;
   postes: Poste[];
+  equipe: string | null;
+  etiquetteDefaut: string;
+  shiftsTypes: ShiftType[];
   autres: ShiftPlan[];
   reglage: Parameters<typeof pauseProposee>[2];
   occupe: boolean;
@@ -436,7 +461,7 @@ function ShiftModal({ edition, employe, postes, autres, reglage, occupe, onFerme
   const [debut, setDebut] = useState(s ? hhmm(s.heure_debut) : soir ? "18:00" : "10:00");
   const [fin, setFin] = useState(s ? hhmm(s.heure_fin) : soir ? "23:00" : "14:30");
   const [pause, setPause] = useState<number | null>(s ? s.pause_minutes ?? 0 : null);
-  const [posteId, setPosteId] = useState<string>(s?.poste_id ?? employe?.poste_id ?? "");
+  const [posteId, setPosteId] = useState<string>(s ? s.poste_id ?? "" : etiquetteDefaut);
   const [note, setNote] = useState(s?.note ?? "");
 
   useEffect(() => {
@@ -453,7 +478,8 @@ function ShiftModal({ edition, employe, postes, autres, reglage, occupe, onFerme
   const probleme = !valide ? "Indique une heure de début et une heure de fin différentes." : chevauche ? "Ce créneau chevauche un autre shift de la même personne ce jour-là." : pauseTropLongue ? "La pause est aussi longue que le shift." : null;
   const date = `${JOURS_LONGS[jourSemaine(edition.date)]} ${numeroJour(edition.date)} ${nomMois(edition.date)}`;
   const libelle: CSSProperties = { ...INTERTITRE, display: "grid", gap: 5 };
-  const choix = [...postes].sort((a, b) => a.equipe.localeCompare(b.equipe, "fr") || sansEmoji(a.nom).localeCompare(sansEmoji(b.nom), "fr"));
+  const choix = [...postes].sort((a, b) => Number(b.equipe === equipe) - Number(a.equipe === equipe) || a.equipe.localeCompare(b.equipe, "fr") || sansEmoji(a.nom).localeCompare(sansEmoji(b.nom), "fr"));
+  const raccourcis = shiftsTypes.filter((t) => !t.equipe || t.equipe === equipe);
 
   return (
     <div onClick={onFermer} style={{ position: "fixed", inset: 0, background: "rgba(26,26,26,0.45)", zIndex: 1000, display: "grid", placeItems: "center", padding: 14 }}>
@@ -462,14 +488,19 @@ function ShiftModal({ edition, employe, postes, autres, reglage, occupe, onFerme
           <div style={{ fontFamily: OSWALD, fontWeight: 700, fontSize: 20, textTransform: "uppercase" }}>{s ? "Modifier le shift" : "Nouveau shift"}</div>
           <div style={{ fontSize: 13, color: MUTED }}>{employe?.prenom ?? "Employé"} · {date}</div>
         </div>
+        {raccourcis.length > 0 && (
+          <div role="group" aria-label="Shifts types" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {raccourcis.map((t, i) => <button key={i} type="button" onClick={() => { setDebut(t.debut); setFin(t.fin); setPause(null); }} style={filtre(debut === t.debut && fin === t.fin)}>{t.nom} <span style={{ color: MUTED, fontWeight: 400 }}>{t.debut} – {t.fin}</span></button>)}
+          </div>
+        )}
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
           <label style={libelle}>Début<input type="time" value={debut} onChange={(e) => setDebut(e.target.value)} style={{ ...CHAMP, width: "100%", boxSizing: "border-box" }} /></label>
           <label style={libelle}>Fin<input type="time" value={fin} onChange={(e) => setFin(e.target.value)} style={{ ...CHAMP, width: "100%", boxSizing: "border-box" }} /></label>
           <label style={libelle}>Pause (min)<input type="number" min={0} step={5} value={pauseRetenue} onChange={(e) => setPause(Math.max(0, Number(e.target.value) || 0))} style={{ ...CHAMP, width: "100%", boxSizing: "border-box" }} /></label>
         </div>
-        <label style={libelle}>Poste
+        <label style={libelle}>Étiquette
           <select value={posteId} onChange={(e) => setPosteId(e.target.value)} style={{ ...CHAMP, width: "100%", boxSizing: "border-box" }}>
-            <option value="">Sans poste précis</option>
+            <option value="">Sans étiquette</option>
             {choix.map((p) => <option key={p.id} value={p.id}>{p.equipe} · {sansEmoji(p.nom)}</option>)}
           </select>
         </label>

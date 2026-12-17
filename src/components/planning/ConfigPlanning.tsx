@@ -1,0 +1,304 @@
+"use client";
+
+import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import Link from "next/link";
+import { supabase } from "@/lib/supabaseClient";
+import { useEtablissement } from "@/lib/EtablissementContext";
+import { useProfile } from "@/lib/ProfileContext";
+import { useBureau } from "@/hooks/useBureau";
+import { loadEtabParam, saveEtabParam } from "@/lib/etabParams";
+import { ACCENT, ATTENTION, BON, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, INTERTITRE, MAUVAIS, MUTED, OSWALD, SOMBRE, h1, pastille } from "@/components/ui/charte";
+import {
+  CLE_HORAIRES, CLE_SHIFTS_TYPES, NOMS_JOURS, ORDRE_JOURS, PALETTE, joursFermes, normaliserHoraires, normaliserShiftsTypes, serviceValide,
+  type Horaires, type ShiftType,
+} from "@/lib/planning/config";
+
+/**
+ * Configuration du planning d'un établissement (18/12/2026) : ouverture et services, équipes, étiquettes de shift,
+ * métiers, shifts types, et la liste de ce qu'il reste à compléter pour que le planning soit juste.
+ */
+
+type Equipe = { id: string; nom: string; couleur: string | null; ordre: number };
+type Poste = { id: string; nom: string; equipe: string; couleur: string; type: "metier" | "etiquette"; actif: boolean };
+type Employe = { id: string; prenom: string; nom: string; poste_id: string | null; equipes_access: string[] | null };
+
+const PRIMAIRE: CSSProperties = { ...BTN, background: ACCENT, borderColor: ACCENT, color: "#fff", fontWeight: 700 };
+const champ = (largeur: number | string): CSSProperties => ({ ...CHAMP, width: largeur, boxSizing: "border-box" });
+const LIEN_DANGER: CSSProperties = { border: "none", background: "none", color: MAUVAIS, fontWeight: 700, fontSize: 12.5, cursor: "pointer", fontFamily: "inherit", padding: "4px 2px" };
+
+function Bloc({ titre, aide, children, action }: { titre: string; aide?: string; children: ReactNode; action?: ReactNode }) {
+  return (
+    <section style={{ ...CADRE, padding: 16, display: "grid", gap: 12 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>
+        <div>
+          <h2 style={{ margin: 0, fontFamily: OSWALD, fontWeight: 700, fontSize: 17, textTransform: "uppercase", letterSpacing: ".02em" }}>{titre}</h2>
+          {aide && <p style={{ margin: "2px 0 0", fontSize: 12.5, color: MUTED }}>{aide}</p>}
+        </div>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function Nuancier({ valeur, onChange }: { valeur: string; onChange: (c: string) => void }) {
+  return (
+    <span style={{ display: "flex", gap: 5, flexWrap: "wrap" }} role="group" aria-label="Couleur">
+      {PALETTE.map((c) => (
+        <button key={c} type="button" onClick={() => onChange(c)} aria-label={`Couleur ${c}`} aria-pressed={valeur.toLowerCase() === c.toLowerCase()}
+          style={{ width: 22, height: 22, borderRadius: "50%", background: c, border: valeur.toLowerCase() === c.toLowerCase() ? `2px solid ${SOMBRE}` : "2px solid #fff", boxShadow: `0 0 0 1px ${BORD}`, cursor: "pointer", padding: 0 }} />
+      ))}
+    </span>
+  );
+}
+
+export function ConfigPlanning() {
+  const { current: etab } = useEtablissement();
+  const { isGroupAdmin } = useProfile();
+  const bureau = useBureau();
+  const etabId = etab?.id ?? null;
+  const [pret, setPret] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ texte: string; ok: boolean } | null>(null);
+  const [horaires, setHoraires] = useState<Horaires | null>(null);
+  const [horairesModifies, setHorairesModifies] = useState(false);
+  const [types, setTypes] = useState<ShiftType[]>([]);
+  const [typesModifies, setTypesModifies] = useState(false);
+  const [equipes, setEquipes] = useState<Equipe[]>([]);
+  const [postes, setPostes] = useState<Poste[]>([]);
+  const [employes, setEmployes] = useState<Employe[]>([]);
+  const [sansContrat, setSansContrat] = useState<Set<string>>(new Set());
+  const [nouvelleEquipe, setNouvelleEquipe] = useState("");
+  const [edition, setEdition] = useState<{ id: string | null; type: Poste["type"]; nom: string; equipe: string; couleur: string } | null>(null);
+  const fermeture = etab?.jours_fermeture;
+
+  const charger = useCallback(async () => {
+    if (!etabId) return;
+    const [h, t, e, p, emp] = await Promise.all([
+      loadEtabParam<unknown>(etabId, CLE_HORAIRES),
+      loadEtabParam<unknown>(etabId, CLE_SHIFTS_TYPES),
+      supabase.from("equipes").select("id, nom, couleur, ordre").eq("etablissement_id", etabId).eq("actif", true).order("ordre").order("nom"),
+      supabase.from("postes").select("id, nom, equipe, couleur, type, actif").eq("etablissement_id", etabId).eq("actif", true).order("nom"),
+      supabase.from("employes").select("id, prenom, nom, poste_id, equipes_access, affichage_planning").contains("etablissements_ids", [etabId]).eq("actif", true).order("prenom"),
+    ]);
+    const liste = ((emp.data ?? []) as (Employe & { affichage_planning: boolean | null })[]).filter((x) => x.affichage_planning !== false);
+    setHoraires(normaliserHoraires(h, fermeture ?? []));
+    setTypes(normaliserShiftsTypes(t));
+    setEquipes((e.data ?? []) as Equipe[]);
+    setPostes((p.data ?? []) as Poste[]);
+    setEmployes(liste);
+    if (liste.length > 0) {
+      const c = await supabase.from("contrats").select("employe_id").in("employe_id", liste.map((x) => x.id)).eq("actif", true);
+      const avec = new Set(((c.data ?? []) as { employe_id: string }[]).map((x) => x.employe_id));
+      setSansContrat(new Set(liste.filter((x) => !avec.has(x.id)).map((x) => x.id)));
+    }
+    setHorairesModifies(false);
+    setTypesModifies(false);
+    setPret(etabId);
+  }, [etabId, fermeture]);
+
+  useEffect(() => { (async () => { await charger(); })(); }, [charger]);
+
+  if (!etab || pret !== etabId || !horaires) return <p style={{ textAlign: "center", color: MUTED, padding: 40 }}>Chargement…</p>;
+
+  const dire = (texte: string, ok = true) => setMessage({ texte, ok });
+  const ecrire = async (action: PromiseLike<{ error: { message: string } | null }>, succes: string) => {
+    const { error } = await action;
+    dire(error ? "L'enregistrement a échoué." : succes, !error);
+    await charger();
+  };
+
+  /* ── Ouverture ── */
+  const changerJour = (j: number, maj: (jour: Horaires[number]) => Horaires[number]) => { setHoraires({ ...horaires, [j]: maj(horaires[j]) }); setHorairesModifies(true); };
+  const horairesValides = ORDRE_JOURS.every((j) => !horaires[j].ouvert || horaires[j].services.every(serviceValide));
+  const enregistrerHoraires = async () => {
+    await saveEtabParam(etab.id, CLE_HORAIRES, horaires);
+    const fermes = joursFermes(horaires);
+    let note = "";
+    if (JSON.stringify(fermes) !== JSON.stringify([...(etab.jours_fermeture ?? [])].sort((a, b) => a - b))) {
+      const { error } = isGroupAdmin ? await supabase.from("etablissements").update({ jours_fermeture: fermes }).eq("id", etab.id) : { error: { message: "droits" } };
+      note = error ? " Les jours de fermeture de la fiche établissement n'ont pas été mis à jour (réservé à l'administrateur)." : " Les jours de fermeture de la fiche établissement suivent.";
+    }
+    setHorairesModifies(false);
+    dire(`Ouverture enregistrée.${note}`);
+  };
+
+  /* ── Équipes ── */
+  const monter = async (i: number, sens: -1 | 1) => {
+    const j = i + sens;
+    if (j < 0 || j >= equipes.length) return;
+    const ordre = [...equipes];
+    [ordre[i], ordre[j]] = [ordre[j], ordre[i]];
+    await Promise.all(ordre.map((e, k) => supabase.from("equipes").update({ ordre: k }).eq("id", e.id)));
+    await charger();
+  };
+  const ajouterEquipe = async () => {
+    const nom = nouvelleEquipe.trim();
+    if (!nom || equipes.some((e) => e.nom.toLowerCase() === nom.toLowerCase())) return;
+    setNouvelleEquipe("");
+    await ecrire(supabase.from("equipes").insert({ etablissement_id: etab.id, nom, actif: true, ordre: equipes.length, couleur: PALETTE[equipes.length % PALETTE.length] }), `Équipe ${nom} ajoutée.`);
+  };
+
+  /* ── Étiquettes et métiers ── */
+  const enregistrerPoste = async () => {
+    if (!edition || !edition.nom.trim() || !edition.equipe) return;
+    const valeurs = { nom: edition.nom.trim(), equipe: edition.equipe, couleur: edition.couleur, type: edition.type };
+    setEdition(null);
+    await ecrire(edition.id ? supabase.from("postes").update(valeurs).eq("id", edition.id) : supabase.from("postes").insert({ ...valeurs, etablissement_id: etab.id, actif: true }), edition.type === "etiquette" ? "Étiquette enregistrée." : "Métier enregistré.");
+  };
+  const listePostes = (type: Poste["type"]) => {
+    const liste = postes.filter((p) => p.type === type);
+    const nb = (id: string) => employes.filter((e) => e.poste_id === id).length;
+    return (
+      <div style={{ display: "grid", gap: 10 }}>
+        {equipes.map((eq) => {
+          const siens = liste.filter((p) => p.equipe === eq.nom);
+          return (
+            <div key={eq.id} style={{ display: "grid", gap: 6 }}>
+              <span style={INTERTITRE}>{eq.nom}</span>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                {siens.map((p) => (
+                  <button key={p.id} type="button" onClick={() => setEdition({ id: p.id, type, nom: p.nom, equipe: p.equipe, couleur: p.couleur })} style={{ ...BTN, display: "flex", alignItems: "center", gap: 7 }}>
+                    <span style={{ width: 10, height: 10, borderRadius: "50%", background: p.couleur }} />{p.nom}
+                    {type === "metier" && <span style={{ color: MUTED, fontSize: 12 }}>{nb(p.id)}</span>}
+                  </button>
+                ))}
+                <button type="button" onClick={() => setEdition({ id: null, type, nom: "", equipe: eq.nom, couleur: eq.couleur ?? PALETTE[0] })} style={{ ...BTN, borderStyle: "dashed", color: MUTED }}>+ Ajouter</button>
+              </div>
+            </div>
+          );
+        })}
+        {edition?.type === type && (
+          <div style={{ border: `1px solid ${BORD}`, borderRadius: 12, padding: 12, display: "grid", gap: 10, background: "#faf7f1" }}>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <input autoFocus value={edition.nom} onChange={(e) => setEdition({ ...edition, nom: e.target.value })} placeholder={type === "etiquette" ? "Nom de l'étiquette" : "Nom du métier"} maxLength={40} style={champ(bureau ? 220 : "100%")} />
+              <select value={edition.equipe} onChange={(e) => setEdition({ ...edition, equipe: e.target.value })} style={champ(bureau ? 150 : "100%")}>{equipes.map((e) => <option key={e.id} value={e.nom}>{e.nom}</option>)}</select>
+            </div>
+            <Nuancier valeur={edition.couleur} onChange={(c) => setEdition({ ...edition, couleur: c })} />
+            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+              {edition.id && (type === "etiquette" || nb(edition.id) === 0) && <button type="button" style={LIEN_DANGER} onClick={() => { const id = edition.id!; setEdition(null); void ecrire(supabase.from("postes").update({ actif: false }).eq("id", id), "Retiré de la liste."); }}>Retirer</button>}
+              <span style={{ flex: 1 }} />
+              <button type="button" style={BTN} onClick={() => setEdition(null)}>Annuler</button>
+              <button type="button" style={{ ...PRIMAIRE, opacity: edition.nom.trim() ? 1 : 0.5 }} disabled={!edition.nom.trim()} onClick={() => void enregistrerPoste()}>Enregistrer</button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  /* ── À compléter ── */
+  const manques: { cle: string; texte: string; lien: string }[] = [];
+  for (const e of employes) {
+    const trous = [!e.poste_id && "métier", sansContrat.has(e.id) && "contrat", !(e.equipes_access?.length) && !e.poste_id && "équipe"].filter(Boolean);
+    if (trous.length) manques.push({ cle: e.id, texte: `${e.prenom} ${e.nom} : ${trous.join(", ")} à renseigner`, lien: `/rh/employe/${e.id}` });
+  }
+  if (!etab.siret || !etab.code_ape) manques.push({ cle: "siret", texte: `Fiche établissement : ${[!etab.siret && "Siret", !etab.code_ape && "code APE"].filter(Boolean).join(" et ")} à renseigner`, lien: `/settings/etablissements/${etab.id}` });
+  if (postes.filter((p) => p.type === "etiquette").length === 0) manques.push({ cle: "etiq", texte: "Aucune étiquette de shift : les shifts n'auront pas de couleur de poste", lien: "#etiquettes" });
+
+  return (
+    <div style={{ maxWidth: 900, margin: "0 auto", padding: bureau ? "18px 28px 40px" : "12px 14px 32px", display: "grid", gap: bureau ? 16 : 12 }}>
+      <div>
+        <Link href="/rh/planning" style={{ fontSize: 13, color: MUTED, textDecoration: "none" }}>‹ Planning</Link>
+        <h1 style={h1(bureau)}>Configuration du planning</h1>
+        <p style={{ margin: "2px 0 0", fontSize: 13, color: MUTED }}>{etab.nom} · convention {etab.convention === "RAPIDE_1501" ? "restauration rapide (IDCC 1501)" : "HCR (IDCC 1979)"}</p>
+      </div>
+
+      {message && <div role="status" style={{ ...CADRE, boxShadow: `inset 6px 0 0 ${message.ok ? BON : MAUVAIS}`, padding: "10px 14px 10px 18px", fontSize: 13, display: "flex", justifyContent: "space-between", gap: 10 }}><span>{message.texte}</span><button type="button" onClick={() => setMessage(null)} style={{ border: "none", background: "none", color: MUTED, cursor: "pointer", fontFamily: "inherit" }}>Fermer</button></div>}
+
+      <Bloc titre="À compléter" aide="Ce qui manque pour que les compteurs et les couleurs du planning soient justes.">
+        {manques.length === 0 ? <span style={{ ...pastille(BON), justifySelf: "start" }}>Tout est renseigné</span> : (
+          <div style={{ display: "grid" }}>
+            {manques.map((m, i) => (
+              <a key={m.cle} href={m.lien} style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "9px 4px 9px 14px", borderTop: i ? `1px solid ${BORD_LIGNE}` : "none", boxShadow: `inset 6px 0 0 ${ATTENTION}`, color: SOMBRE, textDecoration: "none", fontSize: 13.5 }}>
+                <span>{m.texte}</span><span style={{ color: MUTED }}>›</span>
+              </a>
+            ))}
+          </div>
+        )}
+      </Bloc>
+
+      <Bloc titre="Ouverture et services" aide="Les jours fermés sont grisés dans le planning. Les services serviront à croiser les heures avec le chiffre d'affaires."
+        action={<button type="button" style={{ ...PRIMAIRE, opacity: horairesModifies && horairesValides ? 1 : 0.5 }} disabled={!horairesModifies || !horairesValides} onClick={() => void enregistrerHoraires()}>Enregistrer</button>}>
+        <div style={{ display: "grid" }}>
+          {ORDRE_JOURS.map((j, i) => {
+            const jour = horaires[j];
+            return (
+              <div key={j} style={{ display: "flex", gap: 10, alignItems: "flex-start", flexWrap: "wrap", padding: "10px 0", borderTop: i ? `1px solid ${BORD_LIGNE}` : "none" }}>
+                <span style={{ width: 84, fontWeight: 700, fontSize: 14, paddingTop: 7 }}>{NOMS_JOURS[j]}</span>
+                <button type="button" aria-pressed={jour.ouvert} onClick={() => changerJour(j, (x) => ({ ouvert: !x.ouvert, services: x.ouvert ? x.services : x.services.length ? x.services : [{ nom: "Midi", debut: "12:00", fin: "14:30" }] }))} style={{ ...BTN, minWidth: 74, color: jour.ouvert ? BON : MUTED, fontWeight: 700 }}>{jour.ouvert ? "Ouvert" : "Fermé"}</button>
+                {jour.ouvert && (
+                  <div style={{ flex: 1, minWidth: bureau ? 380 : "100%", display: "grid", gap: 6 }}>
+                    {jour.services.map((s, k) => (
+                      <div key={k} style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                        <input aria-label="Nom du service" value={s.nom} maxLength={20} onChange={(e) => changerJour(j, (x) => ({ ...x, services: x.services.map((y, n) => (n === k ? { ...y, nom: e.target.value } : y)) }))} style={champ(bureau ? 130 : 96)} />
+                        <input aria-label="Début du service" type="time" value={s.debut} onChange={(e) => changerJour(j, (x) => ({ ...x, services: x.services.map((y, n) => (n === k ? { ...y, debut: e.target.value } : y)) }))} style={champ(104)} />
+                        <span style={{ color: MUTED }}>–</span>
+                        <input aria-label="Fin du service" type="time" value={s.fin} onChange={(e) => changerJour(j, (x) => ({ ...x, services: x.services.map((y, n) => (n === k ? { ...y, fin: e.target.value } : y)) }))} style={champ(104)} />
+                        <button type="button" style={LIEN_DANGER} onClick={() => changerJour(j, (x) => ({ ...x, services: x.services.filter((_, n) => n !== k) }))}>Retirer</button>
+                      </div>
+                    ))}
+                    {jour.services.length < 3 && <button type="button" onClick={() => changerJour(j, (x) => ({ ...x, services: [...x.services, { nom: x.services.length ? "Soir" : "Midi", debut: x.services.length ? "19:00" : "12:00", fin: x.services.length ? "22:30" : "14:30" }] }))} style={{ ...BTN, borderStyle: "dashed", color: MUTED, justifySelf: "start" }}>+ Service</button>}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        <button type="button" style={{ ...BTN, justifySelf: "start", whiteSpace: "normal", textAlign: "left" }} onClick={() => { const modele = horaires[1]; setHoraires(Object.fromEntries(ORDRE_JOURS.map((j) => [j, horaires[j].ouvert ? { ouvert: true, services: modele.services.map((s) => ({ ...s })) } : horaires[j]]))); setHorairesModifies(true); }}>Appliquer les services du lundi aux autres jours ouverts</button>
+      </Bloc>
+
+      <Bloc titre="Équipes" aide="L'ordre et la couleur des barres du planning.">
+        <div style={{ display: "grid" }}>
+          {equipes.map((e, i) => (
+            <div key={e.id} style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", padding: "9px 0 9px 14px", borderTop: i ? `1px solid ${BORD_LIGNE}` : "none", boxShadow: `inset 6px 0 0 ${e.couleur ?? PALETTE[3]}` }}>
+              <span style={{ width: 96, fontWeight: 700, fontSize: 14 }}>{e.nom}</span>
+              <Nuancier valeur={e.couleur ?? ""} onChange={(c) => void ecrire(supabase.from("equipes").update({ couleur: c }).eq("id", e.id), `Couleur de l'équipe ${e.nom} enregistrée.`)} />
+              <span style={{ flex: 1 }} />
+              <button type="button" style={{ ...BTN, opacity: i === 0 ? 0.4 : 1 }} disabled={i === 0} onClick={() => void monter(i, -1)} aria-label={`Monter ${e.nom}`}>↑</button>
+              <button type="button" style={{ ...BTN, opacity: i === equipes.length - 1 ? 0.4 : 1 }} disabled={i === equipes.length - 1} onClick={() => void monter(i, 1)} aria-label={`Descendre ${e.nom}`}>↓</button>
+            </div>
+          ))}
+        </div>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <input value={nouvelleEquipe} onChange={(e) => setNouvelleEquipe(e.target.value)} placeholder="Nouvelle équipe" maxLength={30} style={champ(bureau ? 220 : "100%")} />
+          <button type="button" style={{ ...BTN, opacity: nouvelleEquipe.trim() ? 1 : 0.5 }} disabled={!nouvelleEquipe.trim()} onClick={() => void ajouterEquipe()}>Ajouter l’équipe</button>
+        </div>
+      </Bloc>
+
+      <div id="etiquettes">
+        <Bloc titre="Étiquettes de shift" aide="Le poste tenu pendant un shift (Chaud, Froid, Pizza, Bar…). C'est elle qui donne sa couleur au shift.">
+          {listePostes("etiquette")}
+        </Bloc>
+      </div>
+
+      <Bloc titre="Métiers" aide="Le métier inscrit sur la fiche de chaque employé. Le chiffre est le nombre de personnes concernées.">
+        {listePostes("metier")}
+      </Bloc>
+
+      <Bloc titre="Shifts types" aide="Des horaires tout prêts, proposés en un toucher à la création d'un shift."
+        action={<button type="button" style={{ ...PRIMAIRE, opacity: typesModifies && types.every(serviceValide) ? 1 : 0.5 }} disabled={!typesModifies || !types.every(serviceValide)} onClick={async () => { await saveEtabParam(etab.id, CLE_SHIFTS_TYPES, types); setTypesModifies(false); dire("Shifts types enregistrés."); }}>Enregistrer</button>}>
+        <div style={{ display: "grid", gap: 6 }}>
+          {types.map((t, k) => {
+            const maj = (v: Partial<ShiftType>) => { setTypes(types.map((x, n) => (n === k ? { ...x, ...v } : x))); setTypesModifies(true); };
+            return (
+              <div key={k} style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                <input aria-label="Nom du shift type" value={t.nom} maxLength={24} placeholder="Nom" onChange={(e) => maj({ nom: e.target.value })} style={champ(bureau ? 170 : "100%")} />
+                <input aria-label="Début" type="time" value={t.debut} onChange={(e) => maj({ debut: e.target.value })} style={champ(104)} />
+                <span style={{ color: MUTED }}>–</span>
+                <input aria-label="Fin" type="time" value={t.fin} onChange={(e) => maj({ fin: e.target.value })} style={champ(104)} />
+                <select aria-label="Équipe" value={t.equipe ?? ""} onChange={(e) => maj({ equipe: e.target.value || null })} style={champ(130)}><option value="">Toutes</option>{equipes.map((e) => <option key={e.id} value={e.nom}>{e.nom}</option>)}</select>
+                <button type="button" style={LIEN_DANGER} onClick={() => { setTypes(types.filter((_, n) => n !== k)); setTypesModifies(true); }}>Retirer</button>
+              </div>
+            );
+          })}
+          {types.length === 0 && <span style={{ fontSize: 13, color: MUTED }}>Aucun shift type pour l’instant.</span>}
+          <button type="button" style={{ ...BTN, borderStyle: "dashed", color: MUTED, justifySelf: "start" }} onClick={() => { setTypes([...types, { nom: "", debut: "09:30", fin: "14:15", equipe: null }]); setTypesModifies(true); }}>+ Shift type</button>
+        </div>
+      </Bloc>
+
+      <p style={{ margin: 0, fontSize: 12.5, color: MUTED }}>
+        Pause proposée à la création : {etab.pause_defaut_minutes ?? 0} minutes. La convention, les repas et les congés se règlent dans la fiche établissement (Réglages › Établissements).
+      </p>
+    </div>
+  );
+}

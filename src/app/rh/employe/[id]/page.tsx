@@ -235,7 +235,7 @@ export default function EmployeDetailPage() {
       const [confRes, etabRes, postesRes, opsRes, contratsRes, absRes] = await Promise.all([
         isGroupAdmin ? supabase.rpc("employe_confidentiel", { p_id: id }) : Promise.resolve({ data: null }),
         etabFiche ? supabase.from("etablissements").select("id, nom, couleur").eq("id", etabFiche).single() : Promise.resolve({ data: null }),
-        etabFiche ? supabase.from("postes").select("id, nom, equipe").eq("etablissement_id", etabFiche).eq("actif", true).order("equipe", { ascending: true }).order("nom", { ascending: true }) : Promise.resolve({ data: null }),
+        etabFiche ? supabase.from("postes").select("id, nom, equipe").eq("etablissement_id", etabFiche).eq("actif", true).eq("type", "metier").order("equipe", { ascending: true }).order("nom", { ascending: true }) : Promise.resolve({ data: null }),
         etabFiche ? supabase.rpc("ventes_operateurs_recents", { p_etab: etabFiche, p_depuis: depuis }) : Promise.resolve({ data: null }),
         lireContrats(id, isGroupAdmin),
         supabase.from("absences").select("*").eq("employe_id", id).order("date_debut", { ascending: false }),
