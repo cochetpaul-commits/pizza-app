@@ -639,7 +639,8 @@ function CommandesPage() {
       const selectCols = "id, name, category, sub_category, supplier_sku, import_name, usage, rayon_epicerie, default_unit, favori_commande, order_unit_label, order_quantity, piece_weight_g, piece_volume_ml, stock_objectif, stock_min, storage_zone, etablissement_id, " + ZONES_EMBED;
       // Par paquets : au-delà de ~200 identifiants l'URL dépasse la limite PostgREST (400 silencieux)
       const { data: ingRows, error: ingErrMsg } = await inChunks<Record<string, unknown>>(allIds, (batch) => {
-        let q = supabase.from("ingredients").select(selectCols).in("id", batch);
+        // Produits désactivés écartés (17/12/2026) : la commande montrait 57 vins Vinoflo quand la Base produits en a 19
+        let q = supabase.from("ingredients").select(selectCols).in("id", batch).not("is_active", "is", false);
         if (etabKey) q = q.or(`establishments.cs.{"${etabKey}"},establishments.is.null`);
         // select composé (embed ingredient_zones) : le typage PostgREST ne sait pas l'analyser
         return q as unknown as PromiseLike<{ data: Record<string, unknown>[] | null; error: { message: string } | null }>;
