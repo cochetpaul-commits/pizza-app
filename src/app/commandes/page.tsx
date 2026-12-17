@@ -25,6 +25,7 @@ import { Reception } from "@/components/commandes/Reception";
 import { inChunks } from "@/lib/supabaseChunks";
 import { ZONES_EMBED, appliquerZonesEtab, type ZoneEtabRow } from "@/lib/zonesEtablissement";
 import { CommandeSimplifiee } from "@/components/commandes/CommandeSimplifiee";
+import { SelecteurTri, trierAPlat, useTriCommande } from "@/components/commandes/SelecteurTri";
 import { styleBarreCategorie, styleChevronBarre, stylePastilleBarre, styleSousCategorie, styleTitreCategorie } from "@/lib/styleCategories";
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -347,6 +348,8 @@ function CommandesPage() {
   const [catalog, setCatalog] = useState<CatalogItem[]>([]);
   const [quantities, setQuantities] = useState<Record<string, number | "">>({});
   const [openCats, setOpenCats] = useState<Record<string, boolean>>({});
+  const [tri, setTri] = useTriCommande();
+  const [frequences, setFrequences] = useState<Record<string, number>>({});
   const [notes, setNotes] = useState("");
 
   // Unit mode: carton vs individual (per ingredient)
@@ -718,8 +721,9 @@ function CommandesPage() {
       void (async () => {
         const aliasIds = supplierAliases.get(selectedSupplierId);
         const ids = aliasIds ? Array.from(aliasIds) : [selectedSupplierId];
-        const res = await fetchApi(`/api/commandes/historique?supplier_id=${ids.join(",")}&limit=10`);
+        const res = await fetchApi(`/api/commandes/historique?supplier_id=${ids.join(",")}&limit=10&frequence=1`);
         const data = await res.json();
+        setFrequences(data.frequences ?? {});
         const allHist: HistItem[] = data.historique ?? [];
         allHist.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
         setHistorique(allHist.slice(0, 10));
@@ -1558,11 +1562,13 @@ function CommandesPage() {
     );
   }
 
-  function tableauProduits(items: CatalogItem[], fav: boolean, couleur: string) {
+  function tableauProduits(items: CatalogItem[], favFixe: boolean | null, couleurFixe: string | ((i: CatalogItem) => string)) {
+    const fav = (i: CatalogItem) => favFixe ?? !!i.favori_commande;
+    const couleur = (i: CatalogItem) => (typeof couleurFixe === "string" ? couleurFixe : couleurFixe(i));
     const THL: React.CSSProperties = { background: "#faf7f1", textAlign: "left", fontSize: 10.5, letterSpacing: ".08em", textTransform: "uppercase", color: "#a39d92", padding: "8px 14px", borderBottom: "1px solid #ddd6c8", fontWeight: 600, whiteSpace: "nowrap" };
     if (!large) return (
       <TableauMobile sansCadre colonnes={[{ libelle: "Produit" }, { libelle: "Quantité", align: "right", largeur: 128 }, { largeur: 34 }]}>
-        {items.map((item) => renderLigneProduitMobile(item, fav, couleur))}
+        {items.map((item) => renderLigneProduitMobile(item, fav(item), couleur(item)))}
       </TableauMobile>
     );
     return (
@@ -1573,7 +1579,7 @@ function CommandesPage() {
             <th style={THL}>Produit</th><th style={THL}>Conditionnement</th><th style={THL}>Zone</th><th style={THL}>Stock</th>
             {voirMontants && <th style={{ ...THL, textAlign: "right" }}>Prix</th>}<th style={THL}>Quantité</th>{voirMontants && <th style={{ ...THL, textAlign: "right" }}>Total HT</th>}<th style={THL} />
           </tr></thead>
-          <tbody>{items.map((item) => renderLigneProduit(item, fav, couleur))}</tbody>
+          <tbody>{items.map((item) => renderLigneProduit(item, fav(item), couleur(item)))}</tbody>
         </table>
       </div>
     );
@@ -1878,6 +1884,11 @@ function CommandesPage() {
       : undefined;
     const grouped = groupCatalog(catalog, cleGroupe);
     const ordreGroupe = (k: string) => rayonDeCle(k)?.ordre ?? rayonEpicerieDeCle(k)?.ordre ?? 1000;
+    const couleurGroupe = (cat: string) => {
+      const m = rayonDeCle(cat);
+      const e = rayonEpicerieDeCle(cat);
+      return m ? couleurRayonMetro(m) : e ? couleurRayonEpicerie(e) : CAT_COLORS[cat] ?? "#6B7280";
+    };
     const sortedCats = Object.keys(grouped).sort((a, b) => (metro || epicerie ? ordreGroupe(a) - ordreGroupe(b) || catCompare(a, b) : catCompare(a, b)));
 
     return (
@@ -1919,14 +1930,23 @@ function CommandesPage() {
           </p>
         )}
 
-        {sortedCats.map((cat) => {
+        {catalog.length > 0 && <SelecteurTri tri={tri} onChange={setTri} />}
+
+        {/* Liste à plat : même tableau, liseré à la couleur de la catégorie de chaque produit */}
+        {tri !== "rayon" && catalog.length > 0 && (
+          <div style={{ background: "#fff", border: "1px solid #ddd6c8", borderRadius: 14, overflow: "hidden", marginTop: 4 }}>
+            {tableauProduits(trierAPlat(catalog, tri, (i) => i.name, (i) => frequences[i.id] ?? 0), null, (i) => couleurGroupe(cleGroupe ? cleGroupe(i) : i.category ?? "autre"))}
+          </div>
+        )}
+
+        {tri === "rayon" && sortedCats.map((cat) => {
           const { favoris, others } = grouped[cat];
           const allItems = [...favoris, ...others];
           const selectedCount = allItems.filter((i) => Number(quantities[i.id] ?? 0) > 0).length;
           const isOpen = openCats[cat] ?? false;
           const rayonM = rayonDeCle(cat);
           const rayonE = rayonEpicerieDeCle(cat);
-          const couleur = rayonM ? couleurRayonMetro(rayonM) : rayonE ? couleurRayonEpicerie(rayonE) : CAT_COLORS[cat] ?? "#6B7280";
+          const couleur = couleurGroupe(cat);
 
           return (
             <div key={cat} style={{ marginTop: 10, marginBottom: 6 }}>
