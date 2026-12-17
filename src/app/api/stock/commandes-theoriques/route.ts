@@ -70,6 +70,13 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ suppliers: [], generated_at: new Date().toISOString() });
   }
 
+  // Produits désactivés : jamais proposés à la commande, même s'il leur reste du stock ou des ventes (17/12/2026)
+  const inactifs = (await Promise.all(chunks([...allIngIds]).map(async (ids) => {
+    const { data } = await supabaseAdmin.from("ingredients").select("id").in("id", ids).is("is_active", false);
+    return (data ?? []).map((x) => x.id as string);
+  }))).flat();
+  for (const id of inactifs) allIngIds.delete(id);
+
   const ingMap = await chargerFichesStock([...allIngIds]);
 
   // Get supplier offers to know which supplier sells what
