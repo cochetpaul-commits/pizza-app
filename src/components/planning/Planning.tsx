@@ -17,6 +17,8 @@ import { loadEtabParam, saveEtabParam } from "@/lib/etabParams";
 import { CLE_HORAIRES, CLE_SHIFTS_TYPES, favorisPour, joursFermes, normaliserHoraires, normaliserShiftsTypes, type ShiftType } from "@/lib/planning/config";
 import { AbsenceModal, type AbsenceEdition, type AbsenceLigne } from "./AbsenceModal";
 import { ComparaisonCombo } from "./ComparaisonCombo";
+import { SemainesFavorites } from "./SemainesFavorites";
+import { CLE_SEMAINES_FAVORITES, appliquerSemaine, normaliserSemainesFavorites, semaineDepuisShifts, type SemaineFavorite } from "@/lib/planning/semainesFavorites";
 import type { Comparaison } from "@/lib/planning/comparaisonCombo";
 import { heuresAbsenceSemaine, libelleCourtAbsence } from "@/lib/planning/absences";
 import { NATURES_REPAS, avecDuree, dureePause, minutesPauses, normaliserPauses, normaliserRepas, pauseProposeeAuMilieu, problemePauses, resumeRepas, type Pause } from "@/lib/planning/pauses";
@@ -80,6 +82,8 @@ export function Planning() {
   const [equipesConfig, setEquipesConfig] = useState<Equipe[]>([]);
   const [fermesConfig, setFermesConfig] = useState<number[] | null>(null);
   const [shiftsTypes, setShiftsTypes] = useState<ShiftType[]>([]);
+  const [semainesFav, setSemainesFav] = useState<SemaineFavorite[]>([]);
+  const [voletSemaines, setVoletSemaines] = useState(false);
   const [contrats, setContrats] = useState<Contrat[]>([]);
   const [shifts, setShifts] = useState<ShiftPlan[]>([]);
   const [absences, setAbsences] = useState<Absence[]>([]);
@@ -120,6 +124,7 @@ export function Planning() {
       setEquipesConfig((q.data ?? []) as Equipe[]);
       setFermesConfig(h ? joursFermes(normaliserHoraires(h, [])) : null);
       setShiftsTypes(normaliserShiftsTypes(t));
+      setSemainesFav(normaliserSemainesFavorites(await loadEtabParam<unknown>(etabId, CLE_SEMAINES_FAVORITES)));
       if (liste.length > 0) {
         const c = await supabase.from("contrats").select("employe_id, type, heures_semaine, jours_semaine, date_debut").in("employe_id", liste.map((x) => x.id)).eq("actif", true);
         if (!annule) setContrats((c.data ?? []) as Contrat[]);
@@ -221,6 +226,26 @@ export function Planning() {
       return;
     }
     await agir(() => supabase.from("shifts").insert(source.map((s) => ({ employe_id: s.employe_id, etablissement_id: etabId, poste_id: s.poste_id, date: ajouterJours(s.date, 7), heure_debut: s.heure_debut, heure_fin: s.heure_fin, pause_minutes: s.pause_minutes ?? 0, pauses: normaliserPauses(s.pauses), repas: normaliserRepas(s.repas), note: s.note, statut: "brouillon" }))), "La semaine n'a pas pu être copiée.");
+  };
+
+  /* ── Semaines favorites ── */
+  const enregistrerSemaines = async (liste: SemaineFavorite[], message: string) => {
+    if (!etabId) return;
+    try { await saveEtabParam(etabId, CLE_SEMAINES_FAVORITES, liste); setSemainesFav(liste); setInfo(message); } catch { setErreur("La semaine favorite n'a pas pu être enregistrée."); }
+  };
+  const garderSemaine = (nom: string, employeId: string) => {
+    const f = semaineDepuisShifts(nom, shiftsSemaine.filter((x) => x.employe_id === employeId), lundi);
+    if (!f) { setErreur("Cette personne n'a aucun shift sur la semaine affichée."); return; }
+    void enregistrerSemaines(normaliserSemainesFavorites([...semainesFav, f]), `« ${nom} » gardée comme semaine favorite.`);
+  };
+  const appliquerFavorite = async (f: SemaineFavorite, employeId: string) => {
+    if (!etabId) return;
+    const plan = appliquerSemaine(f, lundi, { fermes, absent: (d) => absenceDe(employeId, d)?.statut === "valide", existants: shiftsSemaine.filter((x) => x.employe_id === employeId) });
+    const qui = lignes.find((l) => l.employe.id === employeId)?.nom ?? "";
+    const sautes = plan.sautes.length ? ` ${plan.sautes.length} sauté${plan.sautes.length > 1 ? "s" : ""} (${[...new Set(plan.sautes.map((x) => x.raison))].join(", ")}).` : "";
+    if (plan.creations.length === 0) { setErreur(`Rien à créer pour ${qui} :${sautes || " le modèle est vide."}`); return; }
+    const ok = await agir(() => supabase.from("shifts").insert(plan.creations.map((c) => ({ ...c, employe_id: employeId, etablissement_id: etabId, statut: "brouillon" }))), "La semaine favorite n'a pas pu être appliquée.");
+    if (ok) { setInfo(`« ${f.nom} » appliquée à ${qui} : ${plan.creations.length} shift${plan.creations.length > 1 ? "s" : ""} en brouillon.${sautes}`); setVoletSemaines(false); }
   };
 
   // La publication passe par le serveur : il prévient chaque salarié concerné.
@@ -567,6 +592,7 @@ export function Planning() {
         <span style={{ flex: 1 }} />
         <Link href="/rh/planning/configuration" style={{ ...BTN, textDecoration: "none", color: SOMBRE }}>Configurer</Link>
         <button type="button" style={BTN} onClick={() => setEditionAbsence({ absence: null, employe_id: "", date: large ? lundi : jour })}>Ajouter une absence</button>
+        <button type="button" style={BTN} onClick={() => setVoletSemaines(true)}>Semaines favorites</button>
         <button type="button" style={{ ...BTN, opacity: occupe ? 0.5 : 1 }} disabled={occupe} onClick={() => void recopierCombo()} title="Recopie dans ce planning la semaine telle qu'elle est dans Combo. Les shifts créés ici ne sont pas touchés.">Recopier Combo</button>
         <button type="button" style={{ ...BTN, opacity: occupe ? 0.5 : 1 }} disabled={occupe} onClick={() => void comparerCombo()} title="Recopie la semaine depuis Combo, puis compare contrat, heures planifiées et absences de chaque personne.">Comparer avec Combo</button>
         <button type="button" style={{ ...BTN, opacity: etat === "vide" && !occupe ? 1 : 0.5 }} disabled={etat !== "vide" || occupe} onClick={copierSemaineAvant} title={etat === "vide" ? undefined : "Possible seulement sur une semaine vide"}>Copier la semaine d’avant</button>
@@ -618,6 +644,12 @@ export function Planning() {
         </div>
       )}
 
+      {voletSemaines && (
+        <SemainesFavorites favorites={semainesFav} personnes={lignes.map((l) => ({ id: l.employe.id, nom: l.nom }))} avecShifts={new Set(shiftsSemaine.map((x) => x.employe_id))}
+          titreSemaine={`Semaine ${numeroSemaine(lundi)}, du ${numeroJour(lundi)} ${nomMois(lundi)}`} occupe={occupe} onFermer={() => setVoletSemaines(false)}
+          onAppliquer={(f, id) => void appliquerFavorite(f, id)} onGarder={garderSemaine}
+          onRetirer={(nom) => void enregistrerSemaines(semainesFav.filter((f) => f.nom !== nom), `« ${nom} » retirée des semaines favorites.`)} />
+      )}
       {comparaison && <ComparaisonCombo comparaison={comparaison} titreSemaine={`Semaine ${numeroSemaine(lundi)}, du ${numeroJour(lundi)} ${nomMois(lundi)}`} onFermer={() => setComparaison(null)} />}
 
       {editionAbsence && (
