@@ -448,8 +448,19 @@ export function VueArticles({ bureau, peutEcrire, estAdmin, onEditer, editionOuv
   async function synchroniser() {
     setSynchro(true);
     try {
-      const res = await fetchApi("/api/popina-catalogue/sync", { method: "POST" });
-      if (!res.ok) alert("La synchronisation Popina a échoué.");
+      const envoyer = (confirme: boolean) => fetchApi("/api/popina-catalogue/sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirme }) });
+      let res = await envoyer(false);
+      let corps = (await res.json().catch(() => ({}))) as { error?: string; code?: string; touches?: string[]; nouvelles?: number; inserted?: number; updated?: number; deactivated?: number };
+      // Changement de carte : des touches reliées ont disparu de la caisse. On montre lesquelles avant de continuer.
+      if (res.status === 409 && corps.code === "confirmation") {
+        const liste = (corps.touches ?? []).join(", ");
+        const ok = window.confirm(`${corps.error}\n\n${liste}\n\nElles seront désactivées dans la Carte (leurs liens sont gardés et reviennent si la touche réapparaît). ${corps.nouvelles ?? 0} nouvelle(s) touche(s) seront ajoutées.\n\nContinuer ?`);
+        if (!ok) return;
+        res = await envoyer(true);
+        corps = (await res.json().catch(() => ({}))) as typeof corps;
+      }
+      if (!res.ok) alert(`La synchronisation Popina a échoué.\n\n${corps.error ?? `Erreur ${res.status}`}`);
+      else alert(`Synchronisation terminée : ${corps.inserted ?? 0} touche(s) ajoutée(s), ${corps.updated ?? 0} mise(s) à jour, ${corps.deactivated ?? 0} désactivée(s).`);
       recharger();
     } finally { setSynchro(false); }
   }
