@@ -672,6 +672,12 @@ export function Planning() {
               : await agir(() => supabase.from("shifts").insert({ ...v, employe_id: employeId, etablissement_id: etab.id, date: edition.date, statut: "brouillon" }), "Le shift n'a pas pu être créé.");
             if (ok) setEdition(null);
           }}
+          onValider={async (reel) => {
+            if (await agir(() => supabase.from("shifts").update({ heures_reelles_debut: reel.debut, heures_reelles_fin: reel.fin, pause_reelle_minutes: reel.pause, statut: "validé" }).eq("id", edition.shift!.id), "Le service n'a pas pu être validé.")) setEdition(null);
+          }}
+          onDevalider={async () => {
+            if (await agir(() => supabase.from("shifts").update({ heures_reelles_debut: null, heures_reelles_fin: null, pause_reelle_minutes: null, statut: "publié" }).eq("id", edition.shift!.id), "Le service n'a pas pu être dévalidé.")) setEdition(null);
+          }}
           onSupprimer={async () => {
             if (await agir(() => supabase.from("shifts").delete().eq("id", edition.shift!.id), "Le shift n'a pas pu être supprimé.")) setEdition(null);
           }}
@@ -685,7 +691,7 @@ export function Planning() {
 
 type Valeurs = { heure_debut: string; heure_fin: string; pause_minutes: number; pauses: Pause[]; repas: string[]; poste_id: string | null; note: string | null };
 
-function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, shiftsTypes, shiftsJour, reglage, natureRepas, occupe, onFermer, onEnregistrer, onSupprimer }: {
+function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, shiftsTypes, shiftsJour, reglage, natureRepas, occupe, onFermer, onEnregistrer, onSupprimer, onValider, onDevalider }: {
   edition: Edition;
   personnes: { id: string; nom: string; equipe: string }[];
   absents: string[];
@@ -700,6 +706,9 @@ function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, shif
   onFermer: () => void;
   onEnregistrer: (v: Valeurs, employeId: string) => void;
   onSupprimer: () => void;
+  /** Valide le service avec ses heures réelles (pointage du responsable) */
+  onValider: (reel: { debut: string; fin: string; pause: number }) => void;
+  onDevalider: () => void;
 }) {
   const s = edition.shift;
   const aChoisir = !s && !edition.employe_id;
@@ -715,6 +724,15 @@ function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, shif
   const [note, setNote] = useState(s?.note ?? "");
   const [pauses, setPauses] = useState<Pause[]>(normaliserPauses(s?.pauses));
   const [repas, setRepas] = useState<string[]>(normaliserRepas(s?.repas));
+  // Heures réelles : proposées égales au planning, corrigées par le responsable au moment de valider.
+  const [reelDebut, setReelDebut] = useState(s ? hhmm(s.heures_reelles_debut ?? s.heure_debut) : "");
+  const [reelFin, setReelFin] = useState(s ? hhmm(s.heures_reelles_fin ?? s.heure_fin) : "");
+  const [reelPause, setReelPause] = useState<number>(s ? s.pause_reelle_minutes ?? s.pause_minutes ?? 0 : 0);
+  const validable = !!s && s.statut !== "brouillon" && s.date <= aujourdhui();
+  const dejaValide = s?.statut === "validé";
+  const reelOk = /^\d{2}:\d{2}$/.test(reelDebut) && /^\d{2}:\d{2}$/.test(reelFin) && reelDebut !== reelFin && reelPause < dureeBruteMinutes(reelDebut || "00:00", reelFin || "00:01");
+  const reelNet = reelOk ? (dureeBruteMinutes(reelDebut, reelFin) - reelPause) / 60 : 0;
+  const reelEcart = s && reelOk ? Math.round((reelNet - (dureeBruteMinutes(hhmm(s.heure_debut), hhmm(s.heure_fin)) - (s.pause_minutes ?? 0)) / 60) * 60) : 0;
 
   const valide = /^\d{2}:\d{2}$/.test(debut) && /^\d{2}:\d{2}$/.test(fin) && debut !== fin;
   // Des pauses à heure choisie fixent le total ; sinon la durée saisie (ou proposée) s'applique.
@@ -803,6 +821,26 @@ function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, shif
           </select>
         </label>
         <label style={libelle}>Note (facultatif)<input type="text" value={note} onChange={(e) => setNote(e.target.value)} maxLength={140} style={{ ...CHAMP, width: "100%", boxSizing: "border-box" }} /></label>
+        {validable && s && (
+          <div role="group" aria-label="Heures réelles" style={{ display: "grid", gap: 8, border: `1px solid ${BORD}`, borderRadius: 14, boxShadow: `inset 6px 0 0 ${dejaValide ? BON : ATTENTION}`, padding: "10px 12px 12px 18px" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <span style={INTERTITRE}>Heures réelles</span>
+              <span style={pastille(dejaValide ? BON : ATTENTION)}>{dejaValide ? "Service validé" : "À valider"}</span>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr)", gap: 10 }}>
+              <label style={libelle}>Arrivée<input type="time" aria-label="Arrivée réelle" value={reelDebut} onChange={(e) => setReelDebut(e.target.value)} style={{ ...CHAMP, width: "100%", minWidth: 0, boxSizing: "border-box" }} /></label>
+              <label style={libelle}>Départ<input type="time" aria-label="Départ réel" value={reelFin} onChange={(e) => setReelFin(e.target.value)} style={{ ...CHAMP, width: "100%", minWidth: 0, boxSizing: "border-box" }} /></label>
+              <label style={libelle}>Pause (min)<input type="number" aria-label="Pause réelle" min={0} step={5} value={reelPause} onChange={(e) => setReelPause(Math.max(0, Number(e.target.value) || 0))} style={{ ...CHAMP, width: "100%", minWidth: 0, boxSizing: "border-box" }} /></label>
+            </div>
+            <div style={{ fontSize: 13, color: reelOk ? MUTED : MAUVAIS }}>
+              {reelOk ? <>Travaillé : <b style={{ color: SOMBRE }}>{formatDuree(reelNet)}</b>{reelEcart !== 0 ? <> · <b style={{ color: SOMBRE }}>{formatEcartMinutes(reelEcart)}</b> par rapport au planning</> : " · comme prévu"}</> : "Indique une arrivée et un départ différents, et une pause plus courte que le service."}
+            </div>
+            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+              <button type="button" disabled={!reelOk || occupe} onClick={() => onValider({ debut: reelDebut, fin: reelFin, pause: reelPause })} style={{ ...BTN, background: BON, borderColor: BON, color: "#fff", fontWeight: 700, opacity: !reelOk || occupe ? 0.5 : 1 }}>{dejaValide ? "Corriger les heures réelles" : "Valider le service"}</button>
+              {dejaValide && <button type="button" disabled={occupe} onClick={onDevalider} style={{ border: "none", background: "none", color: MAUVAIS, fontWeight: 700, fontSize: 13, cursor: "pointer", fontFamily: "inherit", padding: "6px 4px" }}>Dévalider</button>}
+            </div>
+          </div>
+        )}
         {s?.source === "combo" && <div style={{ fontSize: 12.5, color: MUTED, background: "#faf7f1", borderRadius: 10, padding: "8px 12px", lineHeight: 1.5 }}>Shift recopié de Combo : une modification faite ici sera remplacée à la prochaine recopie. Corrige-le dans Combo.</div>}
         <div style={{ fontSize: 13, color: probleme ? MAUVAIS : MUTED, background: probleme ? alpha(MAUVAIS, 0.08) : "#faf7f1", borderRadius: 10, padding: "8px 12px" }}>
           {probleme ?? <>Durée payée : <b style={{ color: SOMBRE }}>{formatDuree(net)}</b>{pauseRetenue > 0 ? ` · ${pauseRetenue} min de pause` : ""}{resumeRepas(repas) ? ` · ${resumeRepas(repas)}` : ""}{fin < debut ? " · se termine le lendemain" : ""}</>}
