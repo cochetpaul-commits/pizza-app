@@ -6,6 +6,7 @@ import { fetchApi } from "@/lib/fetchApi";
 import { useBureau } from "@/hooks/useBureau";
 import { Tuile } from "@/components/ui/Tuile";
 import { EtatVide } from "@/components/ui/EtatVide";
+import { CartePointage, type PointageTablette } from "@/components/tablette/AccueilTablette";
 import { ACCENT, BTN, CADRE, FAIBLE, MAUVAIS, MUTED, OSWALD, SOMBRE, BON, filtre, h1, pastille } from "@/components/ui/charte";
 import { fonce, teinte } from "@/lib/planning/affichage";
 import { libelleAbsence } from "@/lib/planning/absences";
@@ -36,6 +37,49 @@ function lundiInitial(): string {
     if (v && /^\d{4}-\d{2}-\d{2}$/.test(v)) return lundiDe(v);
   } catch { /* adresse illisible : semaine en cours */ }
   return lundiDe(aujourdhui());
+}
+
+/** Position du téléphone, ou la raison pour laquelle on ne l'a pas (18/12/2026) */
+function maPosition(): Promise<{ lat: number; lng: number; precision: number } | { erreur: string }> {
+  return new Promise((ok) => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) return ok({ erreur: "Ce téléphone ne donne pas sa position : pointe sur la tablette du restaurant." });
+    navigator.geolocation.getCurrentPosition(
+      (p) => ok({ lat: p.coords.latitude, lng: p.coords.longitude, precision: p.coords.accuracy }),
+      (e) => ok({ erreur: e.code === 1 ? "Autorise la position pour ce site dans les réglages du téléphone, puis réessaie." : "Ta position n'a pas pu être lue. Réessaie dehors ou près d'une fenêtre." }),
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 },
+    );
+  });
+}
+
+type EtatPointageApi = { disponible?: boolean; action?: "arrivee" | "depart" | null; message?: string; shift?: PointageTablette["shift"]; error?: string; pointe?: string; heure?: string };
+
+/** Pointage depuis le téléphone du salarié, avec contrôle de position. Absent tant que le responsable n'a pas enregistré la position du restaurant. */
+function PointageTelephone() {
+  const [etat, setEtat] = useState<EtatPointageApi | null>(null);
+  const [occupe, setOccupe] = useState(false);
+  const [erreur, setErreur] = useState<string | null>(null);
+  const [confirmation, setConfirmation] = useState<string | null>(null);
+  const charger = useCallback(async () => {
+    const d = await fetchApi("/api/pointage").then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    setEtat(d as EtatPointageApi | null);
+  }, []);
+  useEffect(() => { (async () => { await charger(); })(); }, [charger]);
+  const pointer = async () => {
+    if (!etat?.action) return;
+    setOccupe(true); setErreur(null); setConfirmation(null);
+    const pos = await maPosition();
+    if ("erreur" in pos) { setErreur(pos.erreur); setOccupe(false); return; }
+    try {
+      const r = await fetchApi("/api/pointage", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: etat.action, ...pos }) });
+      const d = (await r.json().catch(() => ({}))) as EtatPointageApi;
+      if (!r.ok) setErreur(d.error ?? "Le pointage n'a pas été enregistré. Réessaie.");
+      else setConfirmation(d.pointe === "depart" ? `Départ enregistré à ${d.heure}. Bonne fin de journée.` : `Arrivée enregistrée à ${d.heure}. Bon service.`);
+      if (d.disponible != null) setEtat(d); else await charger();
+    } catch { setErreur("Pas de connexion : le pointage n'a pas été enregistré."); }
+    setOccupe(false);
+  };
+  if (!etat?.disponible) return null;
+  return <CartePointage p={{ action: etat.action ?? null, message: etat.message ?? "", shift: etat.shift ?? null, occupe, erreur, confirmation, onPointer: pointer }} />;
 }
 
 export function MonPlanning() {
@@ -92,6 +136,8 @@ export function MonPlanning() {
         <h1 style={h1(bureau)}>Mon planning</h1>
         <p style={{ margin: "2px 0 0", fontSize: 13, color: MUTED }}>Semaine {numeroSemaine(lundi)} · du {jourMois(lundi)} au {jourMois(ajouterJours(lundi, 6))} {ajouterJours(lundi, 6).slice(0, 4)}</p>
       </div>
+
+      <PointageTelephone />
 
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
         <button type="button" style={BTN} onClick={() => setLundi(ajouterJours(lundi, -7))} aria-label="Semaine précédente">‹</button>

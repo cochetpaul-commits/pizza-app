@@ -6,12 +6,13 @@ import { supabase } from "@/lib/supabaseClient";
 import { useEtablissement } from "@/lib/EtablissementContext";
 import { useProfile } from "@/lib/ProfileContext";
 import { useBureau } from "@/hooks/useBureau";
-import { loadEtabParam, saveEtabParam } from "@/lib/etabParams";
+import { deleteEtabParam, loadEtabParam, saveEtabParam } from "@/lib/etabParams";
 import { ACCENT, ATTENTION, BON, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, INTERTITRE, MAUVAIS, MUTED, OSWALD, SOMBRE, h1, pastille } from "@/components/ui/charte";
 import {
   CLE_HORAIRES, CLE_SHIFTS_TYPES, NOMS_JOURS, ORDRE_JOURS, PALETTE, joursFermes, normaliserHoraires, normaliserShiftsTypes, serviceValide,
   type Horaires, type ShiftType,
 } from "@/lib/planning/config";
+import { CLE_POINTAGE, RAYON_DEFAUT, normaliserReglagePointage, type ReglagePointage } from "@/lib/planning/pointage";
 
 /**
  * Configuration du planning d'un établissement (18/12/2026) : ouverture et services, équipes, étiquettes de shift,
@@ -68,18 +69,25 @@ export function ConfigPlanning() {
   const [employes, setEmployes] = useState<Employe[]>([]);
   const [sansContrat, setSansContrat] = useState<Set<string>>(new Set());
   const [nouvelleEquipe, setNouvelleEquipe] = useState("");
+  const [pointage, setPointage] = useState<ReglagePointage | null>(null);
+  const [rayon, setRayon] = useState(String(RAYON_DEFAUT));
+  const [localise, setLocalise] = useState(false);
   const [edition, setEdition] = useState<{ id: string | null; type: Poste["type"]; nom: string; equipe: string; couleur: string } | null>(null);
   const fermeture = etab?.jours_fermeture;
 
   const charger = useCallback(async () => {
     if (!etabId) return;
-    const [h, t, e, p, emp] = await Promise.all([
+    const [h, t, e, p, emp, pt] = await Promise.all([
       loadEtabParam<unknown>(etabId, CLE_HORAIRES),
       loadEtabParam<unknown>(etabId, CLE_SHIFTS_TYPES),
       supabase.from("equipes").select("id, nom, couleur, ordre").eq("etablissement_id", etabId).eq("actif", true).order("ordre").order("nom"),
       supabase.from("postes").select("id, nom, equipe, couleur, type, actif").eq("etablissement_id", etabId).eq("actif", true).order("nom"),
       supabase.from("employes").select("id, prenom, nom, poste_id, equipes_access, affichage_planning").contains("etablissements_ids", [etabId]).eq("actif", true).order("prenom"),
+      loadEtabParam<unknown>(etabId, CLE_POINTAGE),
     ]);
+    const reglage = normaliserReglagePointage(pt);
+    setPointage(reglage);
+    setRayon(String(reglage?.rayon ?? RAYON_DEFAUT));
     const liste = ((emp.data ?? []) as (Employe & { affichage_planning: boolean | null })[]).filter((x) => x.affichage_planning !== false);
     setHoraires(normaliserHoraires(h, fermeture ?? []));
     setTypes(normaliserShiftsTypes(t));
@@ -121,6 +129,21 @@ export function ConfigPlanning() {
     setHorairesModifies(false);
     dire(`Ouverture enregistrée.${note}`);
   };
+
+  /* ── Pointage sur téléphone ── */
+  const rayonValide = Number(rayon) >= 30 && Number(rayon) <= 2000;
+  const enregistrerPosition = () => {
+    if (!navigator.geolocation) { dire("Cet appareil ne donne pas sa position.", false); return; }
+    setLocalise(true);
+    navigator.geolocation.getCurrentPosition(async (p) => {
+      const v: ReglagePointage = { lat: p.coords.latitude, lng: p.coords.longitude, rayon: rayonValide ? Math.round(Number(rayon)) : RAYON_DEFAUT };
+      await saveEtabParam(etab.id, CLE_POINTAGE, v);
+      setPointage(v); setLocalise(false);
+      dire(`Position du restaurant enregistrée (précision du relevé : ${Math.round(p.coords.accuracy)} m).`);
+    }, (e) => { setLocalise(false); dire(e.code === 1 ? "Autorise la position pour ce site, puis réessaie." : "La position n'a pas pu être lue. Réessaie près d'une fenêtre.", false); }, { enableHighAccuracy: true, timeout: 20000 });
+  };
+  const enregistrerRayon = async () => { if (!pointage || !rayonValide) return; const v = { ...pointage, rayon: Math.round(Number(rayon)) }; await saveEtabParam(etab.id, CLE_POINTAGE, v); setPointage(v); dire("Rayon enregistré."); };
+  const couperPointage = async () => { await deleteEtabParam(etab.id, CLE_POINTAGE); setPointage(null); dire("Pointage sur téléphone désactivé."); };
 
   /* ── Équipes ── */
   const monter = async (i: number, sens: -1 | 1) => {
@@ -273,6 +296,25 @@ export function ConfigPlanning() {
 
       <Bloc titre="Métiers" aide="Le métier inscrit sur la fiche de chaque employé. Le chiffre est le nombre de personnes concernées.">
         {listePostes("metier")}
+      </Bloc>
+
+      <Bloc titre="Pointage" aide="Sur la tablette du restaurant, chacun pointe avec son code. Sur son téléphone, le pointage n'est accepté que sur place : enregistre la position du restaurant en étant dedans.">
+        <div style={{ display: "grid", gap: 10 }}>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            <span style={pastille(pointage ? BON : MUTED)}>{pointage ? "Pointage sur téléphone actif" : "Pointage sur téléphone inactif"}</span>
+            {pointage && <span style={{ fontSize: 12.5, color: MUTED }}>Position enregistrée : {pointage.lat.toFixed(5)}, {pointage.lng.toFixed(5)}</span>}
+          </div>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13 }}>Rayon accepté
+              <input aria-label="Rayon accepté en mètres" type="number" min={30} max={2000} step={10} value={rayon} onChange={(e) => setRayon(e.target.value)} style={champ(90)} /> m
+            </label>
+            {pointage && Number(rayon) !== pointage.rayon && <button type="button" style={{ ...BTN, opacity: rayonValide ? 1 : 0.5 }} disabled={!rayonValide} onClick={enregistrerRayon}>Enregistrer le rayon</button>}
+          </div>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            <button type="button" style={{ ...PRIMAIRE, opacity: localise ? 0.6 : 1 }} disabled={localise} onClick={enregistrerPosition}>{localise ? "Lecture de la position…" : pointage ? "Remplacer par ma position actuelle" : "Je suis au restaurant : enregistrer cette position"}</button>
+            {pointage && <button type="button" style={LIEN_DANGER} onClick={couperPointage}>Désactiver</button>}
+          </div>
+        </div>
       </Bloc>
 
       <Bloc titre="Shifts favoris" aide="Des shifts tout prêts, proposés en un toucher à la création. Réserve-les à une équipe ou à une étiquette ; la pause vide reprend celle des réglages."

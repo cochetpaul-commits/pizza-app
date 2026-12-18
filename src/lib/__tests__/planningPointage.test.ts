@@ -45,3 +45,28 @@ describe("badgeuse", () => {
     expect(m).toEqual({ jour: "2026-12-19", heure: "00:30", veille: "2026-12-18" });
   });
 });
+
+import { distanceMetres, normaliserReglagePointage, positionAcceptee } from "@/lib/planning/pointage";
+describe("contrôle de position", () => {
+  const resto = { lat: 48.6361, lng: -2.0265, rayon: 150 };
+  it("mesure une distance en mètres", () => {
+    expect(distanceMetres(resto, resto)).toBe(0);
+    const d = distanceMetres(resto, { lat: 48.6370, lng: -2.0265 });
+    expect(d).toBeGreaterThan(95); expect(d).toBeLessThan(105);
+  });
+  it("accepte sur place, refuse à distance, tolère une imprécision plafonnée", () => {
+    expect(positionAcceptee(resto, 48.6362, -2.0266, 10).ok).toBe(true);
+    expect(positionAcceptee(resto, 48.6500, -2.0265, 10).ok).toBe(false);
+    // à environ 220 m : refusé avec une bonne précision, accepté si le téléphone annonce 80 m d'imprécision
+    expect(positionAcceptee(resto, 48.6381, -2.0265, 5).ok).toBe(false);
+    expect(positionAcceptee(resto, 48.6381, -2.0265, 80).ok).toBe(true);
+    // une imprécision énorme ne sert pas de passe-droit
+    expect(positionAcceptee(resto, 48.6500, -2.0265, 5000).ok).toBe(false);
+  });
+  it("lit le réglage enregistré", () => {
+    expect(normaliserReglagePointage(null)).toBeNull();
+    expect(normaliserReglagePointage({ lat: "x", lng: 2 })).toBeNull();
+    expect(normaliserReglagePointage({ lat: 48.6, lng: -2 })).toEqual({ lat: 48.6, lng: -2, rayon: 150 });
+    expect(normaliserReglagePointage({ lat: 48.6, lng: -2, rayon: 300 })?.rayon).toBe(300);
+  });
+});

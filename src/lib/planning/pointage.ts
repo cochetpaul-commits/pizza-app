@@ -58,3 +58,36 @@ export function ecartPointage(prevu: string, pointe: string): number {
   if (e < -720) e += 1440;
   return e;
 }
+
+/* ── Pointage depuis le téléphone : contrôle de position (18/12/2026) ── */
+export const CLE_POINTAGE = "planning_pointage";
+export const RAYON_DEFAUT = 150;
+/** Position du restaurant et rayon accepté autour, en mètres. Absent = pas de pointage au téléphone. */
+export type ReglagePointage = { lat: number; lng: number; rayon: number };
+
+export function normaliserReglagePointage(v: unknown): ReglagePointage | null {
+  if (!v || typeof v !== "object") return null;
+  const o = v as Record<string, unknown>;
+  const lat = Number(o.lat), lng = Number(o.lng);
+  if (o.lat == null || o.lng == null || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+  const r = Number(o.rayon);
+  return { lat, lng, rayon: Number.isFinite(r) && r >= 30 ? Math.min(Math.round(r), 2000) : RAYON_DEFAUT };
+}
+
+/** Distance à vol d'oiseau, en mètres. */
+export function distanceMetres(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
+  const rad = (d: number) => (d * Math.PI) / 180;
+  const dLat = rad(b.lat - a.lat), dLng = rad(b.lng - a.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return Math.round(2 * 6371000 * Math.asin(Math.sqrt(h)));
+}
+
+/**
+ * La position du téléphone est-elle acceptée ? On tolère l'imprécision annoncée par le téléphone, plafonnée à 100 m :
+ * au-delà, la position est trop floue pour prouver quoi que ce soit.
+ */
+export function positionAcceptee(reglage: ReglagePointage, lat: number, lng: number, precision: number | null): { ok: boolean; distance: number } {
+  const distance = distanceMetres(reglage, { lat, lng });
+  const marge = Math.min(Math.max(Number(precision) || 0, 0), 100);
+  return { ok: distance <= reglage.rayon + marge, distance };
+}
