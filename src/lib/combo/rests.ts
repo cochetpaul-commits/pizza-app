@@ -16,11 +16,14 @@ const TYPES: Record<string, string> = {
   family_leave: "evenement_familial",
   work_accident: "accident_travail",
   maternity_leave: "maternite",
-  paternity_leave: "maternite",
+  paternity_leave: "paternite",
   formation: "formation",
   training: "formation",
   compensatory_rest: "repos_compensateur",
   unjustified: "absence_injustifiee",
+  justified: "absence_justifiee",
+  medical_visit: "visite_medicale",
+  late: "retard",
 };
 
 /** Le type d'absence de l'appli pour un type Combo (« Autre congé » quand il est inconnu). */

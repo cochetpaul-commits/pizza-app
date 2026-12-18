@@ -6,7 +6,7 @@ const LUNDI = "2026-12-14";
 
 describe("absences du planning", () => {
   it("connaît les types de la base, rangés par libellé", () => {
-    expect(TYPES_ABSENCE).toHaveLength(12);
+    expect(TYPES_ABSENCE).toHaveLength(16);
     const libelles = TYPES_ABSENCE.map((t) => t.libelle);
     expect(libelles).toEqual([...libelles].sort((a, b) => a.localeCompare(b, "fr")));
     expect(libelleAbsence("CP")).toBe("Congé payé");

@@ -43,7 +43,7 @@ describe("absences Combo", () => {
     expect(typeAbsenceCombo("formation")).toBe("formation");
     expect(typeAbsenceCombo("compensatory_rest")).toBe("repos_compensateur");
     expect(typeAbsenceCombo("unjustified")).toBe("absence_injustifiee");
-    expect(typeAbsenceCombo("justified")).toBe("conge_special");
+    expect(typeAbsenceCombo("justified")).toBe("absence_justifiee");
     expect(estRepos("weekly_rest")).toBe(true);
     expect(estRepos("paid_leave")).toBe(false);
   });

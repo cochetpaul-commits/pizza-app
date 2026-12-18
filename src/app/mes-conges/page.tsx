@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { triParLibelle } from "@/lib/tri";
 import { supabase } from "@/lib/supabaseClient";
 import { fetchApi } from "@/lib/fetchApi";
+import { libelleAbsence } from "@/lib/planning/absences";
 import { SoldeSalarie } from "@/components/planning/SoldesConges";
 
 /**
@@ -387,7 +388,7 @@ export default function MesCongesPage() {
                       {abs.slice(0, 3).map(p => (
                         <div
                           key={p.id}
-                          title={`${p.prenom} — ${TYPE_LABELS[p.type] ?? p.type}${p.statut === "en_attente" ? " (en attente)" : ""}`}
+                          title={`${p.prenom} — ${TYPE_LABELS[p.type] ?? libelleAbsence(p.type)}${p.statut === "en_attente" ? " (en attente)" : ""}`}
                           style={{
                             width: 14, height: 14, borderRadius: "50%",
                             background: p.mien ? "#D4775A" : typeColor(p.type),
@@ -520,7 +521,7 @@ export default function MesCongesPage() {
                   {a.nb_jours != null && <span style={{ color: "#999", fontWeight: 500 }}> · {a.nb_jours} j</span>}
                 </div>
                 <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 3, alignItems: "center" }}>
-                  <span className="pastille-cadre">{TYPE_LABELS[a.type] ?? a.type}</span>
+                  <span className="pastille-cadre">{TYPE_LABELS[a.type] ?? libelleAbsence(a.type)}</span>
                   {a.source === "combo" && (
                     <span className="pastille" style={{ "--pastille-c": "#2563eb" } as React.CSSProperties}>Combo</span>
                   )}

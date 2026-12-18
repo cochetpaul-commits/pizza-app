@@ -103,6 +103,7 @@ export const ROUTE_ACCESS: Record<string, Role[]> = {
   "/haccp":        MANAGERS,
   "/fournisseurs": ALL,
   "/rh/conges":    MANAGERS,
+  "/rh/paie":      MANAGERS,
   "/rh":           MANAGERS,
   "/personnel":    MANAGERS,
   // Manager + Admin: pilotage, ventes, RH, événements

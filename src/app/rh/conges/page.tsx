@@ -6,6 +6,7 @@ import { RequireRole } from "@/components/RequireRole";
 import { useEtablissement } from "@/lib/EtablissementContext";
 import { useProfile } from "@/lib/ProfileContext";
 import { fetchApi } from "@/lib/fetchApi";
+import { libelleAbsence } from "@/lib/planning/absences";
 import { SoldesConges, type LigneSolde } from "@/components/planning/SoldesConges";
 
 /* ── Types ─────────────────────────────────────────────────────── */
@@ -1077,8 +1078,8 @@ export default function CongesPage() {
                                 key={a.id}
                                 title={
                                   emp
-                                    ? `${emp.prenom} ${emp.nom} - ${TYPE_LABELS[a.type] ?? a.type}`
-                                    : TYPE_LABELS[a.type] ?? a.type
+                                    ? `${emp.prenom} ${emp.nom} - ${TYPE_LABELS[a.type] ?? libelleAbsence(a.type)}`
+                                    : TYPE_LABELS[a.type] ?? libelleAbsence(a.type)
                                 }
                                 style={{
                                   width: 16,
@@ -1291,7 +1292,7 @@ export default function CongesPage() {
                       return (
                         <div key={c.id} style={{ color: "#666", marginBottom: 2 }}>
                           {emp ? `${emp.prenom} ${emp.nom}` : "Inconnu"} --{" "}
-                          {TYPE_LABELS[c.type] ?? c.type} ({formatDateFR(c.date_debut)}
+                          {TYPE_LABELS[c.type] ?? libelleAbsence(c.type)} ({formatDateFR(c.date_debut)}
                           {c.date_debut !== c.date_fin && ` au ${formatDateFR(c.date_fin)}`})
                         </div>
                       );
@@ -1561,7 +1562,7 @@ export default function CongesPage() {
                                     color: tc.fg,
                                   }}
                                 >
-                                  {TYPE_LABELS[a.type] ?? a.type}
+                                  {TYPE_LABELS[a.type] ?? libelleAbsence(a.type)}
                                 </span>
                                 <span style={{ fontSize: 13, color: "#666" }}>
                                   {formatDateFR(a.date_debut)}
@@ -1722,7 +1723,7 @@ export default function CongesPage() {
                           background: (TYPE_BADGE_COLORS[a.type] ?? { bg: "#f0ece6", fg: "#666" }).bg,
                           color: (TYPE_BADGE_COLORS[a.type] ?? { bg: "#f0ece6", fg: "#666" }).fg,
                         }}>
-                          {TYPE_LABELS[a.type] ?? a.type}
+                          {TYPE_LABELS[a.type] ?? libelleAbsence(a.type)}
                         </span>
                         <span style={{ color: "#666" }}>
                           {formatDateFR(a.date_debut)}
@@ -1820,7 +1821,7 @@ export default function CongesPage() {
                                     color: tc.fg,
                                   }}
                                 >
-                                  {TYPE_LABELS[a.type] ?? a.type}
+                                  {TYPE_LABELS[a.type] ?? libelleAbsence(a.type)}
                                 </span>
                                 <span style={{ fontSize: 12, color: "#666" }}>
                                   {formatDateFR(a.date_debut)}

@@ -1,0 +1,107 @@
+import { NextRequest, NextResponse } from "next/server";
+import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { getEtablissement, EtabError } from "@/lib/getEtablissement";
+import { recopierPlanningCombo } from "@/lib/combo/miroirPlanning";
+import { CLE_CODES_SILAE, debutDonnees, fichierSilae, normaliserCodes, periodeValide, semainesCloses, variablesPaie, type AbsencePaie } from "@/lib/planning/exportPaie";
+import type { ShiftPlan } from "@/lib/planning/semaine";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
+/**
+ * Variables de paie d'une période et fichier SILAE (18/12/2026), réservé aux responsables.
+ * GET ?du&au : le détail par personne et le contenu du fichier.
+ * POST { du, au } : recopie d'abord le planning de Combo sur la période (tant que Combo reste la référence).
+ * PUT { codes } : enregistre les codes d'absence SILAE de l'établissement.
+ * Aucun salaire n'est lu ici : seulement les heures, les jours, les repas et les absences.
+ */
+const SHIFT = "id, employe_id, poste_id, date, heure_debut, heure_fin, pause_minutes, note, statut, heures_reelles_debut, heures_reelles_fin, pause_reelle_minutes, pauses, repas, source";
+
+async function responsable(req: NextRequest) {
+  const { etabId, userId } = await getEtablissement(req);
+  const { data: prof } = await supabaseAdmin.from("profiles").select("role").eq("id", userId).maybeSingle();
+  if (prof?.role !== "group_admin" && prof?.role !== "manager") throw new EtabError("Réservé aux responsables", 403);
+  return etabId;
+}
+const refus = (e: unknown) => { if (e instanceof EtabError) return NextResponse.json({ error: e.message }, { status: e.status }); throw e; };
+
+export async function GET(req: NextRequest) {
+  try {
+    const etabId = await responsable(req);
+    const du = req.nextUrl.searchParams.get("du") ?? "", au = req.nextUrl.searchParams.get("au") ?? "";
+    if (!periodeValide(du, au)) return NextResponse.json({ error: "Période attendue : deux dates, cent jours au plus." }, { status: 400 });
+    const depuis = debutDonnees(du, au);
+
+    const [{ data: etab }, { data: emps, error }, { data: param }] = await Promise.all([
+      supabaseAdmin.from("etablissements").select("nom, convention, jours_fermeture").eq("id", etabId).maybeSingle(),
+      supabaseAdmin.from("employes").select("id, prenom, nom, matricule, date_entree, date_sortie, actif, affichage_planning").contains("etablissements_ids", [etabId]),
+      supabaseAdmin.from("etablissement_params").select("valeur").eq("etablissement_id", etabId).eq("cle", CLE_CODES_SILAE).maybeSingle(),
+    ]);
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    const liste = (emps ?? []).filter((e) => e.affichage_planning !== false);
+    const ids = liste.map((e) => e.id);
+    const codes = normaliserCodes(param?.valeur);
+    const vide = { du, au, semaines: semainesCloses(du, au), codes, variables: [], csv: fichierSilae([]), etablissement: etab?.nom ?? "" };
+    if (!ids.length) return NextResponse.json(vide);
+
+    // Les shifts se lisent par pages : une longue période dépasse la limite de 1 000 lignes
+    const shifts: ShiftPlan[] = [];
+    for (let de = 0; de < 20000; de += 1000) {
+      const { data, error: e2 } = await supabaseAdmin.from("shifts").select(SHIFT).eq("etablissement_id", etabId).neq("statut", "brouillon").gte("date", depuis).lte("date", au).order("date").order("id").range(de, de + 999);
+      if (e2) return NextResponse.json({ error: e2.message }, { status: 500 });
+      shifts.push(...((data ?? []) as unknown as ShiftPlan[]));
+      if ((data ?? []).length < 1000) break;
+    }
+    const [{ data: contrats }, { data: abs }] = await Promise.all([
+      supabaseAdmin.from("contrats").select("employe_id, type, heures_semaine, jours_semaine, date_debut").in("employe_id", ids).eq("actif", true).order("date_debut", { ascending: false }),
+      supabaseAdmin.from("absences").select("employe_id, type, date_debut, date_fin, nb_jours, heures").in("employe_id", ids).eq("statut", "valide").lte("date_debut", au).gte("date_fin", depuis),
+    ]);
+    const convention = etab?.convention === "RAPIDE_1501" ? "RAPIDE_1501" : "HCR_1979";
+    const fermes = new Set<number>(((etab?.jours_fermeture as number[] | null) ?? []).map(Number));
+
+    const variables = liste.map((e) => {
+      const mesShifts = shifts.filter((s) => s.employe_id === e.id);
+      const mesAbsences = ((abs ?? []) as (AbsencePaie & { employe_id: string })[]).filter((a) => a.employe_id === e.id);
+      // Quelqu'un qui est parti et n'a rien sur la période n'a pas de ligne
+      if (!e.actif && !mesShifts.length && !mesAbsences.length) return null;
+      const c = (contrats ?? []).find((x) => x.employe_id === e.id);
+      if (!c && !mesShifts.length && !mesAbsences.length) return null;
+      return variablesPaie({
+        du, au, codes, fermes, shifts: mesShifts, absences: mesAbsences,
+        employe: { id: e.id, nom: [e.prenom, e.nom].filter(Boolean).join(" "), matricule: e.matricule, entree: e.date_entree, sortie: e.date_sortie },
+        contrat: { type: c?.type ?? "CDI", heures_semaine: Number(c?.heures_semaine ?? 35), convention, present: !!c, jours_semaine: c?.jours_semaine ?? null },
+      });
+    }).filter((v): v is NonNullable<typeof v> => !!v).sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
+
+    return NextResponse.json({ ...vide, variables, csv: fichierSilae([...variables].sort((a, b) => (a.matricule ?? "").localeCompare(b.matricule ?? ""))) });
+  } catch (e) { return refus(e); }
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const etabId = await responsable(req);
+    const { du, au } = (await req.json().catch(() => ({}))) as { du?: string; au?: string };
+    if (!du || !au || !periodeValide(du, au)) return NextResponse.json({ error: "Période attendue" }, { status: 400 });
+    try {
+      return NextResponse.json({ ok: true, ...(await recopierPlanningCombo(debutDonnees(du, au), au, etabId)) });
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "erreur";
+      console.error("[rh/export-paie]", message);
+      return NextResponse.json({ error: `Combo n'a pas pu être recopié : ${message}` }, { status: 502 });
+    }
+  } catch (e) { return refus(e); }
+}
+
+export async function PUT(req: NextRequest) {
+  try {
+    const etabId = await responsable(req);
+    const body = (await req.json().catch(() => ({}))) as { codes?: unknown };
+    const brut = body.codes && typeof body.codes === "object" ? (body.codes as Record<string, unknown>) : {};
+    // On garde aussi les codes vidés (chaîne vide) : c'est ce qui retire le code par défaut
+    const valeur = Object.fromEntries(Object.entries(brut).map(([k, v]) => [k.slice(0, 40), String(v ?? "").trim().slice(0, 40)]));
+    const { error } = await supabaseAdmin.from("etablissement_params").upsert({ etablissement_id: etabId, cle: CLE_CODES_SILAE, valeur }, { onConflict: "etablissement_id,cle" });
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ ok: true, codes: normaliserCodes(valeur) });
+  } catch (e) { return refus(e); }
+}

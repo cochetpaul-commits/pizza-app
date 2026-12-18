@@ -1,0 +1,179 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { fetchApi } from "@/lib/fetchApi";
+import { useBureau } from "@/hooks/useBureau";
+import { useEtablissement } from "@/lib/EtablissementContext";
+import { Tuile } from "@/components/ui/Tuile";
+import { ACCENT, ATTENTION, BON, BORD, BTN, CADRE, CHAMP, INTERTITRE, MAUVAIS, MUTED, SOMBRE, TD, TH, h1, pastille } from "@/components/ui/charte";
+import { TYPES_ABSENCE } from "@/lib/planning/absences";
+import { bornesMois, valeurSilae, type VariablesPaie } from "@/lib/planning/exportPaie";
+
+/**
+ * Paie (18/12/2026) : les variables de la période par personne et le fichier SILAE, au format de celui de Combo.
+ * Tant que Combo reste la référence, « Mettre à jour depuis Combo » recopie d'abord ses services sur la période.
+ */
+type Donnees = { du: string; au: string; semaines: { lundi: string; dimanche: string }[]; codes: Record<string, string>; variables: VariablesPaie[]; csv: string; etablissement: string };
+const fr = (j: string) => `${j.slice(8, 10)}/${j.slice(5, 7)}/${j.slice(0, 4)}`;
+const h = (n: number) => (n > 0.004 ? `${valeurSilae(n).replace(".", ",")} h` : "—");
+const moisDe = (decalage: number) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + decalage); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
+
+export function ExportPaie() {
+  const bureau = useBureau();
+  const { current: etab } = useEtablissement();
+  const [periode, setPeriode] = useState(() => bornesMois(moisDe(0)));
+  const [donnees, setDonnees] = useState<Donnees | null>(null);
+  const [erreur, setErreur] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
+  const [occupe, setOccupe] = useState(false);
+  const [codes, setCodes] = useState<Record<string, string> | null>(null);
+
+  const charger = useCallback(async () => {
+    if (!etab?.id || !periode.debut || !periode.fin) return;
+    const r = await fetchApi(`/api/rh/export-paie?du=${periode.debut}&au=${periode.fin}`);
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { setDonnees(null); setErreur(j.error ?? "Les variables de paie n'ont pas pu être calculées."); return; }
+    setErreur(null); setDonnees(j as Donnees);
+  }, [etab?.id, periode.debut, periode.fin]);
+  useEffect(() => { (async () => { await charger(); })(); }, [charger]);
+
+  const depuisCombo = async () => {
+    setOccupe(true); setInfo(null);
+    const r = await fetchApi("/api/rh/export-paie", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ du: periode.debut, au: periode.fin }) });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok) { setInfo(`Combo recopié : ${j.inseres ?? 0} service${(j.inseres ?? 0) > 1 ? "s" : ""} ajouté${(j.inseres ?? 0) > 1 ? "s" : ""}, ${j.misAJour ?? 0} corrigé${(j.misAJour ?? 0) > 1 ? "s" : ""}, ${j.retires ?? 0} retiré${(j.retires ?? 0) > 1 ? "s" : ""}.${j.sansFiche?.length ? ` Sans fiche dans l'appli : ${j.sansFiche.join(", ")}.` : ""}`); await charger(); }
+    else setErreur(j.error ?? "Combo n'a pas pu être recopié.");
+    setOccupe(false);
+  };
+  const telecharger = () => {
+    if (!donnees) return;
+    const url = URL.createObjectURL(new Blob([donnees.csv], { type: "text/csv;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url; a.download = `${donnees.etablissement || "export"} - ${fr(donnees.du).replace(/\//g, "-")} - ${fr(donnees.au).replace(/\//g, "-")} - export Silae.csv`;
+    document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+  };
+  const enregistrerCodes = async () => {
+    if (!codes) return;
+    setOccupe(true);
+    const r = await fetchApi("/api/rh/export-paie", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ codes }) });
+    if (r.ok) { setCodes(null); setInfo("Codes d'absence enregistrés."); await charger(); } else setErreur("Les codes n'ont pas pu être enregistrés.");
+    setOccupe(false);
+  };
+
+  if (!etab?.id) return <div style={{ padding: 40, textAlign: "center", color: MUTED }}>Choisis un établissement pour préparer la paie.</div>;
+  const v = donnees?.variables ?? [];
+  const dansFichier = v.filter((x) => x.lignes.length > 0).length;
+  const totalHeures = v.reduce((t, x) => t + x.heures, 0), totalHs = v.reduce((t, x) => t + x.hs10 + x.hs20 + x.hs50, 0), totalManque = v.reduce((t, x) => t + x.manquantes, 0);
+  const aVerifier = v.filter((x) => x.points.length > 0).length;
+  const raccourci = (libelle: string, mois: string) => { const b = bornesMois(mois); const actif = b.debut === periode.debut && b.fin === periode.fin; return <button key={libelle} type="button" onClick={() => setPeriode(b)} style={{ ...BTN, borderColor: actif ? ACCENT : BORD, background: actif ? "#f5e9e2" : "#fff" }}>{libelle}</button>; };
+  const absences = (x: VariablesPaie) => x.absences.map((a) => `${a.libelle} ${valeurSilae(a.valeur).replace(".", ",")} ${a.unite === "jours" ? "j" : "h"}`).join(" · ");
+  const points = (x: VariablesPaie) => x.points.length > 0 && <div style={{ fontSize: 12, color: ATTENTION, marginTop: 4, lineHeight: 1.45 }}>{x.points.map((p) => <div key={p}>{p}</div>)}</div>;
+  const etat = (x: VariablesPaie) => <span style={pastille(x.lignes.length ? (x.points.length ? ATTENTION : BON) : MUTED)}>{x.lignes.length ? (x.points.length ? "À vérifier" : "Prêt") : "Hors fichier"}</span>;
+  const edition = codes ?? donnees?.codes ?? {};
+
+  return (
+    <div style={{ maxWidth: 1100, margin: "0 auto", padding: bureau ? "18px 28px 60px" : "12px 14px 60px" }}>
+      <h1 style={h1(bureau)}>Paie</h1>
+      <div style={{ color: MUTED, fontSize: 13, marginTop: 4 }}>Les heures, repas et absences de la période, et le fichier à envoyer au cabinet pour SILAE.</div>
+
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginTop: 16 }}>
+        {raccourci("Mois en cours", moisDe(0))}
+        {raccourci("Mois précédent", moisDe(-1))}
+        <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, color: MUTED }}>Du<input type="date" aria-label="Début de la période" value={periode.debut} onChange={(e) => e.target.value && setPeriode((p) => ({ ...p, debut: e.target.value }))} style={{ ...CHAMP, width: 150 }} /></label>
+        <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, color: MUTED }}>au<input type="date" aria-label="Fin de la période" value={periode.fin} onChange={(e) => e.target.value && setPeriode((p) => ({ ...p, fin: e.target.value }))} style={{ ...CHAMP, width: 150 }} /></label>
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: bureau ? "repeat(4, 1fr)" : "repeat(2, 1fr)", gap: 10, marginTop: 14 }}>
+        <Tuile libelle="Heures travaillées" valeur={h(totalHeures)} couleur={SOMBRE} />
+        <Tuile libelle="Heures supplémentaires" valeur={h(totalHs)} couleur={SOMBRE} />
+        <Tuile libelle="Heures manquantes" valeur={h(totalManque)} couleur={totalManque > 0.004 ? ATTENTION : SOMBRE} />
+        <Tuile libelle="À vérifier" valeur={String(aVerifier)} couleur={aVerifier ? ATTENTION : BON} />
+      </div>
+
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 14 }}>
+        <button type="button" onClick={telecharger} disabled={!dansFichier} style={{ ...BTN, background: ACCENT, borderColor: ACCENT, color: "#fff", fontWeight: 700, opacity: dansFichier ? 1 : 0.5 }}>Télécharger le fichier SILAE</button>
+        <button type="button" onClick={depuisCombo} disabled={occupe} style={{ ...BTN, opacity: occupe ? 0.6 : 1 }}>{occupe ? "Un instant…" : "Mettre à jour depuis Combo"}</button>
+      </div>
+      {erreur && <div role="alert" style={{ ...CADRE, marginTop: 12, padding: "10px 14px", color: MAUVAIS, fontSize: 13 }}>{erreur}</div>}
+      {info && <div role="status" style={{ ...CADRE, marginTop: 12, padding: "10px 14px", color: BON, fontSize: 13 }}>{info}</div>}
+
+      {donnees && (
+        <div style={{ color: MUTED, fontSize: 12.5, marginTop: 12, lineHeight: 1.5 }}>
+          {donnees.semaines.length
+            ? <>Heures supplémentaires et heures manquantes : calculées sur {donnees.semaines.length > 1 ? `les ${donnees.semaines.length} semaines entières` : "la semaine entière"} qui se {donnees.semaines.length > 1 ? "terminent" : "termine"} dans la période (du lundi {fr(donnees.semaines[0].lundi)} au dimanche {fr(donnees.semaines[donnees.semaines.length - 1].dimanche)}), comme dans Combo.</>
+            : <>Aucune semaine ne se termine dans cette période : pas d&apos;heures supplémentaires ni d&apos;heures manquantes calculées.</>}
+          {" "}{dansFichier} personne{dansFichier > 1 ? "s" : ""} sur {v.length} dans le fichier. Le solde de repos compensateur n&apos;est pas calculé.
+        </div>
+      )}
+
+      {!donnees && !erreur && <div style={{ padding: 40, textAlign: "center", color: MUTED }}>Calcul en cours…</div>}
+      {donnees && v.length === 0 && <div style={{ ...CADRE, marginTop: 14, padding: 28, textAlign: "center", color: MUTED }}>Aucun service ni absence sur cette période. Si le planning est encore dans Combo, utilise « Mettre à jour depuis Combo ».</div>}
+
+      {v.length > 0 && bureau && (
+        <div style={{ ...CADRE, marginTop: 14, overflow: "hidden" }}>
+          <table style={{ width: "100%", borderCollapse: "collapse" }}>
+            <thead><tr>{["Personne", "Heures", "Jours", "Repas", "HS 10 %", "HS 20 %", "HS 50 %", "Manquantes", ""].map((t, i) => <th key={i} style={{ ...TH, textAlign: i === 0 || i === 8 ? "left" : "right" }}>{t}</th>)}</tr></thead>
+            <tbody>
+              {v.map((x) => (
+                <tr key={x.employe_id}>
+                  <td style={{ ...TD, maxWidth: 380 }}>
+                    <div style={{ fontWeight: 700 }}>{x.nom} <span style={{ color: MUTED, fontWeight: 400, fontSize: 12 }}>{x.matricule ?? "sans matricule"}</span></div>
+                    {x.absences.length > 0 && <div style={{ fontSize: 12, color: MUTED, marginTop: 2 }}>{absences(x)}</div>}
+                    {points(x)}
+                  </td>
+                  <td style={{ ...TD, textAlign: "right", fontWeight: 700, whiteSpace: "nowrap" }}>{h(x.heures)}</td>
+                  <td style={{ ...TD, textAlign: "right" }}>{x.jours || "—"}</td>
+                  <td style={{ ...TD, textAlign: "right" }}>{x.repas || "—"}{x.repasEstimes ? " *" : ""}</td>
+                  <td style={{ ...TD, textAlign: "right" }}>{h(x.hs10)}</td>
+                  <td style={{ ...TD, textAlign: "right" }}>{h(x.hs20)}</td>
+                  <td style={{ ...TD, textAlign: "right" }}>{h(x.hs50)}</td>
+                  <td style={{ ...TD, textAlign: "right", color: x.manquantes > 0.004 ? ATTENTION : undefined }}>{h(x.manquantes)}</td>
+                  <td style={TD}>{etat(x)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {v.length > 0 && !bureau && (
+        <div style={{ display: "grid", gap: 10, marginTop: 14 }}>
+          {v.map((x) => (
+            <div key={x.employe_id} style={{ ...CADRE, padding: "12px 14px" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "flex-start" }}>
+                <div style={{ minWidth: 0 }}><div style={{ fontWeight: 700 }}>{x.nom}</div><div style={{ color: MUTED, fontSize: 12 }}>{x.matricule ?? "sans matricule"}</div></div>
+                {etat(x)}
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "8px 10px", marginTop: 10, fontSize: 13 }}>
+                {([["Heures", h(x.heures)], ["Jours", x.jours || "—"], ["Repas", `${x.repas || "—"}${x.repasEstimes ? " *" : ""}`], ["HS 10 %", h(x.hs10)], ["HS 20 %", h(x.hs20)], ["HS 50 %", h(x.hs50)], ["Manquantes", h(x.manquantes)]] as [string, string | number][]).map(([l, val]) => (
+                  <div key={l}><div style={{ ...INTERTITRE, fontSize: 10 }}>{l}</div><div style={{ fontWeight: 700, marginTop: 2 }}>{val}</div></div>
+                ))}
+              </div>
+              {x.absences.length > 0 && <div style={{ fontSize: 12, color: MUTED, marginTop: 8 }}>{absences(x)}</div>}
+              {points(x)}
+            </div>
+          ))}
+        </div>
+      )}
+      {v.some((x) => x.repasEstimes) && <div style={{ color: MUTED, fontSize: 12, marginTop: 8 }}>* Aucun repas saisi sur les services : un repas en avantage en nature compté par service, comme dans Combo.</div>}
+
+      {donnees && (
+        <div style={{ ...CADRE, marginTop: 22, padding: bureau ? "16px 18px" : "14px" }}>
+          <div style={INTERTITRE}>Codes d&apos;absence SILAE</div>
+          <div style={{ color: MUTED, fontSize: 12.5, marginTop: 6, lineHeight: 1.5 }}>Une absence n&apos;entre dans le fichier que si son motif a un code. Seul le congé payé (AB-300) est repris de l&apos;export Combo : les autres codes sont à demander au cabinet.</div>
+          <div style={{ display: "grid", gridTemplateColumns: bureau ? "repeat(3, 1fr)" : "1fr", gap: "8px 16px", marginTop: 12 }}>
+            {TYPES_ABSENCE.map((t) => (
+              <label key={t.cle} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, fontSize: 13 }}>
+                <span style={{ minWidth: 0 }}>{t.libelle}</span>
+                <input aria-label={`Code SILAE : ${t.libelle}`} value={edition[t.cle] ?? ""} placeholder="pas de code" onChange={(e) => setCodes({ ...edition, [t.cle]: e.target.value })} style={{ ...CHAMP, width: 120, flexShrink: 0 }} />
+              </label>
+            ))}
+          </div>
+          {codes && <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
+            <button type="button" onClick={enregistrerCodes} disabled={occupe} style={{ ...BTN, background: BON, borderColor: BON, color: "#fff", fontWeight: 700 }}>Enregistrer les codes</button>
+            <button type="button" onClick={() => setCodes(null)} style={BTN}>Annuler</button>
+          </div>}
+        </div>
+      )}
+    </div>
+  );
+}

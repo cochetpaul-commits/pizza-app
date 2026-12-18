@@ -11,17 +11,21 @@ export type TypeAbsence = { cle: string; libelle: string; court: string; aide: s
 /** Les types acceptés par la base, dans l'ordre alphabétique des libellés. */
 export const TYPES_ABSENCE: TypeAbsence[] = [
   { cle: "absence_injustifiee", libelle: "Absence injustifiée", court: "Abs. injustifiée", aide: "Absence non prévenue ou non justifiée, non payée." },
+  { cle: "absence_justifiee", libelle: "Absence justifiée", court: "Abs. justifiée", aide: "Absence prévenue et justifiée, non payée." },
   { cle: "accident_travail", libelle: "Accident du travail", court: "Accident travail", aide: "Arrêt à la suite d'un accident du travail ou de trajet." },
   { cle: "conge_special", libelle: "Autre congé", court: "Congé", aide: "Tout autre congé convenu avec la direction." },
   { cle: "CP", libelle: "Congé payé", court: "Congé payé", aide: "Congés payés acquis." },
   { cle: "sans_solde", libelle: "Congé sans solde", court: "Sans solde", aide: "Congé non payé, accordé à la demande du salarié." },
+  { cle: "formation", libelle: "École, formation", court: "École", aide: "Jours d'école d'un apprenti ou formation sur le temps de travail : payés, comptés comme du temps de travail." },
   { cle: "evenement_familial", libelle: "Événement familial", court: "Évt familial", aide: "Mariage, naissance, décès : jours prévus par la convention." },
-  { cle: "formation", libelle: "Formation", court: "Formation", aide: "Formation sur le temps de travail." },
   { cle: "ferie", libelle: "Jour férié", court: "Férié", aide: "Jour férié chômé." },
   { cle: "maladie", libelle: "Maladie", court: "Maladie", aide: "Arrêt maladie." },
-  { cle: "maternite", libelle: "Maternité, paternité", court: "Maternité", aide: "Congé de maternité, de paternité ou d'adoption." },
+  { cle: "maternite", libelle: "Maternité", court: "Maternité", aide: "Congé de maternité ou d'adoption." },
+  { cle: "paternite", libelle: "Paternité", court: "Paternité", aide: "Congé de paternité et d'accueil de l'enfant." },
   { cle: "repos_compensateur", libelle: "Repos compensateur", court: "Repos comp.", aide: "Récupération d'heures supplémentaires." },
+  { cle: "retard", libelle: "Retard", court: "Retard", aide: "Heures non travaillées pour retard, non payées." },
   { cle: "RTT", libelle: "RTT", court: "RTT", aide: "Jour de réduction du temps de travail." },
+  { cle: "visite_medicale", libelle: "Visite médicale", court: "Visite méd.", aide: "Visite à la médecine du travail, payée." },
 ];
 
 const PAR_CLE = new Map(TYPES_ABSENCE.map((t) => [t.cle, t]));
