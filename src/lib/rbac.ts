@@ -105,6 +105,7 @@ export const ROUTE_ACCESS: Record<string, Role[]> = {
   "/rh/conges":    MANAGERS,
   "/rh/paie":      MANAGERS,
   "/rh/controle":  MANAGERS,
+  "/rh/journal":   MANAGERS,
   "/rh":           MANAGERS,
   "/personnel":    MANAGERS,
   // Manager + Admin: pilotage, ventes, RH, événements

@@ -18,7 +18,7 @@ export async function POST(req: NextRequest) {
   if (!token) return NextResponse.json({ error: "Non authentifié" }, { status: 401 });
   const { data: auth } = await supabaseAdmin.auth.getUser(token);
   if (!auth?.user) return NextResponse.json({ error: "Non authentifié" }, { status: 401 });
-  const { data: caller } = await supabaseAdmin.from("profiles").select("role").eq("id", auth.user.id).maybeSingle();
+  const { data: caller } = await supabaseAdmin.from("profiles").select("role, display_name").eq("id", auth.user.id).maybeSingle();
   if (caller?.role !== "group_admin" && caller?.role !== "manager") {
     return NextResponse.json({ error: "Réservé aux responsables" }, { status: 403 });
   }
@@ -59,6 +59,9 @@ export async function POST(req: NextRequest) {
   } catch (e) {
     console.error("[planning] notification de publication :", e instanceof Error ? e.message : e);
   }
+
+  // Trace au journal d'activité (la publication passe par le serveur : les déclencheurs ne voient pas son auteur)
+  await supabaseAdmin.from("journal_activite").insert({ etablissement_id, acteur_id: auth.user.id, acteur_nom: (caller as { display_name?: string | null }).display_name ?? null, domaine: "publication", action: "planning_publie", detail: { lundi, services: aPublier.length, prevenus, partiel: !!demandes } });
 
   return NextResponse.json({ ok: true, publies: aPublier.length, prevenus });
 }

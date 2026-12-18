@@ -146,6 +146,7 @@ export function navEtablissement(accueil: string, piccola: boolean): NavEntry[] 
     { kind: "page", label: "Contrôle du jour", href: "/rh/controle", icon: "clock", roles: MANAGERS },
     { kind: "page", label: "Congés", href: "/rh/conges", icon: "beach", roles: MANAGERS },
     { kind: "page", label: "Paie", href: "/rh/paie", icon: "wallet", roles: MANAGERS },
+    { kind: "page", label: "Journal", href: "/rh/journal", icon: "clipboard", roles: MANAGERS },
     ...(piccola ? [] : [{ kind: "page", label: "Pourboires", href: "/rh/pourboires", icon: "wallet", permission: "heures.edit_team" } as NavEntry]),
     // Dans l'ordre du compte de résultat (29/10/2026) : ventes, achats, équipe, puis ce qu'il reste
     { kind: "divider", label: "Pilotage" },
