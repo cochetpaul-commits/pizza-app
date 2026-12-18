@@ -42,6 +42,16 @@ export function problemePauses(pauses: Pause[], debutShift: string, finShift: st
   return null;
 }
 
+/** Durée d'une pause en minutes. */
+export const dureePause = (p: Pause) => (HEURE.test(p.debut) && HEURE.test(p.fin) ? (min(p.fin) - min(p.debut) + 1440) % 1440 : 0);
+
+/** La même pause avec une autre durée : son début ne bouge pas, sa fin suit. */
+export function avecDuree(p: Pause, minutes: number): Pause {
+  if (!HEURE.test(p.debut)) return p;
+  const f = (min(p.debut) + Math.max(0, Math.round(minutes))) % 1440;
+  return { debut: p.debut, fin: `${String(Math.floor(f / 60)).padStart(2, "0")}:${String(f % 60).padStart(2, "0")}` };
+}
+
 /** Une pause de 30 minutes placée au milieu du shift, pour préremplir « Ajouter une pause ». */
 export function pauseProposeeAuMilieu(debutShift: string, finShift: string, minutes = 30): Pause {
   const duree = depuis(finShift, debutShift) || 1440;

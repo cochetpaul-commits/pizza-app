@@ -13,13 +13,13 @@ import { VoletDroit } from "@/components/produits/BaseProduits";
 import { ACCENT, ATTENTION, BON, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, FAIBLE, FOND_SURVOL, INTERTITRE, MAUVAIS, MUTED, OSWALD, SOMBRE, TH, alpha, filtre, h1, pastille } from "@/components/ui/charte";
 import { couleurTexteSur, degradeCategorie, stylePastilleBarre } from "@/lib/styleCategories";
 import type { ContratInput } from "@/hooks/useConventionLegale";
-import { loadEtabParam } from "@/lib/etabParams";
-import { CLE_HORAIRES, CLE_SHIFTS_TYPES, joursFermes, normaliserHoraires, normaliserShiftsTypes, type ShiftType } from "@/lib/planning/config";
+import { loadEtabParam, saveEtabParam } from "@/lib/etabParams";
+import { CLE_HORAIRES, CLE_SHIFTS_TYPES, favorisPour, joursFermes, normaliserHoraires, normaliserShiftsTypes, type ShiftType } from "@/lib/planning/config";
 import { AbsenceModal, type AbsenceEdition, type AbsenceLigne } from "./AbsenceModal";
 import { ComparaisonCombo } from "./ComparaisonCombo";
 import type { Comparaison } from "@/lib/planning/comparaisonCombo";
 import { heuresAbsenceSemaine, libelleCourtAbsence } from "@/lib/planning/absences";
-import { NATURES_REPAS, minutesPauses, normaliserPauses, normaliserRepas, pauseProposeeAuMilieu, problemePauses, resumeRepas, type Pause } from "@/lib/planning/pauses";
+import { NATURES_REPAS, avecDuree, dureePause, minutesPauses, normaliserPauses, normaliserRepas, pauseProposeeAuMilieu, problemePauses, resumeRepas, type Pause } from "@/lib/planning/pauses";
 import { TRIS, ecartContrat, estTri, fonce, initiales, nomComplet, teinte, trierCartes, type Ecart, type Tri } from "@/lib/planning/affichage";
 import {
   ajouterJours, bilanPersonne, dureeBruteMinutes, etatSemaine, formatDuree, hhmm, jourSemaine, joursSemaine, lundiDe,
@@ -656,6 +656,11 @@ export function Planning() {
           postes={postes.filter((p) => p.type === "etiquette" && (p.actif || p.id === edition.shift?.poste_id))}
           etiquetteDefaut={derniereEtiquette}
           shiftsTypes={shiftsTypes}
+          onFavori={async (t) => {
+            const liste = normaliserShiftsTypes([...shiftsTypes, t]);
+            try { await saveEtabParam(etab.id, CLE_SHIFTS_TYPES, liste); setShiftsTypes(liste); setInfo(`« ${t.nom} » ajouté aux shifts favoris.`); }
+            catch { setErreur("Le favori n'a pas pu être enregistré."); }
+          }}
           shiftsJour={shiftsSemaine.filter((s) => s.date === edition.date && s.id !== edition.shift?.id)}
           reglage={etab as unknown as Parameters<typeof pauseProposee>[2]}
           natureRepas={(etab as unknown as { type_indemnisation_repas?: string | null }).type_indemnisation_repas ?? "AN"}
@@ -691,7 +696,7 @@ export function Planning() {
 
 type Valeurs = { heure_debut: string; heure_fin: string; pause_minutes: number; pauses: Pause[]; repas: string[]; poste_id: string | null; note: string | null };
 
-function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, shiftsTypes, shiftsJour, reglage, natureRepas, occupe, onFermer, onEnregistrer, onSupprimer, onValider, onDevalider }: {
+function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, shiftsTypes, shiftsJour, reglage, natureRepas, occupe, onFermer, onEnregistrer, onSupprimer, onValider, onDevalider, onFavori }: {
   edition: Edition;
   personnes: { id: string; nom: string; equipe: string }[];
   absents: string[];
@@ -709,6 +714,8 @@ function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, shif
   /** Valide le service avec ses heures réelles (pointage du responsable) */
   onValider: (reel: { debut: string; fin: string; pause: number }) => void;
   onDevalider: () => void;
+  /** Garde les réglages du volet comme shift favori */
+  onFavori: (t: ShiftType) => void;
 }) {
   const s = edition.shift;
   const aChoisir = !s && !edition.employe_id;
@@ -716,9 +723,10 @@ function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, shif
   const personne = personnes.find((x) => x.id === employeId) ?? null;
   const equipe = personne?.equipe ?? null;
   const autres = shiftsJour.filter((a) => a.employe_id === employeId);
-  const soir = !s && shiftsJour.some((a) => a.employe_id === edition.employe_id && hhmm(a.heure_debut) < "15:00");
-  const [debut, setDebut] = useState(s ? hhmm(s.heure_debut) : soir ? "18:00" : "10:00");
-  const [fin, setFin] = useState(s ? hhmm(s.heure_fin) : soir ? "23:00" : "14:30");
+  // Un nouveau shift s'ouvre sans horaires : on les saisit ou on touche un favori.
+  const [debut, setDebut] = useState(s ? hhmm(s.heure_debut) : "");
+  const [fin, setFin] = useState(s ? hhmm(s.heure_fin) : "");
+  const [nomFavori, setNomFavori] = useState<string | null>(null);
   const [pause, setPause] = useState<number | null>(s ? s.pause_minutes ?? 0 : null);
   const [posteId, setPosteId] = useState<string>(s ? s.poste_id ?? "" : edition.employe_id ? etiquetteDefaut(edition.employe_id) : "");
   const [note, setNote] = useState(s?.note ?? "");
@@ -745,7 +753,11 @@ function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, shif
   const date = `${JOURS_LONGS[jourSemaine(edition.date)]} ${numeroJour(edition.date)} ${nomMois(edition.date)}`;
   const libelle: CSSProperties = { ...INTERTITRE, display: "grid", gap: 5 };
   const choix = [...postes].sort((a, b) => Number(b.equipe === equipe) - Number(a.equipe === equipe) || a.equipe.localeCompare(b.equipe, "fr") || sansEmoji(a.nom).localeCompare(sansEmoji(b.nom), "fr"));
-  const raccourcis = shiftsTypes.filter((t) => !t.equipe || t.equipe === equipe);
+  const raccourcis = favorisPour(shiftsTypes, equipe, posteId || null);
+  const appliquer = (t: ShiftType) => {
+    setDebut(t.debut); setFin(t.fin); setPause(t.pause ?? null); setPauses(t.pauses ?? []); setRepas(t.repas ?? []);
+    if (t.poste_id && postes.some((x) => x.id === t.poste_id)) setPosteId(t.poste_id);
+  };
 
   return (
     <VoletDroit
@@ -767,10 +779,6 @@ function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, shif
               const id = e.target.value;
               setEmployeId(id);
               setPosteId(id ? etiquetteDefaut(id) : "");
-              // Horaires encore par défaut : on propose le soir si la personne travaille déjà le matin, et l'inverse.
-              const matin = shiftsJour.some((x) => x.employe_id === id && hhmm(x.heure_debut) < "15:00");
-              if (matin && debut === "10:00" && fin === "14:30") { setDebut("18:00"); setFin("23:00"); setPause(null); }
-              if (!matin && debut === "18:00" && fin === "23:00") { setDebut("10:00"); setFin("14:30"); setPause(null); }
             }} style={{ ...CHAMP, width: "100%", boxSizing: "border-box" }}>
               <option value="">Choisir…</option>
               {[...new Set(personnes.map((x) => x.equipe))].map((eq) => (
@@ -782,8 +790,11 @@ function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, shif
           </label>
         )}
         {raccourcis.length > 0 && (
-          <div role="group" aria-label="Shifts types" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-            {raccourcis.map((t, i) => <button key={i} type="button" onClick={() => { setDebut(t.debut); setFin(t.fin); setPause(null); }} style={filtre(debut === t.debut && fin === t.fin)}>{t.nom} <span style={{ color: MUTED, fontWeight: 400 }}>{t.debut} – {t.fin}</span></button>)}
+          <div role="group" aria-label="Shifts favoris" style={{ display: "grid", gap: 6 }}>
+            <span style={INTERTITRE}>Shifts favoris</span>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              {raccourcis.map((t, i) => <button key={i} type="button" onClick={() => appliquer(t)} style={filtre(debut === t.debut && fin === t.fin)}>{t.nom} <span style={{ color: MUTED, fontWeight: 400 }}>{t.debut} – {t.fin}</span></button>)}
+            </div>
           </div>
         )}
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
@@ -792,11 +803,12 @@ function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, shif
           <label style={libelle}>Pause (min)<input type="number" min={0} step={5} value={pauseRetenue} disabled={pauses.length > 0} title={pauses.length > 0 ? "Total des pauses saisies ci-dessous" : undefined} onChange={(e) => setPause(Math.max(0, Number(e.target.value) || 0))} style={{ ...CHAMP, width: "100%", boxSizing: "border-box" }} /></label>
         </div>
         <div role="group" aria-label="Pauses" style={{ display: "grid", gap: 6 }}>
-          <span style={INTERTITRE}>Pauses à heure fixe <span style={{ textTransform: "none", letterSpacing: 0, fontWeight: 400 }}>· non payées</span></span>
+          <span style={INTERTITRE}>Pauses à heure fixe <span style={{ textTransform: "none", letterSpacing: 0, fontWeight: 400 }}>· début, fin, durée en minutes</span></span>
           {pauses.map((p, i) => (
-            <div key={i} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr) auto", gap: 8, alignItems: "center" }}>
+            <div key={i} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.2fr) minmax(0, 1.2fr) minmax(0, 0.8fr) auto", gap: 8, alignItems: "center" }}>
               <input type="time" aria-label={`Début de la pause ${i + 1}`} value={p.debut} onChange={(e) => setPauses(pauses.map((x, k) => (k === i ? { ...x, debut: e.target.value } : x)))} style={{ ...CHAMP, width: "100%", minWidth: 0, boxSizing: "border-box" }} />
               <input type="time" aria-label={`Fin de la pause ${i + 1}`} value={p.fin} onChange={(e) => setPauses(pauses.map((x, k) => (k === i ? { ...x, fin: e.target.value } : x)))} style={{ ...CHAMP, width: "100%", minWidth: 0, boxSizing: "border-box" }} />
+              <input type="number" aria-label={`Durée de la pause ${i + 1} en minutes`} title="Durée en minutes" min={5} step={5} value={dureePause(p) || ""} onChange={(e) => setPauses(pauses.map((x, k) => (k === i ? avecDuree(x, Number(e.target.value) || 0) : x)))} style={{ ...CHAMP, width: "100%", minWidth: 0, boxSizing: "border-box" }} />
               <button type="button" aria-label={`Retirer la pause ${i + 1}`} onClick={() => setPauses(pauses.filter((_, k) => k !== i))} style={{ border: "none", background: "none", color: MAUVAIS, fontWeight: 700, fontSize: 13, cursor: "pointer", fontFamily: "inherit", padding: "6px 4px" }}>Retirer</button>
             </div>
           ))}
@@ -821,6 +833,17 @@ function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, shif
           </select>
         </label>
         <label style={libelle}>Note (facultatif)<input type="text" value={note} onChange={(e) => setNote(e.target.value)} maxLength={140} style={{ ...CHAMP, width: "100%", boxSizing: "border-box" }} /></label>
+        {valide && !probleme && (
+          nomFavori === null
+            ? <button type="button" onClick={() => setNomFavori("")} style={{ border: "none", background: "none", color: MUTED, fontWeight: 700, fontSize: 13, cursor: "pointer", fontFamily: "inherit", padding: 0, justifySelf: "start", textDecoration: "underline" }}>Garder comme shift favori</button>
+            : (
+              <div role="group" aria-label="Nouveau favori" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto auto", gap: 8, alignItems: "center" }}>
+                <input type="text" aria-label="Nom du favori" autoFocus placeholder="Nom du favori" maxLength={24} value={nomFavori} onChange={(e) => setNomFavori(e.target.value)} style={{ ...CHAMP, width: "100%", minWidth: 0, boxSizing: "border-box" }} />
+                <button type="button" disabled={!nomFavori.trim()} onClick={() => { onFavori({ nom: nomFavori.trim(), debut, fin, equipe, poste_id: posteId || null, pause: pauses.length > 0 ? null : pauseRetenue, pauses, repas }); setNomFavori(null); }} style={{ ...BTN, opacity: nomFavori.trim() ? 1 : 0.5 }}>Ajouter</button>
+                <button type="button" onClick={() => setNomFavori(null)} style={{ border: "none", background: "none", color: MUTED, fontSize: 13, cursor: "pointer", fontFamily: "inherit", padding: "6px 2px" }}>Annuler</button>
+              </div>
+            )
+        )}
         {validable && s && (
           <div role="group" aria-label="Heures réelles" style={{ display: "grid", gap: 8, border: `1px solid ${BORD}`, borderRadius: 14, boxShadow: `inset 6px 0 0 ${dejaValide ? BON : ATTENTION}`, padding: "10px 12px 12px 18px" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>

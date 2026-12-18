@@ -31,3 +31,26 @@ describe("pauses à heure choisie", () => {
     expect(resumeRepas(["AN", "TR"])).toBe("2 repas");
   });
 });
+
+import { avecDuree, dureePause } from "../planning/pauses";
+import { favorisPour, normaliserShiftsTypes } from "../planning/config";
+
+describe("durée libre et favoris", () => {
+  it("change la durée d'une pause sans bouger son début", () => {
+    expect(avecDuree({ debut: "11:30", fin: "12:00" }, 20)).toEqual({ debut: "11:30", fin: "11:50" });
+    expect(avecDuree({ debut: "23:50", fin: "00:00" }, 25)).toEqual({ debut: "23:50", fin: "00:15" });
+    expect(dureePause({ debut: "23:50", fin: "00:15" })).toBe(25);
+  });
+  it("propose les favoris de l'équipe, l'étiquette en premier", () => {
+    const f = normaliserShiftsTypes([
+      { nom: "Soir salle", debut: "18:00", fin: "23:00", equipe: "Salle" },
+      { nom: "Midi", debut: "09:30", fin: "14:15", equipe: null, pause: 20 },
+      { nom: "Soir pizza", debut: "17:30", fin: "22:30", equipe: "Cuisine", poste_id: "p1", repas: ["AN", "??"] },
+      { nom: "Chaud", debut: "08:45", fin: "14:00", equipe: "Cuisine", poste_id: "p2" },
+    ]);
+    expect(favorisPour(f, "Cuisine", "p1").map((t) => t.nom)).toEqual(["Soir pizza", "Chaud", "Midi"]);
+    expect(favorisPour(f, "Salle", null).map((t) => t.nom)).toEqual(["Soir salle", "Midi"]);
+    expect(f[1].pause).toBe(20);
+    expect(f[2].repas).toEqual(["AN"]);
+  });
+});

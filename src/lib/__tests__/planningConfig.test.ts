@@ -22,7 +22,7 @@ describe("configuration du planning", () => {
     expect(resumeJour({ ouvert: false, services: [] })).toBe("Fermé");
   });
   it("ne garde que les shifts types complets", () => {
-    expect(normaliserShiftsTypes([{ nom: "Midi cuisine", debut: "09:30", fin: "14:15", equipe: "Cuisine" }, { nom: "x", debut: "", fin: "" }, null])).toEqual([{ nom: "Midi cuisine", debut: "09:30", fin: "14:15", equipe: "Cuisine" }]);
+    expect(normaliserShiftsTypes([{ nom: "Midi cuisine", debut: "09:30", fin: "14:15", equipe: "Cuisine" }, { nom: "x", debut: "", fin: "" }, null])).toEqual([{ nom: "Midi cuisine", debut: "09:30", fin: "14:15", equipe: "Cuisine", poste_id: null, pause: null, pauses: [], repas: [] }]);
     expect(normaliserShiftsTypes("x")).toEqual([]);
   });
 });

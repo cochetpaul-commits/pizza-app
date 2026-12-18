@@ -275,24 +275,26 @@ export function ConfigPlanning() {
         {listePostes("metier")}
       </Bloc>
 
-      <Bloc titre="Shifts types" aide="Des horaires tout prêts, proposés en un toucher à la création d'un shift."
-        action={<button type="button" style={{ ...PRIMAIRE, opacity: typesModifies && types.every(serviceValide) ? 1 : 0.5 }} disabled={!typesModifies || !types.every(serviceValide)} onClick={async () => { await saveEtabParam(etab.id, CLE_SHIFTS_TYPES, types); setTypesModifies(false); dire("Shifts types enregistrés."); }}>Enregistrer</button>}>
+      <Bloc titre="Shifts favoris" aide="Des shifts tout prêts, proposés en un toucher à la création. Réserve-les à une équipe ou à une étiquette ; la pause vide reprend celle des réglages."
+        action={<button type="button" style={{ ...PRIMAIRE, opacity: typesModifies && types.every(serviceValide) ? 1 : 0.5 }} disabled={!typesModifies || !types.every(serviceValide)} onClick={async () => { await saveEtabParam(etab.id, CLE_SHIFTS_TYPES, types); setTypesModifies(false); dire("Shifts favoris enregistrés."); }}>Enregistrer</button>}>
         <div style={{ display: "grid", gap: 6 }}>
           {types.map((t, k) => {
             const maj = (v: Partial<ShiftType>) => { setTypes(types.map((x, n) => (n === k ? { ...x, ...v } : x))); setTypesModifies(true); };
             return (
               <div key={k} style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-                <input aria-label="Nom du shift type" value={t.nom} maxLength={24} placeholder="Nom" onChange={(e) => maj({ nom: e.target.value })} style={champ(bureau ? 170 : "100%")} />
+                <input aria-label="Nom du shift favori" value={t.nom} maxLength={24} placeholder="Nom" onChange={(e) => maj({ nom: e.target.value })} style={champ(bureau ? 170 : "100%")} />
                 <input aria-label="Début" type="time" value={t.debut} onChange={(e) => maj({ debut: e.target.value })} style={champ(104)} />
                 <span style={{ color: MUTED }}>–</span>
                 <input aria-label="Fin" type="time" value={t.fin} onChange={(e) => maj({ fin: e.target.value })} style={champ(104)} />
-                <select aria-label="Équipe" value={t.equipe ?? ""} onChange={(e) => maj({ equipe: e.target.value || null })} style={champ(130)}><option value="">Toutes</option>{equipes.map((e) => <option key={e.id} value={e.nom}>{e.nom}</option>)}</select>
+                <select aria-label="Équipe" value={t.equipe ?? ""} onChange={(e) => maj({ equipe: e.target.value || null })} style={champ(130)}><option value="">Toutes les équipes</option>{equipes.map((e) => <option key={e.id} value={e.nom}>{e.nom}</option>)}</select>
+                <select aria-label="Étiquette" value={t.poste_id ?? ""} onChange={(e) => maj({ poste_id: e.target.value || null })} style={champ(150)}><option value="">Sans étiquette</option>{postes.filter((p) => p.type === "etiquette" && p.actif && (!t.equipe || p.equipe === t.equipe)).sort((a, b) => a.nom.localeCompare(b.nom, "fr")).map((p) => <option key={p.id} value={p.id}>{p.nom}</option>)}</select>
+                <input aria-label="Pause en minutes" type="number" min={0} step={5} placeholder="Pause" title="Pause en minutes (vide : celle des réglages)" value={t.pause ?? ""} onChange={(e) => maj({ pause: e.target.value === "" ? null : Math.max(0, Number(e.target.value) || 0) })} style={champ(84)} />
                 <button type="button" style={LIEN_DANGER} onClick={() => { setTypes(types.filter((_, n) => n !== k)); setTypesModifies(true); }}>Retirer</button>
               </div>
             );
           })}
-          {types.length === 0 && <span style={{ fontSize: 13, color: MUTED }}>Aucun shift type pour l’instant.</span>}
-          <button type="button" style={{ ...BTN, borderStyle: "dashed", color: MUTED, justifySelf: "start" }} onClick={() => { setTypes([...types, { nom: "", debut: "09:30", fin: "14:15", equipe: null }]); setTypesModifies(true); }}>+ Shift type</button>
+          {types.length === 0 && <span style={{ fontSize: 13, color: MUTED }}>Aucun shift favori pour l’instant. Tu peux aussi en garder un depuis le volet d’un shift.</span>}
+          <button type="button" style={{ ...BTN, borderStyle: "dashed", color: MUTED, justifySelf: "start" }} onClick={() => { setTypes([...types, { nom: "", debut: "09:30", fin: "14:15", equipe: null }]); setTypesModifies(true); }}>+ Shift favori</button>
         </div>
       </Bloc>
 
