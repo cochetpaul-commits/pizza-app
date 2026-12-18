@@ -6,6 +6,8 @@ import { calculerBilanSemaine, type ContratInput, type ShiftInput } from "@/hook
  */
 
 export type ShiftPlan = {
+  /** « combo » : shift recopié de Combo ; « app » ou absent : créé dans l'appli */
+  source?: string | null;
   id: string;
   employe_id: string;
   poste_id: string | null;

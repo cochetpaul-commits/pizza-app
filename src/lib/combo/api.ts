@@ -61,6 +61,9 @@ export type ComboContract = {
 };
 
 export type ComboShift = {
+  /** Identifiant du shift et du contrat dans Combo (présents dans la réponse de l'API) */
+  id?: string | null;
+  contract_id?: string | null;
   starts_at: string; // ISO datetime with timezone
   ends_at: string;
   break_duration: number; // minutes

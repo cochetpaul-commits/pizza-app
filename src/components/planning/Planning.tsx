@@ -40,7 +40,7 @@ type Ligne = { employe: Employe; nom: string; poste: Poste | null; equipe: strin
 type Vue = "jour" | "semaine";
 
 const COULEUR_EQUIPE_DEFAUT = "#6667AB";
-const SHIFT_COLONNES = "id, employe_id, poste_id, date, heure_debut, heure_fin, pause_minutes, note, statut";
+const SHIFT_COLONNES = "id, employe_id, poste_id, date, heure_debut, heure_fin, pause_minutes, note, statut, source";
 const CLE_VUE = "planning_vue";
 const CLE_TRI = "planning_tri";
 const TON: Record<Ecart["ton"], string> = { ok: BON, moins: ATTENTION, plus: MAUVAIS };
@@ -81,6 +81,7 @@ export function Planning() {
   const [absences, setAbsences] = useState<Absence[]>([]);
   const [semaineChargee, setSemaineChargee] = useState<string | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
   const [edition, setEdition] = useState<Edition | null>(null);
   const [editionAbsence, setEditionAbsence] = useState<AbsenceEdition | null>(null);
   const [menuPlus, setMenuPlus] = useState(false);
@@ -223,6 +224,24 @@ export function Planning() {
     return { error: r.ok ? null : { message } };
   }, message);
   const publier = () => etabId && publierIds(null, "La semaine n'a pas pu être publiée.");
+
+  // Tant que Combo reste la référence : sa semaine est recopiée ici pour comparer les deux outils.
+  const recopierCombo = async () => {
+    if (!etabId) return;
+    setOccupe(true); setErreur(null); setInfo(null);
+    try {
+      const r = await fetchApi("/api/planning/recopier-combo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ etablissement_id: etabId, lundi }) });
+      const c = (await r.json().catch(() => ({}))) as { error?: string; inseres?: number; misAJour?: number; retires?: number; sansFiche?: string[]; etiquettesCreees?: string[] };
+      if (!r.ok) setErreur(c.error ?? "Combo n'a pas pu être recopié.");
+      else setInfo([
+        `Combo recopié : ${c.inseres ?? 0} shift${(c.inseres ?? 0) > 1 ? "s" : ""} ajouté${(c.inseres ?? 0) > 1 ? "s" : ""}, ${c.misAJour ?? 0} corrigé${(c.misAJour ?? 0) > 1 ? "s" : ""}, ${c.retires ?? 0} retiré${(c.retires ?? 0) > 1 ? "s" : ""}.`,
+        c.etiquettesCreees?.length ? `Étiquettes créées : ${c.etiquettesCreees.join(", ")}.` : "",
+        c.sansFiche?.length ? `Sans fiche employé dans l'appli, donc non recopiés : ${c.sansFiche.join(", ")}.` : "",
+      ].filter(Boolean).join(" "));
+    } catch { setErreur("Combo n'a pas pu être recopié."); }
+    await chargerSemaine();
+    setOccupe(false);
+  };
 
   const publierEquipe = (nom: string, liste: Ligne[]) => {
     const ids = brouillonsDe(liste);
@@ -527,6 +546,7 @@ export function Planning() {
         <span style={{ flex: 1 }} />
         <Link href="/rh/planning/configuration" style={{ ...BTN, textDecoration: "none", color: SOMBRE }}>Configurer</Link>
         <button type="button" style={BTN} onClick={() => setEditionAbsence({ absence: null, employe_id: "", date: large ? lundi : jour })}>Ajouter une absence</button>
+        <button type="button" style={{ ...BTN, opacity: occupe ? 0.5 : 1 }} disabled={occupe} onClick={() => void recopierCombo()} title="Recopie dans ce planning la semaine telle qu'elle est dans Combo. Les shifts créés ici ne sont pas touchés.">Recopier Combo</button>
         <button type="button" style={{ ...BTN, opacity: etat === "vide" && !occupe ? 1 : 0.5 }} disabled={etat !== "vide" || occupe} onClick={copierSemaineAvant} title={etat === "vide" ? undefined : "Possible seulement sur une semaine vide"}>Copier la semaine d’avant</button>
         <button type="button" disabled={brouillons === 0 || occupe} onClick={() => void publier()} style={{ ...BTN, background: ACCENT, borderColor: ACCENT, color: "#fff", fontWeight: 700, opacity: brouillons === 0 || occupe ? 0.5 : 1 }}>{etat === "modifie" ? "Publier les modifications" : "Publier la semaine"}</button>
       </div>
@@ -547,6 +567,8 @@ export function Planning() {
       )}
 
       {!large && vue === "jour" && bandeJours}
+
+      {info && <div role="status" style={{ ...CADRE, boxShadow: `inset 6px 0 0 ${BON}`, padding: "10px 14px 10px 18px", fontSize: 13, display: "flex", justifyContent: "space-between", gap: 10 }}><span>{info}</span><button type="button" onClick={() => setInfo(null)} style={{ border: "none", background: "none", color: MUTED, cursor: "pointer", fontFamily: "inherit" }}>Fermer</button></div>}
 
       {erreur && <div role="alert" style={{ ...CADRE, boxShadow: `inset 6px 0 0 ${MAUVAIS}`, padding: "10px 14px 10px 18px", fontSize: 13, display: "flex", justifyContent: "space-between", gap: 10 }}><span>{erreur}</span><button type="button" onClick={() => setErreur(null)} style={{ border: "none", background: "none", color: MUTED, cursor: "pointer", fontFamily: "inherit" }}>Fermer</button></div>}
 
@@ -721,6 +743,7 @@ function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, shif
           </select>
         </label>
         <label style={libelle}>Note (facultatif)<input type="text" value={note} onChange={(e) => setNote(e.target.value)} maxLength={140} style={{ ...CHAMP, width: "100%", boxSizing: "border-box" }} /></label>
+        {s?.source === "combo" && <div style={{ fontSize: 12.5, color: MUTED, background: "#faf7f1", borderRadius: 10, padding: "8px 12px", lineHeight: 1.5 }}>Shift recopié de Combo : une modification faite ici sera remplacée à la prochaine recopie. Corrige-le dans Combo.</div>}
         <div style={{ fontSize: 13, color: probleme ? MAUVAIS : MUTED, background: probleme ? alpha(MAUVAIS, 0.08) : "#faf7f1", borderRadius: 10, padding: "8px 12px" }}>
           {probleme ?? <>Durée payée : <b style={{ color: SOMBRE }}>{formatDuree(net)}</b>{fin < debut ? " · se termine le lendemain" : ""}</>}
         </div>

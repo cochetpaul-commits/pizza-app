@@ -5,6 +5,7 @@ import { getContracts, getPlannings, getLocations, COMBO_LOCATIONS } from "@/lib
 import { agregerPlannings, heures, jourParis } from "@/lib/combo/presences";
 import { syncRestsFromCombo } from "@/lib/combo/syncRests";
 import { creerFichesManquantes } from "@/lib/combo/creerFiches";
+import { recopierPlanningCombo } from "@/lib/combo/miroirPlanning";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -147,8 +148,18 @@ export async function GET(req: NextRequest) {
       rests = { error: e instanceof Error ? e.message : "erreur rests" };
     }
 
+    // Planning Combo recopié dans le planning de l'appli (18/12/2026) : semaine précédente à trois semaines devant
+    let planning: Awaited<ReturnType<typeof recopierPlanningCombo>> | { error: string };
+    try {
+      const fin = new Date(now); fin.setDate(now.getDate() + 21);
+      planning = await recopierPlanningCombo(prevWeek.from, getWeekBounds(fin).to);
+    } catch (e) {
+      planning = { error: e instanceof Error ? e.message : "erreur planning" };
+    }
+
     return NextResponse.json({
       ok: true,
+      planning,
       current_week: { ...currentWeek, inserted: currentCount },
       prev_week: { ...prevWeek, inserted: prevCount },
       rests,
