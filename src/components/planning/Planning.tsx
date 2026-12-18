@@ -13,6 +13,7 @@ import { couleurTexteSur, degradeCategorie, stylePastilleBarre } from "@/lib/sty
 import type { ContratInput } from "@/hooks/useConventionLegale";
 import { loadEtabParam } from "@/lib/etabParams";
 import { CLE_HORAIRES, CLE_SHIFTS_TYPES, joursFermes, normaliserHoraires, normaliserShiftsTypes, type ShiftType } from "@/lib/planning/config";
+import { TRIS, ecartContrat, estTri, fonce, heuresAbsence, initiales, nomComplet, teinte, trierCartes, type Ecart, type Tri } from "@/lib/planning/affichage";
 import {
   ajouterJours, bilanPersonne, dureeBruteMinutes, etatSemaine, formatDuree, heuresNettes, hhmm, jourSemaine, joursSemaine, lundiDe,
   numeroSemaine, pauseProposee, seChevauchent, type AlertePlan, type ShiftPlan,
@@ -22,19 +23,27 @@ import {
  * Planning de la semaine (étape 1 du module Planning, 17/12/2026) : une ligne par personne, une colonne
  * par jour, regroupé par équipe. Grille sur grand écran, un jour à la fois sur téléphone et tablette.
  * Les shifts restent en brouillon tant que la semaine n'est pas publiée.
+ * Style inspiré de Combo (18/12/2026), limité au planning : cartes teintées à la couleur de l'étiquette,
+ * écart au contrat en pastille, publication équipe par équipe.
  */
 
 type Employe = { id: string; prenom: string; nom: string; poste_id: string | null; equipes_access: string[] | null; affichage_planning: boolean | null };
 type Poste = { id: string; nom: string; equipe: string; couleur: string; type: "metier" | "etiquette"; actif: boolean };
 type Equipe = { nom: string; couleur: string | null; ordre: number };
-type Contrat = { employe_id: string; type: string; heures_semaine: number; date_debut: string };
+type Contrat = { employe_id: string; type: string; heures_semaine: number; jours_semaine: number | null; date_debut: string };
 type Absence = { employe_id: string; type: string; date_debut: string; date_fin: string; statut: string };
 type Edition = { shift: ShiftPlan | null; employe_id: string; date: string };
-type Ligne = { employe: Employe; poste: Poste | null; equipe: string; contratHeures: number | null; heures: number; alertes: AlertePlan[]; shifts: ShiftPlan[] };
+type Ligne = { employe: Employe; nom: string; poste: Poste | null; equipe: string; contratHeures: number | null; joursContrat: number | null; heures: number; alertes: AlertePlan[]; shifts: ShiftPlan[] };
+type Vue = "jour" | "semaine";
 
 const COULEUR_EQUIPE_DEFAUT = "#6667AB";
 const ABSENCES: Record<string, string> = { CP: "Congé payé", conge_special: "Congé", maladie: "Maladie" };
 const SHIFT_COLONNES = "id, employe_id, poste_id, date, heure_debut, heure_fin, pause_minutes, note, statut";
+const CLE_VUE = "planning_vue";
+const CLE_TRI = "planning_tri";
+const TON: Record<Ecart["ton"], string> = { ok: BON, moins: ATTENTION, plus: MAUVAIS };
+const lireLocal = (cle: string): string | null => { try { return typeof window === "undefined" ? null : window.localStorage.getItem(cle); } catch { return null; } };
+const ecrireLocal = (cle: string, v: string) => { try { window.localStorage.setItem(cle, v); } catch { /* stockage indisponible */ } };
 const JOURS_COURTS = ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."];
 const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
 const JOURS_LONGS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
@@ -73,6 +82,9 @@ export function Planning() {
   const [edition, setEdition] = useState<Edition | null>(null);
   const [occupe, setOccupe] = useState(false);
   const [survol, setSurvol] = useState<string | null>(null);
+  const [vue, setVue] = useState<Vue>(() => (lireLocal(CLE_VUE) === "semaine" ? "semaine" : "jour"));
+  const [tri, setTri] = useState<Tri>(() => { const v = lireLocal(CLE_TRI); return estTri(v) ? v : "heure"; });
+  const [ouvert, setOuvert] = useState<string | null>(null);
 
   const jours = useMemo(() => joursSemaine(lundi), [lundi]);
   const veille = ajouterJours(lundi, -1);
@@ -99,7 +111,7 @@ export function Planning() {
       setFermesConfig(h ? joursFermes(normaliserHoraires(h, [])) : null);
       setShiftsTypes(normaliserShiftsTypes(t));
       if (liste.length > 0) {
-        const c = await supabase.from("contrats").select("employe_id, type, heures_semaine, date_debut").in("employe_id", liste.map((x) => x.id)).eq("actif", true);
+        const c = await supabase.from("contrats").select("employe_id, type, heures_semaine, jours_semaine, date_debut").in("employe_id", liste.map((x) => x.id)).eq("actif", true);
         if (!annule) setContrats((c.data ?? []) as Contrat[]);
       }
       if (e.error) setErreur("Impossible de charger l'équipe.");
@@ -133,7 +145,7 @@ export function Planning() {
     const siens = shiftsSemaine.filter((s) => s.employe_id === employe.id);
     const avant = shifts.filter((s) => s.employe_id === employe.id && s.date === veille);
     const bilan = bilanPersonne(siens, avant, { type: contrat?.type ?? "CDI", heures_semaine: contrat?.heures_semaine ?? 35, convention }, employe.id);
-    return { employe, poste, equipe: poste?.equipe ?? employe.equipes_access?.[0] ?? "Autres", contratHeures: contrat?.heures_semaine ?? null, heures: bilan.heures, alertes: bilan.alertes, shifts: siens };
+    return { employe, nom: nomComplet(employe.prenom, employe.nom), poste, equipe: poste?.equipe ?? employe.equipes_access?.[0] ?? "Autres", contratHeures: contrat?.heures_semaine ?? null, joursContrat: contrat?.jours_semaine ?? null, heures: bilan.heures, alertes: bilan.alertes, shifts: siens };
   }), [employes, posteDe, contrats, shiftsSemaine, shifts, veille, convention]);
 
   const couleurEquipe = useCallback((nom: string) => equipesConfig.find((e) => e.nom === nom)?.couleur ?? COULEUR_EQUIPE_DEFAUT, [equipesConfig]);
@@ -155,6 +167,11 @@ export function Planning() {
   const coutHeure = (etab?.taux_horaire_moyen ?? 0) * (1 + (etab?.cotisations_patronales ?? 0) / 100);
   const heuresJour = (j: string) => visibles.reduce((t, l) => t + l.shifts.filter((s) => s.date === j).reduce((x, s) => x + heuresNettes(s), 0), 0);
   const couleurShift = (s: ShiftPlan, l: Ligne) => (s.poste_id ? posteDe.get(s.poste_id)?.couleur : null) ?? l.poste?.couleur ?? couleurEquipe(l.equipe);
+
+  const etiquetteDe = (s: ShiftPlan) => { const p = s.poste_id ? posteDe.get(s.poste_id) : null; return p && p.type === "etiquette" ? sansEmoji(p.nom) : null; };
+  const absenceHeures = (l: Ligne) => heuresAbsence(jours.filter((j) => !fermes.has(jourSemaine(j)) && absenceDe(l.employe.id, j)?.statut === "valide").length, l.contratHeures, l.joursContrat);
+  const ecartDe = (l: Ligne) => ecartContrat(l.heures, absenceHeures(l), l.contratHeures);
+  const brouillonsDe = (liste: Ligne[]) => liste.flatMap((l) => l.shifts.filter((s) => s.statut === "brouillon").map((s) => s.id));
 
   const derniereEtiquette = (employeId: string) => [...shifts].reverse().find((s) => s.employe_id === employeId && s.poste_id && posteDe.get(s.poste_id)?.type === "etiquette")?.poste_id ?? "";
 
@@ -198,6 +215,13 @@ export function Planning() {
 
   const publier = () => etabId && agir(() => supabase.from("shifts").update({ statut: "publié" }).eq("etablissement_id", etabId).gte("date", lundi).lte("date", dimanche).eq("statut", "brouillon"), "La semaine n'a pas pu être publiée.");
 
+  const publierEquipe = (nom: string, liste: Ligne[]) => {
+    const ids = brouillonsDe(liste);
+    if (ids.length > 0) void agir(() => supabase.from("shifts").update({ statut: "publié" }).in("id", ids), `L'équipe ${nom} n'a pas pu être publiée.`);
+  };
+  const choisirVue = (v: Vue) => { setVue(v); ecrireLocal(CLE_VUE, v); };
+  const choisirTri = (t: Tri) => { setTri(t); ecrireLocal(CLE_TRI, t); };
+
   const allerA = (nouveau: string) => { setLundi(nouveau); setJour(nouveau); };
 
   if (!etab) return <p style={{ textAlign: "center", color: MUTED, padding: 40 }}>Chargement…</p>;
@@ -210,16 +234,17 @@ export function Planning() {
   const etiquette = (s: ShiftPlan, l: Ligne, glisser: boolean) => {
     const couleur = couleurShift(s, l);
     const brouillon = s.statut === "brouillon";
+    const nom = etiquetteDe(s);
     return (
       <button
         key={s.id} type="button" draggable={glisser}
         onDragStart={glisser ? (e: DragEvent) => { e.dataTransfer.setData("text/plain", s.id); e.dataTransfer.effectAllowed = "copyMove"; } : undefined}
         onClick={(e) => { e.stopPropagation(); setEdition({ shift: s, employe_id: s.employe_id, date: s.date }); }}
-        title={[formatDuree(heuresNettes(s)), s.note].filter(Boolean).join(" · ")}
-        style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 6, width: "100%", boxSizing: "border-box", minWidth: 0, overflow: "hidden", border: `1px ${brouillon ? "dashed" : "solid"} ${BORD}`, borderRadius: 8, background: "#fff", boxShadow: `inset 6px 0 0 ${couleur}`, padding: glisser ? "5px 4px 5px 12px" : "5px 7px 5px 13px", fontFamily: "inherit", fontSize: glisser ? 12 : 12.5, cursor: "pointer", textAlign: "left", color: SOMBRE }}
+        title={[formatDuree(heuresNettes(s)), brouillon ? "brouillon" : null, s.note].filter(Boolean).join(" · ")}
+        style={{ display: "grid", gap: 1, width: "100%", boxSizing: "border-box", minWidth: 0, overflow: "hidden", border: "none", outline: brouillon ? `1.5px dashed ${FAIBLE}` : "none", outlineOffset: -1.5, borderRadius: 10, background: teinte(couleur, 0.22), boxShadow: `inset 5px 0 0 ${couleur}`, padding: "5px 6px 5px 11px", fontFamily: "inherit", fontSize: 12, cursor: "pointer", textAlign: "left", color: SOMBRE }}
       >
         <span style={{ fontWeight: 700, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{hhmm(s.heure_debut)} – {hhmm(s.heure_fin)}</span>
-        {!glisser && <span style={{ color: FAIBLE, whiteSpace: "nowrap", fontSize: 11.5 }}>{formatDuree(heuresNettes(s))}</span>}
+        {nom && <span style={{ fontSize: 10.5, fontWeight: 700, color: fonce(couleur, 0.45), whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{nom}</span>}
       </button>
     );
   };
@@ -228,25 +253,46 @@ export function Planning() {
     <span key={i} title={a.detail} style={{ ...pastille(a.type === "repos" ? MAUVAIS : ATTENTION), alignSelf: "flex-start", justifySelf: "start", whiteSpace: "normal", fontSize: 10.5, padding: "2px 6px" }}>{a.libelle}</span>
   ));
 
-  const compteur = (l: Ligne) => {
-    const c = l.contratHeures;
-    const couleur = c == null ? MUTED : l.heures > c + 0.01 ? ATTENTION : l.heures < c - 0.01 ? MUTED : BON;
-    return <span style={{ fontSize: 12.5 }}><b style={{ color: couleur }}>{formatDuree(l.heures)}</b>{c != null && <span style={{ color: MUTED }}> / {formatDuree(c)}</span>}</span>;
+  const pastilleEcart = (l: Ligne) => {
+    const e = ecartDe(l);
+    return e ? <span title="Planifié + absence − contrat" style={{ ...pastille(TON[e.ton]), whiteSpace: "nowrap", flexShrink: 0 }}>{e.libelle}</span> : null;
   };
 
+  const compteurs = (l: Ligne) => {
+    const abs = absenceHeures(l);
+    return (
+      <span style={{ display: "flex", gap: "2px 10px", flexWrap: "wrap", fontSize: 12, color: MUTED }}>
+        <span>Contrat {l.contratHeures != null ? formatDuree(l.contratHeures) : "non renseigné"}</span>
+        <span>Planifié {formatDuree(l.heures)}</span>
+        {abs > 0 && <span>Absence {formatDuree(abs)}</span>}
+      </span>
+    );
+  };
+
+  const libelleAbsence = (a: Absence) => `${ABSENCES[a.type] ?? "Absence"}${a.statut === "en_attente" ? " demandé" : ""}`;
+  const fondAbsence = (a: Absence): CSSProperties => (a.statut === "valide"
+    ? { background: "repeating-linear-gradient(135deg, #f7f3ec 0 10px, #ece6db 10px 20px)", border: "1px dashed #cfc7b8" }
+    : { background: "#faf7f1", border: `1px dashed ${BORD}` });
+
   const celluleAbsence = (a: Absence) => (
-    <div style={{ borderRadius: 8, padding: "6px 8px", fontSize: 12, fontWeight: 600, color: MUTED, minHeight: 30, background: a.statut === "valide" ? `repeating-linear-gradient(135deg, #f2ede4 0 8px, #e9e2d5 8px 16px)` : "#faf7f1", border: a.statut === "valide" ? "none" : `1px dashed ${BORD}` }}>
-      {ABSENCES[a.type] ?? "Absence"}{a.statut === "en_attente" ? " demandé" : ""}
-    </div>
+    <div style={{ borderRadius: 10, padding: "6px 8px", fontSize: 12, fontWeight: 600, color: MUTED, minHeight: 30, boxSizing: "border-box", ...fondAbsence(a) }}>{libelleAbsence(a)}</div>
   );
 
   const barreEquipe = (nom: string, liste: Ligne[], arrondie: boolean) => {
     const c = couleurEquipe(nom);
-    const h = liste.reduce((t, l) => t + (large ? l.heures : l.shifts.filter((s) => s.date === jour).reduce((x, s) => x + heuresNettes(s), 0)), 0);
+    const texte = couleurTexteSur(c);
+    const duJour = !large && vue === "jour";
+    const presents = duJour ? liste.filter((l) => l.shifts.some((s) => s.date === jour)) : liste;
+    const h = liste.reduce((t, l) => t + (duJour ? l.shifts.filter((s) => s.date === jour).reduce((x, s) => x + heuresNettes(s), 0) : l.heures), 0);
+    const aPublier = brouillonsDe(liste).length;
+    const planifie = liste.some((l) => l.shifts.length > 0);
     return (
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, minHeight: 44, padding: "0 14px", background: degradeCategorie(c), borderRadius: arrondie ? "14px 14px 0 0" : 0 }}>
-        <span style={{ fontFamily: OSWALD, fontWeight: 700, fontSize: 15, textTransform: "uppercase", letterSpacing: "0.04em", color: couleurTexteSur(c) }}>{nom}</span>
-        <span style={stylePastilleBarre(c)}>{liste.length} personne{liste.length > 1 ? "s" : ""} · {formatDuree(h)}</span>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 46, padding: "0 14px", background: degradeCategorie(c), borderRadius: arrondie ? 16 : 0 }}>
+        <span style={{ fontFamily: OSWALD, fontWeight: 700, fontSize: 15, textTransform: "uppercase", letterSpacing: "0.04em", color: texte }}>{nom}</span>
+        {aPublier > 0
+          ? <button type="button" disabled={occupe} onClick={() => publierEquipe(nom, liste)} title={`Publier les ${aPublier} shift${aPublier > 1 ? "s" : ""} en brouillon de l'équipe ${nom}`} style={{ ...stylePastilleBarre(c), border: "none", cursor: "pointer", fontFamily: "inherit" }}>Publier ({aPublier})</button>
+          : planifie ? <span style={stylePastilleBarre(c)}>Publié</span> : null}
+        <span style={{ marginLeft: "auto", fontSize: 12, color: texte, opacity: 0.92, whiteSpace: "nowrap" }}>{presents.length} personne{presents.length > 1 ? "s" : ""} · {formatDuree(h)}</span>
       </div>
     );
   };
@@ -266,7 +312,7 @@ export function Planning() {
   const grille = (
     <div style={CADRE}>
       <table style={{ borderCollapse: "collapse", width: "100%", tableLayout: "fixed" }}>
-        <colgroup><col style={{ width: 168 }} />{jours.map((j) => <col key={j} />)}</colgroup>
+        <colgroup><col style={{ width: 184 }} />{jours.map((j) => <col key={j} />)}</colgroup>
         <thead>
           <tr>
             <th style={TH}>Équipe</th>
@@ -281,12 +327,15 @@ export function Planning() {
             ...g.lignes.map((l) => (
               <tr key={l.employe.id}>
                 <td style={{ padding: "10px 12px", borderBottom: `1px solid ${BORD_LIGNE}`, verticalAlign: "top" }}>
-                  <div style={{ fontWeight: 700, fontSize: 14, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{l.employe.prenom}</div>
+                  <div title={l.nom} style={{ fontWeight: 700, fontSize: 14, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{l.nom}</div>
                   <div style={{ fontSize: 12, color: MUTED, display: "flex", alignItems: "center", gap: 5, margin: "1px 0 3px" }}>
                     <span style={{ width: 8, height: 8, borderRadius: "50%", background: l.poste?.couleur ?? couleurEquipe(l.equipe), flexShrink: 0 }} />
                     <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{l.poste ? sansEmoji(l.poste.nom) : "Sans poste"}</span>
                   </div>
-                  {compteur(l)}
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                    <span style={{ fontSize: 12, color: MUTED, whiteSpace: "nowrap" }} title={absenceHeures(l) > 0 ? `dont absence ${formatDuree(absenceHeures(l))}` : undefined}>{formatDuree(l.heures)}{l.contratHeures != null ? ` / ${formatDuree(l.contratHeures)}` : ""}</span>
+                    {pastilleEcart(l)}
+                  </div>
                   <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 4 }}>{pastillesAlerte(l.alertes.filter((a) => a.type === "semaine"))}</div>
                 </td>
                 {jours.map((j) => {
@@ -329,50 +378,124 @@ export function Planning() {
     </div>
   );
 
-  /* ── Un jour à la fois (téléphone, tablette) ── */
+  /* ── Un jour à la fois (téléphone, tablette) : une carte par shift ── */
+  const bandeJours = (
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", gap: 5 }}>
+      {jours.map((j) => (
+        <button key={j} type="button" onClick={() => setJour(j)} aria-pressed={j === jour} style={{ ...filtre(j === jour), borderRadius: 14, padding: "6px 0", display: "grid", gap: 1, justifyItems: "center", minHeight: 52 }}>
+          <span style={{ fontSize: 11, color: fermes.has(jourSemaine(j)) ? FAIBLE : MUTED, fontWeight: 400 }}>{JOURS_COURTS[jourSemaine(j)].replace(".", "")}</span>
+          <span style={{ fontFamily: OSWALD, fontWeight: 700, fontSize: 18, color: fermes.has(jourSemaine(j)) && j !== jour ? FAIBLE : SOMBRE }}>{numeroJour(j)}</span>
+        </button>
+      ))}
+    </div>
+  );
+
+  const carteShift = (s: ShiftPlan, l: Ligne, premier: boolean) => {
+    const couleur = couleurShift(s, l);
+    const brouillon = s.statut === "brouillon";
+    const nom = etiquetteDe(s);
+    return (
+      <button
+        key={s.id} type="button" onClick={() => setEdition({ shift: s, employe_id: s.employe_id, date: s.date })}
+        style={{ display: "grid", gap: 9, width: "100%", minWidth: 0, boxSizing: "border-box", textAlign: "left", border: "none", outline: brouillon ? `1.5px dashed ${FAIBLE}` : "none", outlineOffset: -1.5, borderRadius: 18, padding: "13px 14px 13px 20px", background: teinte(couleur, 0.22), boxShadow: `inset 6px 0 0 ${couleur}`, fontFamily: "inherit", color: SOMBRE, cursor: "pointer" }}
+      >
+        <span style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, minWidth: 0 }}>
+          <span style={{ fontSize: 15.5, fontWeight: 600, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{l.nom}</span>
+          <span style={{ background: "#fff", borderRadius: 8, padding: "3px 8px", fontSize: 14.5, fontWeight: 600, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums", flexShrink: 0 }}>{hhmm(s.heure_debut)} – {hhmm(s.heure_fin)}</span>
+        </span>
+        <span style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", minWidth: 0 }}>
+          {nom && <span style={{ background: fonce(couleur), color: "#fff", borderRadius: 14, padding: "4px 12px", fontSize: 13, fontWeight: 600 }}>{nom}</span>}
+          {brouillon && <span style={{ fontSize: 12, color: MUTED, fontWeight: 600 }}>Brouillon</span>}
+          {premier && pastillesAlerte(l.alertes.filter((a) => a.date === s.date && a.type !== "semaine"))}
+          <span style={{ marginLeft: "auto", fontSize: 12, color: MUTED, whiteSpace: "nowrap" }}>{formatDuree(heuresNettes(s))}</span>
+        </span>
+      </button>
+    );
+  };
+
+  const carteAbsence = (l: Ligne, a: Absence) => (
+    <div key={`abs-${l.employe.id}`} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, borderRadius: 18, padding: "13px 14px 13px 20px", boxSizing: "border-box", minWidth: 0, ...fondAbsence(a) }}>
+      <span style={{ fontSize: 15.5, fontWeight: 600, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{l.nom}</span>
+      <span style={{ fontSize: 13.5, color: MUTED, fontWeight: 500, whiteSpace: "nowrap" }}>{libelleAbsence(a)}</span>
+    </div>
+  );
+
   const vueJour = (
     <div style={{ display: "grid", gap: 12 }}>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", gap: 5 }}>
-        {jours.map((j) => (
-          <button key={j} type="button" onClick={() => setJour(j)} aria-pressed={j === jour} style={{ ...filtre(j === jour), borderRadius: 12, padding: "6px 0", display: "grid", gap: 1, justifyItems: "center", minHeight: 52 }}>
-            <span style={{ fontSize: 11, color: fermes.has(jourSemaine(j)) ? FAIBLE : MUTED, fontWeight: 400 }}>{JOURS_COURTS[jourSemaine(j)].replace(".", "")}</span>
-            <span style={{ fontFamily: OSWALD, fontWeight: 700, fontSize: 18 }}>{numeroJour(j)}</span>
-          </button>
-        ))}
-      </div>
+      {groupes.map((g) => {
+        const cartes = trierCartes(g.lignes.flatMap((l) => {
+          const duJour = l.shifts.filter((s) => s.date === jour);
+          return duJour.map((s, i) => ({ s, l, premier: i === 0, debut: hhmm(s.heure_debut), nom: l.nom, etiquette: etiquetteDe(s) }));
+        }), tri);
+        const absents = g.lignes.flatMap((l) => { const a = absenceDe(l.employe.id, jour); return a ? [{ l, a }] : []; });
+        return (
+          <div key={g.nom} style={{ display: "grid", gap: 8 }}>
+            {barreEquipe(g.nom, g.lignes, true)}
+            {cartes.length + absents.length === 0
+              ? <p style={{ margin: 0, padding: "4px 6px", fontSize: 13, color: MUTED }}>{fermes.has(jourSemaine(jour)) ? "Jour de fermeture, personne de planifié." : "Personne de planifié ce jour-là."}</p>
+              : (
+                <div style={{ display: "grid", gap: 8, gridTemplateColumns: bureau ? "repeat(2, minmax(0, 1fr))" : "minmax(0, 1fr)" }}>
+                  {cartes.map((c) => carteShift(c.s, c.l, c.premier))}
+                  {absents.map(({ l, a }) => carteAbsence(l, a))}
+                </div>
+              )}
+          </div>
+        );
+      })}
+      <p style={{ margin: 0, fontSize: 12.5, color: MUTED, textAlign: "center" }}>{JOURS_LONGS[jourSemaine(jour)]} {numeroJour(jour)} {nomMois(jour)} : {formatDuree(heuresJour(jour))} planifiées{fermes.has(jourSemaine(jour)) ? " · jour de fermeture" : ""}</p>
+    </div>
+  );
+
+  /* ── La semaine par personne (téléphone, tablette) : contrat, planifié, absence et écart ── */
+  const vueSemaine = (
+    <div style={{ display: "grid", gap: 12 }}>
       {groupes.map((g) => (
-        <div key={g.nom}>
+        <div key={g.nom} style={{ display: "grid", gap: 8 }}>
           {barreEquipe(g.nom, g.lignes, true)}
-          <div style={{ ...CADRE, borderTop: "none", borderRadius: "0 0 14px 14px" }}>
+          <div style={{ ...CADRE, borderRadius: 18, overflow: "hidden" }}>
             {g.lignes.map((l, i) => {
-              const duJour = l.shifts.filter((s) => s.date === jour);
-              const absence = absenceDe(l.employe.id, jour);
+              const deplie = ouvert === l.employe.id;
               return (
-                <div key={l.employe.id} style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "10px 12px 10px 16px", borderTop: i ? `1px solid ${BORD_LIGNE}` : "none", boxShadow: `inset 6px 0 0 ${l.poste?.couleur ?? couleurEquipe(l.equipe)}` }}>
-                  <div style={{ flex: 1, minWidth: 0, display: "grid", gap: 2 }}>
-                    <span style={{ fontWeight: 700, fontSize: 15 }}>{l.employe.prenom}</span>
-                    <span style={{ fontSize: 12.5, color: MUTED }}>{l.poste ? sansEmoji(l.poste.nom) : "Sans poste"} · {compteur(l)}</span>
-                    <span style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>{pastillesAlerte(l.alertes.filter((a) => a.date === jour || a.type === "semaine"))}</span>
-                  </div>
-                  <div style={{ width: 172, flexShrink: 0, display: "grid", gap: 4 }}>
-                    {absence && celluleAbsence(absence)}
-                    {duJour.map((s) => etiquette(s, l, false))}
-                    {absence?.statut !== "valide" && (
-                      <button type="button" onClick={() => setEdition({ shift: null, employe_id: l.employe.id, date: jour })} aria-label={`Ajouter un shift à ${l.employe.prenom}`} style={{ ...BTN, borderStyle: "dashed", color: MUTED, padding: "4px 0", textAlign: "center" }}>+ Ajouter</button>
-                    )}
-                  </div>
+                <div key={l.employe.id} style={{ borderTop: i ? `1px solid ${BORD_LIGNE}` : "none" }}>
+                  <button type="button" aria-expanded={deplie} onClick={() => setOuvert(deplie ? null : l.employe.id)} style={{ display: "flex", alignItems: "center", gap: 11, width: "100%", boxSizing: "border-box", padding: "12px 14px", border: "none", background: deplie ? "#faf7f1" : "#fff", fontFamily: "inherit", color: SOMBRE, textAlign: "left", cursor: "pointer" }}>
+                    <span aria-hidden style={{ width: 40, height: 40, borderRadius: "50%", background: "#f5e9e2", color: "#9a4f35", fontWeight: 700, fontSize: 14, display: "grid", placeItems: "center", flexShrink: 0 }}>{initiales(l.employe.prenom, l.employe.nom)}</span>
+                    <span style={{ flex: 1, minWidth: 0, display: "grid", gap: 3 }}>
+                      <span style={{ fontSize: 15, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{l.nom}</span>
+                      {compteurs(l)}
+                      {l.alertes.length > 0 && <span style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>{pastillesAlerte(l.alertes)}</span>}
+                    </span>
+                    {pastilleEcart(l)}
+                  </button>
+                  {deplie && (
+                    <div style={{ display: "grid", gap: 6, padding: "4px 14px 14px", background: "#faf7f1" }}>
+                      {jours.map((j) => {
+                        const duJour = l.shifts.filter((s) => s.date === j);
+                        const absence = absenceDe(l.employe.id, j);
+                        return (
+                          <div key={j} style={{ display: "grid", gridTemplateColumns: "58px minmax(0, 1fr) 34px", gap: 8, alignItems: "start" }}>
+                            <span style={{ fontSize: 12.5, color: fermes.has(jourSemaine(j)) ? FAIBLE : MUTED, paddingTop: 7 }}>{JOURS_COURTS[jourSemaine(j)]} {numeroJour(j)}</span>
+                            <div style={{ display: "grid", gap: 4, gridTemplateColumns: "minmax(0, 1fr)" }}>
+                              {absence && celluleAbsence(absence)}
+                              {duJour.map((s) => etiquette(s, l, false))}
+                              {duJour.length === 0 && !absence && <span style={{ fontSize: 12.5, color: FAIBLE, paddingTop: 7 }}>{fermes.has(jourSemaine(j)) ? "Fermé" : "Repos"}</span>}
+                            </div>
+                            {absence?.statut !== "valide" && <button type="button" aria-label={`Ajouter un shift à ${l.nom} ${JOURS_LONGS[jourSemaine(j)]}`} onClick={() => setEdition({ shift: null, employe_id: l.employe.id, date: j })} style={{ ...BTN, borderStyle: "dashed", color: MUTED, padding: 0, width: 34, height: 30, textAlign: "center" }}>+</button>}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               );
             })}
           </div>
         </div>
       ))}
-      <p style={{ margin: 0, fontSize: 12.5, color: MUTED, textAlign: "center" }}>{JOURS_LONGS[jourSemaine(jour)]} {numeroJour(jour)} {nomMois(jour)} : {formatDuree(heuresJour(jour))} planifiées{fermes.has(jourSemaine(jour)) ? " · jour de fermeture" : ""}</p>
     </div>
   );
 
   return (
-    <div style={{ maxWidth: 1400, margin: "0 auto", padding: bureau ? "18px 28px 40px" : "12px 14px 32px", display: "grid", gap: bureau ? 16 : 12 }}>
+    <div style={{ maxWidth: 1400, margin: "0 auto", padding: bureau ? "18px 28px 40px" : "12px 14px 32px", paddingBottom: !large && vue === "jour" ? 96 : undefined, display: "grid", gap: bureau ? 16 : 12 }}>
       <div>
         <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <h1 style={h1(bureau)}>Planning</h1>
@@ -397,36 +520,57 @@ export function Planning() {
         <button type="button" disabled={brouillons === 0 || occupe} onClick={() => void publier()} style={{ ...BTN, background: ACCENT, borderColor: ACCENT, color: "#fff", fontWeight: 700, opacity: brouillons === 0 || occupe ? 0.5 : 1 }}>{etat === "modifie" ? "Publier les modifications" : "Publier la semaine"}</button>
       </div>
 
+      {!large && (
+        <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+          <span role="group" aria-label="Affichage" style={{ display: "flex", gap: 6 }}>
+            <button type="button" style={filtre(vue === "jour")} aria-pressed={vue === "jour"} onClick={() => choisirVue("jour")}>Jour</button>
+            <button type="button" style={filtre(vue === "semaine")} aria-pressed={vue === "semaine"} onClick={() => choisirVue("semaine")}>Semaine</button>
+          </span>
+          <span style={{ flex: 1 }} />
+          {vue === "jour" && (
+            <select aria-label="Trier les shifts" value={tri} onChange={(e) => { if (estTri(e.target.value)) choisirTri(e.target.value); }} style={{ ...CHAMP, borderRadius: 20, width: "auto", paddingRight: 8 }}>
+              {TRIS.map((t) => <option key={t.cle} value={t.cle}>{t.libelle}</option>)}
+            </select>
+          )}
+        </div>
+      )}
+
+      {!large && vue === "jour" && bandeJours}
+
       {erreur && <div role="alert" style={{ ...CADRE, boxShadow: `inset 6px 0 0 ${MAUVAIS}`, padding: "10px 14px 10px 18px", fontSize: 13, display: "flex", justifyContent: "space-between", gap: 10 }}><span>{erreur}</span><button type="button" onClick={() => setErreur(null)} style={{ border: "none", background: "none", color: MUTED, cursor: "pointer", fontFamily: "inherit" }}>Fermer</button></div>}
 
       {tuiles}
 
       {chargement ? <p style={{ textAlign: "center", color: MUTED, padding: 30 }}>Chargement du planning…</p>
         : visibles.length === 0 ? <div style={CADRE}><EtatVide titre="Personne à planifier" texte="Aucun employé actif n'est rattaché à cet établissement, ou tous sont masqués du planning." /></div>
-        : large ? grille : vueJour}
+        : large ? grille : vue === "semaine" ? vueSemaine : vueJour}
 
       {!chargement && visibles.length > 0 && (
         <p style={{ margin: 0, fontSize: 12, color: MUTED, lineHeight: 1.6 }}>
-          Bord en pointillé : shift en brouillon, pas encore publié.{large ? " Glisser un shift pour le déplacer, avec la touche Alt pour le copier." : ""}
+          Contour en pointillé : shift en brouillon, pas encore publié. La pastille à côté du nom donne l’écart au contrat (planifié + absence − contrat).{large ? " Glisser un shift pour le déplacer, avec la touche Alt pour le copier." : ""}
         </p>
+      )}
+
+      {!large && vue === "jour" && !chargement && visibles.length > 0 && (
+        <button type="button" aria-label="Ajouter un shift" onClick={() => setEdition({ shift: null, employe_id: "", date: jour })} style={{ position: "fixed", right: 18, bottom: 18, zIndex: 30, width: 54, height: 54, borderRadius: "50%", border: "none", background: ACCENT, color: "#fff", fontSize: 30, lineHeight: 1, cursor: "pointer", boxShadow: "0 6px 16px rgba(0,0,0,0.2)", fontFamily: "inherit" }}>+</button>
       )}
 
       {edition && (
         <ShiftModal
           edition={edition}
-          employe={employes.find((e) => e.id === edition.employe_id) ?? null}
+          personnes={visibles.map((l) => ({ id: l.employe.id, nom: l.nom, equipe: l.equipe }))}
+          absents={visibles.filter((l) => absenceDe(l.employe.id, edition.date)?.statut === "valide").map((l) => l.employe.id)}
           postes={postes.filter((p) => p.type === "etiquette" && (p.actif || p.id === edition.shift?.poste_id))}
-          equipe={lignes.find((l) => l.employe.id === edition.employe_id)?.equipe ?? null}
-          etiquetteDefaut={derniereEtiquette(edition.employe_id)}
+          etiquetteDefaut={derniereEtiquette}
           shiftsTypes={shiftsTypes}
-          autres={shiftsSemaine.filter((s) => s.employe_id === edition.employe_id && s.date === edition.date && s.id !== edition.shift?.id)}
+          shiftsJour={shiftsSemaine.filter((s) => s.date === edition.date && s.id !== edition.shift?.id)}
           reglage={etab as unknown as Parameters<typeof pauseProposee>[2]}
           occupe={occupe}
           onFermer={() => setEdition(null)}
-          onEnregistrer={async (v) => {
+          onEnregistrer={async (v, employeId) => {
             const ok = edition.shift
               ? await agir(() => supabase.from("shifts").update({ ...v, statut: "brouillon" }).eq("id", edition.shift!.id), "Le shift n'a pas pu être enregistré.")
-              : await agir(() => supabase.from("shifts").insert({ ...v, employe_id: edition.employe_id, etablissement_id: etab.id, date: edition.date, statut: "brouillon" }), "Le shift n'a pas pu être créé.");
+              : await agir(() => supabase.from("shifts").insert({ ...v, employe_id: employeId, etablissement_id: etab.id, date: edition.date, statut: "brouillon" }), "Le shift n'a pas pu être créé.");
             if (ok) setEdition(null);
           }}
           onSupprimer={async () => {
@@ -442,26 +586,31 @@ export function Planning() {
 
 type Valeurs = { heure_debut: string; heure_fin: string; pause_minutes: number; poste_id: string | null; note: string | null };
 
-function ShiftModal({ edition, employe, postes, equipe, etiquetteDefaut, shiftsTypes, autres, reglage, occupe, onFermer, onEnregistrer, onSupprimer }: {
+function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, shiftsTypes, shiftsJour, reglage, occupe, onFermer, onEnregistrer, onSupprimer }: {
   edition: Edition;
-  employe: Employe | null;
+  personnes: { id: string; nom: string; equipe: string }[];
+  absents: string[];
   postes: Poste[];
-  equipe: string | null;
-  etiquetteDefaut: string;
+  etiquetteDefaut: (employeId: string) => string;
   shiftsTypes: ShiftType[];
-  autres: ShiftPlan[];
+  shiftsJour: ShiftPlan[];
   reglage: Parameters<typeof pauseProposee>[2];
   occupe: boolean;
   onFermer: () => void;
-  onEnregistrer: (v: Valeurs) => void;
+  onEnregistrer: (v: Valeurs, employeId: string) => void;
   onSupprimer: () => void;
 }) {
   const s = edition.shift;
-  const soir = !s && autres.some((a) => hhmm(a.heure_debut) < "15:00");
+  const aChoisir = !s && !edition.employe_id;
+  const [employeId, setEmployeId] = useState(edition.employe_id);
+  const personne = personnes.find((x) => x.id === employeId) ?? null;
+  const equipe = personne?.equipe ?? null;
+  const autres = shiftsJour.filter((a) => a.employe_id === employeId);
+  const soir = !s && shiftsJour.some((a) => a.employe_id === edition.employe_id && hhmm(a.heure_debut) < "15:00");
   const [debut, setDebut] = useState(s ? hhmm(s.heure_debut) : soir ? "18:00" : "10:00");
   const [fin, setFin] = useState(s ? hhmm(s.heure_fin) : soir ? "23:00" : "14:30");
   const [pause, setPause] = useState<number | null>(s ? s.pause_minutes ?? 0 : null);
-  const [posteId, setPosteId] = useState<string>(s ? s.poste_id ?? "" : etiquetteDefaut);
+  const [posteId, setPosteId] = useState<string>(s ? s.poste_id ?? "" : edition.employe_id ? etiquetteDefaut(edition.employe_id) : "");
   const [note, setNote] = useState(s?.note ?? "");
 
   useEffect(() => {
@@ -475,7 +624,7 @@ function ShiftModal({ edition, employe, postes, equipe, etiquetteDefaut, shiftsT
   const chevauche = valide && autres.some((a) => seChevauchent(a, { heure_debut: debut, heure_fin: fin }));
   const pauseTropLongue = valide && pauseRetenue >= dureeBruteMinutes(debut, fin);
   const net = valide ? Math.max(0, dureeBruteMinutes(debut, fin) - pauseRetenue) / 60 : 0;
-  const probleme = !valide ? "Indique une heure de début et une heure de fin différentes." : chevauche ? "Ce créneau chevauche un autre shift de la même personne ce jour-là." : pauseTropLongue ? "La pause est aussi longue que le shift." : null;
+  const probleme = !employeId ? "Choisis la personne à planifier." : absents.includes(employeId) ? "Cette personne est absente ce jour-là." : !valide ? "Indique une heure de début et une heure de fin différentes." : chevauche ? "Ce créneau chevauche un autre shift de la même personne ce jour-là." : pauseTropLongue ? "La pause est aussi longue que le shift." : null;
   const date = `${JOURS_LONGS[jourSemaine(edition.date)]} ${numeroJour(edition.date)} ${nomMois(edition.date)}`;
   const libelle: CSSProperties = { ...INTERTITRE, display: "grid", gap: 5 };
   const choix = [...postes].sort((a, b) => Number(b.equipe === equipe) - Number(a.equipe === equipe) || a.equipe.localeCompare(b.equipe, "fr") || sansEmoji(a.nom).localeCompare(sansEmoji(b.nom), "fr"));
@@ -486,8 +635,28 @@ function ShiftModal({ edition, employe, postes, equipe, etiquetteDefaut, shiftsT
       <div role="dialog" aria-modal="true" aria-label={s ? "Modifier le shift" : "Nouveau shift"} onClick={(e) => e.stopPropagation()} style={{ background: "#fff", borderRadius: 16, boxShadow: "0 18px 50px rgba(0,0,0,0.25)", width: "100%", maxWidth: 420, padding: 20, display: "grid", gap: 14 }}>
         <div>
           <div style={{ fontFamily: OSWALD, fontWeight: 700, fontSize: 20, textTransform: "uppercase" }}>{s ? "Modifier le shift" : "Nouveau shift"}</div>
-          <div style={{ fontSize: 13, color: MUTED }}>{employe?.prenom ?? "Employé"} · {date}</div>
+          <div style={{ fontSize: 13, color: MUTED }}>{aChoisir ? date.charAt(0).toUpperCase() + date.slice(1) : `${personne?.nom ?? "Employé"} · ${date}`}</div>
         </div>
+        {aChoisir && (
+          <label style={libelle}>Personne
+            <select value={employeId} onChange={(e) => {
+              const id = e.target.value;
+              setEmployeId(id);
+              setPosteId(id ? etiquetteDefaut(id) : "");
+              // Horaires encore par défaut : on propose le soir si la personne travaille déjà le matin, et l'inverse.
+              const matin = shiftsJour.some((x) => x.employe_id === id && hhmm(x.heure_debut) < "15:00");
+              if (matin && debut === "10:00" && fin === "14:30") { setDebut("18:00"); setFin("23:00"); setPause(null); }
+              if (!matin && debut === "18:00" && fin === "23:00") { setDebut("10:00"); setFin("14:30"); setPause(null); }
+            }} style={{ ...CHAMP, width: "100%", boxSizing: "border-box" }}>
+              <option value="">Choisir…</option>
+              {[...new Set(personnes.map((x) => x.equipe))].map((eq) => (
+                <optgroup key={eq} label={eq}>
+                  {personnes.filter((x) => x.equipe === eq).map((x) => <option key={x.id} value={x.id} disabled={absents.includes(x.id)}>{x.nom}{absents.includes(x.id) ? " (absent)" : ""}</option>)}
+                </optgroup>
+              ))}
+            </select>
+          </label>
+        )}
         {raccourcis.length > 0 && (
           <div role="group" aria-label="Shifts types" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
             {raccourcis.map((t, i) => <button key={i} type="button" onClick={() => { setDebut(t.debut); setFin(t.fin); setPause(null); }} style={filtre(debut === t.debut && fin === t.fin)}>{t.nom} <span style={{ color: MUTED, fontWeight: 400 }}>{t.debut} – {t.fin}</span></button>)}
@@ -512,7 +681,7 @@ function ShiftModal({ edition, employe, postes, equipe, etiquetteDefaut, shiftsT
           {s && <button type="button" onClick={onSupprimer} disabled={occupe} style={{ border: "none", background: "none", color: MAUVAIS, fontWeight: 700, fontSize: 13, cursor: "pointer", fontFamily: "inherit", padding: "6px 4px" }}>Supprimer</button>}
           <span style={{ flex: 1 }} />
           <button type="button" onClick={onFermer} style={BTN}>Annuler</button>
-          <button type="button" disabled={!!probleme || occupe} onClick={() => onEnregistrer({ heure_debut: debut, heure_fin: fin, pause_minutes: pauseRetenue, poste_id: posteId || null, note: note.trim() || null })} style={{ ...BTN, background: ACCENT, borderColor: ACCENT, color: "#fff", fontWeight: 700, opacity: probleme || occupe ? 0.5 : 1 }}>Enregistrer</button>
+          <button type="button" disabled={!!probleme || occupe} onClick={() => onEnregistrer({ heure_debut: debut, heure_fin: fin, pause_minutes: pauseRetenue, poste_id: posteId || null, note: note.trim() || null }, employeId)} style={{ ...BTN, background: ACCENT, borderColor: ACCENT, color: "#fff", fontWeight: 700, opacity: probleme || occupe ? 0.5 : 1 }}>Enregistrer</button>
         </div>
       </div>
     </div>
