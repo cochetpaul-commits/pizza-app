@@ -19,6 +19,7 @@ import { AbsenceModal, type AbsenceEdition, type AbsenceLigne } from "./AbsenceM
 import { ComparaisonCombo } from "./ComparaisonCombo";
 import type { Comparaison } from "@/lib/planning/comparaisonCombo";
 import { heuresAbsenceSemaine, libelleCourtAbsence } from "@/lib/planning/absences";
+import { NATURES_REPAS, minutesPauses, normaliserPauses, normaliserRepas, pauseProposeeAuMilieu, problemePauses, resumeRepas, type Pause } from "@/lib/planning/pauses";
 import { TRIS, ecartContrat, estTri, fonce, initiales, nomComplet, teinte, trierCartes, type Ecart, type Tri } from "@/lib/planning/affichage";
 import {
   ajouterJours, bilanPersonne, dureeBruteMinutes, etatSemaine, formatDuree, hhmm, jourSemaine, joursSemaine, lundiDe,
@@ -43,7 +44,7 @@ type Ligne = { employe: Employe; nom: string; poste: Poste | null; equipe: strin
 type Vue = "jour" | "semaine";
 
 const COULEUR_EQUIPE_DEFAUT = "#6667AB";
-const SHIFT_COLONNES = "id, employe_id, poste_id, date, heure_debut, heure_fin, pause_minutes, note, statut, source, heures_reelles_debut, heures_reelles_fin, pause_reelle_minutes";
+const SHIFT_COLONNES = "id, employe_id, poste_id, date, heure_debut, heure_fin, pause_minutes, note, statut, source, heures_reelles_debut, heures_reelles_fin, pause_reelle_minutes, pauses, repas";
 const CLE_VUE = "planning_vue";
 const CLE_TRI = "planning_tri";
 const TON: Record<Ecart["ton"], string> = { ok: BON, moins: ATTENTION, plus: MAUVAIS };
@@ -201,7 +202,7 @@ export function Planning() {
     if (absenceDe(employeId, date)?.statut === "valide") { setErreur("Cette personne est absente ce jour-là."); return; }
     if (shiftsSemaine.some((x) => x.id !== id && x.employe_id === employeId && x.date === date && seChevauchent(x, s))) { setErreur("Ce shift chevauche un autre shift de la même personne."); return; }
     if (copie) {
-      void agir(() => supabase.from("shifts").insert({ employe_id: employeId, etablissement_id: etabId, poste_id: s.poste_id, date, heure_debut: s.heure_debut, heure_fin: s.heure_fin, pause_minutes: s.pause_minutes ?? 0, note: s.note, statut: "brouillon" }), "Le shift n'a pas pu être copié.");
+      void agir(() => supabase.from("shifts").insert({ employe_id: employeId, etablissement_id: etabId, poste_id: s.poste_id, date, heure_debut: s.heure_debut, heure_fin: s.heure_fin, pause_minutes: s.pause_minutes ?? 0, pauses: normaliserPauses(s.pauses), repas: normaliserRepas(s.repas), note: s.note, statut: "brouillon" }), "Le shift n'a pas pu être copié.");
     } else {
       void agir(() => supabase.from("shifts").update({ employe_id: employeId, date, poste_id: s.poste_id, statut: "brouillon" }).eq("id", id), "Le shift n'a pas pu être déplacé.");
     }
@@ -219,7 +220,7 @@ export function Planning() {
       setOccupe(false);
       return;
     }
-    await agir(() => supabase.from("shifts").insert(source.map((s) => ({ employe_id: s.employe_id, etablissement_id: etabId, poste_id: s.poste_id, date: ajouterJours(s.date, 7), heure_debut: s.heure_debut, heure_fin: s.heure_fin, pause_minutes: s.pause_minutes ?? 0, note: s.note, statut: "brouillon" }))), "La semaine n'a pas pu être copiée.");
+    await agir(() => supabase.from("shifts").insert(source.map((s) => ({ employe_id: s.employe_id, etablissement_id: etabId, poste_id: s.poste_id, date: ajouterJours(s.date, 7), heure_debut: s.heure_debut, heure_fin: s.heure_fin, pause_minutes: s.pause_minutes ?? 0, pauses: normaliserPauses(s.pauses), repas: normaliserRepas(s.repas), note: s.note, statut: "brouillon" }))), "La semaine n'a pas pu être copiée.");
   };
 
   // La publication passe par le serveur : il prévient chaque salarié concerné.
@@ -286,7 +287,7 @@ export function Planning() {
         key={s.id} type="button" draggable={glisser}
         onDragStart={glisser ? (e: DragEvent) => { e.dataTransfer.setData("text/plain", s.id); e.dataTransfer.effectAllowed = "copyMove"; } : undefined}
         onClick={(e) => { e.stopPropagation(); setEdition({ shift: s, employe_id: s.employe_id, date: s.date }); }}
-        title={[formatDuree(heuresComptees(s)), s.statut === "validé" ? "validé" : null, brouillon ? "brouillon" : null, s.note].filter(Boolean).join(" · ")}
+        title={[formatDuree(heuresComptees(s)), s.statut === "validé" ? "validé" : null, brouillon ? "brouillon" : null, normaliserPauses(s.pauses).map((x) => `pause ${x.debut} – ${x.fin}`).join(", ") || null, resumeRepas(normaliserRepas(s.repas)), s.note].filter(Boolean).join(" · ")}
         style={{ display: "grid", gap: 1, width: "100%", boxSizing: "border-box", minWidth: 0, overflow: "hidden", border: "none", outline: brouillon ? `1.5px dashed ${FAIBLE}` : "none", outlineOffset: -1.5, borderRadius: 10, background: teinte(couleur, 0.22), boxShadow: `inset 5px 0 0 ${couleur}`, padding: "5px 6px 5px 11px", fontFamily: "inherit", fontSize: 12, cursor: "pointer", textAlign: "left", color: SOMBRE }}
       >
         <span style={{ fontWeight: 700, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{hhmm(s.heure_debut)} – {hhmm(s.heure_fin)}</span>
@@ -454,6 +455,7 @@ export function Planning() {
         <span style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", minWidth: 0 }}>
           {nom && <span style={{ background: fonce(couleur), color: "#fff", borderRadius: 14, padding: "4px 12px", fontSize: 13, fontWeight: 600 }}>{nom}</span>}
           {brouillon && <span style={{ fontSize: 12, color: MUTED, fontWeight: 600 }}>Brouillon</span>}
+          {normaliserRepas(s.repas).length > 0 && <span style={{ fontSize: 12, color: MUTED, fontWeight: 600 }}>{normaliserRepas(s.repas).length} repas</span>}
           {premier && pastillesAlerte(l.alertes.filter((a) => a.date === s.date && a.type !== "semaine"))}
           <span style={{ marginLeft: "auto", fontSize: 12, color: MUTED, whiteSpace: "nowrap" }}>{formatDuree(heuresComptees(s))}{ecartReelMinutes(s) ? <b style={{ color: SOMBRE }}> · {formatEcartMinutes(ecartReelMinutes(s)!)}</b> : null}</span>
         </span>
@@ -656,11 +658,17 @@ export function Planning() {
           shiftsTypes={shiftsTypes}
           shiftsJour={shiftsSemaine.filter((s) => s.date === edition.date && s.id !== edition.shift?.id)}
           reglage={etab as unknown as Parameters<typeof pauseProposee>[2]}
+          natureRepas={(etab as unknown as { type_indemnisation_repas?: string | null }).type_indemnisation_repas ?? "AN"}
           occupe={occupe}
           onFermer={() => setEdition(null)}
           onEnregistrer={async (v, employeId) => {
             const ok = edition.shift
-              ? await agir(() => supabase.from("shifts").update({ ...v, statut: "brouillon" }).eq("id", edition.shift!.id), "Le shift n'a pas pu être enregistré.")
+              ? await agir(() => {
+                  // Horaires et étiquette inchangés (repas, note) : le shift garde son état, publié ou validé.
+                  const a = edition.shift!;
+                  const memes = hhmm(a.heure_debut) === v.heure_debut && hhmm(a.heure_fin) === v.heure_fin && (a.pause_minutes ?? 0) === v.pause_minutes && (a.poste_id ?? null) === v.poste_id;
+                  return supabase.from("shifts").update({ ...v, statut: memes ? a.statut : "brouillon" }).eq("id", a.id);
+                }, "Le shift n'a pas pu être enregistré.")
               : await agir(() => supabase.from("shifts").insert({ ...v, employe_id: employeId, etablissement_id: etab.id, date: edition.date, statut: "brouillon" }), "Le shift n'a pas pu être créé.");
             if (ok) setEdition(null);
           }}
@@ -675,9 +683,9 @@ export function Planning() {
 
 /* ── Fenêtre de création et de modification d'un shift ── */
 
-type Valeurs = { heure_debut: string; heure_fin: string; pause_minutes: number; poste_id: string | null; note: string | null };
+type Valeurs = { heure_debut: string; heure_fin: string; pause_minutes: number; pauses: Pause[]; repas: string[]; poste_id: string | null; note: string | null };
 
-function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, shiftsTypes, shiftsJour, reglage, occupe, onFermer, onEnregistrer, onSupprimer }: {
+function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, shiftsTypes, shiftsJour, reglage, natureRepas, occupe, onFermer, onEnregistrer, onSupprimer }: {
   edition: Edition;
   personnes: { id: string; nom: string; equipe: string }[];
   absents: string[];
@@ -686,6 +694,8 @@ function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, shif
   shiftsTypes: ShiftType[];
   shiftsJour: ShiftPlan[];
   reglage: Parameters<typeof pauseProposee>[2];
+  /** Nature de repas par défaut de l'établissement (AN, IR, TR, PP) */
+  natureRepas: string;
   occupe: boolean;
   onFermer: () => void;
   onEnregistrer: (v: Valeurs, employeId: string) => void;
@@ -703,13 +713,17 @@ function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, shif
   const [pause, setPause] = useState<number | null>(s ? s.pause_minutes ?? 0 : null);
   const [posteId, setPosteId] = useState<string>(s ? s.poste_id ?? "" : edition.employe_id ? etiquetteDefaut(edition.employe_id) : "");
   const [note, setNote] = useState(s?.note ?? "");
+  const [pauses, setPauses] = useState<Pause[]>(normaliserPauses(s?.pauses));
+  const [repas, setRepas] = useState<string[]>(normaliserRepas(s?.repas));
 
   const valide = /^\d{2}:\d{2}$/.test(debut) && /^\d{2}:\d{2}$/.test(fin) && debut !== fin;
-  const pauseRetenue = pause ?? (valide ? pauseProposee(debut, fin, reglage) : 0);
+  // Des pauses à heure choisie fixent le total ; sinon la durée saisie (ou proposée) s'applique.
+  const pauseRetenue = pauses.length > 0 ? minutesPauses(pauses) : pause ?? (valide ? pauseProposee(debut, fin, reglage) : 0);
+  const soucisPauses = valide ? problemePauses(pauses, debut, fin) : null;
   const chevauche = valide && autres.some((a) => seChevauchent(a, { heure_debut: debut, heure_fin: fin }));
   const pauseTropLongue = valide && pauseRetenue >= dureeBruteMinutes(debut, fin);
   const net = valide ? Math.max(0, dureeBruteMinutes(debut, fin) - pauseRetenue) / 60 : 0;
-  const probleme = !employeId ? "Choisis la personne à planifier." : absents.includes(employeId) ? "Cette personne est absente ce jour-là." : !valide ? "Indique une heure de début et une heure de fin différentes." : chevauche ? "Ce créneau chevauche un autre shift de la même personne ce jour-là." : pauseTropLongue ? "La pause est aussi longue que le shift." : null;
+  const probleme = !employeId ? "Choisis la personne à planifier." : absents.includes(employeId) ? "Cette personne est absente ce jour-là." : !valide ? "Indique une heure de début et une heure de fin différentes." : chevauche ? "Ce créneau chevauche un autre shift de la même personne ce jour-là." : soucisPauses ? soucisPauses : pauseTropLongue ? "La pause est aussi longue que le shift." : null;
   const date = `${JOURS_LONGS[jourSemaine(edition.date)]} ${numeroJour(edition.date)} ${nomMois(edition.date)}`;
   const libelle: CSSProperties = { ...INTERTITRE, display: "grid", gap: 5 };
   const choix = [...postes].sort((a, b) => Number(b.equipe === equipe) - Number(a.equipe === equipe) || a.equipe.localeCompare(b.equipe, "fr") || sansEmoji(a.nom).localeCompare(sansEmoji(b.nom), "fr"));
@@ -725,7 +739,7 @@ function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, shif
         {s && <button type="button" onClick={onSupprimer} disabled={occupe} style={{ border: "none", background: "none", color: MAUVAIS, fontWeight: 700, fontSize: 13, cursor: "pointer", fontFamily: "inherit", padding: "6px 4px" }}>Supprimer</button>}
         <span style={{ flex: 1 }} />
         <button type="button" onClick={onFermer} style={BTN}>Annuler</button>
-        <button type="button" disabled={!!probleme || occupe} onClick={() => onEnregistrer({ heure_debut: debut, heure_fin: fin, pause_minutes: pauseRetenue, poste_id: posteId || null, note: note.trim() || null }, employeId)} style={{ ...BTN, background: ACCENT, borderColor: ACCENT, color: "#fff", fontWeight: 700, opacity: probleme || occupe ? 0.5 : 1 }}>Enregistrer</button>
+        <button type="button" disabled={!!probleme || occupe} onClick={() => onEnregistrer({ heure_debut: debut, heure_fin: fin, pause_minutes: pauseRetenue, pauses, repas, poste_id: posteId || null, note: note.trim() || null }, employeId)} style={{ ...BTN, background: ACCENT, borderColor: ACCENT, color: "#fff", fontWeight: 700, opacity: probleme || occupe ? 0.5 : 1 }}>Enregistrer</button>
       </>}
     >
       <div style={{ display: "grid", gap: 14, gridTemplateColumns: "minmax(0, 1fr)" }}>
@@ -757,7 +771,30 @@ function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, shif
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
           <label style={libelle}>Début<input type="time" value={debut} onChange={(e) => setDebut(e.target.value)} style={{ ...CHAMP, width: "100%", boxSizing: "border-box" }} /></label>
           <label style={libelle}>Fin<input type="time" value={fin} onChange={(e) => setFin(e.target.value)} style={{ ...CHAMP, width: "100%", boxSizing: "border-box" }} /></label>
-          <label style={libelle}>Pause (min)<input type="number" min={0} step={5} value={pauseRetenue} onChange={(e) => setPause(Math.max(0, Number(e.target.value) || 0))} style={{ ...CHAMP, width: "100%", boxSizing: "border-box" }} /></label>
+          <label style={libelle}>Pause (min)<input type="number" min={0} step={5} value={pauseRetenue} disabled={pauses.length > 0} title={pauses.length > 0 ? "Total des pauses saisies ci-dessous" : undefined} onChange={(e) => setPause(Math.max(0, Number(e.target.value) || 0))} style={{ ...CHAMP, width: "100%", boxSizing: "border-box" }} /></label>
+        </div>
+        <div role="group" aria-label="Pauses" style={{ display: "grid", gap: 6 }}>
+          <span style={INTERTITRE}>Pauses à heure fixe <span style={{ textTransform: "none", letterSpacing: 0, fontWeight: 400 }}>· non payées</span></span>
+          {pauses.map((p, i) => (
+            <div key={i} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr) auto", gap: 8, alignItems: "center" }}>
+              <input type="time" aria-label={`Début de la pause ${i + 1}`} value={p.debut} onChange={(e) => setPauses(pauses.map((x, k) => (k === i ? { ...x, debut: e.target.value } : x)))} style={{ ...CHAMP, width: "100%", minWidth: 0, boxSizing: "border-box" }} />
+              <input type="time" aria-label={`Fin de la pause ${i + 1}`} value={p.fin} onChange={(e) => setPauses(pauses.map((x, k) => (k === i ? { ...x, fin: e.target.value } : x)))} style={{ ...CHAMP, width: "100%", minWidth: 0, boxSizing: "border-box" }} />
+              <button type="button" aria-label={`Retirer la pause ${i + 1}`} onClick={() => setPauses(pauses.filter((_, k) => k !== i))} style={{ border: "none", background: "none", color: MAUVAIS, fontWeight: 700, fontSize: 13, cursor: "pointer", fontFamily: "inherit", padding: "6px 4px" }}>Retirer</button>
+            </div>
+          ))}
+          <button type="button" disabled={!valide} onClick={() => setPauses([...pauses, pauseProposeeAuMilieu(debut, fin, pauses.length === 0 && pauseRetenue > 0 ? pauseRetenue : 30)])} style={{ ...BTN, justifySelf: "start", opacity: valide ? 1 : 0.5 }}>+ Ajouter une pause</button>
+        </div>
+        <div role="group" aria-label="Repas" style={{ display: "grid", gap: 6 }}>
+          <span style={INTERTITRE}>Repas</span>
+          {repas.map((r, i) => (
+            <div key={i} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto", gap: 8, alignItems: "center" }}>
+              <select aria-label={`Nature du repas ${i + 1}`} value={r} onChange={(e) => setRepas(repas.map((x, k) => (k === i ? e.target.value : x)))} style={{ ...CHAMP, width: "100%", minWidth: 0, boxSizing: "border-box" }}>
+                {NATURES_REPAS.map((n) => <option key={n.cle} value={n.cle} title={n.aide}>{n.libelle}</option>)}
+              </select>
+              <button type="button" aria-label={`Retirer le repas ${i + 1}`} onClick={() => setRepas(repas.filter((_, k) => k !== i))} style={{ border: "none", background: "none", color: MAUVAIS, fontWeight: 700, fontSize: 13, cursor: "pointer", fontFamily: "inherit", padding: "6px 4px" }}>Retirer</button>
+            </div>
+          ))}
+          <button type="button" onClick={() => setRepas([...repas, NATURES_REPAS.some((n) => n.cle === natureRepas) ? natureRepas : "AN"])} style={{ ...BTN, justifySelf: "start" }}>+ Ajouter un repas</button>
         </div>
         <label style={libelle}>Étiquette
           <select value={posteId} onChange={(e) => setPosteId(e.target.value)} style={{ ...CHAMP, width: "100%", boxSizing: "border-box" }}>
@@ -768,7 +805,7 @@ function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, shif
         <label style={libelle}>Note (facultatif)<input type="text" value={note} onChange={(e) => setNote(e.target.value)} maxLength={140} style={{ ...CHAMP, width: "100%", boxSizing: "border-box" }} /></label>
         {s?.source === "combo" && <div style={{ fontSize: 12.5, color: MUTED, background: "#faf7f1", borderRadius: 10, padding: "8px 12px", lineHeight: 1.5 }}>Shift recopié de Combo : une modification faite ici sera remplacée à la prochaine recopie. Corrige-le dans Combo.</div>}
         <div style={{ fontSize: 13, color: probleme ? MAUVAIS : MUTED, background: probleme ? alpha(MAUVAIS, 0.08) : "#faf7f1", borderRadius: 10, padding: "8px 12px" }}>
-          {probleme ?? <>Durée payée : <b style={{ color: SOMBRE }}>{formatDuree(net)}</b>{fin < debut ? " · se termine le lendemain" : ""}</>}
+          {probleme ?? <>Durée payée : <b style={{ color: SOMBRE }}>{formatDuree(net)}</b>{pauseRetenue > 0 ? ` · ${pauseRetenue} min de pause` : ""}{resumeRepas(repas) ? ` · ${resumeRepas(repas)}` : ""}{fin < debut ? " · se termine le lendemain" : ""}</>}
         </div>
       </div>
     </VoletDroit>

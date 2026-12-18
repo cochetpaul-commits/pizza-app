@@ -21,6 +21,9 @@ export type ShiftPlan = {
   heures_reelles_debut?: string | null;
   heures_reelles_fin?: string | null;
   pause_reelle_minutes?: number | null;
+  /** Pauses à heure choisie [{ debut, fin }] et repas (codes de nature), tels que la base les renvoie */
+  pauses?: unknown;
+  repas?: unknown;
 };
 
 export type AlertePlan = { type: "amplitude" | "repos" | "journee" | "semaine"; date: string; libelle: string; detail: string };
