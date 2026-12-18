@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { triParLibelle } from "@/lib/tri";
 import { supabase } from "@/lib/supabaseClient";
 import { fetchApi } from "@/lib/fetchApi";
+import { SoldeSalarie } from "@/components/planning/SoldesConges";
 
 /**
  * Mes congés — l'espace congés de chaque employé :
@@ -295,6 +296,8 @@ export default function MesCongesPage() {
       <p style={{ fontSize: 12, color: "#999", margin: "0 0 16px" }}>
         Choisis tes dates sur le planning — tu vois qui est déjà absent.
       </p>
+
+      <div style={{ marginBottom: 14 }}><SoldeSalarie /></div>
 
       {loading && <p style={{ color: "#999", fontSize: 13 }}>Chargement...</p>}
       {!loading && err && (
