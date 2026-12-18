@@ -15,6 +15,8 @@ import type { ContratInput } from "@/hooks/useConventionLegale";
 import { loadEtabParam } from "@/lib/etabParams";
 import { CLE_HORAIRES, CLE_SHIFTS_TYPES, joursFermes, normaliserHoraires, normaliserShiftsTypes, type ShiftType } from "@/lib/planning/config";
 import { AbsenceModal, type AbsenceEdition, type AbsenceLigne } from "./AbsenceModal";
+import { ComparaisonCombo } from "./ComparaisonCombo";
+import type { Comparaison } from "@/lib/planning/comparaisonCombo";
 import { heuresAbsenceSemaine, libelleCourtAbsence } from "@/lib/planning/absences";
 import { TRIS, ecartContrat, estTri, fonce, initiales, nomComplet, teinte, trierCartes, type Ecart, type Tri } from "@/lib/planning/affichage";
 import {
@@ -82,6 +84,7 @@ export function Planning() {
   const [semaineChargee, setSemaineChargee] = useState<string | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+  const [comparaison, setComparaison] = useState<Comparaison | null>(null);
   const [edition, setEdition] = useState<Edition | null>(null);
   const [editionAbsence, setEditionAbsence] = useState<AbsenceEdition | null>(null);
   const [menuPlus, setMenuPlus] = useState(false);
@@ -239,6 +242,19 @@ export function Planning() {
         c.sansFiche?.length ? `Sans fiche employé dans l'appli, donc non recopiés : ${c.sansFiche.join(", ")}.` : "",
       ].filter(Boolean).join(" "));
     } catch { setErreur("Combo n'a pas pu être recopié."); }
+    await chargerSemaine();
+    setOccupe(false);
+  };
+
+  const comparerCombo = async () => {
+    if (!etabId) return;
+    setOccupe(true); setErreur(null); setInfo(null);
+    try {
+      const r = await fetchApi("/api/planning/comparer-combo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ etablissement_id: etabId, lundi }) });
+      const c = (await r.json().catch(() => ({}))) as Partial<Comparaison> & { error?: string };
+      if (!r.ok || !Array.isArray(c.lignes)) setErreur(c.error ?? "La comparaison avec Combo a échoué.");
+      else setComparaison({ lignes: c.lignes, identiques: c.identiques ?? 0, differents: c.differents ?? 0 });
+    } catch { setErreur("La comparaison avec Combo a échoué."); }
     await chargerSemaine();
     setOccupe(false);
   };
@@ -547,6 +563,7 @@ export function Planning() {
         <Link href="/rh/planning/configuration" style={{ ...BTN, textDecoration: "none", color: SOMBRE }}>Configurer</Link>
         <button type="button" style={BTN} onClick={() => setEditionAbsence({ absence: null, employe_id: "", date: large ? lundi : jour })}>Ajouter une absence</button>
         <button type="button" style={{ ...BTN, opacity: occupe ? 0.5 : 1 }} disabled={occupe} onClick={() => void recopierCombo()} title="Recopie dans ce planning la semaine telle qu'elle est dans Combo. Les shifts créés ici ne sont pas touchés.">Recopier Combo</button>
+        <button type="button" style={{ ...BTN, opacity: occupe ? 0.5 : 1 }} disabled={occupe} onClick={() => void comparerCombo()} title="Recopie la semaine depuis Combo, puis compare contrat, heures planifiées et absences de chaque personne.">Comparer avec Combo</button>
         <button type="button" style={{ ...BTN, opacity: etat === "vide" && !occupe ? 1 : 0.5 }} disabled={etat !== "vide" || occupe} onClick={copierSemaineAvant} title={etat === "vide" ? undefined : "Possible seulement sur une semaine vide"}>Copier la semaine d’avant</button>
         <button type="button" disabled={brouillons === 0 || occupe} onClick={() => void publier()} style={{ ...BTN, background: ACCENT, borderColor: ACCENT, color: "#fff", fontWeight: 700, opacity: brouillons === 0 || occupe ? 0.5 : 1 }}>{etat === "modifie" ? "Publier les modifications" : "Publier la semaine"}</button>
       </div>
@@ -595,6 +612,8 @@ export function Planning() {
           <button type="button" aria-label={menuPlus ? "Fermer le menu d'ajout" : "Ajouter un shift ou une absence"} aria-expanded={menuPlus} onClick={() => setMenuPlus((m) => !m)} style={{ width: 54, height: 54, borderRadius: 27, border: "none", background: ACCENT, color: "#fff", fontSize: 30, lineHeight: 1, cursor: "pointer", boxShadow: "0 6px 16px rgba(0,0,0,0.2)", fontFamily: "inherit" }}>{menuPlus ? "×" : "+"}</button>
         </div>
       )}
+
+      {comparaison && <ComparaisonCombo comparaison={comparaison} titreSemaine={`Semaine ${numeroSemaine(lundi)}, du ${numeroJour(lundi)} ${nomMois(lundi)}`} onFermer={() => setComparaison(null)} />}
 
       {editionAbsence && (
         <AbsenceModal

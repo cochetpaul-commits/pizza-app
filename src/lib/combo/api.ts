@@ -112,7 +112,8 @@ export type ComboRest = {
   rest_type: string; // paid_leave, sick_leave, unpaid_leave, ...
   starts_at: string; // ISO datetime
   ends_at: string;
-  custom_value: number | null;
+  /** Heures saisies à la main, par semaine ISO : [{ "2026-W51": 7.5 }] (tableau vide sinon). */
+  custom_value: unknown;
 };
 
 /** Absences / congés (lecture seule côté API partenaire). end_date optionnelle. */
