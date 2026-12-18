@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState, type CSSProperties } from "react";
-import { ACCENT, BTN, CHAMP, INTERTITRE, MAUVAIS, MUTED, OSWALD, SOMBRE, alpha } from "@/components/ui/charte";
+import { useState, type CSSProperties } from "react";
+import { VoletDroit } from "@/components/produits/BaseProduits";
+import { ACCENT, BTN, CHAMP, INTERTITRE, MAUVAIS, MUTED, SOMBRE, alpha } from "@/components/ui/charte";
 import { TYPES_ABSENCE, heuresAutomatiques, joursOuvres } from "@/lib/planning/absences";
 import { formatDuree, type ShiftPlan } from "@/lib/planning/semaine";
 
@@ -36,11 +37,6 @@ export function AbsenceModal({ edition, personnes, autres, shifts, fermes, occup
   const [heures, setHeures] = useState<string>(a?.heures != null ? String(a.heures) : "");
   const [note, setNote] = useState(a?.note ?? "");
 
-  useEffect(() => {
-    const touche = (e: KeyboardEvent) => { if (e.key === "Escape") onFermer(); };
-    window.addEventListener("keydown", touche);
-    return () => window.removeEventListener("keydown", touche);
-  }, [onFermer]);
 
   const personne = personnes.find((p) => p.id === employeId) ?? null;
   const datesValides = /^\d{4}-\d{2}-\d{2}$/.test(debut) && /^\d{4}-\d{2}-\d{2}$/.test(fin) && fin >= debut;
@@ -59,12 +55,19 @@ export function AbsenceModal({ edition, personnes, autres, shifts, fermes, occup
   const champ: CSSProperties = { ...CHAMP, width: "100%", minWidth: 0, boxSizing: "border-box" };
 
   return (
-    <div onClick={onFermer} style={{ position: "fixed", inset: 0, background: "rgba(26,26,26,0.45)", zIndex: 1000, display: "grid", placeItems: "center", padding: 14, overflowY: "auto" }}>
-      <div role="dialog" aria-modal="true" aria-label={a ? "Modifier l'absence" : "Nouvelle absence"} onClick={(e) => e.stopPropagation()} style={{ background: "#fff", borderRadius: 16, boxShadow: "0 18px 50px rgba(0,0,0,0.25)", width: "100%", maxWidth: 440, boxSizing: "border-box", minWidth: 0, padding: 20, display: "grid", gap: 14, gridTemplateColumns: "minmax(0, 1fr)" }}>
-        <div>
-          <div style={{ fontFamily: OSWALD, fontWeight: 700, fontSize: 20, textTransform: "uppercase" }}>{a ? "Modifier l'absence" : "Nouvelle absence"}</div>
-          <div style={{ fontSize: 13, color: MUTED }}>{a ? `${personne?.nom ?? "Employé"}${a.statut === "en_attente" ? " · demande en attente de validation" : ""}` : "Validée d'office : elle bloque les jours concernés dans le planning."}</div>
-        </div>
+    <VoletDroit
+      largeur={440}
+      titre={a ? "Modifier l'absence" : "Nouvelle absence"}
+      sousTitre={a ? `${personne?.nom ?? "Employé"}${a.statut === "en_attente" ? " · demande en attente de validation" : ""}` : "Validée d'office : elle bloque les jours concernés dans le planning."}
+      onFermer={onFermer}
+      pied={<>
+        {a && <button type="button" onClick={onSupprimer} disabled={occupe} style={{ border: "none", background: "none", color: MAUVAIS, fontWeight: 700, fontSize: 13, cursor: "pointer", fontFamily: "inherit", padding: "6px 4px" }}>Supprimer</button>}
+        <span style={{ flex: 1 }} />
+        <button type="button" onClick={onFermer} style={BTN}>Annuler</button>
+        <button type="button" disabled={!!probleme || occupe} onClick={() => onEnregistrer({ type, date_debut: debut, date_fin: fin, nb_jours: ouvres, heures: saisie, note: note.trim() || null }, employeId)} style={{ ...BTN, background: ACCENT, borderColor: ACCENT, color: "#fff", fontWeight: 700, opacity: probleme || occupe ? 0.5 : 1 }}>Enregistrer</button>
+      </>}
+    >
+      <div style={{ display: "grid", gap: 14, gridTemplateColumns: "minmax(0, 1fr)" }}>
         {!a && (
           <label style={libelle}>Personne
             <select value={employeId} onChange={(e) => setEmployeId(e.target.value)} style={champ}>
@@ -97,16 +100,10 @@ export function AbsenceModal({ edition, personnes, autres, shifts, fermes, occup
         <label style={libelle}>Note (facultatif)<input type="text" value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} style={champ} /></label>
         {(probleme || combo || shiftsDessus > 0) && (
           <div style={{ fontSize: 13, color: probleme ? MAUVAIS : SOMBRE, background: probleme ? alpha(MAUVAIS, 0.08) : "#faf7f1", borderRadius: 10, padding: "8px 12px", lineHeight: 1.5 }}>
-            {probleme ?? (combo ? "Absence venue de Combo : le type et les dates se modifient dans Combo, les heures comptées ici." : `${shiftsDessus} shift${shiftsDessus > 1 ? "s sont déjà planifiés" : " est déjà planifié"} sur ces dates : pense à ${shiftsDessus > 1 ? "les" : "le"} retirer.`)}
+            {probleme ?? (combo ? "Absence venue de Combo : le type et les dates se modifient dans Combo, les heures comptées ici. Si tu la supprimes alors qu'elle existe encore dans Combo, elle reviendra à la prochaine synchronisation." : `${shiftsDessus} shift${shiftsDessus > 1 ? "s sont déjà planifiés" : " est déjà planifié"} sur ces dates : pense à ${shiftsDessus > 1 ? "les" : "le"} retirer.`)}
           </div>
         )}
-        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-          {a && !combo && <button type="button" onClick={onSupprimer} disabled={occupe} style={{ border: "none", background: "none", color: MAUVAIS, fontWeight: 700, fontSize: 13, cursor: "pointer", fontFamily: "inherit", padding: "6px 4px" }}>Supprimer</button>}
-          <span style={{ flex: 1 }} />
-          <button type="button" onClick={onFermer} style={BTN}>Annuler</button>
-          <button type="button" disabled={!!probleme || occupe} onClick={() => onEnregistrer({ type, date_debut: debut, date_fin: fin, nb_jours: ouvres, heures: saisie, note: note.trim() || null }, employeId)} style={{ ...BTN, background: ACCENT, borderColor: ACCENT, color: "#fff", fontWeight: 700, opacity: probleme || occupe ? 0.5 : 1 }}>Enregistrer</button>
-        </div>
       </div>
-    </div>
+    </VoletDroit>
   );
 }

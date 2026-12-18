@@ -9,6 +9,7 @@ import { useBureau, useLarge } from "@/hooks/useBureau";
 import { useVoirMontants } from "@/lib/useVoirMontants";
 import { Tuile } from "@/components/ui/Tuile";
 import { EtatVide } from "@/components/ui/EtatVide";
+import { VoletDroit } from "@/components/produits/BaseProduits";
 import { ACCENT, ATTENTION, BON, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, FAIBLE, FOND_SURVOL, INTERTITRE, MAUVAIS, MUTED, OSWALD, SOMBRE, TH, alpha, filtre, h1, pastille } from "@/components/ui/charte";
 import { couleurTexteSur, degradeCategorie, stylePastilleBarre } from "@/lib/styleCategories";
 import type { ContratInput } from "@/hooks/useConventionLegale";
@@ -20,8 +21,8 @@ import type { Comparaison } from "@/lib/planning/comparaisonCombo";
 import { heuresAbsenceSemaine, libelleCourtAbsence } from "@/lib/planning/absences";
 import { TRIS, ecartContrat, estTri, fonce, initiales, nomComplet, teinte, trierCartes, type Ecart, type Tri } from "@/lib/planning/affichage";
 import {
-  ajouterJours, bilanPersonne, dureeBruteMinutes, etatSemaine, formatDuree, heuresNettes, hhmm, jourSemaine, joursSemaine, lundiDe,
-  numeroSemaine, pauseProposee, seChevauchent, type AlertePlan, type ShiftPlan,
+  ajouterJours, bilanPersonne, dureeBruteMinutes, etatSemaine, formatDuree, hhmm, jourSemaine, joursSemaine, lundiDe,
+  ecartReelMinutes, formatEcartMinutes, heuresComptees, numeroSemaine, pauseProposee, seChevauchent, type AlertePlan, type ShiftPlan,
 } from "@/lib/planning/semaine";
 
 /**
@@ -42,7 +43,7 @@ type Ligne = { employe: Employe; nom: string; poste: Poste | null; equipe: strin
 type Vue = "jour" | "semaine";
 
 const COULEUR_EQUIPE_DEFAUT = "#6667AB";
-const SHIFT_COLONNES = "id, employe_id, poste_id, date, heure_debut, heure_fin, pause_minutes, note, statut, source";
+const SHIFT_COLONNES = "id, employe_id, poste_id, date, heure_debut, heure_fin, pause_minutes, note, statut, source, heures_reelles_debut, heures_reelles_fin, pause_reelle_minutes";
 const CLE_VUE = "planning_vue";
 const CLE_TRI = "planning_tri";
 const TON: Record<Ecart["ton"], string> = { ok: BON, moins: ATTENTION, plus: MAUVAIS };
@@ -173,7 +174,7 @@ export function Planning() {
   const absenceDe = useCallback((employeId: string, date: string) => absences.find((a) => a.employe_id === employeId && a.date_debut <= date && a.date_fin >= date) ?? null, [absences]);
   const joursAbsence = visibles.reduce((t, l) => t + jours.filter((j) => absenceDe(l.employe.id, j)?.statut === "valide").length, 0);
   const coutHeure = (etab?.taux_horaire_moyen ?? 0) * (1 + (etab?.cotisations_patronales ?? 0) / 100);
-  const heuresJour = (j: string) => visibles.reduce((t, l) => t + l.shifts.filter((s) => s.date === j).reduce((x, s) => x + heuresNettes(s), 0), 0);
+  const heuresJour = (j: string) => visibles.reduce((t, l) => t + l.shifts.filter((s) => s.date === j).reduce((x, s) => x + heuresComptees(s), 0), 0);
   const couleurShift = (s: ShiftPlan, l: Ligne) => (s.poste_id ? posteDe.get(s.poste_id)?.couleur : null) ?? l.poste?.couleur ?? couleurEquipe(l.equipe);
 
   const etiquetteDe = (s: ShiftPlan) => { const p = s.poste_id ? posteDe.get(s.poste_id) : null; return p && p.type === "etiquette" ? sansEmoji(p.nom) : null; };
@@ -279,16 +280,18 @@ export function Planning() {
     const couleur = couleurShift(s, l);
     const brouillon = s.statut === "brouillon";
     const nom = etiquetteDe(s);
+    const reel = ecartReelMinutes(s);
     return (
       <button
         key={s.id} type="button" draggable={glisser}
         onDragStart={glisser ? (e: DragEvent) => { e.dataTransfer.setData("text/plain", s.id); e.dataTransfer.effectAllowed = "copyMove"; } : undefined}
         onClick={(e) => { e.stopPropagation(); setEdition({ shift: s, employe_id: s.employe_id, date: s.date }); }}
-        title={[formatDuree(heuresNettes(s)), brouillon ? "brouillon" : null, s.note].filter(Boolean).join(" · ")}
+        title={[formatDuree(heuresComptees(s)), s.statut === "validé" ? "validé" : null, brouillon ? "brouillon" : null, s.note].filter(Boolean).join(" · ")}
         style={{ display: "grid", gap: 1, width: "100%", boxSizing: "border-box", minWidth: 0, overflow: "hidden", border: "none", outline: brouillon ? `1.5px dashed ${FAIBLE}` : "none", outlineOffset: -1.5, borderRadius: 10, background: teinte(couleur, 0.22), boxShadow: `inset 5px 0 0 ${couleur}`, padding: "5px 6px 5px 11px", fontFamily: "inherit", fontSize: 12, cursor: "pointer", textAlign: "left", color: SOMBRE }}
       >
         <span style={{ fontWeight: 700, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{hhmm(s.heure_debut)} – {hhmm(s.heure_fin)}</span>
         {nom && <span style={{ fontSize: 10.5, fontWeight: 700, color: fonce(couleur, 0.45), whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{nom}</span>}
+        {!!reel && <span style={{ fontSize: 10.5, fontWeight: 700, color: SOMBRE, whiteSpace: "nowrap" }}>{formatEcartMinutes(reel)}</span>}
       </button>
     );
   };
@@ -328,7 +331,7 @@ export function Planning() {
     const texte = couleurTexteSur(c);
     const duJour = !large && vue === "jour";
     const presents = duJour ? liste.filter((l) => l.shifts.some((s) => s.date === jour)) : liste;
-    const h = liste.reduce((t, l) => t + (duJour ? l.shifts.filter((s) => s.date === jour).reduce((x, s) => x + heuresNettes(s), 0) : l.heures), 0);
+    const h = liste.reduce((t, l) => t + (duJour ? l.shifts.filter((s) => s.date === jour).reduce((x, s) => x + heuresComptees(s), 0) : l.heures), 0);
     const aPublier = brouillonsDe(liste).length;
     const planifie = liste.some((l) => l.shifts.length > 0);
     return (
@@ -452,7 +455,7 @@ export function Planning() {
           {nom && <span style={{ background: fonce(couleur), color: "#fff", borderRadius: 14, padding: "4px 12px", fontSize: 13, fontWeight: 600 }}>{nom}</span>}
           {brouillon && <span style={{ fontSize: 12, color: MUTED, fontWeight: 600 }}>Brouillon</span>}
           {premier && pastillesAlerte(l.alertes.filter((a) => a.date === s.date && a.type !== "semaine"))}
-          <span style={{ marginLeft: "auto", fontSize: 12, color: MUTED, whiteSpace: "nowrap" }}>{formatDuree(heuresNettes(s))}</span>
+          <span style={{ marginLeft: "auto", fontSize: 12, color: MUTED, whiteSpace: "nowrap" }}>{formatDuree(heuresComptees(s))}{ecartReelMinutes(s) ? <b style={{ color: SOMBRE }}> · {formatEcartMinutes(ecartReelMinutes(s)!)}</b> : null}</span>
         </span>
       </button>
     );
@@ -701,12 +704,6 @@ function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, shif
   const [posteId, setPosteId] = useState<string>(s ? s.poste_id ?? "" : edition.employe_id ? etiquetteDefaut(edition.employe_id) : "");
   const [note, setNote] = useState(s?.note ?? "");
 
-  useEffect(() => {
-    const touche = (e: KeyboardEvent) => { if (e.key === "Escape") onFermer(); };
-    window.addEventListener("keydown", touche);
-    return () => window.removeEventListener("keydown", touche);
-  }, [onFermer]);
-
   const valide = /^\d{2}:\d{2}$/.test(debut) && /^\d{2}:\d{2}$/.test(fin) && debut !== fin;
   const pauseRetenue = pause ?? (valide ? pauseProposee(debut, fin, reglage) : 0);
   const chevauche = valide && autres.some((a) => seChevauchent(a, { heure_debut: debut, heure_fin: fin }));
@@ -719,12 +716,19 @@ function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, shif
   const raccourcis = shiftsTypes.filter((t) => !t.equipe || t.equipe === equipe);
 
   return (
-    <div onClick={onFermer} style={{ position: "fixed", inset: 0, background: "rgba(26,26,26,0.45)", zIndex: 1000, display: "grid", placeItems: "center", padding: 14 }}>
-      <div role="dialog" aria-modal="true" aria-label={s ? "Modifier le shift" : "Nouveau shift"} onClick={(e) => e.stopPropagation()} style={{ background: "#fff", borderRadius: 16, boxShadow: "0 18px 50px rgba(0,0,0,0.25)", width: "100%", maxWidth: 420, padding: 20, display: "grid", gap: 14 }}>
-        <div>
-          <div style={{ fontFamily: OSWALD, fontWeight: 700, fontSize: 20, textTransform: "uppercase" }}>{s ? "Modifier le shift" : "Nouveau shift"}</div>
-          <div style={{ fontSize: 13, color: MUTED }}>{aChoisir ? date.charAt(0).toUpperCase() + date.slice(1) : `${personne?.nom ?? "Employé"} · ${date}`}</div>
-        </div>
+    <VoletDroit
+      largeur={440}
+      titre={s ? "Modifier le shift" : "Nouveau shift"}
+      sousTitre={aChoisir ? date.charAt(0).toUpperCase() + date.slice(1) : `${personne?.nom ?? "Employé"} · ${date}`}
+      onFermer={onFermer}
+      pied={<>
+        {s && <button type="button" onClick={onSupprimer} disabled={occupe} style={{ border: "none", background: "none", color: MAUVAIS, fontWeight: 700, fontSize: 13, cursor: "pointer", fontFamily: "inherit", padding: "6px 4px" }}>Supprimer</button>}
+        <span style={{ flex: 1 }} />
+        <button type="button" onClick={onFermer} style={BTN}>Annuler</button>
+        <button type="button" disabled={!!probleme || occupe} onClick={() => onEnregistrer({ heure_debut: debut, heure_fin: fin, pause_minutes: pauseRetenue, poste_id: posteId || null, note: note.trim() || null }, employeId)} style={{ ...BTN, background: ACCENT, borderColor: ACCENT, color: "#fff", fontWeight: 700, opacity: probleme || occupe ? 0.5 : 1 }}>Enregistrer</button>
+      </>}
+    >
+      <div style={{ display: "grid", gap: 14, gridTemplateColumns: "minmax(0, 1fr)" }}>
         {aChoisir && (
           <label style={libelle}>Personne
             <select value={employeId} onChange={(e) => {
@@ -766,13 +770,7 @@ function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, shif
         <div style={{ fontSize: 13, color: probleme ? MAUVAIS : MUTED, background: probleme ? alpha(MAUVAIS, 0.08) : "#faf7f1", borderRadius: 10, padding: "8px 12px" }}>
           {probleme ?? <>Durée payée : <b style={{ color: SOMBRE }}>{formatDuree(net)}</b>{fin < debut ? " · se termine le lendemain" : ""}</>}
         </div>
-        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-          {s && <button type="button" onClick={onSupprimer} disabled={occupe} style={{ border: "none", background: "none", color: MAUVAIS, fontWeight: 700, fontSize: 13, cursor: "pointer", fontFamily: "inherit", padding: "6px 4px" }}>Supprimer</button>}
-          <span style={{ flex: 1 }} />
-          <button type="button" onClick={onFermer} style={BTN}>Annuler</button>
-          <button type="button" disabled={!!probleme || occupe} onClick={() => onEnregistrer({ heure_debut: debut, heure_fin: fin, pause_minutes: pauseRetenue, poste_id: posteId || null, note: note.trim() || null }, employeId)} style={{ ...BTN, background: ACCENT, borderColor: ACCENT, color: "#fff", fontWeight: 700, opacity: probleme || occupe ? 0.5 : 1 }}>Enregistrer</button>
-        </div>
       </div>
-    </div>
+    </VoletDroit>
   );
 }

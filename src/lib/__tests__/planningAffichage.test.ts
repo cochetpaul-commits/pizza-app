@@ -60,3 +60,20 @@ describe("teintes", () => {
     expect(teinte("pas une couleur", 0.2)).toBe("pas une couleur");
   });
 });
+
+import { ecartReelMinutes, formatEcartMinutes, heuresComptees, type ShiftPlan as SP } from "../planning/semaine";
+
+describe("heures comptées comme dans Combo", () => {
+  const base: SP = { id: "s", employe_id: "e", poste_id: null, date: "2026-12-14", heure_debut: "16:45", heure_fin: "22:20", pause_minutes: 30, note: null, statut: "publié" };
+  it("compte le planifié tant que le service n'est pas validé", () => {
+    expect(heuresComptees(base)).toBeCloseTo(5 + 5 / 60);
+    expect(ecartReelMinutes(base)).toBeNull();
+  });
+  it("compte le réel d'un service validé", () => {
+    const s: SP = { ...base, statut: "validé", heures_reelles_debut: "16:45:00", heures_reelles_fin: "21:55:00", pause_reelle_minutes: 30 };
+    expect(heuresComptees(s)).toBeCloseTo(4 + 40 / 60);
+    expect(ecartReelMinutes(s)).toBe(-25);
+    expect(formatEcartMinutes(-25)).toBe("−25 mn");
+    expect(formatEcartMinutes(70)).toBe("+1 h 10");
+  });
+});

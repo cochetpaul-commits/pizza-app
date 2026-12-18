@@ -17,6 +17,10 @@ export type ShiftPlan = {
   pause_minutes: number | null;
   note: string | null;
   statut: string; // brouillon | publié | validé
+  /** Horaires réels d'un service validé (pointage ou correction du responsable) */
+  heures_reelles_debut?: string | null;
+  heures_reelles_fin?: string | null;
+  pause_reelle_minutes?: number | null;
 };
 
 export type AlertePlan = { type: "amplitude" | "repos" | "journee" | "semaine"; date: string; libelle: string; detail: string };
@@ -74,6 +78,28 @@ export function heuresNettes(s: Pick<ShiftPlan, "heure_debut" | "heure_fin" | "p
   return Math.max(0, dureeBruteMinutes(s.heure_debut, s.heure_fin) - (s.pause_minutes ?? 0)) / 60;
 }
 
+const aDuReel = (s: ShiftPlan) => s.statut === "validé" && !!s.heures_reelles_debut && !!s.heures_reelles_fin;
+
+/**
+ * Heures comptées dans le compteur de la semaine : les heures réelles d'un service validé, sinon les
+ * heures planifiées. C'est la règle de Combo (contrat | heures | absence | écart).
+ */
+export function heuresComptees(s: ShiftPlan): number {
+  if (!aDuReel(s)) return heuresNettes(s);
+  return Math.max(0, dureeBruteMinutes(s.heures_reelles_debut!, s.heures_reelles_fin!) - (s.pause_reelle_minutes ?? s.pause_minutes ?? 0)) / 60;
+}
+
+/** Écart en minutes entre le réel et le planifié d'un service validé (null s'il n'est pas validé). */
+export function ecartReelMinutes(s: ShiftPlan): number | null {
+  return aDuReel(s) ? Math.round((heuresComptees(s) - heuresNettes(s)) * 60) : null;
+}
+
+/** +25 → « +25 mn », −70 → « −1 h 10 » */
+export function formatEcartMinutes(m: number): string {
+  const a = Math.abs(m);
+  return `${m < 0 ? "−" : "+"}${a >= 60 ? `${Math.floor(a / 60)} h${a % 60 ? ` ${String(a % 60).padStart(2, "0")}` : ""}` : `${a} mn`}`;
+}
+
 /** 4.5 → « 4 h 30 », 5 → « 5 h » */
 export function formatDuree(heures: number): string {
   const total = Math.round(heures * 60);
@@ -107,7 +133,7 @@ export function bilanPersonne(shifts: ShiftPlan[], veille: ShiftPlan[], contrat:
     const type = TYPES[a.type] ?? "journee";
     return { type, date: a.date, libelle: `${MOTS[type]} ${formatDuree(a.valeur_constatee)}`, detail: a.message };
   });
-  return { heures: shifts.reduce((t, s) => t + heuresNettes(s), 0), alertes };
+  return { heures: shifts.reduce((t, s) => t + heuresComptees(s), 0), alertes };
 }
 
 /** Pause proposée à la création : celle de l'établissement dès que le shift atteint la durée minimale */
