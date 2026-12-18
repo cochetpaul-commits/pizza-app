@@ -72,6 +72,10 @@ describe("variables de paie, au format du fichier SILAE de Combo", () => {
     expect(f[2]).toBe("00045;Heures manquantes au contrat;0.5;01/12/2026;11/12/2026");
     expect(f.at(-1)).toBe("");
   });
+  it("ne compte ni heures supplémentaires ni heures manquantes au forfait jour", () => {
+    const v = variablesPaie({ ...base, employe: { id: "e", nom: "Gérant", matricule: "7" }, contrat: { type: "CDI", heures_semaine: 39, convention: "HCR_1979", present: true, forfait: true }, shifts: semaine("2026-11-30", 1700) });
+    expect(v.manquantes).toBe(0); expect(v.hs10 + v.hs20 + v.hs50).toBe(0); expect(v.jours).toBe(4);
+  });
   it("lit les codes enregistrés par-dessus celui par défaut", () => {
     expect(normaliserCodes({ maladie: "AB-200", CP: "" })).toEqual({ maladie: "AB-200" });
     expect(valeurSilae(17)).toBe("17"); expect(valeurSilae(4.3433)).toBe("4.34");

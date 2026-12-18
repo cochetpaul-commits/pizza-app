@@ -14,4 +14,4 @@ export const EMPLOYE_CONFIDENTIEL = [
   "autorisation_travail_fin", "visite_renforcee", "note", "motif_sortie",
 ] as const;
 
-export const CONTRAT_COLONNES = "id, employe_id, type, date_debut, date_fin, emploi, qualification, heures_semaine, jours_semaine, actif, created_at" as const;
+export const CONTRAT_COLONNES = "id, employe_id, type, date_debut, date_fin, emploi, qualification, heures_semaine, jours_semaine, mesure_temps, actif, created_at" as const;

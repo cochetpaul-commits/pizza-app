@@ -54,7 +54,7 @@ export async function GET(req: NextRequest) {
       if ((data ?? []).length < 1000) break;
     }
     const [{ data: contrats }, { data: abs }] = await Promise.all([
-      supabaseAdmin.from("contrats").select("employe_id, type, heures_semaine, jours_semaine, date_debut").in("employe_id", ids).eq("actif", true).order("date_debut", { ascending: false }),
+      supabaseAdmin.from("contrats").select("employe_id, type, heures_semaine, jours_semaine, date_debut, mesure_temps").in("employe_id", ids).eq("actif", true).order("date_debut", { ascending: false }),
       supabaseAdmin.from("absences").select("employe_id, type, date_debut, date_fin, nb_jours, heures").in("employe_id", ids).eq("statut", "valide").lte("date_debut", au).gte("date_fin", depuis),
     ]);
     const convention = etab?.convention === "RAPIDE_1501" ? "RAPIDE_1501" : "HCR_1979";
@@ -70,7 +70,7 @@ export async function GET(req: NextRequest) {
       return variablesPaie({
         du, au, codes, fermes, shifts: mesShifts, absences: mesAbsences,
         employe: { id: e.id, nom: [e.prenom, e.nom].filter(Boolean).join(" "), matricule: e.matricule, entree: e.date_entree, sortie: e.date_sortie },
-        contrat: { type: c?.type ?? "CDI", heures_semaine: Number(c?.heures_semaine ?? 35), convention, present: !!c, jours_semaine: c?.jours_semaine ?? null },
+        contrat: { type: c?.type ?? "CDI", heures_semaine: Number(c?.heures_semaine ?? 35), convention, present: !!c, jours_semaine: c?.jours_semaine ?? null, forfait: c?.mesure_temps === "forfait_jour" },
       });
     }).filter((v): v is NonNullable<typeof v> => !!v).sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
 

@@ -29,7 +29,7 @@ export async function GET(req: NextRequest) {
       .in("employe_id", mesIds).gte("date", lundi).lte("date", dimanche).neq("statut", "brouillon").order("date").order("heure_debut"),
     supabaseAdmin.from("absences").select("id, type, date_debut, date_fin, statut")
       .in("employe_id", mesIds).in("statut", ["valide", "en_attente"]).lte("date_debut", dimanche).gte("date_fin", lundi),
-    supabaseAdmin.from("contrats").select("heures_semaine, date_debut").in("employe_id", mesIds).eq("actif", true).order("date_debut", { ascending: false }).limit(1),
+    supabaseAdmin.from("contrats").select("heures_semaine, date_debut, mesure_temps").in("employe_id", mesIds).eq("actif", true).order("date_debut", { ascending: false }).limit(1),
   ]);
 
   const miens = shifts ?? [];
@@ -57,7 +57,7 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({
     prenom: emps[0].prenom,
     lundi,
-    contratHeures: contrats?.[0]?.heures_semaine ?? null,
+    contratHeures: contrats?.[0]?.mesure_temps === "forfait_jour" ? null : contrats?.[0]?.heures_semaine ?? null,
     plusieursEtablissements: etabIds.length > 1,
     shifts: miens.map((s) => ({
       id: s.id, date: s.date, debut: String(s.heure_debut).slice(0, 5), fin: String(s.heure_fin).slice(0, 5),

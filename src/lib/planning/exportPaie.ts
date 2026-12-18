@@ -67,7 +67,7 @@ const jourCal = (du: string, au: string) => { let n = 0; for (let j = du, g = 0;
 export function variablesPaie(p: {
   du: string; au: string;
   employe: { id: string; nom: string; matricule: string | null; entree?: string | null; sortie?: string | null };
-  contrat: ContratInput & { present: boolean; jours_semaine?: number | null };
+  contrat: ContratInput & { present: boolean; jours_semaine?: number | null; forfait?: boolean };
   /** shifts non brouillons de la personne, de debutDonnees(du, au) jusqu'à la fin de la période */
   shifts: ShiftPlan[];
   /** absences validées de la personne */
@@ -87,7 +87,8 @@ export function variablesPaie(p: {
   const joursContrat = p.contrat.jours_semaine ?? null;
 
   let hs10 = 0, hs20 = 0, hs50 = 0, comp10 = 0, comp25 = 0, manquantes = 0;
-  for (const sem of semainesCloses(du, au)) {
+  // Forfait jour : pas d'heures supplémentaires ni d'heures manquantes
+  for (const sem of p.contrat.forfait ? [] : semainesCloses(du, au)) {
     // Une semaine d'avant l'entrée ou d'après la sortie ne doit rien
     if ((p.employe.entree && p.employe.entree > sem.dimanche) || (p.employe.sortie && p.employe.sortie < sem.lundi)) continue;
     const travail = p.shifts.filter((s) => s.date >= sem.lundi && s.date <= sem.dimanche).reduce((t, s) => t + heuresComptees(s), 0);

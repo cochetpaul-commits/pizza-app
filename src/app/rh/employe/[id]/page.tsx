@@ -26,6 +26,7 @@ type Contrat = {
   qualification: string | null;
   heures_semaine: number;
   jours_semaine: number;
+  mesure_temps?: string | null;
   actif: boolean;
   statut: string | null;
 };
@@ -182,6 +183,7 @@ export default function EmployeDetailPage() {
   const [cQualification, setCQualification] = useState("");
   const [cHeures, setCHeures] = useState(39);
   const [cJours, setCJours] = useState(5);
+  const [cMesure, setCMesure] = useState("heures");
   const [cActif, setCActif] = useState(true);
   const [cSmic, setCSmic] = useState(false);
 
@@ -208,6 +210,7 @@ export default function EmployeDetailPage() {
       setCQualification(ac.qualification ?? "");
       setCHeures(ac.heures_semaine);
       setCJours(ac.jours_semaine);
+      setCMesure(ac.mesure_temps ?? "heures");
       setCActif(ac.actif);
       setEditContratId(ac.id);
       loadContratEquipes();
@@ -397,6 +400,7 @@ export default function EmployeDetailPage() {
       qualification: cQualification || null,
       heures_semaine: cHeures,
       jours_semaine: cJours,
+      mesure_temps: cMesure,
       actif: cActif,
     };
 
@@ -490,6 +494,7 @@ export default function EmployeDetailPage() {
     setCQualification(c.qualification ?? "");
     setCHeures(c.heures_semaine);
     setCJours(c.jours_semaine);
+    setCMesure(c.mesure_temps ?? "heures");
     setCActif(c.actif);
     setCSmic(false);
     setContratTab("contrat");
@@ -1005,6 +1010,13 @@ export default function EmployeDetailPage() {
                   <input type="number" style={inputSt} value={cJours} onChange={(e) => setCJours(Number(e.target.value))} min={1} max={7} />
                   <span style={{ fontSize: 12, color: "#999" }}>j</span>
                 </div>
+              </div>
+              <div style={fieldRow}>
+                <label style={labelSt}>Mesure du temps</label>
+                <select style={inputSt} value={cMesure} onChange={(e) => setCMesure(e.target.value)} aria-label="Mesure du temps">
+                  <option value="heures">En heures</option>
+                  <option value="forfait_jour">Forfait jour (pas de compteur d&apos;heures)</option>
+                </select>
               </div>
 
               <div style={{ fontSize: 11, fontWeight: 700, color: "#999", textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 8, marginTop: 16 }}>EMPLOI ET QUALIFICATION</div>

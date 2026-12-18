@@ -39,10 +39,10 @@ import {
 type Employe = { id: string; prenom: string; nom: string; poste_id: string | null; equipes_access: string[] | null; affichage_planning: boolean | null };
 type Poste = { id: string; nom: string; equipe: string; couleur: string; type: "metier" | "etiquette"; actif: boolean };
 type Equipe = { nom: string; couleur: string | null; ordre: number };
-type Contrat = { employe_id: string; type: string; heures_semaine: number; jours_semaine: number | null; date_debut: string };
+type Contrat = { employe_id: string; type: string; heures_semaine: number; jours_semaine: number | null; date_debut: string; mesure_temps?: string | null };
 type Absence = AbsenceLigne;
 type Edition = { shift: ShiftPlan | null; employe_id: string; date: string };
-type Ligne = { employe: Employe; nom: string; poste: Poste | null; equipe: string; contratHeures: number | null; joursContrat: number | null; heures: number; alertes: AlertePlan[]; shifts: ShiftPlan[] };
+type Ligne = { employe: Employe; nom: string; poste: Poste | null; equipe: string; contratHeures: number | null; forfait: boolean; joursContrat: number | null; heures: number; alertes: AlertePlan[]; shifts: ShiftPlan[] };
 type Vue = "jour" | "semaine";
 
 const COULEUR_EQUIPE_DEFAUT = "#6667AB";
@@ -126,7 +126,7 @@ export function Planning() {
       setShiftsTypes(normaliserShiftsTypes(t));
       setSemainesFav(normaliserSemainesFavorites(await loadEtabParam<unknown>(etabId, CLE_SEMAINES_FAVORITES)));
       if (liste.length > 0) {
-        const c = await supabase.from("contrats").select("employe_id, type, heures_semaine, jours_semaine, date_debut").in("employe_id", liste.map((x) => x.id)).eq("actif", true);
+        const c = await supabase.from("contrats").select("employe_id, type, heures_semaine, jours_semaine, date_debut, mesure_temps").in("employe_id", liste.map((x) => x.id)).eq("actif", true);
         if (!annule) setContrats((c.data ?? []) as Contrat[]);
       }
       if (e.error) setErreur("Impossible de charger l'équipe.");
@@ -160,7 +160,7 @@ export function Planning() {
     const siens = shiftsSemaine.filter((s) => s.employe_id === employe.id);
     const avant = shifts.filter((s) => s.employe_id === employe.id && s.date === veille);
     const bilan = bilanPersonne(siens, avant, { type: contrat?.type ?? "CDI", heures_semaine: contrat?.heures_semaine ?? 35, convention }, employe.id);
-    return { employe, nom: nomComplet(employe.prenom, employe.nom), poste, equipe: poste?.equipe ?? employe.equipes_access?.[0] ?? "Autres", contratHeures: contrat?.heures_semaine ?? null, joursContrat: contrat?.jours_semaine ?? null, heures: bilan.heures, alertes: bilan.alertes, shifts: siens };
+    return { employe, nom: nomComplet(employe.prenom, employe.nom), poste, equipe: poste?.equipe ?? employe.equipes_access?.[0] ?? "Autres", contratHeures: contrat?.mesure_temps === "forfait_jour" ? null : contrat?.heures_semaine ?? null, forfait: contrat?.mesure_temps === "forfait_jour", joursContrat: contrat?.jours_semaine ?? null, heures: bilan.heures, alertes: bilan.alertes, shifts: siens };
   }), [employes, posteDe, contrats, shiftsSemaine, shifts, veille, convention]);
 
   const couleurEquipe = useCallback((nom: string) => equipesConfig.find((e) => e.nom === nom)?.couleur ?? COULEUR_EQUIPE_DEFAUT, [equipesConfig]);
@@ -328,6 +328,7 @@ export function Planning() {
 
   const pastilleEcart = (l: Ligne) => {
     const e = ecartDe(l);
+    if (l.forfait) return <span title="Contrat au forfait jour : pas de compteur d'heures" style={{ ...pastille(MUTED), whiteSpace: "nowrap", flexShrink: 0 }}>Forfait jour</span>;
     return e ? <span title="Planifié + absence − contrat" style={{ ...pastille(TON[e.ton]), whiteSpace: "nowrap", flexShrink: 0 }}>{e.libelle}</span> : null;
   };
 
@@ -335,7 +336,7 @@ export function Planning() {
     const abs = absenceHeures(l);
     return (
       <span style={{ display: "flex", gap: "2px 10px", flexWrap: "wrap", fontSize: 12, color: MUTED }}>
-        <span>Contrat {l.contratHeures != null ? formatDuree(l.contratHeures) : "non renseigné"}</span>
+        <span>{l.forfait ? "Forfait jour" : `Contrat ${l.contratHeures != null ? formatDuree(l.contratHeures) : "non renseigné"}`}</span>
         <span>Planifié {formatDuree(l.heures)}</span>
         {abs > 0 && <span>Absence {formatDuree(abs)}</span>}
       </span>
