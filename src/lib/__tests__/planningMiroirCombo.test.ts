@@ -41,6 +41,16 @@ describe("recopie du planning Combo", () => {
     expect(jour).toMatchObject({ statut: "publié", heures_reelles_debut: null, heures_reelles_fin: null, pause_reelle_minutes: null });
   });
 
+  it("garde les heures pointées dans l'appli quand Combo n'en porte pas", () => {
+    const l: ValeursMiroir = { combo_id: "c1", employe_id: "theo", poste_id: "q1", date: "2026-12-18", heure_debut: "18:00:00", heure_fin: "22:30:00", pause_minutes: 30, note: null, statut: "publié", heures_reelles_debut: null, heures_reelles_fin: null, pause_reelle_minutes: null };
+    const e: ShiftExistant = { id: "s1", combo_id: "c1", employe_id: "theo", poste_id: "q1", date: "2026-12-18", heure_debut: "18:00:00", heure_fin: "22:30:00", pause_minutes: 30, note: null, statut: "publié", heures_reelles_debut: "17:55", heures_reelles_fin: null, pause_reelle_minutes: null };
+    expect(planMiroir([l], [e]).misesAJour).toEqual([]);
+    const change = planMiroir([{ ...l, heure_fin: "23:00:00" }], [e]).misesAJour;
+    expect(change[0].valeurs).toMatchObject({ heure_fin: "23:00:00", heures_reelles_debut: "17:55:00", heures_reelles_fin: null });
+    // Combo a ses propres heures réelles : elles font foi
+    const combo = planMiroir([{ ...l, statut: "validé", heures_reelles_debut: "18:00:00", heures_reelles_fin: "22:40:00", pause_reelle_minutes: 30 }], [e]).misesAJour;
+    expect(combo[0].valeurs).toMatchObject({ heures_reelles_debut: "18:00:00", statut: "validé" });
+  });
   it("n'écrit que ce qui a changé, et retire ce qui a disparu de Combo", () => {
     const valeurs = (o: Partial<ValeursMiroir> = {}): ValeursMiroir => ({ combo_id: "c1", employe_id: "theo", poste_id: "q1", date: "2026-12-17", heure_debut: "18:00:00", heure_fin: "22:30:00", pause_minutes: 30, note: null, statut: "validé", heures_reelles_debut: "18:00:00", heures_reelles_fin: "22:50:00", pause_reelle_minutes: 30, ...o });
     const existant = (o: Partial<ShiftExistant> = {}): ShiftExistant => ({ id: "s1", combo_id: "c1", employe_id: "theo", poste_id: "q1", date: "2026-12-17", heure_debut: "18:00:00", heure_fin: "22:30:00", pause_minutes: 30, note: null, statut: "validé", heures_reelles_debut: "18:00:00", heures_reelles_fin: "22:50:00", pause_reelle_minutes: 30, ...o });

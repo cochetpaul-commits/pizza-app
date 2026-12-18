@@ -850,6 +850,9 @@ function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, shif
               <span style={INTERTITRE}>Heures réelles</span>
               <span style={pastille(dejaValide ? BON : ATTENTION)}>{dejaValide ? "Service validé" : "À valider"}</span>
             </div>
+            {!dejaValide && s.heures_reelles_debut && (
+              <div style={{ fontSize: 12, color: MUTED }}>Pointé sur la tablette : arrivée {hhmm(s.heures_reelles_debut)}{s.heures_reelles_fin ? `, départ ${hhmm(s.heures_reelles_fin)}` : ", pas encore de départ"}.</div>
+            )}
             <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr)", gap: 10 }}>
               <label style={libelle}>Arrivée<input type="time" aria-label="Arrivée réelle" value={reelDebut} onChange={(e) => setReelDebut(e.target.value)} style={{ ...CHAMP, width: "100%", minWidth: 0, boxSizing: "border-box" }} /></label>
               <label style={libelle}>Départ<input type="time" aria-label="Départ réel" value={reelFin} onChange={(e) => setReelFin(e.target.value)} style={{ ...CHAMP, width: "100%", minWidth: 0, boxSizing: "border-box" }} /></label>

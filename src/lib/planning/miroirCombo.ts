@@ -114,10 +114,13 @@ export function planMiroir(lignes: ValeursMiroir[], existants: ShiftExistant[]):
     vus.add(l.combo_id);
     const e = parCle.get(l.combo_id);
     if (!e) { insertions.push(l); continue; }
-    const pareil = e.employe_id === l.employe_id && e.poste_id === l.poste_id && e.date === l.date && hms(e.heure_debut) === l.heure_debut && hms(e.heure_fin) === l.heure_fin
-      && (e.pause_minutes ?? 0) === l.pause_minutes && (e.note ?? null) === l.note && e.statut === l.statut
-      && hms(e.heures_reelles_debut) === l.heures_reelles_debut && hms(e.heures_reelles_fin) === l.heures_reelles_fin && (e.pause_reelle_minutes ?? null) === l.pause_reelle_minutes;
-    if (!pareil) misesAJour.push({ id: e.id, valeurs: l });
+    // Combo ne porte pas d'heures réelles pour ce service : on garde celles pointées dans l'appli (badgeuse, 18/12/2026)
+    const garde = l.heures_reelles_debut == null && e.heures_reelles_debut != null;
+    const cible: ValeursMiroir = garde ? { ...l, heures_reelles_debut: hms(e.heures_reelles_debut), heures_reelles_fin: hms(e.heures_reelles_fin), pause_reelle_minutes: e.pause_reelle_minutes ?? null } : l;
+    const pareil = e.employe_id === cible.employe_id && e.poste_id === cible.poste_id && e.date === cible.date && hms(e.heure_debut) === cible.heure_debut && hms(e.heure_fin) === cible.heure_fin
+      && (e.pause_minutes ?? 0) === cible.pause_minutes && (e.note ?? null) === cible.note && e.statut === cible.statut
+      && hms(e.heures_reelles_debut) === cible.heures_reelles_debut && hms(e.heures_reelles_fin) === cible.heures_reelles_fin && (e.pause_reelle_minutes ?? null) === cible.pause_reelle_minutes;
+    if (!pareil) misesAJour.push({ id: e.id, valeurs: cible });
   }
   const suppressions = existants.filter((e) => e.combo_id && !vus.has(e.combo_id)).map((e) => e.id);
   return { insertions, misesAJour, suppressions };
