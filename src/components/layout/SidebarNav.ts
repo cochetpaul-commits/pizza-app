@@ -143,6 +143,7 @@ export function navEtablissement(accueil: string, piccola: boolean): NavEntry[] 
     { kind: "divider", label: "Équipe" },
     { kind: "page", label: "Équipe", href: "/rh/equipe", icon: "users", roles: MANAGERS },
     { kind: "page", label: "Planning", href: "/rh/planning", icon: "calendar", roles: MANAGERS },
+    { kind: "page", label: "Contrôle du jour", href: "/rh/controle", icon: "clock", roles: MANAGERS },
     { kind: "page", label: "Congés", href: "/rh/conges", icon: "beach", roles: MANAGERS },
     { kind: "page", label: "Paie", href: "/rh/paie", icon: "wallet", roles: MANAGERS },
     ...(piccola ? [] : [{ kind: "page", label: "Pourboires", href: "/rh/pourboires", icon: "wallet", permission: "heures.edit_team" } as NavEntry]),
