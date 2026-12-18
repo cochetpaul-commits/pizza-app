@@ -4,6 +4,8 @@ import { getEtablissement, EtabError } from "@/lib/getEtablissement";
 import { recopierPlanningCombo } from "@/lib/combo/miroirPlanning";
 import { CLE_CODES_SILAE, debutDonnees, fichierSilae, normaliserCodes, periodeValide, semainesCloses, variablesPaie, type AbsencePaie } from "@/lib/planning/exportPaie";
 import type { ShiftPlan } from "@/lib/planning/semaine";
+import * as XLSX from "xlsx";
+import { COLONNES_SYNTHESE, GROUPES_SYNTHESE, absencesHorsSynthese, feuillesComptables, type Cellule, type FicheComptable, type LigneComptable } from "@/lib/planning/exportComptable";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,7 +36,7 @@ export async function GET(req: NextRequest) {
     const depuis = debutDonnees(du, au);
 
     const [{ data: etab }, { data: emps, error }, { data: param }] = await Promise.all([
-      supabaseAdmin.from("etablissements").select("nom, convention, jours_fermeture").eq("id", etabId).maybeSingle(),
+      supabaseAdmin.from("etablissements").select("nom, convention, jours_fermeture, siret").eq("id", etabId).maybeSingle(),
       supabaseAdmin.from("employes").select("id, prenom, nom, matricule, date_entree, date_sortie, actif, affichage_planning").contains("etablissements_ids", [etabId]),
       supabaseAdmin.from("etablissement_params").select("valeur").eq("etablissement_id", etabId).eq("cle", CLE_CODES_SILAE).maybeSingle(),
     ]);
@@ -54,12 +56,13 @@ export async function GET(req: NextRequest) {
       if ((data ?? []).length < 1000) break;
     }
     const [{ data: contrats }, { data: abs }] = await Promise.all([
-      supabaseAdmin.from("contrats").select("employe_id, type, heures_semaine, jours_semaine, date_debut, mesure_temps").in("employe_id", ids).eq("actif", true).order("date_debut", { ascending: false }),
+      supabaseAdmin.from("contrats").select("employe_id, type, heures_semaine, jours_semaine, date_debut, mesure_temps, emploi").in("employe_id", ids).eq("actif", true).order("date_debut", { ascending: false }),
       supabaseAdmin.from("absences").select("employe_id, type, date_debut, date_fin, nb_jours, heures").in("employe_id", ids).eq("statut", "valide").lte("date_debut", au).gte("date_fin", depuis),
     ]);
     const convention = etab?.convention === "RAPIDE_1501" ? "RAPIDE_1501" : "HCR_1979";
     const fermes = new Set<number>(((etab?.jours_fermeture as number[] | null) ?? []).map(Number));
 
+    const fiches = new Map<string, FicheComptable>();
     const variables = liste.map((e) => {
       const mesShifts = shifts.filter((s) => s.employe_id === e.id);
       const mesAbsences = ((abs ?? []) as (AbsencePaie & { employe_id: string })[]).filter((a) => a.employe_id === e.id);
@@ -67,6 +70,7 @@ export async function GET(req: NextRequest) {
       if (!e.actif && !mesShifts.length && !mesAbsences.length) return null;
       const c = (contrats ?? []).find((x) => x.employe_id === e.id);
       if (!c && !mesShifts.length && !mesAbsences.length) return null;
+      fiches.set(e.id, { nom: e.nom ?? "", prenom: e.prenom ?? "", siret: (etab?.siret as string | null) ?? null, contrat: c?.type ?? "", entree: e.date_entree, sortie: e.date_sortie, poste: (c?.emploi as string | null) ?? null, heuresHebdo: c ? Number(c.heures_semaine) : null, forfait: c?.mesure_temps === "forfait_jour" });
       return variablesPaie({
         du, au, codes, fermes, shifts: mesShifts, absences: mesAbsences,
         employe: { id: e.id, nom: [e.prenom, e.nom].filter(Boolean).join(" "), matricule: e.matricule, entree: e.date_entree, sortie: e.date_sortie },
@@ -74,7 +78,22 @@ export async function GET(req: NextRequest) {
       });
     }).filter((v): v is NonNullable<typeof v> => !!v).sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
 
-    return NextResponse.json({ ...vide, variables, csv: fichierSilae([...variables].sort((a, b) => (a.matricule ?? "").localeCompare(b.matricule ?? ""))) });
+    const comptable: LigneComptable[] = variables.map((v) => ({ v, f: fiches.get(v.employe_id)! }));
+    if (req.nextUrl.searchParams.get("format") === "xlsx") {
+      const { evp, absences, synthese } = feuillesComptables(comptable);
+      const feuille = (lignes: Cellule[][], largeurs: number[]) => { const ws = XLSX.utils.aoa_to_sheet(lignes); ws["!cols"] = largeurs.map((wch) => ({ wch })); return ws; };
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, feuille(evp, [22, 16, 12, 40, 10, 14, 14]), "Éléments Variables de Paie");
+      XLSX.utils.book_append_sheet(wb, feuille(absences, [22, 16, 12, 36, 8, 14, 14, 10, 10]), "Absences");
+      const ws = feuille(synthese, COLONNES_SYNTHESE.map((c, i) => (i < 8 ? 20 : Math.min(34, Math.max(12, c.length + 2)))));
+      ws["!merges"] = GROUPES_SYNTHESE.map(([de, a]) => ({ s: { r: 0, c: de }, e: { r: 0, c: a } }));
+      XLSX.utils.book_append_sheet(wb, ws, "Synthèse");
+      const tiret = (j: string) => `${j.slice(8, 10)}-${j.slice(5, 7)}-${j.slice(0, 4)}`;
+      const nom = `${etab?.nom ?? "export"} - ${tiret(du)} - ${tiret(au)} - export comptable.xlsx`;
+      const octets = XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer;
+      return new NextResponse(new Uint8Array(octets), { headers: { "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": `attachment; filename="export-comptable.xlsx"; filename*=UTF-8''${encodeURIComponent(nom)}` } });
+    }
+    return NextResponse.json({ ...vide, horsSynthese: absencesHorsSynthese(comptable), variables, csv: fichierSilae([...variables].sort((a, b) => (a.matricule ?? "").localeCompare(b.matricule ?? ""))) });
   } catch (e) { return refus(e); }
 }
 

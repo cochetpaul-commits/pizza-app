@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { fetchApi } from "@/lib/fetchApi";
+import { fetchApi, openApiFile } from "@/lib/fetchApi";
 import { useBureau } from "@/hooks/useBureau";
 import { useEtablissement } from "@/lib/EtablissementContext";
 import { Tuile } from "@/components/ui/Tuile";
@@ -13,7 +13,7 @@ import { bornesMois, valeurSilae, type VariablesPaie } from "@/lib/planning/expo
  * Paie (18/12/2026) : les variables de la période par personne et le fichier SILAE, au format de celui de Combo.
  * Tant que Combo reste la référence, « Mettre à jour depuis Combo » recopie d'abord ses services sur la période.
  */
-type Donnees = { du: string; au: string; semaines: { lundi: string; dimanche: string }[]; codes: Record<string, string>; variables: VariablesPaie[]; csv: string; etablissement: string };
+type Donnees = { du: string; au: string; semaines: { lundi: string; dimanche: string }[]; codes: Record<string, string>; variables: VariablesPaie[]; csv: string; etablissement: string; horsSynthese?: string[] };
 const fr = (j: string) => `${j.slice(8, 10)}/${j.slice(5, 7)}/${j.slice(0, 4)}`;
 const h = (n: number) => (n > 0.004 ? `${valeurSilae(n).replace(".", ",")} h` : "—");
 const moisDe = (decalage: number) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + decalage); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
@@ -92,6 +92,7 @@ export function ExportPaie() {
 
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 14 }}>
         <button type="button" onClick={telecharger} disabled={!dansFichier} style={{ ...BTN, background: ACCENT, borderColor: ACCENT, color: "#fff", fontWeight: 700, opacity: dansFichier ? 1 : 0.5 }}>Télécharger le fichier SILAE</button>
+        <button type="button" disabled={!v.length} onClick={() => void openApiFile(`/api/rh/export-paie?du=${periode.debut}&au=${periode.fin}&format=xlsx`, { telecharger: true })} style={{ ...BTN, opacity: v.length ? 1 : 0.5 }}>Export comptable (Excel)</button>
         <button type="button" onClick={depuisCombo} disabled={occupe} style={{ ...BTN, opacity: occupe ? 0.6 : 1 }}>{occupe ? "Un instant…" : "Mettre à jour depuis Combo"}</button>
       </div>
       {erreur && <div role="alert" style={{ ...CADRE, marginTop: 12, padding: "10px 14px", color: MAUVAIS, fontSize: 13 }}>{erreur}</div>}
@@ -102,7 +103,7 @@ export function ExportPaie() {
           {donnees.semaines.length
             ? <>Heures supplémentaires et heures manquantes : calculées sur {donnees.semaines.length > 1 ? `les ${donnees.semaines.length} semaines entières` : "la semaine entière"} qui se {donnees.semaines.length > 1 ? "terminent" : "termine"} dans la période (du lundi {fr(donnees.semaines[0].lundi)} au dimanche {fr(donnees.semaines[donnees.semaines.length - 1].dimanche)}), comme dans Combo.</>
             : <>Aucune semaine ne se termine dans cette période : pas d&apos;heures supplémentaires ni d&apos;heures manquantes calculées.</>}
-          {" "}{dansFichier} personne{dansFichier > 1 ? "s" : ""} sur {v.length} dans le fichier. Le solde de repos compensateur n&apos;est pas calculé.
+          {" "}{dansFichier} personne{dansFichier > 1 ? "s" : ""} sur {v.length} dans le fichier. Le solde de repos compensateur n&apos;est pas calculé.{donnees.horsSynthese?.length ? ` L'export comptable ne range pas dans sa synthèse : ${donnees.horsSynthese.join(", ")}.` : ""}
         </div>
       )}
 

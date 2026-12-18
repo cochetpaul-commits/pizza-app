@@ -1,6 +1,6 @@
 import { heuresSupSemaine, type ContratInput } from "@/hooks/useConventionLegale";
 import { normaliserRepas } from "@/lib/planning/pauses";
-import { ajouterJours, heuresComptees, lundiDe, type ShiftPlan } from "@/lib/planning/semaine";
+import { ajouterJours, heuresComptees, heuresNettes, lundiDe, type ShiftPlan } from "@/lib/planning/semaine";
 import { joursDeConge } from "@/lib/planning/soldesConges";
 import { heuresAbsenceSemaine, joursOuvres, libelleAbsence } from "@/lib/planning/absences";
 
@@ -49,6 +49,10 @@ export type LigneAbsence = { type: string; libelle: string; code: string | null;
 export type VariablesPaie = {
   employe_id: string; nom: string; matricule: string | null;
   heures: number; jours: number; repas: number; repasEstimes: boolean; autresRepas: number;
+  /** heures prévues au planning sur la période, et repas par nature (AN, IR, TR, PP) */
+  planifiees: number; repasNature: Record<string, number>;
+  /** dates des lignes, resserrées sur l'entrée et la sortie */
+  du: string; au: string;
   hs10: number; hs20: number; hs50: number; comp10: number; comp25: number; manquantes: number;
   absences: LigneAbsence[];
   /** ce qu'il faut regarder avant d'envoyer */
@@ -84,6 +88,9 @@ export function variablesPaie(p: {
   const repasEstimes = saisis.length === 0 && dansPeriode.length > 0;
   const repas = repasEstimes ? dansPeriode.length : saisis.filter((c) => c === "AN").length;
   const autresRepas = saisis.filter((c) => c !== "AN").length;
+  const repasNature: Record<string, number> = repasEstimes ? { AN: repas } : {};
+  if (!repasEstimes) for (const c of saisis) repasNature[c] = (repasNature[c] ?? 0) + 1;
+  const planifiees = r2(dansPeriode.reduce((t, s) => t + heuresNettes(s), 0));
   const joursContrat = p.contrat.jours_semaine ?? null;
 
   let hs10 = 0, hs20 = 0, hs50 = 0, comp10 = 0, comp25 = 0, manquantes = 0;
@@ -134,7 +141,8 @@ export function variablesPaie(p: {
   if (mouvement) points.push("Entrée ou sortie dans la période : la ligne « Entrée / Sortie » n'est pas calculée, à voir avec le cabinet.");
 
   // Dates des lignes : celles de la période, resserrées sur l'entrée et la sortie (comme Combo)
-  const dd = fr(p.employe.entree && p.employe.entree > du ? p.employe.entree : du), df = fr(p.employe.sortie && p.employe.sortie < au ? p.employe.sortie : au);
+  const duReel = p.employe.entree && p.employe.entree > du ? p.employe.entree : du, auReel = p.employe.sortie && p.employe.sortie < au ? p.employe.sortie : au;
+  const dd = fr(duReel), df = fr(auReel);
   const lignes: LigneSilae[] = [];
   if (matricule) {
     const mat = matricule;
@@ -146,7 +154,7 @@ export function variablesPaie(p: {
     ajouter(p.contrat.type === "extra" ? "Heures travaillees (extra)" : "Heures travaillees", heures);
     for (const a of absences) if (a.code) lignes.push({ matricule: mat, code: a.code, valeur: valeurSilae(a.valeur), date_debut: fr(a.du), date_fin: fr(a.au) });
   }
-  return { employe_id: p.employe.id, nom: p.employe.nom, matricule, heures, jours, repas, repasEstimes, autresRepas, hs10: r2(hs10), hs20: r2(hs20), hs50: r2(hs50), comp10: r2(comp10), comp25: r2(comp25), manquantes: r2(manquantes), absences, points, lignes };
+  return { employe_id: p.employe.id, nom: p.employe.nom, matricule, heures, jours, repas, repasEstimes, autresRepas, planifiees, repasNature, du: duReel, au: auReel, hs10: r2(hs10), hs20: r2(hs20), hs50: r2(hs50), comp10: r2(comp10), comp25: r2(comp25), manquantes: r2(manquantes), absences, points, lignes };
 }
 
 /** Le fichier tel que Combo le produit : en-tête, une ligne par variable, saut de ligne final. */
