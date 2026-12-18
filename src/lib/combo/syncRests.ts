@@ -110,6 +110,8 @@ export async function syncRestsFromCombo(): Promise<{ synced: number; unmatched:
         statut: "valide",
         source: "combo",
         note: `Combo (${r.rest_type})`,
+        // Heures personnalisées dans Combo : elles alimentent le compteur du planning (sinon calcul automatique).
+        ...(r.custom_value != null && r.custom_value > 0 ? { heures: r.custom_value } : {}),
       };
 
       // Ce rest est-il déjà importé ? Sinon, une absence app aux mêmes

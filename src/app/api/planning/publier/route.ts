@@ -1,0 +1,64 @@
+import { NextRequest, NextResponse } from "next/server";
+import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { notifyUsers } from "@/lib/pushNotify";
+import { ajouterJours } from "@/lib/planning/semaine";
+import { avisPublication, type ShiftPublie } from "@/lib/planning/publication";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+/**
+ * POST /api/planning/publier — un responsable publie les shifts en brouillon d'une semaine
+ * (tous, ou seulement ceux de la liste `ids` pour publier une équipe), puis chaque salarié
+ * concerné reçoit une notification vers « Mon planning ».
+ * body : { etablissement_id, lundi: "AAAA-MM-JJ", ids?: string[] }
+ */
+export async function POST(req: NextRequest) {
+  const token = (req.headers.get("authorization") ?? "").replace("Bearer ", "");
+  if (!token) return NextResponse.json({ error: "Non authentifié" }, { status: 401 });
+  const { data: auth } = await supabaseAdmin.auth.getUser(token);
+  if (!auth?.user) return NextResponse.json({ error: "Non authentifié" }, { status: 401 });
+  const { data: caller } = await supabaseAdmin.from("profiles").select("role").eq("id", auth.user.id).maybeSingle();
+  if (caller?.role !== "group_admin" && caller?.role !== "manager") {
+    return NextResponse.json({ error: "Réservé aux responsables" }, { status: 403 });
+  }
+
+  const { etablissement_id, lundi, ids } = (await req.json()) as { etablissement_id?: string; lundi?: string; ids?: string[] | null };
+  if (!etablissement_id || !lundi || !/^\d{4}-\d{2}-\d{2}$/.test(lundi)) {
+    return NextResponse.json({ error: "etablissement_id et lundi requis" }, { status: 400 });
+  }
+  const dimanche = ajouterJours(lundi, 6);
+
+  const { data: semaine, error: lecture } = await supabaseAdmin
+    .from("shifts").select("id, employe_id, statut")
+    .eq("etablissement_id", etablissement_id).gte("date", lundi).lte("date", dimanche);
+  if (lecture) return NextResponse.json({ error: lecture.message }, { status: 500 });
+
+  const demandes = Array.isArray(ids) && ids.length > 0 ? new Set(ids) : null;
+  const aPublier = ((semaine ?? []) as ShiftPublie[]).filter((s) => s.statut === "brouillon" && (!demandes || demandes.has(s.id))).map((s) => s.id);
+  if (aPublier.length === 0) return NextResponse.json({ ok: true, publies: 0, prevenus: 0 });
+
+  const { error } = await supabaseAdmin.from("shifts").update({ statut: "publié" }).in("id", aPublier);
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+  // Prévenir les salariés : la publication est faite, un souci d'envoi ne doit pas la faire échouer.
+  let prevenus = 0;
+  try {
+    const { data: etab } = await supabaseAdmin.from("etablissements").select("nom").eq("id", etablissement_id).maybeSingle();
+    const avis = avisPublication((semaine ?? []) as ShiftPublie[], aPublier, lundi, etab?.nom ?? "Planning");
+    if (avis.length > 0) {
+      const { data: emps } = await supabaseAdmin.from("employes").select("id, auth_user_id").in("id", avis.map((a) => a.employe_id));
+      const compte = new Map((emps ?? []).filter((e) => e.auth_user_id).map((e) => [e.id as string, e.auth_user_id as string]));
+      const lignes = avis.filter((a) => compte.has(a.employe_id)).map((a) => ({ user_id: compte.get(a.employe_id)!, type: "planning", titre: a.titre, corps: a.corps, lien: a.lien }));
+      if (lignes.length > 0) {
+        await supabaseAdmin.from("notifications").insert(lignes);
+        prevenus = lignes.length;
+        await Promise.allSettled(lignes.map((l) => notifyUsers([l.user_id], { title: l.titre, body: l.corps ?? "", url: l.lien })));
+      }
+    }
+  } catch (e) {
+    console.error("[planning] notification de publication :", e instanceof Error ? e.message : e);
+  }
+
+  return NextResponse.json({ ok: true, publies: aPublier.length, prevenus });
+}

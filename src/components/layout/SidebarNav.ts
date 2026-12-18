@@ -89,6 +89,7 @@ export const PARAMETRES_ITEMS: NavItemV2[] = [
   { label: "Accès de l'équipe", href: "/settings/acces", icon: "users", roles: ["group_admin"] },
   { label: "Prix de vente", href: "/epicerie", icon: "tag", roles: MANAGERS },
   { label: "Stock et doses", href: "/settings/stock", icon: "box", roles: MANAGERS },
+  { label: "Mon planning", href: "/mon-planning", icon: "calendar" },
   { label: "Mes congés", href: "/mes-conges", icon: "beach" },
   { label: "Mon compte", href: "/settings/account", icon: "settings" },
 ];
@@ -176,6 +177,7 @@ export const NAV_EQUIPIER: NavEntry[] = [
   { kind: "group", label: "Coût de l'équipe", icon: "users", items: EQUIPE_COUT_ITEMS },
   { kind: "group", label: "Rentabilité", icon: "wallet", items: RENTABILITE_ITEMS },
   { kind: "divider", label: "Configuration" },
+  { kind: "page", label: "Mon planning", href: "/mon-planning", icon: "calendar" },
   { kind: "page", label: "Mes congés", href: "/mes-conges", icon: "beach" },
   { kind: "page", label: "Mon compte", href: "/settings/account", icon: "settings" },
 ];

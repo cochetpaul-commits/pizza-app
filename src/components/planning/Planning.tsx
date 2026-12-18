@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties, type DragEvent } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabaseClient";
+import { fetchApi } from "@/lib/fetchApi";
 import { useEtablissement } from "@/lib/EtablissementContext";
 import { useBureau, useLarge } from "@/hooks/useBureau";
 import { useVoirMontants } from "@/lib/useVoirMontants";
@@ -13,7 +14,9 @@ import { couleurTexteSur, degradeCategorie, stylePastilleBarre } from "@/lib/sty
 import type { ContratInput } from "@/hooks/useConventionLegale";
 import { loadEtabParam } from "@/lib/etabParams";
 import { CLE_HORAIRES, CLE_SHIFTS_TYPES, joursFermes, normaliserHoraires, normaliserShiftsTypes, type ShiftType } from "@/lib/planning/config";
-import { TRIS, ecartContrat, estTri, fonce, heuresAbsence, initiales, nomComplet, teinte, trierCartes, type Ecart, type Tri } from "@/lib/planning/affichage";
+import { AbsenceModal, type AbsenceEdition, type AbsenceLigne } from "./AbsenceModal";
+import { heuresAbsenceSemaine, libelleCourtAbsence } from "@/lib/planning/absences";
+import { TRIS, ecartContrat, estTri, fonce, initiales, nomComplet, teinte, trierCartes, type Ecart, type Tri } from "@/lib/planning/affichage";
 import {
   ajouterJours, bilanPersonne, dureeBruteMinutes, etatSemaine, formatDuree, heuresNettes, hhmm, jourSemaine, joursSemaine, lundiDe,
   numeroSemaine, pauseProposee, seChevauchent, type AlertePlan, type ShiftPlan,
@@ -31,13 +34,12 @@ type Employe = { id: string; prenom: string; nom: string; poste_id: string | nul
 type Poste = { id: string; nom: string; equipe: string; couleur: string; type: "metier" | "etiquette"; actif: boolean };
 type Equipe = { nom: string; couleur: string | null; ordre: number };
 type Contrat = { employe_id: string; type: string; heures_semaine: number; jours_semaine: number | null; date_debut: string };
-type Absence = { employe_id: string; type: string; date_debut: string; date_fin: string; statut: string };
+type Absence = AbsenceLigne;
 type Edition = { shift: ShiftPlan | null; employe_id: string; date: string };
 type Ligne = { employe: Employe; nom: string; poste: Poste | null; equipe: string; contratHeures: number | null; joursContrat: number | null; heures: number; alertes: AlertePlan[]; shifts: ShiftPlan[] };
 type Vue = "jour" | "semaine";
 
 const COULEUR_EQUIPE_DEFAUT = "#6667AB";
-const ABSENCES: Record<string, string> = { CP: "Congé payé", conge_special: "Congé", maladie: "Maladie" };
 const SHIFT_COLONNES = "id, employe_id, poste_id, date, heure_debut, heure_fin, pause_minutes, note, statut";
 const CLE_VUE = "planning_vue";
 const CLE_TRI = "planning_tri";
@@ -80,6 +82,8 @@ export function Planning() {
   const [semaineChargee, setSemaineChargee] = useState<string | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const [edition, setEdition] = useState<Edition | null>(null);
+  const [editionAbsence, setEditionAbsence] = useState<AbsenceEdition | null>(null);
+  const [menuPlus, setMenuPlus] = useState(false);
   const [occupe, setOccupe] = useState(false);
   const [survol, setSurvol] = useState<string | null>(null);
   const [vue, setVue] = useState<Vue>(() => (lireLocal(CLE_VUE) === "semaine" ? "semaine" : "jour"));
@@ -123,7 +127,7 @@ export function Planning() {
     if (!etabId) return;
     const [s, a] = await Promise.all([
       supabase.from("shifts").select(SHIFT_COLONNES).eq("etablissement_id", etabId).gte("date", veille).lte("date", dimanche).order("heure_debut"),
-      supabase.from("absences").select("employe_id, type, date_debut, date_fin, statut").eq("etablissement_id", etabId).in("statut", ["valide", "en_attente"]).lte("date_debut", dimanche).gte("date_fin", lundi),
+      supabase.from("absences").select("id, employe_id, type, date_debut, date_fin, statut, heures, note, source").eq("etablissement_id", etabId).in("statut", ["valide", "en_attente"]).lte("date_debut", dimanche).gte("date_fin", lundi),
     ]);
     if (s.error) setErreur("Impossible de charger les shifts de la semaine.");
     setShifts((s.data ?? []) as ShiftPlan[]);
@@ -169,7 +173,7 @@ export function Planning() {
   const couleurShift = (s: ShiftPlan, l: Ligne) => (s.poste_id ? posteDe.get(s.poste_id)?.couleur : null) ?? l.poste?.couleur ?? couleurEquipe(l.equipe);
 
   const etiquetteDe = (s: ShiftPlan) => { const p = s.poste_id ? posteDe.get(s.poste_id) : null; return p && p.type === "etiquette" ? sansEmoji(p.nom) : null; };
-  const absenceHeures = (l: Ligne) => heuresAbsence(jours.filter((j) => !fermes.has(jourSemaine(j)) && absenceDe(l.employe.id, j)?.statut === "valide").length, l.contratHeures, l.joursContrat);
+  const absenceHeures = (l: Ligne) => Math.round(absences.filter((a) => a.employe_id === l.employe.id && a.statut === "valide").reduce((t, a) => t + heuresAbsenceSemaine(a, lundi, l.contratHeures, l.joursContrat, fermes), 0) * 100) / 100;
   const ecartDe = (l: Ligne) => ecartContrat(l.heures, absenceHeures(l), l.contratHeures);
   const brouillonsDe = (liste: Ligne[]) => liste.flatMap((l) => l.shifts.filter((s) => s.statut === "brouillon").map((s) => s.id));
 
@@ -213,11 +217,16 @@ export function Planning() {
     await agir(() => supabase.from("shifts").insert(source.map((s) => ({ employe_id: s.employe_id, etablissement_id: etabId, poste_id: s.poste_id, date: ajouterJours(s.date, 7), heure_debut: s.heure_debut, heure_fin: s.heure_fin, pause_minutes: s.pause_minutes ?? 0, note: s.note, statut: "brouillon" }))), "La semaine n'a pas pu être copiée.");
   };
 
-  const publier = () => etabId && agir(() => supabase.from("shifts").update({ statut: "publié" }).eq("etablissement_id", etabId).gte("date", lundi).lte("date", dimanche).eq("statut", "brouillon"), "La semaine n'a pas pu être publiée.");
+  // La publication passe par le serveur : il prévient chaque salarié concerné.
+  const publierIds = (ids: string[] | null, message: string) => agir(async () => {
+    const r = await fetchApi("/api/planning/publier", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ etablissement_id: etabId, lundi, ids }) });
+    return { error: r.ok ? null : { message } };
+  }, message);
+  const publier = () => etabId && publierIds(null, "La semaine n'a pas pu être publiée.");
 
   const publierEquipe = (nom: string, liste: Ligne[]) => {
     const ids = brouillonsDe(liste);
-    if (ids.length > 0) void agir(() => supabase.from("shifts").update({ statut: "publié" }).in("id", ids), `L'équipe ${nom} n'a pas pu être publiée.`);
+    if (ids.length > 0) void publierIds(ids, `L'équipe ${nom} n'a pas pu être publiée.`);
   };
   const choisirVue = (v: Vue) => { setVue(v); ecrireLocal(CLE_VUE, v); };
   const choisirTri = (t: Tri) => { setTri(t); ecrireLocal(CLE_TRI, t); };
@@ -269,13 +278,14 @@ export function Planning() {
     );
   };
 
-  const libelleAbsence = (a: Absence) => `${ABSENCES[a.type] ?? "Absence"}${a.statut === "en_attente" ? " demandé" : ""}`;
+  const libelleAbsence = (a: Absence) => `${libelleCourtAbsence(a.type)}${a.statut === "en_attente" ? " demandé" : ""}${a.heures != null ? ` · ${formatDuree(a.heures)}` : ""}`;
+  const ouvrirAbsence = (a: Absence) => setEditionAbsence({ absence: a, employe_id: a.employe_id, date: a.date_debut });
   const fondAbsence = (a: Absence): CSSProperties => (a.statut === "valide"
     ? { background: "repeating-linear-gradient(135deg, #f7f3ec 0 10px, #ece6db 10px 20px)", border: "1px dashed #cfc7b8" }
     : { background: "#faf7f1", border: `1px dashed ${BORD}` });
 
   const celluleAbsence = (a: Absence) => (
-    <div style={{ borderRadius: 10, padding: "6px 8px", fontSize: 12, fontWeight: 600, color: MUTED, minHeight: 30, boxSizing: "border-box", ...fondAbsence(a) }}>{libelleAbsence(a)}</div>
+    <button type="button" onClick={(e) => { e.stopPropagation(); ouvrirAbsence(a); }} title="Modifier l'absence et ses heures comptées" style={{ display: "block", width: "100%", textAlign: "left", fontFamily: "inherit", cursor: "pointer", borderRadius: 10, padding: "6px 8px", fontSize: 12, fontWeight: 600, color: MUTED, minHeight: 30, boxSizing: "border-box", ...fondAbsence(a) }}>{libelleAbsence(a)}</button>
   );
 
   const barreEquipe = (nom: string, liste: Ligne[], arrondie: boolean) => {
@@ -414,10 +424,10 @@ export function Planning() {
   };
 
   const carteAbsence = (l: Ligne, a: Absence) => (
-    <div key={`abs-${l.employe.id}`} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, borderRadius: 18, padding: "13px 14px 13px 20px", boxSizing: "border-box", minWidth: 0, ...fondAbsence(a) }}>
+    <button type="button" key={`abs-${l.employe.id}`} onClick={() => ouvrirAbsence(a)} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, width: "100%", fontFamily: "inherit", color: SOMBRE, cursor: "pointer", textAlign: "left", borderRadius: 18, padding: "13px 14px 13px 20px", boxSizing: "border-box", minWidth: 0, ...fondAbsence(a) }}>
       <span style={{ fontSize: 15.5, fontWeight: 600, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{l.nom}</span>
       <span style={{ fontSize: 13.5, color: MUTED, fontWeight: 500, whiteSpace: "nowrap" }}>{libelleAbsence(a)}</span>
-    </div>
+    </button>
   );
 
   const vueJour = (
@@ -516,6 +526,7 @@ export function Planning() {
         )}
         <span style={{ flex: 1 }} />
         <Link href="/rh/planning/configuration" style={{ ...BTN, textDecoration: "none", color: SOMBRE }}>Configurer</Link>
+        <button type="button" style={BTN} onClick={() => setEditionAbsence({ absence: null, employe_id: "", date: large ? lundi : jour })}>Ajouter une absence</button>
         <button type="button" style={{ ...BTN, opacity: etat === "vide" && !occupe ? 1 : 0.5 }} disabled={etat !== "vide" || occupe} onClick={copierSemaineAvant} title={etat === "vide" ? undefined : "Possible seulement sur une semaine vide"}>Copier la semaine d’avant</button>
         <button type="button" disabled={brouillons === 0 || occupe} onClick={() => void publier()} style={{ ...BTN, background: ACCENT, borderColor: ACCENT, color: "#fff", fontWeight: 700, opacity: brouillons === 0 || occupe ? 0.5 : 1 }}>{etat === "modifie" ? "Publier les modifications" : "Publier la semaine"}</button>
       </div>
@@ -552,7 +563,43 @@ export function Planning() {
       )}
 
       {!large && vue === "jour" && !chargement && visibles.length > 0 && (
-        <button type="button" aria-label="Ajouter un shift" onClick={() => setEdition({ shift: null, employe_id: "", date: jour })} style={{ position: "fixed", right: 18, bottom: 18, zIndex: 30, width: 54, height: 54, borderRadius: "50%", border: "none", background: ACCENT, color: "#fff", fontSize: 30, lineHeight: 1, cursor: "pointer", boxShadow: "0 6px 16px rgba(0,0,0,0.2)", fontFamily: "inherit" }}>+</button>
+        <div style={{ position: "fixed", right: 18, bottom: 18, zIndex: 30, display: "grid", gap: 8, justifyItems: "end" }}>
+          {menuPlus && (
+            <div role="menu" style={{ display: "grid", gap: 6, justifyItems: "end" }}>
+              <button type="button" role="menuitem" onClick={() => { setMenuPlus(false); setEditionAbsence({ absence: null, employe_id: "", date: jour }); }} style={{ ...BTN, background: "#fff", fontWeight: 700, boxShadow: "0 4px 12px rgba(0,0,0,0.15)" }}>Absence</button>
+              <button type="button" role="menuitem" onClick={() => { setMenuPlus(false); setEdition({ shift: null, employe_id: "", date: jour }); }} style={{ ...BTN, background: "#fff", fontWeight: 700, boxShadow: "0 4px 12px rgba(0,0,0,0.15)" }}>Shift</button>
+            </div>
+          )}
+          <button type="button" aria-label={menuPlus ? "Fermer le menu d'ajout" : "Ajouter un shift ou une absence"} aria-expanded={menuPlus} onClick={() => setMenuPlus((m) => !m)} style={{ width: 54, height: 54, borderRadius: 27, border: "none", background: ACCENT, color: "#fff", fontSize: 30, lineHeight: 1, cursor: "pointer", boxShadow: "0 6px 16px rgba(0,0,0,0.2)", fontFamily: "inherit" }}>{menuPlus ? "×" : "+"}</button>
+        </div>
+      )}
+
+      {editionAbsence && (
+        <AbsenceModal
+          edition={editionAbsence}
+          personnes={visibles.map((l) => ({ id: l.employe.id, nom: l.nom, equipe: l.equipe, contratHeures: l.contratHeures, joursContrat: l.joursContrat }))}
+          autres={absences}
+          shifts={shiftsSemaine}
+          fermes={fermes}
+          occupe={occupe}
+          onFermer={() => setEditionAbsence(null)}
+          onEnregistrer={async (v, employeId) => {
+            const existante = editionAbsence.absence;
+            let ok: boolean;
+            if (existante) {
+              // Absence venue de Combo : seules les heures comptées se corrigent ici.
+              const champs = existante.source === "combo" ? { heures: v.heures } : v;
+              ok = await agir(() => supabase.from("absences").update(champs).eq("id", existante.id), "L'absence n'a pas pu être enregistrée.");
+            } else {
+              const { data } = await supabase.auth.getUser();
+              ok = await agir(() => supabase.from("absences").insert({ ...v, employe_id: employeId, etablissement_id: etab.id, statut: "valide", source: "app", valideur_id: data.user?.id ?? null, validated_at: new Date().toISOString() }), "L'absence n'a pas pu être créée.");
+            }
+            if (ok) setEditionAbsence(null);
+          }}
+          onSupprimer={async () => {
+            if (await agir(() => supabase.from("absences").delete().eq("id", editionAbsence.absence!.id), "L'absence n'a pas pu être supprimée.")) setEditionAbsence(null);
+          }}
+        />
       )}
 
       {edition && (

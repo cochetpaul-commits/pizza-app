@@ -99,6 +99,7 @@ export const ROUTE_ACCESS: Record<string, Role[]> = {
   "/mon-tableau":  ALL,
   "/tablette":     ALL,
   "/mes-conges":   ALL,
+  "/mon-planning": ALL,
   "/haccp":        MANAGERS,
   "/fournisseurs": ALL,
   "/rh/conges":    MANAGERS,
