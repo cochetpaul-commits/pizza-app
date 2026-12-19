@@ -1,0 +1,77 @@
+/**
+ * Alertes du planning, réglables par établissement (19/12/2026). Six règles, chacune avec son seuil, son
+ * interrupteur et son caractère bloquant : une alerte bloquante empêche de publier, les autres préviennent.
+ * Les seuils par défaut sont ceux du code du travail et de la convention, comme dans Combo.
+ */
+export type CodeAlerte = "amplitude" | "repos" | "journee" | "semaine" | "pause" | "consecutifs";
+export type RegleAlerte = { actif: boolean; seuil: number; bloquante: boolean };
+export type ReglesAlertes = Record<CodeAlerte, RegleAlerte>;
+export const CLE_ALERTES = "planning_alertes";
+
+export const DESCRIPTION_ALERTES: { code: CodeAlerte; libelle: string; unite: string; aide: string; min: number; max: number; defaut: number }[] = [
+  { code: "amplitude", libelle: "Amplitude de la journée", unite: "h maximum", aide: "Du début du premier service à la fin du dernier.", min: 8, max: 16, defaut: 13 },
+  { code: "consecutifs", libelle: "Jours travaillés d'affilée", unite: "jours maximum", aide: "Compte aussi le dimanche de la semaine précédente.", min: 3, max: 7, defaut: 6 },
+  { code: "journee", libelle: "Travail dans la journée", unite: "h maximum", aide: "Heures travaillées, pauses déduites.", min: 6, max: 14, defaut: 11 },
+  { code: "pause", libelle: "Service sans pause", unite: "h maximum", aide: "Un service de cette durée sans pause prévue.", min: 3, max: 10, defaut: 6 },
+  { code: "repos", libelle: "Repos entre deux journées", unite: "h minimum", aide: "De la fin du dernier service au début du premier du lendemain.", min: 8, max: 14, defaut: 11 },
+  { code: "semaine", libelle: "Travail dans la semaine", unite: "h maximum", aide: "Du lundi au dimanche.", min: 35, max: 60, defaut: 48 },
+];
+export const ALERTES_DEFAUT = Object.fromEntries(DESCRIPTION_ALERTES.map((d) => [d.code, { actif: true, seuil: d.defaut, bloquante: false }])) as ReglesAlertes;
+
+export function normaliserAlertes(v: unknown): ReglesAlertes {
+  const o = v && typeof v === "object" ? (v as Record<string, unknown>) : {};
+  return Object.fromEntries(DESCRIPTION_ALERTES.map((d) => {
+    const r = o[d.code] && typeof o[d.code] === "object" ? (o[d.code] as Record<string, unknown>) : {};
+    const s = Number(r.seuil);
+    return [d.code, { actif: r.actif !== false, seuil: Number.isFinite(s) && r.seuil != null ? Math.min(d.max, Math.max(d.min, s)) : d.defaut, bloquante: r.bloquante === true }];
+  })) as ReglesAlertes;
+}
+
+export type ServiceAlerte = { date: string; heure_debut: string; heure_fin: string; pause_minutes: number | null };
+export type Alerte = { type: CodeAlerte; date: string; libelle: string; detail: string; bloquante: boolean };
+
+const min = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+const brut = (s: ServiceAlerte) => { const d = min(s.heure_fin) - min(s.heure_debut); return d <= 0 ? d + 1440 : d; };
+const duree = (m: number) => `${Math.floor(m / 60)} h${m % 60 ? ` ${String(m % 60).padStart(2, "0")}` : ""}`;
+const lendemain = (j: string) => { const d = new Date(`${j}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); };
+const fr = (j: string) => `${j.slice(8, 10)}/${j.slice(5, 7)}`;
+
+/**
+ * Alertes d'une personne sur la semaine. `shifts` : ses services du lundi au dimanche ;
+ * `veille` : ceux du dimanche précédent (repos de la nuit de dimanche à lundi, jours d'affilée).
+ */
+export function alertesPersonne(shifts: ServiceAlerte[], veille: ServiceAlerte[], regles: ReglesAlertes = ALERTES_DEFAUT): Alerte[] {
+  const out: Alerte[] = [];
+  const poser = (type: CodeAlerte, date: string, libelle: string, detail: string) => { if (regles[type].actif) out.push({ type, date, libelle, detail, bloquante: regles[type].bloquante }); };
+  const parJour = new Map<string, ServiceAlerte[]>();
+  for (const s of [...veille, ...shifts]) parJour.set(s.date, [...(parJour.get(s.date) ?? []), s]);
+  const semaine = new Set(shifts.map((s) => s.date));
+  const jours = [...parJour.keys()].sort();
+  const bornes = new Map(jours.map((j) => { const l = parJour.get(j)!; return [j, { debut: Math.min(...l.map((s) => min(s.heure_debut))), fin: Math.max(...l.map((s) => min(s.heure_debut) + brut(s))) }]; }));
+
+  let total = 0;
+  for (const j of jours) {
+    if (!semaine.has(j)) continue;
+    const l = parJour.get(j)!, b = bornes.get(j)!;
+    const net = l.reduce((t, s) => t + Math.max(0, brut(s) - (s.pause_minutes ?? 0)), 0);
+    total += net;
+    if (b.fin - b.debut > regles.amplitude.seuil * 60) poser("amplitude", j, `Amplitude ${duree(b.fin - b.debut)}`, `Amplitude de ${duree(b.fin - b.debut)} le ${fr(j)}, pour ${regles.amplitude.seuil} h au plus.`);
+    if (net > regles.journee.seuil * 60) poser("journee", j, `Journée ${duree(net)}`, `${duree(net)} de travail le ${fr(j)}, pour ${regles.journee.seuil} h au plus.`);
+    const long = l.find((s) => !(s.pause_minutes ?? 0) && brut(s) > regles.pause.seuil * 60);
+    if (long) poser("pause", j, `Sans pause ${duree(brut(long))}`, `Service de ${duree(brut(long))} sans pause le ${fr(j)} : une pause est due au-delà de ${regles.pause.seuil} h.`);
+  }
+  for (const j of jours) {
+    const suivant = lendemain(j);
+    if (!semaine.has(suivant) || !bornes.has(suivant)) continue;
+    const repos = bornes.get(suivant)!.debut + 1440 - bornes.get(j)!.fin;
+    if (repos < regles.repos.seuil * 60) poser("repos", suivant, `Repos ${duree(Math.max(0, repos))}`, `${duree(Math.max(0, repos))} de repos entre le ${fr(j)} et le ${fr(suivant)}, pour ${regles.repos.seuil} h au moins.`);
+  }
+  const dernier = [...semaine].sort().at(-1);
+  if (dernier && total > regles.semaine.seuil * 60) poser("semaine", dernier, `Semaine ${duree(total)}`, `${duree(total)} de travail dans la semaine, pour ${regles.semaine.seuil} h au plus.`);
+  let suite = 0;
+  for (let i = 0; i < jours.length; i++) {
+    suite = i > 0 && lendemain(jours[i - 1]) === jours[i] ? suite + 1 : 1;
+    if (suite === regles.consecutifs.seuil + 1 && semaine.has(jours[i])) poser("consecutifs", jours[i], `${suite}e jour d'affilée`, `${suite} jours travaillés d'affilée au ${fr(jours[i])}, pour ${regles.consecutifs.seuil} au plus.`);
+  }
+  return out;
+}

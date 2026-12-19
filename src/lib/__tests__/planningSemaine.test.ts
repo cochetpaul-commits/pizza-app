@@ -52,7 +52,7 @@ describe("planning : bilan d'une personne", () => {
       shift("2027-01-09", "09:00", "14:30"), shift("2027-01-09", "18:00", "23:30"),
       shift("2027-01-10", "07:00", "12:00"),
     ], [], contrat, "e1");
-    expect(b.alertes.map((a) => a.type).sort()).toEqual(["amplitude", "journee", "repos"]);
+    expect(b.alertes.map((a) => a.type).sort()).toEqual(["amplitude", "repos"]);
     expect(b.alertes.find((a) => a.type === "amplitude")?.libelle).toBe("Amplitude 14 h 30");
     expect(b.alertes.find((a) => a.type === "repos")?.date).toBe("2027-01-10");
   });

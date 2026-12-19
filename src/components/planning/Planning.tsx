@@ -14,6 +14,7 @@ import { ACCENT, ATTENTION, BON, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, FAIBLE, FO
 import { couleurTexteSur, degradeCategorie, stylePastilleBarre } from "@/lib/styleCategories";
 import type { ContratInput } from "@/hooks/useConventionLegale";
 import { loadEtabParam, saveEtabParam } from "@/lib/etabParams";
+import { ALERTES_DEFAUT, CLE_ALERTES, normaliserAlertes, type ReglesAlertes } from "@/lib/planning/alertes";
 import { CLE_HORAIRES, CLE_SHIFTS_TYPES, favorisPour, joursFermes, normaliserHoraires, normaliserShiftsTypes, type ShiftType } from "@/lib/planning/config";
 import { AbsenceModal, type AbsenceEdition, type AbsenceLigne } from "./AbsenceModal";
 import { ComparaisonCombo } from "./ComparaisonCombo";
@@ -88,6 +89,7 @@ export function Planning() {
   const [shifts, setShifts] = useState<ShiftPlan[]>([]);
   const [absences, setAbsences] = useState<Absence[]>([]);
   const [semaineChargee, setSemaineChargee] = useState<string | null>(null);
+  const [regles, setRegles] = useState<ReglesAlertes>(ALERTES_DEFAUT);
   const [erreur, setErreur] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [comparaison, setComparaison] = useState<Comparaison | null>(null);
@@ -125,6 +127,7 @@ export function Planning() {
       setFermesConfig(h ? joursFermes(normaliserHoraires(h, [])) : null);
       setShiftsTypes(normaliserShiftsTypes(t));
       setSemainesFav(normaliserSemainesFavorites(await loadEtabParam<unknown>(etabId, CLE_SEMAINES_FAVORITES)));
+      setRegles(normaliserAlertes(await loadEtabParam<unknown>(etabId, CLE_ALERTES)));
       if (liste.length > 0) {
         const c = await supabase.from("contrats").select("employe_id, type, heures_semaine, jours_semaine, date_debut, mesure_temps").in("employe_id", liste.map((x) => x.id)).eq("actif", true);
         if (!annule) setContrats((c.data ?? []) as Contrat[]);
@@ -159,9 +162,9 @@ export function Planning() {
     const contrat = contrats.filter((c) => c.employe_id === employe.id).sort((a, b) => b.date_debut.localeCompare(a.date_debut))[0];
     const siens = shiftsSemaine.filter((s) => s.employe_id === employe.id);
     const avant = shifts.filter((s) => s.employe_id === employe.id && s.date === veille);
-    const bilan = bilanPersonne(siens, avant, { type: contrat?.type ?? "CDI", heures_semaine: contrat?.heures_semaine ?? 35, convention }, employe.id);
+    const bilan = bilanPersonne(siens, avant, { type: contrat?.type ?? "CDI", heures_semaine: contrat?.heures_semaine ?? 35, convention }, employe.id, regles);
     return { employe, nom: nomComplet(employe.prenom, employe.nom), poste, equipe: poste?.equipe ?? employe.equipes_access?.[0] ?? "Autres", contratHeures: contrat?.mesure_temps === "forfait_jour" ? null : contrat?.heures_semaine ?? null, forfait: contrat?.mesure_temps === "forfait_jour", joursContrat: contrat?.jours_semaine ?? null, heures: bilan.heures, alertes: bilan.alertes, shifts: siens };
-  }), [employes, posteDe, contrats, shiftsSemaine, shifts, veille, convention]);
+  }), [employes, posteDe, contrats, shiftsSemaine, shifts, veille, convention, regles]);
 
   const couleurEquipe = useCallback((nom: string) => equipesConfig.find((e) => e.nom === nom)?.couleur ?? COULEUR_EQUIPE_DEFAUT, [equipesConfig]);
   const equipes = useMemo(() => {
@@ -249,7 +252,14 @@ export function Planning() {
   };
 
   // La publication passe par le serveur : il prévient chaque salarié concerné.
-  const publierIds = (ids: string[] | null, message: string) => agir(async () => {
+  // Une alerte bloquante sur une personne dont un brouillon part à la publication : on refuse, en disant pourquoi.
+  const blocage = (ids: string[] | null) => {
+    const qui = lignes.filter((l) => l.alertes.some((a) => a.bloquante) && l.shifts.some((s) => s.statut === "brouillon" && (!ids || ids.includes(s.id))));
+    if (qui.length === 0) return null;
+    return `Publication bloquée par une alerte : ${qui.map((l) => `${l.nom} (${[...new Set(l.alertes.filter((a) => a.bloquante).map((a) => a.libelle))].join(", ")})`).join(" ; ")}. Corrige ces services, ou rends la règle non bloquante dans Configurer.`;
+  };
+  const publierIds = (ids: string[] | null, message: string) => { const b = blocage(ids); if (b) { setInfo(null); setErreur(b); return Promise.resolve(); } return publierSansControle(ids, message); };
+  const publierSansControle = (ids: string[] | null, message: string) => agir(async () => {
     const r = await fetchApi("/api/planning/publier", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ etablissement_id: etabId, lundi, ids }) });
     return { error: r.ok ? null : { message } };
   }, message);
@@ -323,7 +333,7 @@ export function Planning() {
   };
 
   const pastillesAlerte = (alertes: AlertePlan[]) => alertes.map((a, i) => (
-    <span key={i} title={a.detail} style={{ ...pastille(a.type === "repos" ? MAUVAIS : ATTENTION), alignSelf: "flex-start", justifySelf: "start", whiteSpace: "normal", fontSize: 10.5, padding: "2px 6px" }}>{a.libelle}</span>
+    <span key={i} title={a.detail} style={{ ...pastille(a.bloquante ? MAUVAIS : ATTENTION), alignSelf: "flex-start", justifySelf: "start", whiteSpace: "normal", fontSize: 10.5, padding: "2px 6px" }}>{a.libelle}</span>
   ));
 
   const pastilleEcart = (l: Ligne) => {

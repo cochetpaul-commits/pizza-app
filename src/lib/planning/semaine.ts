@@ -1,4 +1,5 @@
-import { calculerBilanSemaine, type ContratInput, type ShiftInput } from "@/hooks/useConventionLegale";
+import type { ContratInput } from "@/hooks/useConventionLegale";
+import { alertesPersonne, type Alerte, type ReglesAlertes } from "@/lib/planning/alertes";
 
 /**
  * Planning de la semaine (module Planning, étape 1, 17/12/2026) : dates, durées, compteurs et alertes.
@@ -26,7 +27,7 @@ export type ShiftPlan = {
   repas?: unknown;
 };
 
-export type AlertePlan = { type: "amplitude" | "repos" | "journee" | "semaine"; date: string; libelle: string; detail: string };
+export type AlertePlan = Alerte;
 
 const JOUR_MS = 86400000;
 const iso = (d: Date) => `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
@@ -111,32 +112,13 @@ export function formatDuree(heures: number): string {
   return `${total < 0 ? "−" : ""}${h} h${m ? ` ${String(m).padStart(2, "0")}` : ""}`;
 }
 
-const versInput = (s: ShiftPlan): ShiftInput => ({ date: s.date, heure_debut: hhmm(s.heure_debut), heure_fin: hhmm(s.heure_fin), pause_minutes: s.pause_minutes ?? 0 });
-
-const TYPES: Record<string, AlertePlan["type"]> = { amplitude_max: "amplitude", repos_insuffisant: "repos", duree_max_jour: "journee", duree_max_semaine: "semaine" };
-const MOTS: Record<AlertePlan["type"], string> = { amplitude: "Amplitude", repos: "Repos", journee: "Journée", semaine: "Semaine" };
-
 /**
- * Heures et alertes légales d'une personne sur la semaine.
+ * Heures et alertes d'une personne sur la semaine, selon les règles de l'établissement.
  * `shifts` : ses shifts du lundi au dimanche. `veille` : ses shifts du dimanche précédent,
  * pour contrôler le repos entre ce dimanche et le lundi.
  */
-export function bilanPersonne(shifts: ShiftPlan[], veille: ShiftPlan[], contrat: ContratInput, employeId: string): { heures: number; alertes: AlertePlan[] } {
-  const bilan = calculerBilanSemaine(shifts.map(versInput), contrat, employeId);
-  const brutes = [...bilan.alertes];
-  if (veille.length > 0) {
-    const lundi = shifts.length > 0 ? shifts.map((s) => s.date).sort()[0] : null;
-    const lendemain = ajouterJours(veille[0].date, 1);
-    if (lundi === lendemain) {
-      const pont = calculerBilanSemaine([...veille, ...shifts.filter((s) => s.date === lendemain)].map(versInput), contrat, employeId);
-      brutes.push(...pont.alertes.filter((a) => a.type === "repos_insuffisant"));
-    }
-  }
-  const alertes = brutes.map((a) => {
-    const type = TYPES[a.type] ?? "journee";
-    return { type, date: a.date, libelle: `${MOTS[type]} ${formatDuree(a.valeur_constatee)}`, detail: a.message };
-  });
-  return { heures: shifts.reduce((t, s) => t + heuresComptees(s), 0), alertes };
+export function bilanPersonne(shifts: ShiftPlan[], veille: ShiftPlan[], _contrat: ContratInput, _employeId: string, regles?: ReglesAlertes): { heures: number; alertes: AlertePlan[] } {
+  return { heures: shifts.reduce((t, s) => t + heuresComptees(s), 0), alertes: alertesPersonne(shifts, veille, regles) };
 }
 
 /** Pause proposée à la création : celle de l'établissement dès que le shift atteint la durée minimale */

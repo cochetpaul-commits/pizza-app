@@ -12,6 +12,7 @@ import {
   CLE_HORAIRES, CLE_SHIFTS_TYPES, NOMS_JOURS, ORDRE_JOURS, PALETTE, joursFermes, normaliserHoraires, normaliserShiftsTypes, serviceValide,
   type Horaires, type ShiftType,
 } from "@/lib/planning/config";
+import { ALERTES_DEFAUT, CLE_ALERTES, DESCRIPTION_ALERTES, normaliserAlertes, type CodeAlerte, type RegleAlerte, type ReglesAlertes } from "@/lib/planning/alertes";
 import { CLE_POINTEUSE, POINTEUSE_DEFAUT, TOLERANCES, normaliserPointeuse, type ReglagePointeuse } from "@/lib/planning/controle";
 import { CLE_POINTAGE, RAYON_DEFAUT, normaliserReglagePointage, type ReglagePointage } from "@/lib/planning/pointage";
 
@@ -72,6 +73,7 @@ export function ConfigPlanning() {
   const [nouvelleEquipe, setNouvelleEquipe] = useState("");
   const [pointage, setPointage] = useState<ReglagePointage | null>(null);
   const [pointeuse, setPointeuse] = useState<ReglagePointeuse>(POINTEUSE_DEFAUT);
+  const [alertes, setAlertes] = useState<ReglesAlertes>(ALERTES_DEFAUT);
   const [rayon, setRayon] = useState(String(RAYON_DEFAUT));
   const [localise, setLocalise] = useState(false);
   const [edition, setEdition] = useState<{ id: string | null; type: Poste["type"]; nom: string; equipe: string; couleur: string } | null>(null);
@@ -89,6 +91,7 @@ export function ConfigPlanning() {
       loadEtabParam<unknown>(etabId, CLE_POINTEUSE),
     ]);
     setPointeuse(normaliserPointeuse(pz));
+    setAlertes(normaliserAlertes(await loadEtabParam<unknown>(etabId, CLE_ALERTES)));
     const reglage = normaliserReglagePointage(pt);
     setPointage(reglage);
     setRayon(String(reglage?.rayon ?? RAYON_DEFAUT));
@@ -148,6 +151,10 @@ export function ConfigPlanning() {
   };
   const enregistrerRayon = async () => { if (!pointage || !rayonValide) return; const v = { ...pointage, rayon: Math.round(Number(rayon)) }; await saveEtabParam(etab.id, CLE_POINTAGE, v); setPointage(v); dire("Rayon enregistré."); };
   const reglerPointeuse = async (v: ReglagePointeuse) => { setPointeuse(v); await saveEtabParam(etab.id, CLE_POINTEUSE, v); dire("Réglage de la pointeuse enregistré."); };
+  const reglerAlerte = async (code: CodeAlerte, v: Partial<RegleAlerte>) => {
+    const suite = normaliserAlertes({ ...alertes, [code]: { ...alertes[code], ...v } });
+    setAlertes(suite); await saveEtabParam(etab.id, CLE_ALERTES, suite); dire("Alerte enregistrée.");
+  };
   const couperPointage = async () => { await deleteEtabParam(etab.id, CLE_POINTAGE); setPointage(null); dire("Pointage sur téléphone désactivé."); };
 
   /* ── Équipes ── */
@@ -331,6 +338,28 @@ export function ConfigPlanning() {
               Arrondir les heures pointées aux 5 minutes les plus proches
             </label>
           </div>
+        </div>
+      </Bloc>
+
+      <Bloc titre="Alertes" aide="Les contrôles faits sur le planning de chaque personne. Une alerte bloquante empêche de publier ses services tant qu'elle n'est pas corrigée ; les autres préviennent seulement.">
+        <div style={{ display: "grid", gap: 0 }}>
+          {DESCRIPTION_ALERTES.map((d, i) => { const r = alertes[d.code]; return (
+            <div key={d.code} style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "10px 0", borderTop: i ? `1px solid ${BORD}` : "none", opacity: r.actif ? 1 : 0.6 }}>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 8, flex: "1 1 220px", minWidth: 0 }}>
+                <input type="checkbox" aria-label={`Activer : ${d.libelle}`} checked={r.actif} onChange={(e) => void reglerAlerte(d.code, { actif: e.target.checked })} style={{ width: 18, height: 18, flexShrink: 0 }} />
+                <span style={{ minWidth: 0 }}><span style={{ fontSize: 13.5, fontWeight: 600, display: "block" }}>{d.libelle}</span><span style={{ fontSize: 12, color: MUTED }}>{d.aide}</span></span>
+              </label>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, whiteSpace: "nowrap" }}>
+                <select aria-label={`Seuil : ${d.libelle}`} disabled={!r.actif} value={r.seuil} onChange={(e) => void reglerAlerte(d.code, { seuil: Number(e.target.value) })} style={champ(72)}>
+                  {Array.from({ length: d.max - d.min + 1 }, (_, k) => d.min + k).map((n) => <option key={n} value={n}>{n}</option>)}
+                </select>{d.unite}
+              </label>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, whiteSpace: "nowrap" }}>
+                <input type="checkbox" aria-label={`Bloquer la publication : ${d.libelle}`} disabled={!r.actif} checked={r.bloquante} onChange={(e) => void reglerAlerte(d.code, { bloquante: e.target.checked })} style={{ width: 18, height: 18 }} />
+                Bloque la publication
+              </label>
+            </div>
+          ); })}
         </div>
       </Bloc>
 
