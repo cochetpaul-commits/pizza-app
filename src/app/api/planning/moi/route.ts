@@ -43,6 +43,12 @@ export async function GET(req: NextRequest) {
       : Promise.resolve({ data: [] as { employe_id: string; etablissement_id: string; date: string; heure_debut: string; heure_fin: string; poste_id: string | null }[] }),
   ]);
 
+  // Notes du jour des établissements de l'employé (sa fiche, et ceux où il a un shift cette semaine)
+  const etabsNotes = [...new Set([...etabIds, ...emps.flatMap((e) => [e.etablissement_id as string | null, ...((e.etablissements_ids as string[] | null) ?? [])])].filter(Boolean))] as string[];
+  const { data: notes } = etabsNotes.length
+    ? await supabaseAdmin.from("planning_notes").select("date, texte, etablissement_id").in("etablissement_id", etabsNotes).gte("date", lundi).lte("date", dimanche)
+    : { data: [] as { date: string; texte: string; etablissement_id: string }[] };
+
   const posteIds = [...new Set([...miens, ...(autres ?? [])].map((s) => s.poste_id).filter(Boolean))] as string[];
   const collegueIds = [...new Set((autres ?? []).map((s) => s.employe_id as string))];
   const [{ data: postes }, { data: collegues }] = await Promise.all([
@@ -70,5 +76,6 @@ export async function GET(req: NextRequest) {
       debut: String(s.heure_debut).slice(0, 5), fin: String(s.heure_fin).slice(0, 5), etiquette: etiquette(s.poste_id as string | null)?.nom ?? null,
     })),
     absences: absences ?? [],
+    notes: (notes ?? []).map((n) => ({ date: n.date as string, texte: n.texte as string })),
   });
 }

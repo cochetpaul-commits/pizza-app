@@ -8,7 +8,7 @@ import { Tuile } from "@/components/ui/Tuile";
 import { EtatVide } from "@/components/ui/EtatVide";
 import { MesIndisponibilites } from "@/components/planning/MesIndisponibilites";
 import { CartePointage, type PointageTablette } from "@/components/tablette/AccueilTablette";
-import { ACCENT, BTN, CADRE, FAIBLE, MAUVAIS, MUTED, OSWALD, SOMBRE, BON, filtre, h1, pastille } from "@/components/ui/charte";
+import { ACCENT, BORD, BTN, CADRE, FAIBLE, MAUVAIS, MUTED, OSWALD, SOMBRE, BON, filtre, h1, pastille } from "@/components/ui/charte";
 import { fonce, teinte } from "@/lib/planning/affichage";
 import { libelleAbsence } from "@/lib/planning/absences";
 import { ajouterJours, formatDuree, jourSemaine, joursSemaine, lundiDe, numeroSemaine, seChevauchent } from "@/lib/planning/semaine";
@@ -21,7 +21,7 @@ import { ajouterJours, formatDuree, jourSemaine, joursSemaine, lundiDe, numeroSe
 type Shift = { id: string; date: string; debut: string; fin: string; pause: number; heures: number; note: string | null; etablissement: string; etiquette: { nom: string; couleur: string } | null };
 type Collegue = { date: string; etablissement: string; prenom: string; debut: string; fin: string; etiquette: string | null };
 type Absence = { id: string; type: string; date_debut: string; date_fin: string; statut: string };
-type Donnees = { prenom: string; fiche?: { id: string; etablissement_id: string | null }; lundi: string; contratHeures: number | null; plusieursEtablissements: boolean; shifts: Shift[]; collegues: Collegue[]; absences: Absence[] };
+type Donnees = { prenom: string; fiche?: { id: string; etablissement_id: string | null }; lundi: string; contratHeures: number | null; plusieursEtablissements: boolean; shifts: Shift[]; collegues: Collegue[]; absences: Absence[]; notes?: { date: string; texte: string }[] };
 
 const JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
 const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
@@ -158,7 +158,7 @@ export function MonPlanning() {
               <Tuile libelle="Jours travaillés" valeur={joursTravailles} sous={prochain ? `prochain shift ${prochain.date === ceJour ? "aujourd'hui" : JOURS[jourSemaine(prochain.date)]} à ${prochain.debut}` : shifts.length > 0 ? "semaine terminée" : undefined} couleur={SOMBRE} compacte={!bureau} />
             </div>
 
-            {shifts.length === 0 && donnees.absences.length === 0
+            {shifts.length === 0 && donnees.absences.length === 0 && (donnees.notes ?? []).length === 0
               ? <div style={CADRE}><EtatVide titre="Pas de planning publié pour cette semaine" texte="Tu recevras une notification dès que ton responsable l'aura publié." /></div>
               : (
                 <div style={{ display: "grid", gap: 10 }}>
@@ -173,6 +173,9 @@ export function MonPlanning() {
                           {estAujourdhui && <span style={pastille(BON)}>Aujourd&apos;hui</span>}
                         </div>
                         <div style={{ display: "grid", gap: 8, minWidth: 0 }}>
+                          {(donnees.notes ?? []).filter((n) => n.date === j).map((n, k) => (
+                            <div key={k} role="note" style={{ borderRadius: 12, padding: "9px 12px", fontSize: 13.5, lineHeight: 1.45, background: "#faf7f1", border: `1px solid ${BORD}`, overflowWrap: "anywhere" }}><span style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", color: MUTED, marginRight: 6 }}>Note</span>{n.texte}</div>
+                          ))}
                           {absence && (
                             <div style={{ borderRadius: 18, padding: "13px 14px 13px 20px", fontSize: 14.5, fontWeight: 600, color: MUTED, background: absence.statut === "valide" ? "repeating-linear-gradient(135deg, #f7f3ec 0 10px, #ece6db 10px 20px)" : "#faf7f1", border: "1px dashed #cfc7b8" }}>
                               {libelleAbsence(absence.type)}{absence.statut === "en_attente" ? " · demande en attente" : ""}
