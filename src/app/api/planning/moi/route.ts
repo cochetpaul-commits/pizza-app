@@ -15,7 +15,7 @@ export async function GET(req: NextRequest) {
   const { data: auth } = await supabaseAdmin.auth.getUser(token);
   if (!auth?.user) return NextResponse.json({ error: "Non authentifié" }, { status: 401 });
 
-  const { data: emps } = await supabaseAdmin.from("employes").select("id, prenom").eq("auth_user_id", auth.user.id).eq("actif", true);
+  const { data: emps } = await supabaseAdmin.from("employes").select("id, prenom, etablissement_id, etablissements_ids").eq("auth_user_id", auth.user.id).eq("actif", true);
   if (!emps || emps.length === 0) return NextResponse.json({ error: "Aucune fiche employé liée", code: "sans_fiche" }, { status: 404 });
   const mesIds = emps.map((e) => e.id as string);
 
@@ -56,6 +56,7 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({
     prenom: emps[0].prenom,
+    fiche: { id: emps[0].id as string, etablissement_id: ((emps[0].etablissement_id as string | null) ?? (emps[0].etablissements_ids as string[] | null)?.[0] ?? null) },
     lundi,
     contratHeures: contrats?.[0]?.mesure_temps === "forfait_jour" ? null : contrats?.[0]?.heures_semaine ?? null,
     plusieursEtablissements: etabIds.length > 1,

@@ -15,6 +15,7 @@ import { couleurTexteSur, degradeCategorie, stylePastilleBarre } from "@/lib/sty
 import type { ContratInput } from "@/hooks/useConventionLegale";
 import { loadEtabParam, saveEtabParam } from "@/lib/etabParams";
 import { CLE_POINTEUSE, normaliserPointeuse } from "@/lib/planning/controle";
+import { INDISPO_COLONNES, gene, indisposDuJour, plageIndispo, type Indisponibilite } from "@/lib/planning/indisponibilites";
 import { EffectifsJour, type GroupeEffectifs } from "@/components/planning/EffectifsJour";
 import { ALERTES_DEFAUT, CLE_ALERTES, normaliserAlertes, type ReglesAlertes } from "@/lib/planning/alertes";
 import { CLE_HORAIRES, CLE_SHIFTS_TYPES, favorisPour, joursFermes, normaliserHoraires, normaliserShiftsTypes, type ShiftType } from "@/lib/planning/config";
@@ -93,6 +94,7 @@ export function Planning() {
   const [semaineChargee, setSemaineChargee] = useState<string | null>(null);
   const [regles, setRegles] = useState<ReglesAlertes>(ALERTES_DEFAUT);
   const [repasDefaut, setRepasDefaut] = useState(false);
+  const [indispos, setIndispos] = useState<Indisponibilite[]>([]);
   const [erreur, setErreur] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [comparaison, setComparaison] = useState<Comparaison | null>(null);
@@ -138,6 +140,7 @@ export function Planning() {
       setSemainesFav(normaliserSemainesFavorites(await loadEtabParam<unknown>(etabId, CLE_SEMAINES_FAVORITES)));
       setRegles(normaliserAlertes(await loadEtabParam<unknown>(etabId, CLE_ALERTES)));
       setRepasDefaut(normaliserPointeuse(await loadEtabParam<unknown>(etabId, CLE_POINTEUSE)).repasDefaut);
+      setIndispos(((await supabase.from("indisponibilites").select(INDISPO_COLONNES).eq("etablissement_id", etabId)).data ?? []) as Indisponibilite[]);
       if (liste.length > 0) {
         const c = await supabase.from("contrats").select("employe_id, type, heures_semaine, jours_semaine, date_debut, mesure_temps").in("employe_id", liste.map((x) => x.id)).eq("actif", true);
         if (!annule) setContrats((c.data ?? []) as Contrat[]);
@@ -450,9 +453,10 @@ export function Planning() {
                     >
                       <div style={{ display: "grid", gap: 4, gridTemplateColumns: "minmax(0, 1fr)" }}>
                         {absence && celluleAbsence(absence)}
+                        {!absence && indisposDuJour(indispos, l.employe.id, j).map((i) => <span key={i.id} title={`Indisponible ${plageIndispo(i)}${i.note ? ` : ${i.note}` : ""}`} style={{ ...pastille(MUTED), alignSelf: "flex-start", justifySelf: "start", fontSize: 10.5, padding: "2px 6px", whiteSpace: "normal" }}>Indispo{i.heure_debut ? ` ${plageIndispo(i)}` : ""}</span>)}
                         {duJour.map((s) => etiquette(s, l, true))}
                         {pastillesAlerte(l.alertes.filter((a) => a.date === j && a.type !== "semaine"))}
-                        {duJour.length === 0 && !absence && (
+                        {duJour.length === 0 && !absence && indisposDuJour(indispos, l.employe.id, j).length === 0 && (
                           <div style={{ textAlign: "center", color: FAIBLE, fontSize: fermes.has(jourSemaine(j)) ? 10.5 : 16, letterSpacing: fermes.has(jourSemaine(j)) ? ".08em" : 0, textTransform: "uppercase", paddingTop: 20 }}>
                             {survol === cle ? "+" : fermes.has(jourSemaine(j)) ? "Fermé" : ""}
                           </div>
@@ -538,6 +542,7 @@ export function Planning() {
         return (
           <div key={g.nom} style={{ display: "grid", gap: 8 }}>
             {barreEquipe(g.nom, g.lignes, true)}
+            {(() => { const ind = g.lignes.flatMap((l) => indisposDuJour(indispos, l.employe.id, jour).map((i) => `${l.nom} (${plageIndispo(i)})`)); return ind.length > 0 ? <p style={{ margin: 0, padding: "0 6px", fontSize: 12.5, color: MUTED, lineHeight: 1.45 }}>Indisponible{ind.length > 1 ? "s" : ""} : {ind.join(", ")}</p> : null; })()}
             {cartes.length + absents.length === 0
               ? <p style={{ margin: 0, padding: "4px 6px", fontSize: 13, color: MUTED }}>{fermes.has(jourSemaine(jour)) ? "Jour de fermeture, personne de planifié." : "Personne de planifié ce jour-là."}</p>
               : (
@@ -731,6 +736,7 @@ export function Planning() {
           shiftsJour={shiftsSemaine.filter((s) => s.date === edition.date && s.id !== edition.shift?.id)}
           reglage={etab as unknown as Parameters<typeof pauseProposee>[2]}
           repasDefaut={repasDefaut}
+          indispos={indispos.filter((i) => indisposDuJour([i], i.employe_id, edition.date).length > 0)}
           natureRepas={(etab as unknown as { type_indemnisation_repas?: string | null }).type_indemnisation_repas ?? "AN"}
           occupe={occupe}
           onFermer={() => setEdition(null)}
@@ -764,7 +770,7 @@ export function Planning() {
 
 type Valeurs = { heure_debut: string; heure_fin: string; pause_minutes: number; pauses: Pause[]; repas: string[]; poste_id: string | null; note: string | null };
 
-function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, shiftsTypes, shiftsJour, reglage, natureRepas, repasDefaut, occupe, onFermer, onEnregistrer, onSupprimer, onValider, onDevalider, onFavori }: {
+function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, shiftsTypes, shiftsJour, reglage, natureRepas, repasDefaut, indispos, occupe, onFermer, onEnregistrer, onSupprimer, onValider, onDevalider, onFavori }: {
   edition: Edition;
   personnes: { id: string; nom: string; equipe: string }[];
   absents: string[];
@@ -777,6 +783,8 @@ function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, shif
   natureRepas: string;
   /** Un repas est posé d'office sur un nouveau service */
   repasDefaut: boolean;
+  /** Indisponibilités déclarées pour ce jour, toutes personnes confondues */
+  indispos: Indisponibilite[];
   occupe: boolean;
   onFermer: () => void;
   onEnregistrer: (v: Valeurs, employeId: string) => void;
@@ -819,6 +827,7 @@ function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, shif
   const chevauche = valide && autres.some((a) => seChevauchent(a, { heure_debut: debut, heure_fin: fin }));
   const pauseTropLongue = valide && pauseRetenue >= dureeBruteMinutes(debut, fin);
   const net = valide ? Math.max(0, dureeBruteMinutes(debut, fin) - pauseRetenue) / 60 : 0;
+  const genants = indispos.filter((i) => i.employe_id === employeId && (!debut || !fin || debut === fin || gene(i, debut, fin)));
   const probleme = !employeId ? "Choisis la personne à planifier." : absents.includes(employeId) ? "Cette personne est absente ce jour-là." : !valide ? "Indique une heure de début et une heure de fin différentes." : chevauche ? "Ce créneau chevauche un autre shift de la même personne ce jour-là." : soucisPauses ? soucisPauses : pauseTropLongue ? "La pause est aussi longue que le shift." : null;
   const date = `${JOURS_LONGS[jourSemaine(edition.date)]} ${numeroJour(edition.date)} ${nomMois(edition.date)}`;
   const libelle: CSSProperties = { ...INTERTITRE, display: "grid", gap: 5 };
@@ -938,6 +947,7 @@ function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, shif
           </div>
         )}
         {s?.source === "combo" && <div style={{ fontSize: 12.5, color: MUTED, background: "#faf7f1", borderRadius: 10, padding: "8px 12px", lineHeight: 1.5 }}>Shift recopié de Combo : une modification faite ici sera remplacée à la prochaine recopie. Corrige-le dans Combo.</div>}
+        {genants.length > 0 && <div role="note" style={{ fontSize: 12.5, lineHeight: 1.45, color: SOMBRE, background: "#faf7f1", border: `1px solid ${BORD}`, borderRadius: 10, padding: "8px 10px", marginBottom: 8 }}>Cette personne s&apos;est déclarée indisponible ce jour-là : {genants.map((i) => `${plageIndispo(i)}${i.note ? ` (${i.note})` : ""}`).join(" ; ")}. Tu peux quand même enregistrer.</div>}
         <div style={{ fontSize: 13, color: probleme ? MAUVAIS : MUTED, background: probleme ? alpha(MAUVAIS, 0.08) : "#faf7f1", borderRadius: 10, padding: "8px 12px" }}>
           {probleme ?? <>Durée payée : <b style={{ color: SOMBRE }}>{formatDuree(net)}</b>{pauseRetenue > 0 ? ` · ${pauseRetenue} min de pause` : ""}{resumeRepas(repas) ? ` · ${resumeRepas(repas)}` : ""}{fin < debut ? " · se termine le lendemain" : ""}</>}
         </div>

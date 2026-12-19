@@ -6,6 +6,7 @@ import { fetchApi } from "@/lib/fetchApi";
 import { useBureau } from "@/hooks/useBureau";
 import { Tuile } from "@/components/ui/Tuile";
 import { EtatVide } from "@/components/ui/EtatVide";
+import { MesIndisponibilites } from "@/components/planning/MesIndisponibilites";
 import { CartePointage, type PointageTablette } from "@/components/tablette/AccueilTablette";
 import { ACCENT, BTN, CADRE, FAIBLE, MAUVAIS, MUTED, OSWALD, SOMBRE, BON, filtre, h1, pastille } from "@/components/ui/charte";
 import { fonce, teinte } from "@/lib/planning/affichage";
@@ -20,7 +21,7 @@ import { ajouterJours, formatDuree, jourSemaine, joursSemaine, lundiDe, numeroSe
 type Shift = { id: string; date: string; debut: string; fin: string; pause: number; heures: number; note: string | null; etablissement: string; etiquette: { nom: string; couleur: string } | null };
 type Collegue = { date: string; etablissement: string; prenom: string; debut: string; fin: string; etiquette: string | null };
 type Absence = { id: string; type: string; date_debut: string; date_fin: string; statut: string };
-type Donnees = { prenom: string; lundi: string; contratHeures: number | null; plusieursEtablissements: boolean; shifts: Shift[]; collegues: Collegue[]; absences: Absence[] };
+type Donnees = { prenom: string; fiche?: { id: string; etablissement_id: string | null }; lundi: string; contratHeures: number | null; plusieursEtablissements: boolean; shifts: Shift[]; collegues: Collegue[]; absences: Absence[] };
 
 const JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
 const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
@@ -188,6 +189,7 @@ export function MonPlanning() {
             <p style={{ margin: 0, fontSize: 12, color: MUTED, lineHeight: 1.6 }}>Seuls les shifts publiés par ton responsable apparaissent ici. Un changement te sera signalé par une notification.</p>
           </>
         )}
+      {donnees?.fiche?.etablissement_id && <MesIndisponibilites employeId={donnees.fiche.id} etablissementId={donnees.fiche.etablissement_id} />}
     </div>
   );
 }
