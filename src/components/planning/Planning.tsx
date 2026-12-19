@@ -5,6 +5,7 @@ import Link from "next/link";
 import { supabase } from "@/lib/supabaseClient";
 import { fetchApi } from "@/lib/fetchApi";
 import { useEtablissement } from "@/lib/EtablissementContext";
+import { useProfile } from "@/lib/ProfileContext";
 import { useBureau, useLarge } from "@/hooks/useBureau";
 import { useVoirMontants } from "@/lib/useVoirMontants";
 import { Tuile } from "@/components/ui/Tuile";
@@ -98,6 +99,8 @@ export function Planning() {
   const [repasDefaut, setRepasDefaut] = useState(false);
   const [indispos, setIndispos] = useState<Indisponibilite[]>([]);
   const [erreur, setErreur] = useState<string | null>(null);
+  const { isGroupAdmin } = useProfile();
+  const [forcage, setForcage] = useState<{ ids: string[] | null; message: string; texte: string; alertes: string[] } | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [comparaison, setComparaison] = useState<Comparaison | null>(null);
   const [edition, setEdition] = useState<Edition | null>(null);
@@ -271,11 +274,20 @@ export function Planning() {
   const blocage = (ids: string[] | null) => {
     const qui = lignes.filter((l) => l.alertes.some((a) => a.bloquante) && l.shifts.some((s) => s.statut === "brouillon" && (!ids || ids.includes(s.id))));
     if (qui.length === 0) return null;
-    return `Publication bloquée par une alerte : ${qui.map((l) => `${l.nom} (${[...new Set(l.alertes.filter((a) => a.bloquante).map((a) => a.libelle))].join(", ")})`).join(" ; ")}. Corrige ces services, ou rends la règle non bloquante dans Configurer.`;
+    const detail = qui.map((l) => `${l.nom} (${[...new Set(l.alertes.filter((a) => a.bloquante).map((a) => a.libelle))].join(", ")})`);
+    return { detail, texte: `Publication bloquée par une alerte : ${detail.join(" ; ")}.` };
   };
-  const publierIds = (ids: string[] | null, message: string) => { const b = blocage(ids); if (b) { setInfo(null); setErreur(b); return Promise.resolve(); } return publierSansControle(ids, message); };
-  const publierSansControle = (ids: string[] | null, message: string) => agir(async () => {
-    const r = await fetchApi("/api/planning/publier", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ etablissement_id: etabId, lundi, ids }) });
+  // Un admin peut passer outre, après confirmation : c'est tracé au journal. Un responsable doit corriger.
+  const publierIds = (ids: string[] | null, message: string) => {
+    const b = blocage(ids);
+    if (!b) return publierSansControle(ids, message);
+    setInfo(null);
+    if (isGroupAdmin) { setErreur(null); setForcage({ ids, message, texte: b.texte, alertes: b.detail }); }
+    else setErreur(`${b.texte} Corrige ces services, ou demande à un administrateur de publier.`);
+    return Promise.resolve();
+  };
+  const publierSansControle = (ids: string[] | null, message: string, forcees?: string[]) => agir(async () => {
+    const r = await fetchApi("/api/planning/publier", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ etablissement_id: etabId, lundi, ids, alertes_forcees: forcees ?? [] }) });
     return { error: r.ok ? null : { message } };
   }, message);
   const publier = () => etabId && publierIds(null, "La semaine n'a pas pu être publiée.");
@@ -630,7 +642,7 @@ export function Planning() {
         )}
         <span style={{ flex: 1 }} />
         <Link href="/rh/planning/mois" style={{ ...BTN, textDecoration: "none", color: SOMBRE }}>Vue mois</Link>
-        <Link href="/rh/planning/configuration" style={{ ...BTN, textDecoration: "none", color: SOMBRE }}>Configurer</Link>
+        {isGroupAdmin && <Link href="/rh/planning/configuration" style={{ ...BTN, textDecoration: "none", color: SOMBRE }}>Configurer</Link>}
         <button type="button" style={BTN} onClick={() => setEditionAbsence({ absence: null, employe_id: "", date: large ? lundi : jour })}>Ajouter une absence</button>
         <button type="button" style={BTN} onClick={() => setVoletSemaines(true)}>Semaines favorites</button>
         <button type="button" style={{ ...BTN, opacity: occupe ? 0.5 : 1 }} disabled={occupe} onClick={() => void recopierCombo()} title="Recopie dans ce planning la semaine telle qu'elle est dans Combo. Les shifts créés ici ne sont pas touchés.">Recopier Combo</button>
@@ -668,6 +680,15 @@ export function Planning() {
 
       {info && <div role="status" style={{ ...CADRE, boxShadow: `inset 6px 0 0 ${BON}`, padding: "10px 14px 10px 18px", fontSize: 13, display: "flex", justifyContent: "space-between", gap: 10 }}><span>{info}</span><button type="button" onClick={() => setInfo(null)} style={{ border: "none", background: "none", color: MUTED, cursor: "pointer", fontFamily: "inherit" }}>Fermer</button></div>}
 
+      {forcage && (
+        <div role="alert" style={{ ...CADRE, boxShadow: `inset 6px 0 0 ${MAUVAIS}`, padding: "10px 14px 10px 18px", fontSize: 13, display: "grid", gap: 8 }}>
+          <span>{forcage.texte} En tant qu{"'"}administrateur, tu peux publier quand même : ce sera noté au journal.</span>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button type="button" onClick={() => { const f = forcage; setForcage(null); void publierSansControle(f.ids, f.message, f.alertes); }} style={{ ...BTN, background: MAUVAIS, borderColor: MAUVAIS, color: "#fff" }}>Publier quand même</button>
+            <button type="button" onClick={() => setForcage(null)} style={BTN}>Annuler</button>
+          </div>
+        </div>
+      )}
       {erreur && <div role="alert" style={{ ...CADRE, boxShadow: `inset 6px 0 0 ${MAUVAIS}`, padding: "10px 14px 10px 18px", fontSize: 13, display: "flex", justifyContent: "space-between", gap: 10 }}><span>{erreur}</span><button type="button" onClick={() => setErreur(null)} style={{ border: "none", background: "none", color: MUTED, cursor: "pointer", fontFamily: "inherit" }}>Fermer</button></div>}
 
       {tuiles}

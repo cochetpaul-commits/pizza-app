@@ -23,7 +23,12 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Réservé aux responsables" }, { status: 403 });
   }
 
-  const { etablissement_id, lundi, ids } = (await req.json()) as { etablissement_id?: string; lundi?: string; ids?: string[] | null };
+  const { etablissement_id, lundi, ids, alertes_forcees } = (await req.json()) as { etablissement_id?: string; lundi?: string; ids?: string[] | null; alertes_forcees?: unknown };
+  // Publier malgré une alerte bloquante : réservé aux administrateurs, et noté au journal.
+  const forcees = Array.isArray(alertes_forcees) ? alertes_forcees.filter((a): a is string => typeof a === "string").slice(0, 40).map((a) => a.slice(0, 160)) : [];
+  if (forcees.length > 0 && caller?.role !== "group_admin") {
+    return NextResponse.json({ error: "Seul un administrateur peut publier malgré une alerte bloquante" }, { status: 403 });
+  }
   if (!etablissement_id || !lundi || !/^\d{4}-\d{2}-\d{2}$/.test(lundi)) {
     return NextResponse.json({ error: "etablissement_id et lundi requis" }, { status: 400 });
   }
@@ -61,7 +66,7 @@ export async function POST(req: NextRequest) {
   }
 
   // Trace au journal d'activité (la publication passe par le serveur : les déclencheurs ne voient pas son auteur)
-  await supabaseAdmin.from("journal_activite").insert({ etablissement_id, acteur_id: auth.user.id, acteur_nom: (caller as { display_name?: string | null }).display_name ?? null, domaine: "publication", action: "planning_publie", detail: { lundi, services: aPublier.length, prevenus, partiel: !!demandes } });
+  await supabaseAdmin.from("journal_activite").insert({ etablissement_id, acteur_id: auth.user.id, acteur_nom: (caller as { display_name?: string | null }).display_name ?? null, domaine: "publication", action: "planning_publie", detail: { lundi, services: aPublier.length, prevenus, partiel: !!demandes, ...(forcees.length > 0 ? { alertes_forcees: forcees } : {}) } });
 
   return NextResponse.json({ ok: true, publies: aPublier.length, prevenus });
 }

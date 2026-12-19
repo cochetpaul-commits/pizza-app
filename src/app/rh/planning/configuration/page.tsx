@@ -5,7 +5,7 @@ import { ConfigPlanning } from "@/components/planning/ConfigPlanning";
 
 export default function ConfigPlanningPage() {
   return (
-    <RequireRole allowedRoles={["group_admin", "manager"]}>
+    <RequireRole allowedRoles={["group_admin"]}>
       <ConfigPlanning />
     </RequireRole>
   );

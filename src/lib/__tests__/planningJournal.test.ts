@@ -26,4 +26,8 @@ describe("journal d'activité", () => {
     expect(g.map((x) => x.lignes.length)).toEqual([2, 1]);
     expect(g[0].jour).toContain("19 décembre");
   });
+  it("dit quand un planning a été publié malgré une alerte bloquante", () => {
+    const l = phraseJournal({ action: "planning_publie", detail: { lundi: "2026-12-14", services: 3, prevenus: 2, alertes_forcees: ["Jacques Tessier (Amplitude 14 h)"] } }, null);
+    expect(l.precision).toContain("publié malgré 1 alerte bloquante : Jacques Tessier (Amplitude 14 h)");
+  });
 });
