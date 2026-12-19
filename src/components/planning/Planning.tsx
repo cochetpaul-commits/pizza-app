@@ -110,6 +110,12 @@ export function Planning() {
   const dimanche = jours[6];
   const etabId = etab?.id ?? null;
 
+  // Arrivée depuis la vue mois : ?lundi=AAAA-MM-JJ ouvre cette semaine.
+  useEffect(() => { (async () => {
+    const v = new URLSearchParams(window.location.search).get("lundi");
+    if (v && /^\d{4}-\d{2}-\d{2}$/.test(v)) { await Promise.resolve(); setLundi(lundiDe(v)); setJour(v); }
+  })(); }, []);
+
   /* ── Chargement ── */
   useEffect(() => {
     if (!etabId) return;
@@ -616,6 +622,7 @@ export function Planning() {
           </span>
         )}
         <span style={{ flex: 1 }} />
+        <Link href="/rh/planning/mois" style={{ ...BTN, textDecoration: "none", color: SOMBRE }}>Vue mois</Link>
         <Link href="/rh/planning/configuration" style={{ ...BTN, textDecoration: "none", color: SOMBRE }}>Configurer</Link>
         <button type="button" style={BTN} onClick={() => setEditionAbsence({ absence: null, employe_id: "", date: large ? lundi : jour })}>Ajouter une absence</button>
         <button type="button" style={BTN} onClick={() => setVoletSemaines(true)}>Semaines favorites</button>
