@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { getEtablissement, EtabError } from "@/lib/getEtablissement";
 import { acteurAction } from "@/lib/tablette/acteur";
-import { CLE_POINTAGE, etatPointage, maintenantParis, normaliserReglagePointage, positionAcceptee, type ReglagePointage, type ShiftPointage } from "@/lib/planning/pointage";
+import { CLE_POINTEUSE, normaliserPointeuse } from "@/lib/planning/controle";
+import { CLE_POINTAGE, NOTE_SANS_SERVICE, finProvisoire, etatPointage, maintenantParis, normaliserReglagePointage, positionAcceptee, type ReglagePointage, type ShiftPointage } from "@/lib/planning/pointage";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,12 +16,12 @@ export const dynamic = "force-dynamic";
  * Deux façons de pointer : la tablette du restaurant (jeton du code PIN, on est sûr que la personne est sur place),
  * ou le téléphone du salarié, avec sa position contrôlée contre celle du restaurant (réglage planning_pointage).
  */
-const COLONNES = "id, date, heure_debut, heure_fin, statut, pause_minutes, heures_reelles_debut, heures_reelles_fin";
+const COLONNES = "id, date, heure_debut, heure_fin, statut, pause_minutes, heures_reelles_debut, heures_reelles_fin, note";
 
 async function contexte(req: NextRequest) {
   const { etabId, userId } = await getEtablissement(req);
   const acteur = await acteurAction(req, userId, etabId);
-  const rien = { etabId, acteur, etat: null as null, shifts: [] as (ShiftPointage & { pause_minutes: number | null })[], m: maintenantParis(), reglage: null as ReglagePointage | null };
+  const rien = { etabId, acteur, etat: null as null, shifts: [] as (ShiftPointage & { pause_minutes: number | null; note?: string | null })[], m: maintenantParis(), reglage: null as ReglagePointage | null };
   if (!acteur.employeId) return rien;
   // Au téléphone : seulement si le responsable a enregistré la position du restaurant
   let reglage: ReglagePointage | null = null;
@@ -32,8 +33,9 @@ async function contexte(req: NextRequest) {
   const m = maintenantParis();
   const { data, error } = await supabaseAdmin.from("shifts").select(COLONNES).eq("employe_id", acteur.employeId).eq("etablissement_id", etabId).in("date", [m.veille, m.jour]).neq("statut", "brouillon");
   if (error) throw new EtabError(error.message, 500);
-  const shifts = (data ?? []) as (ShiftPointage & { pause_minutes: number | null })[];
-  return { etabId, acteur, shifts, m, reglage, etat: etatPointage(shifts, m.jour, m.heure, m.veille) };
+  const shifts = (data ?? []) as (ShiftPointage & { pause_minutes: number | null; note?: string | null })[];
+  const { data: pz } = await supabaseAdmin.from("etablissement_params").select("valeur").eq("etablissement_id", etabId).eq("cle", CLE_POINTEUSE).maybeSingle();
+  return { etabId, acteur, shifts, m, reglage, etat: etatPointage(shifts, m.jour, m.heure, m.veille, normaliserPointeuse(pz?.valeur).sansService) };
 }
 
 const reponse = (c: Awaited<ReturnType<typeof contexte>>) => c.etat
@@ -60,16 +62,22 @@ export async function POST(req: NextRequest) {
       const pos = positionAcceptee(c.reglage!, lat, lng, body.precision ?? null);
       if (!pos.ok) return NextResponse.json({ error: `Tu es à environ ${pos.distance >= 1000 ? `${(pos.distance / 1000).toFixed(1).replace(".", ",")} km` : `${pos.distance} m`} du restaurant : le pointage se fait sur place.` }, { status: 403 });
     }
-    const { shift, action } = c.etat;
-    if (!shift || !action) return NextResponse.json({ error: c.etat.message }, { status: 409 });
-    // L'écran peut dater : on n'enregistre que le geste attendu maintenant
+    const { action } = c.etat;
+    let shift = c.etat.shift;
+    if (!action) return NextResponse.json({ error: c.etat.message }, { status: 409 });
     if (body.action !== action) return NextResponse.json({ error: action === "depart" ? "Ton arrivée est déjà pointée." : "Pointe d'abord ton arrivée.", ...reponse(c) }, { status: 409 });
+    // Pointage sans service prévu (réglage de l'établissement) : le service est créé à l'arrivée, à relire par le responsable.
+    if (!shift) {
+      const { data: cree, error: ec } = await supabaseAdmin.from("shifts").insert({ employe_id: c.acteur.employeId, etablissement_id: c.etabId, date: c.m.jour, heure_debut: c.m.heure, heure_fin: finProvisoire(c.m.heure), pause_minutes: 0, statut: "publié", note: NOTE_SANS_SERVICE }).select(COLONNES).single();
+      if (ec || !cree) return NextResponse.json({ error: ec?.message ?? "Le service n'a pas pu être créé." }, { status: 500 });
+      shift = cree as unknown as ShiftPointage;
+    }
     const { error: ej } = await supabaseAdmin.from("pointages").insert({ employe_id: c.acteur.employeId, etablissement_id: c.etabId, shift_id: shift.id, type: action, source: telephone ? "telephone" : "tablette", latitude: lat, longitude: lng });
     if (ej) return NextResponse.json({ error: ej.message }, { status: 500 });
     const complet = c.shifts.find((x) => x.id === shift.id);
     const maj = action === "arrivee"
       ? { heures_reelles_debut: c.m.heure }
-      : { heures_reelles_fin: c.m.heure, pause_reelle_minutes: complet?.pause_minutes ?? 0 };
+      : { heures_reelles_fin: c.m.heure, pause_reelle_minutes: complet?.pause_minutes ?? 0, ...(complet?.note === NOTE_SANS_SERVICE ? { heure_fin: c.m.heure } : {}) };
     const { error } = await supabaseAdmin.from("shifts").update(maj).eq("id", shift.id).neq("statut", "validé");
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     return NextResponse.json({ ok: true, pointe: action, ...reponse(await contexte(req)) });

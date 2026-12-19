@@ -31,7 +31,15 @@ export function maintenantParis(d = new Date()): { jour: string; heure: string; 
  * Le service à pointer. Dans l'ordre : un service commencé et pas terminé (y compris celui de la veille qui passe
  * minuit) → départ ; sinon le service du jour pas encore pointé le plus proche de l'heure → arrivée.
  */
-export function etatPointage(shifts: ShiftPointage[], jour: string, heure: string, veille: string): EtatPointage {
+/** Note posée sur un service créé par un pointage sans service prévu. */
+export const NOTE_SANS_SERVICE = "Pointé sans service prévu";
+/** Fin provisoire d'un service créé au pointage : 4 h après l'arrivée, remplacée par l'heure du départ. */
+export function finProvisoire(heure: string): string {
+  const t = (minutes(heure) + 240) % 1440;
+  return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
+}
+
+export function etatPointage(shifts: ShiftPointage[], jour: string, heure: string, veille: string, sansService = false): EtatPointage {
   const utiles = shifts.filter((s) => s.statut !== "brouillon");
   const ouvert = utiles
     .filter((s) => s.statut !== "validé" && s.heures_reelles_debut && !s.heures_reelles_fin)
@@ -40,7 +48,9 @@ export function etatPointage(shifts: ShiftPointage[], jour: string, heure: strin
     .pop();
   if (ouvert) return { shift: ouvert, action: "depart", message: `Arrivée pointée à ${hm(ouvert.heures_reelles_debut)}.` };
   const duJour = utiles.filter((s) => s.date === jour);
-  if (!duJour.length) return { shift: null, action: null, message: "Aucun service publié pour toi aujourd'hui." };
+  if (!duJour.length) return sansService
+    ? { shift: null, action: "arrivee", message: "Aucun service prévu pour toi aujourd'hui : ton arrivée sera signalée à ton responsable." }
+    : { shift: null, action: null, message: "Aucun service publié pour toi aujourd'hui." };
   const aPointer = duJour.filter((s) => s.statut !== "validé" && !s.heures_reelles_debut);
   if (!aPointer.length) {
     const dernier = [...duJour].sort((a, b) => a.heure_debut.localeCompare(b.heure_debut)).pop()!;

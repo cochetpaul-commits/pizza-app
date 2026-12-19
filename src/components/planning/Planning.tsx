@@ -14,6 +14,7 @@ import { ACCENT, ATTENTION, BON, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, FAIBLE, FO
 import { couleurTexteSur, degradeCategorie, stylePastilleBarre } from "@/lib/styleCategories";
 import type { ContratInput } from "@/hooks/useConventionLegale";
 import { loadEtabParam, saveEtabParam } from "@/lib/etabParams";
+import { CLE_POINTEUSE, normaliserPointeuse } from "@/lib/planning/controle";
 import { ALERTES_DEFAUT, CLE_ALERTES, normaliserAlertes, type ReglesAlertes } from "@/lib/planning/alertes";
 import { CLE_HORAIRES, CLE_SHIFTS_TYPES, favorisPour, joursFermes, normaliserHoraires, normaliserShiftsTypes, type ShiftType } from "@/lib/planning/config";
 import { AbsenceModal, type AbsenceEdition, type AbsenceLigne } from "./AbsenceModal";
@@ -90,6 +91,7 @@ export function Planning() {
   const [absences, setAbsences] = useState<Absence[]>([]);
   const [semaineChargee, setSemaineChargee] = useState<string | null>(null);
   const [regles, setRegles] = useState<ReglesAlertes>(ALERTES_DEFAUT);
+  const [repasDefaut, setRepasDefaut] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [comparaison, setComparaison] = useState<Comparaison | null>(null);
@@ -128,6 +130,7 @@ export function Planning() {
       setShiftsTypes(normaliserShiftsTypes(t));
       setSemainesFav(normaliserSemainesFavorites(await loadEtabParam<unknown>(etabId, CLE_SEMAINES_FAVORITES)));
       setRegles(normaliserAlertes(await loadEtabParam<unknown>(etabId, CLE_ALERTES)));
+      setRepasDefaut(normaliserPointeuse(await loadEtabParam<unknown>(etabId, CLE_POINTEUSE)).repasDefaut);
       if (liste.length > 0) {
         const c = await supabase.from("contrats").select("employe_id, type, heures_semaine, jours_semaine, date_debut, mesure_temps").in("employe_id", liste.map((x) => x.id)).eq("actif", true);
         if (!annule) setContrats((c.data ?? []) as Contrat[]);
@@ -706,6 +709,7 @@ export function Planning() {
           }}
           shiftsJour={shiftsSemaine.filter((s) => s.date === edition.date && s.id !== edition.shift?.id)}
           reglage={etab as unknown as Parameters<typeof pauseProposee>[2]}
+          repasDefaut={repasDefaut}
           natureRepas={(etab as unknown as { type_indemnisation_repas?: string | null }).type_indemnisation_repas ?? "AN"}
           occupe={occupe}
           onFermer={() => setEdition(null)}
@@ -739,7 +743,7 @@ export function Planning() {
 
 type Valeurs = { heure_debut: string; heure_fin: string; pause_minutes: number; pauses: Pause[]; repas: string[]; poste_id: string | null; note: string | null };
 
-function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, shiftsTypes, shiftsJour, reglage, natureRepas, occupe, onFermer, onEnregistrer, onSupprimer, onValider, onDevalider, onFavori }: {
+function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, shiftsTypes, shiftsJour, reglage, natureRepas, repasDefaut, occupe, onFermer, onEnregistrer, onSupprimer, onValider, onDevalider, onFavori }: {
   edition: Edition;
   personnes: { id: string; nom: string; equipe: string }[];
   absents: string[];
@@ -750,6 +754,8 @@ function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, shif
   reglage: Parameters<typeof pauseProposee>[2];
   /** Nature de repas par défaut de l'établissement (AN, IR, TR, PP) */
   natureRepas: string;
+  /** Un repas est posé d'office sur un nouveau service */
+  repasDefaut: boolean;
   occupe: boolean;
   onFermer: () => void;
   onEnregistrer: (v: Valeurs, employeId: string) => void;
@@ -774,7 +780,7 @@ function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, shif
   const [posteId, setPosteId] = useState<string>(s ? s.poste_id ?? "" : edition.employe_id ? etiquetteDefaut(edition.employe_id) : "");
   const [note, setNote] = useState(s?.note ?? "");
   const [pauses, setPauses] = useState<Pause[]>(normaliserPauses(s?.pauses));
-  const [repas, setRepas] = useState<string[]>(normaliserRepas(s?.repas));
+  const [repas, setRepas] = useState<string[]>(s ? normaliserRepas(s.repas) : repasDefaut ? [NATURES_REPAS.some((n) => n.cle === natureRepas) ? natureRepas : "AN"] : []);
   // Heures réelles : proposées égales au planning, corrigées par le responsable au moment de valider.
   const [reelDebut, setReelDebut] = useState(s ? hhmm(s.heures_reelles_debut ?? s.heure_debut) : "");
   const [reelFin, setReelFin] = useState(s ? hhmm(s.heures_reelles_fin ?? s.heure_fin) : "");

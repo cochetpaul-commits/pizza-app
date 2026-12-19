@@ -32,13 +32,18 @@ const min = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 
 /** Réglages de la pointeuse, par établissement (19/12/2026). */
 export const CLE_POINTEUSE = "planning_pointeuse";
-export type ReglagePointeuse = { tolerance: number; arrondi5: boolean };
-export const POINTEUSE_DEFAUT: ReglagePointeuse = { tolerance: 0, arrondi5: false };
+/** `sansService` : pointer sans service prévu ; `repasDefaut` : un repas posé à la création d'un service ; `debutSoir` : heure à partir de laquelle un service est « du soir ». */
+export type ReglagePointeuse = { tolerance: number; arrondi5: boolean; sansService: boolean; repasDefaut: boolean; debutSoir: number };
+export const POINTEUSE_DEFAUT: ReglagePointeuse = { tolerance: 0, arrondi5: false, sansService: false, repasDefaut: false, debutSoir: 16 };
+export const HEURES_SOIR = [14, 15, 16, 17, 18];
+/** « midi » ou « soir », selon l'heure de début du service. */
+export const serviceDe = (heureDebut: string, debutSoir: number): "midi" | "soir" => (Number(heureDebut.slice(0, 2)) >= debutSoir ? "soir" : "midi");
 export const TOLERANCES = [0, 5, 10, 15, 20];
 export function normaliserPointeuse(v: unknown): ReglagePointeuse {
   const o = v && typeof v === "object" ? (v as Record<string, unknown>) : {};
   const t = Math.round(Number(o.tolerance));
-  return { tolerance: Number.isFinite(t) ? Math.min(20, Math.max(0, t)) : 0, arrondi5: o.arrondi5 === true };
+  const d = Math.round(Number(o.debutSoir));
+  return { tolerance: Number.isFinite(t) ? Math.min(20, Math.max(0, t)) : 0, arrondi5: o.arrondi5 === true, sansService: o.sansService === true, repasDefaut: o.repasDefaut === true, debutSoir: HEURES_SOIR.includes(d) ? d : 16 };
 }
 /** Arrondit une heure aux 5 minutes les plus proches (23:58 → 00:00). */
 export function arrondir5(t: string): string {
@@ -47,7 +52,7 @@ export function arrondir5(t: string): string {
 }
 export type Reel = { debut: string; fin: string; pause: number };
 
-export function reelPropose(s: ShiftPlan, pointe: Pointe | undefined, reglage: ReglagePointeuse = POINTEUSE_DEFAUT): Reel & { origine: "valide" | "pointage" | "planning" } {
+export function reelPropose(s: ShiftPlan, pointe: Pointe | undefined, reglage: Pick<ReglagePointeuse, "tolerance" | "arrondi5"> = POINTEUSE_DEFAUT): Reel & { origine: "valide" | "pointage" | "planning" } {
   const prevu = { debut: hhmm(s.heure_debut), fin: hhmm(s.heure_fin), pause: s.pause_minutes ?? 0 };
   if (s.statut === "validé" && s.heures_reelles_debut && s.heures_reelles_fin) return { debut: hhmm(s.heures_reelles_debut), fin: hhmm(s.heures_reelles_fin), pause: s.pause_reelle_minutes ?? prevu.pause, origine: "valide" };
   if (!pointe?.arrivee && !pointe?.depart) return { ...prevu, origine: "planning" };

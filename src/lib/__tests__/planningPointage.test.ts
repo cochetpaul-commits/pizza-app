@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { etatPointage, ecartPointage, maintenantParis, type ShiftPointage } from "@/lib/planning/pointage";
+import { etatPointage, finProvisoire, ecartPointage, maintenantParis, type ShiftPointage } from "@/lib/planning/pointage";
 
 const s = (id: string, date: string, debut: string, fin: string, plus: Partial<ShiftPointage> = {}): ShiftPointage =>
   ({ id, date, heure_debut: debut, heure_fin: fin, statut: "publié", heures_reelles_debut: null, heures_reelles_fin: null, ...plus });
@@ -69,4 +69,17 @@ describe("contrôle de position", () => {
     expect(normaliserReglagePointage({ lat: 48.6, lng: -2 })).toEqual({ lat: 48.6, lng: -2, rayon: 150 });
     expect(normaliserReglagePointage({ lat: 48.6, lng: -2, rayon: 300 })?.rayon).toBe(300);
   });
+
+describe("pointage sans service prévu", () => {
+  it("reste refusé par défaut, proposé quand le réglage l'autorise", () => {
+    expect(etatPointage([], "2027-01-05", "10:02", "2027-01-04").action).toBeNull();
+    const e = etatPointage([], "2027-01-05", "10:02", "2027-01-04", true);
+    expect(e.action).toBe("arrivee");
+    expect(e.shift).toBeNull();
+  });
+  it("pose une fin provisoire quatre heures après l'arrivée", () => {
+    expect(finProvisoire("10:02")).toBe("14:02");
+    expect(finProvisoire("21:30")).toBe("01:30");
+  });
+});
 });

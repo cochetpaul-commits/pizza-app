@@ -13,7 +13,7 @@ import {
   type Horaires, type ShiftType,
 } from "@/lib/planning/config";
 import { ALERTES_DEFAUT, CLE_ALERTES, DESCRIPTION_ALERTES, normaliserAlertes, type CodeAlerte, type RegleAlerte, type ReglesAlertes } from "@/lib/planning/alertes";
-import { CLE_POINTEUSE, POINTEUSE_DEFAUT, TOLERANCES, normaliserPointeuse, type ReglagePointeuse } from "@/lib/planning/controle";
+import { CLE_POINTEUSE, HEURES_SOIR, POINTEUSE_DEFAUT, TOLERANCES, normaliserPointeuse, type ReglagePointeuse } from "@/lib/planning/controle";
 import { CLE_POINTAGE, RAYON_DEFAUT, normaliserReglagePointage, type ReglagePointage } from "@/lib/planning/pointage";
 
 /**
@@ -150,7 +150,7 @@ export function ConfigPlanning() {
     }, (e) => { setLocalise(false); dire(e.code === 1 ? "Autorise la position pour ce site, puis réessaie." : "La position n'a pas pu être lue. Réessaie près d'une fenêtre.", false); }, { enableHighAccuracy: true, timeout: 20000 });
   };
   const enregistrerRayon = async () => { if (!pointage || !rayonValide) return; const v = { ...pointage, rayon: Math.round(Number(rayon)) }; await saveEtabParam(etab.id, CLE_POINTAGE, v); setPointage(v); dire("Rayon enregistré."); };
-  const reglerPointeuse = async (v: ReglagePointeuse) => { setPointeuse(v); await saveEtabParam(etab.id, CLE_POINTEUSE, v); dire("Réglage de la pointeuse enregistré."); };
+  const reglerPointeuse = async (v: ReglagePointeuse) => { setPointeuse(v); await saveEtabParam(etab.id, CLE_POINTEUSE, v); dire("Réglage enregistré."); };
   const reglerAlerte = async (code: CodeAlerte, v: Partial<RegleAlerte>) => {
     const suite = normaliserAlertes({ ...alertes, [code]: { ...alertes[code], ...v } });
     setAlertes(suite); await saveEtabParam(etab.id, CLE_ALERTES, suite); dire("Alerte enregistrée.");
@@ -337,7 +337,25 @@ export function ConfigPlanning() {
               <input type="checkbox" checked={pointeuse.arrondi5} onChange={(e) => void reglerPointeuse({ ...pointeuse, arrondi5: e.target.checked })} style={{ width: 18, height: 18 }} />
               Arrondir les heures pointées aux 5 minutes les plus proches
             </label>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+              <input type="checkbox" checked={pointeuse.sansService} onChange={(e) => void reglerPointeuse({ ...pointeuse, sansService: e.target.checked })} style={{ width: 18, height: 18, flexShrink: 0 }} />
+              Autoriser le pointage sans service prévu (le service est créé à l&apos;arrivée, à relire au Contrôle du jour)
+            </label>
           </div>
+        </div>
+      </Bloc>
+
+      <Bloc titre="Services" aide="Deux réglages utilisés à la création des services et au Contrôle du jour.">
+        <div style={{ display: "grid", gap: 10 }}>
+          <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+            <input type="checkbox" checked={pointeuse.repasDefaut} onChange={(e) => void reglerPointeuse({ ...pointeuse, repasDefaut: e.target.checked })} style={{ width: 18, height: 18, flexShrink: 0 }} />
+            Poser un repas sur chaque nouveau service (nature de repas de l&apos;établissement)
+          </label>
+          <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13, flexWrap: "wrap" }}>Un service est « du soir » à partir de
+            <select aria-label="Heure de début des services du soir" value={pointeuse.debutSoir} onChange={(e) => void reglerPointeuse({ ...pointeuse, debutSoir: Number(e.target.value) })} style={champ(90)}>
+              {HEURES_SOIR.map((h) => <option key={h} value={h}>{h} h</option>)}
+            </select>
+          </label>
         </div>
       </Bloc>
 

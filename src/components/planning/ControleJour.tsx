@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
 import { useBureau } from "@/hooks/useBureau";
 import { useEtablissement } from "@/lib/EtablissementContext";
@@ -8,7 +8,7 @@ import { Tuile } from "@/components/ui/Tuile";
 import { ACCENT, ATTENTION, BON, BORD, BTN, CADRE, CHAMP, INTERTITRE, MAUVAIS, MUTED, SOMBRE, TD, TH, h1, pastille } from "@/components/ui/charte";
 import { nomComplet } from "@/lib/planning/affichage";
 import { loadEtabParam } from "@/lib/etabParams";
-import { CLE_POINTEUSE, POINTEUSE_DEFAUT, normaliserPointeuse, LIBELLE_ETAT, dureeReelle, ecartPointe, etatControle, pointesParShift, reelPropose, reelValide, type EtatControle, type LignePointage, type Pointe, type Reel } from "@/lib/planning/controle";
+import { CLE_POINTEUSE, POINTEUSE_DEFAUT, serviceDe, normaliserPointeuse, LIBELLE_ETAT, dureeReelle, ecartPointe, etatControle, pointesParShift, reelPropose, reelValide, type EtatControle, type LignePointage, type Pointe, type Reel } from "@/lib/planning/controle";
 import { ajouterJours, formatDuree, formatEcartMinutes, heuresNettes, hhmm, type ShiftPlan } from "@/lib/planning/semaine";
 
 /**
@@ -60,6 +60,7 @@ export function ControleJour() {
   useEffect(() => { (async () => { await charger(); })(); }, [charger]);
 
   const maintenant = paris();
+  const service = (l: { s: ShiftPlan }) => serviceDe(l.s.heure_debut, pointeuse.debutSoir);
   const lignes = useMemo(() => (shifts ?? []).map((s) => {
     const pointe = pointes.get(s.id);
     const propose = reelPropose(s, pointe, pointeuse);
@@ -67,6 +68,7 @@ export function ControleJour() {
     const p = personnes.get(s.employe_id);
     return { s, pointe, propose, reel, etat: etatControle(s, maintenant.jour, maintenant.heure), nom: p ? nomComplet(p.prenom, p.nom) : "Sans fiche", poste: s.poste_id ? postes.get(s.poste_id) ?? null : null };
   }).sort((a, b) => a.s.heure_debut.localeCompare(b.s.heure_debut) || a.nom.localeCompare(b.nom, "fr")), [shifts, pointes, pointeuse, saisies, personnes, postes, maintenant.jour, maintenant.heure]);
+  const deuxServices = new Set(lignes.map(service)).size > 1;
   type L = (typeof lignes)[number];
 
   const validables = lignes.filter((l) => l.etat === "a_traiter" || l.etat === "en_cours");
@@ -175,8 +177,9 @@ export function ControleJour() {
           <table style={{ width: "100%", borderCollapse: "collapse" }}>
             <thead><tr>{["", "Personne", "Prévu", "Pointé", "Réel retenu", "Durée", "État", ""].map((t, i) => <th key={i} style={TH}>{t}</th>)}</tr></thead>
             <tbody>
-              {lignes.map((l) => (
-                <tr key={l.s.id}>
+              {lignes.map((l, i) => (<Fragment key={l.s.id}>
+                {deuxServices && (i === 0 || service(l) !== service(lignes[i - 1])) && <tr><td colSpan={8} style={{ ...TH, background: "#faf7f1" }}>{service(l) === "soir" ? "Soir" : "Midi"}</td></tr>}
+                <tr>
                   <td style={{ ...TD, width: 34, boxShadow: `inset 6px 0 0 ${TON[l.etat]}` }}>{coche(l)}</td>
                   <td style={TD}><div style={{ fontWeight: 700, whiteSpace: "nowrap" }}>{l.nom}</div>{etiquette(l)}</td>
                   <td style={{ ...TD, whiteSpace: "nowrap" }}>{prevu(l)}</td>
@@ -186,15 +189,16 @@ export function ControleJour() {
                   <td style={TD}><span style={pastille(TON[l.etat])}>{LIBELLE_ETAT[l.etat]}</span></td>
                   <td style={{ ...TD, textAlign: "right" }}>{actions(l)}</td>
                 </tr>
-              ))}
+              </Fragment>))}
             </tbody>
           </table>
         </div>
       )}
       {lignes.length > 0 && !bureau && (
         <div style={{ display: "grid", gap: 10, marginTop: 14 }}>
-          {lignes.map((l) => (
-            <div key={l.s.id} style={{ ...CADRE, padding: "12px 14px", position: "relative", overflow: "hidden" }}>
+          {lignes.map((l, i) => (<Fragment key={l.s.id}>
+            {deuxServices && (i === 0 || service(l) !== service(lignes[i - 1])) && <div style={{ ...INTERTITRE, marginTop: i ? 6 : 0 }}>{service(l) === "soir" ? "Soir" : "Midi"}</div>}
+            <div style={{ ...CADRE, padding: "12px 14px", position: "relative", overflow: "hidden" }}>
               <span aria-hidden style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 6, background: TON[l.etat] }} />
               <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
                 {coche(l)}
@@ -209,7 +213,7 @@ export function ControleJour() {
               {l.etat !== "a_venir" && <div style={{ marginTop: 10 }}><div style={{ ...INTERTITRE, fontSize: 10, marginBottom: 4 }}>Réel retenu</div>{reelZone(l)}</div>}
               {actions(l) && <div style={{ marginTop: 10 }}>{actions(l)}</div>}
             </div>
-          ))}
+          </Fragment>))}
         </div>
       )}
       {lignes.some((l) => l.s.source === "combo") && <div style={{ color: MUTED, fontSize: 12, marginTop: 10, lineHeight: 1.5, borderTop: `1px solid ${BORD}`, paddingTop: 10 }}>Des services de ce jour viennent de Combo : tant que Combo reste la référence, ses heures réelles reprennent la main à la recopie suivante.</div>}
