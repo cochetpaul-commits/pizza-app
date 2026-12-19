@@ -17,6 +17,7 @@ import { loadEtabParam, saveEtabParam } from "@/lib/etabParams";
 import { CLE_POINTEUSE, normaliserPointeuse } from "@/lib/planning/controle";
 import { INDISPO_COLONNES, gene, indisposDuJour, plageIndispo, type Indisponibilite } from "@/lib/planning/indisponibilites";
 import { NotesJour } from "@/components/planning/NotesJour";
+import { APourvoir } from "@/components/planning/APourvoir";
 import { EffectifsJour, type GroupeEffectifs } from "@/components/planning/EffectifsJour";
 import { ALERTES_DEFAUT, CLE_ALERTES, normaliserAlertes, type ReglesAlertes } from "@/lib/planning/alertes";
 import { CLE_HORAIRES, CLE_SHIFTS_TYPES, favorisPour, joursFermes, normaliserHoraires, normaliserShiftsTypes, type ShiftType } from "@/lib/planning/config";
@@ -656,6 +657,14 @@ export function Planning() {
       {!large && vue === "jour" && bandeJours}
 
       {etabId && (large || vue === "jour") && <NotesJour etablissementId={etabId} semaine={jours} jours={large ? jours : [jours.includes(jour) ? jour : jours[0]]} />}
+
+      {etabId && !chargement && visibles.length > 0 && (large || vue === "jour") && (
+        <APourvoir etablissementId={etabId} semaine={jours} jours={large ? jours : [jours.includes(jour) ? jour : jours[0]]} equipes={equipes}
+          etiquettes={postes.filter((p) => p.type === "etiquette" && p.actif).map((p) => ({ id: p.id, nom: sansEmoji(p.nom), equipe: p.equipe, couleur: p.couleur })).sort((a, b) => a.nom.localeCompare(b.nom, "fr"))}
+          personnes={lignes.map((l) => ({ id: l.employe.id, nom: l.nom, equipe: l.equipe }))}
+          refus={(employeId, date, debut, fin) => absenceDe(employeId, date)?.statut === "valide" ? "Cette personne est absente ce jour-là." : shiftsSemaine.some((x) => x.employe_id === employeId && x.date === date && seChevauchent(x, { heure_debut: debut, heure_fin: fin })) ? "Ce service chevauche un autre service de cette personne." : null}
+          onAttribue={chargerSemaine} />
+      )}
 
       {info && <div role="status" style={{ ...CADRE, boxShadow: `inset 6px 0 0 ${BON}`, padding: "10px 14px 10px 18px", fontSize: 13, display: "flex", justifyContent: "space-between", gap: 10 }}><span>{info}</span><button type="button" onClick={() => setInfo(null)} style={{ border: "none", background: "none", color: MUTED, cursor: "pointer", fontFamily: "inherit" }}>Fermer</button></div>}
 
