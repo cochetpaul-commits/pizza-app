@@ -3,13 +3,14 @@
  * interrupteur et son caractère bloquant : une alerte bloquante empêche de publier, les autres préviennent.
  * Les seuils par défaut sont ceux du code du travail et de la convention, comme dans Combo.
  */
-export type CodeAlerte = "amplitude" | "repos" | "journee" | "semaine" | "pause" | "consecutifs";
+export type CodeAlerte = "amplitude" | "repos" | "journee" | "semaine" | "pause" | "consecutifs" | "prevenance";
 export type RegleAlerte = { actif: boolean; seuil: number; bloquante: boolean };
 export type ReglesAlertes = Record<CodeAlerte, RegleAlerte>;
 export const CLE_ALERTES = "planning_alertes";
 
 export const DESCRIPTION_ALERTES: { code: CodeAlerte; libelle: string; unite: string; aide: string; min: number; max: number; defaut: number }[] = [
   { code: "amplitude", libelle: "Amplitude de la journée", unite: "h maximum", aide: "Du début du premier service à la fin du dernier.", min: 8, max: 16, defaut: 13 },
+  { code: "prevenance", libelle: "Délai de prévenance", unite: "jours minimum", aide: "Un service encore en brouillon, nouveau ou modifié, à moins de ce délai de sa date.", min: 1, max: 15, defaut: 7 },
   { code: "consecutifs", libelle: "Jours travaillés d'affilée", unite: "jours maximum", aide: "Compte aussi le dimanche de la semaine précédente.", min: 3, max: 7, defaut: 6 },
   { code: "journee", libelle: "Travail dans la journée", unite: "h maximum", aide: "Heures travaillées, pauses déduites.", min: 6, max: 14, defaut: 11 },
   { code: "pause", libelle: "Service sans pause", unite: "h maximum", aide: "Un service de cette durée sans pause prévue.", min: 3, max: 10, defaut: 6 },
@@ -27,7 +28,7 @@ export function normaliserAlertes(v: unknown): ReglesAlertes {
   })) as ReglesAlertes;
 }
 
-export type ServiceAlerte = { date: string; heure_debut: string; heure_fin: string; pause_minutes: number | null };
+export type ServiceAlerte = { date: string; heure_debut: string; heure_fin: string; pause_minutes: number | null; statut?: string | null };
 export type Alerte = { type: CodeAlerte; date: string; libelle: string; detail: string; bloquante: boolean };
 
 const min = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
@@ -40,7 +41,10 @@ const fr = (j: string) => `${j.slice(8, 10)}/${j.slice(5, 7)}`;
  * Alertes d'une personne sur la semaine. `shifts` : ses services du lundi au dimanche ;
  * `veille` : ceux du dimanche précédent (repos de la nuit de dimanche à lundi, jours d'affilée).
  */
-export function alertesPersonne(shifts: ServiceAlerte[], veille: ServiceAlerte[], regles: ReglesAlertes = ALERTES_DEFAUT): Alerte[] {
+const joursEntre = (a: string, b: string) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 86400000);
+
+/** `aujourdhui` (AAAA-MM-JJ) sert au délai de prévenance ; sans lui, cette règle n'est pas contrôlée. */
+export function alertesPersonne(shifts: ServiceAlerte[], veille: ServiceAlerte[], regles: ReglesAlertes = ALERTES_DEFAUT, aujourdhui?: string): Alerte[] {
   const out: Alerte[] = [];
   const poser = (type: CodeAlerte, date: string, libelle: string, detail: string) => { if (regles[type].actif) out.push({ type, date, libelle, detail, bloquante: regles[type].bloquante }); };
   const parJour = new Map<string, ServiceAlerte[]>();
@@ -72,6 +76,12 @@ export function alertesPersonne(shifts: ServiceAlerte[], veille: ServiceAlerte[]
   for (let i = 0; i < jours.length; i++) {
     suite = i > 0 && lendemain(jours[i - 1]) === jours[i] ? suite + 1 : 1;
     if (suite === regles.consecutifs.seuil + 1 && semaine.has(jours[i])) poser("consecutifs", jours[i], `${suite}e jour d'affilée`, `${suite} jours travaillés d'affilée au ${fr(jours[i])}, pour ${regles.consecutifs.seuil} au plus.`);
+  }
+  if (aujourdhui) {
+    for (const j of [...new Set(shifts.filter((s) => s.statut === "brouillon").map((s) => s.date))].sort()) {
+      const n = joursEntre(aujourdhui, j);
+      if (n >= 0 && n < regles.prevenance.seuil) poser("prevenance", j, n === 0 ? "Prévenance : le jour même" : `Prévenance ${n} j`, `Service du ${fr(j)} encore en brouillon ${n === 0 ? "le jour même" : `à ${n} jour${n > 1 ? "s" : ""} de sa date`} : le délai de prévenance est de ${regles.prevenance.seuil} jours.`);
+    }
   }
   return out;
 }

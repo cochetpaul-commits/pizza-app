@@ -117,8 +117,8 @@ export function formatDuree(heures: number): string {
  * `shifts` : ses shifts du lundi au dimanche. `veille` : ses shifts du dimanche précédent,
  * pour contrôler le repos entre ce dimanche et le lundi.
  */
-export function bilanPersonne(shifts: ShiftPlan[], veille: ShiftPlan[], _contrat: ContratInput, _employeId: string, regles?: ReglesAlertes): { heures: number; alertes: AlertePlan[] } {
-  return { heures: shifts.reduce((t, s) => t + heuresComptees(s), 0), alertes: alertesPersonne(shifts, veille, regles) };
+export function bilanPersonne(shifts: ShiftPlan[], veille: ShiftPlan[], _contrat: ContratInput, _employeId: string, regles?: ReglesAlertes, aujourdhui?: string): { heures: number; alertes: AlertePlan[] } {
+  return { heures: shifts.reduce((t, s) => t + heuresComptees(s), 0), alertes: alertesPersonne(shifts, veille, regles, aujourdhui) };
 }
 
 /** Pause proposée à la création : celle de l'établissement dès que le shift atteint la durée minimale */

@@ -177,7 +177,7 @@ export function Planning() {
     const contrat = contrats.filter((c) => c.employe_id === employe.id).sort((a, b) => b.date_debut.localeCompare(a.date_debut))[0];
     const siens = shiftsSemaine.filter((s) => s.employe_id === employe.id);
     const avant = shifts.filter((s) => s.employe_id === employe.id && s.date === veille);
-    const bilan = bilanPersonne(siens, avant, { type: contrat?.type ?? "CDI", heures_semaine: contrat?.heures_semaine ?? 35, convention }, employe.id, regles);
+    const bilan = bilanPersonne(siens, avant, { type: contrat?.type ?? "CDI", heures_semaine: contrat?.heures_semaine ?? 35, convention }, employe.id, regles, aujourdhui());
     return { employe, nom: nomComplet(employe.prenom, employe.nom), poste, equipe: poste?.equipe ?? employe.equipes_access?.[0] ?? "Autres", contratHeures: contrat?.mesure_temps === "forfait_jour" ? null : contrat?.heures_semaine ?? null, forfait: contrat?.mesure_temps === "forfait_jour", joursContrat: contrat?.jours_semaine ?? null, heures: bilan.heures, alertes: bilan.alertes, shifts: siens };
   }), [employes, posteDe, contrats, shiftsSemaine, shifts, veille, convention, regles]);
 

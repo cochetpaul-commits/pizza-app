@@ -52,4 +52,14 @@ describe("planning : alertes réglables", () => {
     expect(types(a)).toEqual(["consecutifs"]);
     expect(a[0].date).toBe("2027-01-09");
   });
+  it("signale un brouillon à moins du délai de prévenance, jamais un service publié ni passé", () => {
+    const b = (date: string, statut: string) => ({ ...s(date, "10:00", "14:30"), statut });
+    const sem = [b("2027-01-04", "brouillon"), b("2027-01-06", "brouillon"), b("2027-01-07", "publié"), b("2027-01-08", "brouillon")];
+    expect(alertesPersonne(sem, [])).toEqual([]);
+    const a = alertesPersonne(sem, [], undefined, "2027-01-05");
+    expect(a.map((x) => [x.type, x.date, x.libelle])).toEqual([["prevenance", "2027-01-06", "Prévenance 1 j"], ["prevenance", "2027-01-08", "Prévenance 3 j"]]);
+    expect(alertesPersonne(sem, [], normaliserAlertes({ prevenance: { seuil: 2 } }), "2027-01-05").length).toBe(1);
+    expect(alertesPersonne(sem, [], undefined, "2026-12-20")).toEqual([]);
+    expect(alertesPersonne([b("2027-01-05", "brouillon")], [], undefined, "2027-01-05")[0].libelle).toBe("Prévenance : le jour même");
+  });
 });
