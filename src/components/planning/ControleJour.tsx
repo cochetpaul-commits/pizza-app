@@ -48,7 +48,7 @@ export function ControleJour() {
     const [e, p, pt, reg] = await Promise.all([
       supabase.from("employes").select("id, prenom, nom").in("id", [...new Set(liste.map((s) => s.employe_id))]),
       supabase.from("postes").select("id, nom, couleur").eq("etablissement_id", etabId),
-      ids.length ? supabase.from("pointages").select("shift_id, type, horodatage").in("shift_id", ids) : Promise.resolve({ data: [] }),
+      ids.length ? supabase.from("pointages").select("shift_id, type, horodatage, commentaire").in("shift_id", ids) : Promise.resolve({ data: [] }),
       loadEtabParam<unknown>(etabId, CLE_POINTEUSE),
     ]);
     setPointeuse(normaliserPointeuse(reg));
@@ -111,6 +111,7 @@ export function ControleJour() {
     return <>
       <span style={{ color: couleur(ecartPointe(l.pointe.arrivee, l.s.heure_debut)), fontWeight: 600 }}>{l.pointe.arrivee ?? "—"}</span>{" – "}
       <span style={{ color: couleur(ecartPointe(l.pointe.depart, l.s.heure_fin)), fontWeight: 600 }}>{l.pointe.depart ?? "—"}</span>
+      {l.pointe.commentaire && <span style={{ display: "block", fontSize: 12, color: MUTED, fontStyle: "italic", whiteSpace: "normal", maxWidth: 200, overflowWrap: "anywhere" }}>« {l.pointe.commentaire} »</span>}
     </>;
   };
   const champHeure = (l: L, c: "debut" | "fin", libelle: string) => <input type="time" aria-label={`${libelle} de ${l.nom}`} value={l.reel[c]} onChange={(e) => saisir(l, { [c]: e.target.value })} style={{ ...CHAMP, width: 96, padding: "0 6px" }} />;

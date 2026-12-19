@@ -27,7 +27,7 @@ describe("contrôle du jour", () => {
     expect(reelPropose(s(), { arrivee: "09:38", depart: null }, { tolerance: 5, arrondi5: false }).debut).toBe("09:38");
     expect(arrondir5("23:58")).toBe("00:00");
     expect(normaliserPointeuse({ tolerance: 45, arrondi5: "oui" })).toMatchObject({ tolerance: 20, arrondi5: false });
-    expect(normaliserPointeuse(null)).toEqual({ tolerance: 0, arrondi5: false, sansService: false, repasDefaut: false, debutSoir: 16 });
+    expect(normaliserPointeuse(null)).toEqual({ tolerance: 0, arrondi5: false, sansService: false, repasDefaut: false, debutSoir: 16, commentaireRetard: false });
     expect(normaliserPointeuse({ sansService: true, repasDefaut: true, debutSoir: 17 })).toMatchObject({ sansService: true, repasDefaut: true, debutSoir: 17 });
     expect(normaliserPointeuse({ debutSoir: 9 }).debutSoir).toBe(16);
     expect(serviceDe("15:30:00", 16)).toBe("midi");

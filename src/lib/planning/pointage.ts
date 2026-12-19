@@ -69,6 +69,11 @@ export function ecartPointage(prevu: string, pointe: string): number {
   return e;
 }
 
+/** Retard à partir duquel un commentaire est demandé : au-delà de la tolérance de l'établissement, et de 5 minutes au moins. */
+export function retardACommenter(prevu: string, pointe: string, tolerance: number): boolean {
+  return ecartPointage(prevu, pointe) > Math.max(5, tolerance);
+}
+
 /* ── Pointage depuis le téléphone : contrôle de position (18/12/2026) ── */
 export const CLE_POINTAGE = "planning_pointage";
 export const RAYON_DEFAUT = 150;

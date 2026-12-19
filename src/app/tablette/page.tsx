@@ -36,7 +36,7 @@ export default function AccueilTablette() {
   }, []);
 
   // Badgeuse (18/12/2026) : le service du jour de la personne identifiée par son code
-  type EtatApi = { disponible?: boolean; action?: "arrivee" | "depart" | null; message?: string; shift?: PointageTablette["shift"]; error?: string; pointe?: string; heure?: string };
+  type EtatApi = { disponible?: boolean; action?: "arrivee" | "depart" | null; message?: string; shift?: PointageTablette["shift"]; error?: string; pointe?: string; heure?: string; commentaireRequis?: boolean };
   const [etat, setEtat] = useState<EtatApi | null>(null);
   const [occupe, setOccupe] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
@@ -48,11 +48,11 @@ export default function AccueilTablette() {
     setEtat(d as EtatApi | null);
   }, [employeId]);
   useEffect(() => { (async () => { await chargerPointage(); })(); }, [chargerPointage]);
-  const pointer = useCallback(async () => {
+  const pointer = useCallback(async (commentaire?: string) => {
     if (!etat?.action) return;
     setOccupe(true); setErreur(null); setConfirmation(null);
     try {
-      const r = await fetchApi("/api/pointage", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: etat.action }) });
+      const r = await fetchApi("/api/pointage", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: etat.action, commentaire }) });
       const d = (await r.json().catch(() => ({}))) as EtatApi;
       if (!r.ok) setErreur(d.error ?? "Le pointage n'a pas été enregistré. Réessaie.");
       else setConfirmation(d.pointe === "depart" ? `Départ enregistré à ${d.heure}. Bonne fin de journée.` : `Arrivée enregistrée à ${d.heure}. Bon service.`);
@@ -61,7 +61,7 @@ export default function AccueilTablette() {
     setOccupe(false);
   }, [etat, chargerPointage]);
   const pointage: PointageTablette | null = etat?.disponible
-    ? { action: etat.action ?? null, message: etat.message ?? "", shift: etat.shift ?? null, occupe, erreur, confirmation, onPointer: pointer }
+    ? { action: etat.action ?? null, message: etat.message ?? "", shift: etat.shift ?? null, occupe, erreur, confirmation, onPointer: pointer, commentaireRequis: etat.commentaireRequis }
     : null;
 
   const sections = useMemo(() => {

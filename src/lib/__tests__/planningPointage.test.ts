@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { etatPointage, finProvisoire, ecartPointage, maintenantParis, type ShiftPointage } from "@/lib/planning/pointage";
+import { etatPointage, finProvisoire, retardACommenter, ecartPointage, maintenantParis, type ShiftPointage } from "@/lib/planning/pointage";
 
 const s = (id: string, date: string, debut: string, fin: string, plus: Partial<ShiftPointage> = {}): ShiftPointage =>
   ({ id, date, heure_debut: debut, heure_fin: fin, statut: "publié", heures_reelles_debut: null, heures_reelles_fin: null, ...plus });
@@ -80,6 +80,16 @@ describe("pointage sans service prévu", () => {
   it("pose une fin provisoire quatre heures après l'arrivée", () => {
     expect(finProvisoire("10:02")).toBe("14:02");
     expect(finProvisoire("21:30")).toBe("01:30");
+  });
+});
+
+describe("commentaire à l'arrivée en retard", () => {
+  it("se demande au-delà de la tolérance, et de cinq minutes au moins", () => {
+    expect(retardACommenter("09:30:00", "09:35", 0)).toBe(false);
+    expect(retardACommenter("09:30:00", "09:36", 0)).toBe(true);
+    expect(retardACommenter("09:30:00", "09:40", 10)).toBe(false);
+    expect(retardACommenter("09:30:00", "09:41", 10)).toBe(true);
+    expect(retardACommenter("09:30:00", "09:10", 0)).toBe(false);
   });
 });
 });

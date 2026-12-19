@@ -338,6 +338,10 @@ export function ConfigPlanning() {
               Arrondir les heures pointées aux 5 minutes les plus proches
             </label>
             <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+              <input type="checkbox" checked={pointeuse.commentaireRetard} onChange={(e) => void reglerPointeuse({ ...pointeuse, commentaireRetard: e.target.checked })} style={{ width: 18, height: 18, flexShrink: 0 }} />
+              <span>Demander un mot d&apos;explication à l&apos;arrivée en retard (au-delà de la tolérance, 5 minutes au moins)</span>
+            </label>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13 }}>
               <input type="checkbox" checked={pointeuse.sansService} onChange={(e) => void reglerPointeuse({ ...pointeuse, sansService: e.target.checked })} style={{ width: 18, height: 18, flexShrink: 0 }} />
               Autoriser le pointage sans service prévu (le service est créé à l&apos;arrivée, à relire au Contrôle du jour)
             </label>

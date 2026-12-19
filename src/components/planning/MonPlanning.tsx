@@ -52,7 +52,7 @@ function maPosition(): Promise<{ lat: number; lng: number; precision: number } |
   });
 }
 
-type EtatPointageApi = { disponible?: boolean; action?: "arrivee" | "depart" | null; message?: string; shift?: PointageTablette["shift"]; error?: string; pointe?: string; heure?: string };
+type EtatPointageApi = { disponible?: boolean; action?: "arrivee" | "depart" | null; message?: string; shift?: PointageTablette["shift"]; error?: string; pointe?: string; heure?: string; commentaireRequis?: boolean };
 
 /** Pointage depuis le téléphone du salarié, avec contrôle de position. Absent tant que le responsable n'a pas enregistré la position du restaurant. */
 function PointageTelephone() {
@@ -65,13 +65,13 @@ function PointageTelephone() {
     setEtat(d as EtatPointageApi | null);
   }, []);
   useEffect(() => { (async () => { await charger(); })(); }, [charger]);
-  const pointer = async () => {
+  const pointer = async (commentaire?: string) => {
     if (!etat?.action) return;
     setOccupe(true); setErreur(null); setConfirmation(null);
     const pos = await maPosition();
     if ("erreur" in pos) { setErreur(pos.erreur); setOccupe(false); return; }
     try {
-      const r = await fetchApi("/api/pointage", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: etat.action, ...pos }) });
+      const r = await fetchApi("/api/pointage", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: etat.action, commentaire, ...pos }) });
       const d = (await r.json().catch(() => ({}))) as EtatPointageApi;
       if (!r.ok) setErreur(d.error ?? "Le pointage n'a pas été enregistré. Réessaie.");
       else setConfirmation(d.pointe === "depart" ? `Départ enregistré à ${d.heure}. Bonne fin de journée.` : `Arrivée enregistrée à ${d.heure}. Bon service.`);
@@ -80,7 +80,7 @@ function PointageTelephone() {
     setOccupe(false);
   };
   if (!etat?.disponible) return null;
-  return <CartePointage p={{ action: etat.action ?? null, message: etat.message ?? "", shift: etat.shift ?? null, occupe, erreur, confirmation, onPointer: pointer }} />;
+  return <CartePointage p={{ action: etat.action ?? null, message: etat.message ?? "", shift: etat.shift ?? null, occupe, erreur, confirmation, onPointer: pointer, commentaireRequis: etat.commentaireRequis }} />;
 }
 
 export function MonPlanning() {
