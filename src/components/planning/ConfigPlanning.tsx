@@ -12,6 +12,7 @@ import {
   CLE_HORAIRES, CLE_SHIFTS_TYPES, NOMS_JOURS, ORDRE_JOURS, PALETTE, joursFermes, normaliserHoraires, normaliserShiftsTypes, serviceValide,
   type Horaires, type ShiftType,
 } from "@/lib/planning/config";
+import { CLE_POINTEUSE, POINTEUSE_DEFAUT, TOLERANCES, normaliserPointeuse, type ReglagePointeuse } from "@/lib/planning/controle";
 import { CLE_POINTAGE, RAYON_DEFAUT, normaliserReglagePointage, type ReglagePointage } from "@/lib/planning/pointage";
 
 /**
@@ -70,6 +71,7 @@ export function ConfigPlanning() {
   const [sansContrat, setSansContrat] = useState<Set<string>>(new Set());
   const [nouvelleEquipe, setNouvelleEquipe] = useState("");
   const [pointage, setPointage] = useState<ReglagePointage | null>(null);
+  const [pointeuse, setPointeuse] = useState<ReglagePointeuse>(POINTEUSE_DEFAUT);
   const [rayon, setRayon] = useState(String(RAYON_DEFAUT));
   const [localise, setLocalise] = useState(false);
   const [edition, setEdition] = useState<{ id: string | null; type: Poste["type"]; nom: string; equipe: string; couleur: string } | null>(null);
@@ -77,14 +79,16 @@ export function ConfigPlanning() {
 
   const charger = useCallback(async () => {
     if (!etabId) return;
-    const [h, t, e, p, emp, pt] = await Promise.all([
+    const [h, t, e, p, emp, pt, pz] = await Promise.all([
       loadEtabParam<unknown>(etabId, CLE_HORAIRES),
       loadEtabParam<unknown>(etabId, CLE_SHIFTS_TYPES),
       supabase.from("equipes").select("id, nom, couleur, ordre").eq("etablissement_id", etabId).eq("actif", true).order("ordre").order("nom"),
       supabase.from("postes").select("id, nom, equipe, couleur, type, actif").eq("etablissement_id", etabId).eq("actif", true).order("nom"),
       supabase.from("employes").select("id, prenom, nom, poste_id, equipes_access, affichage_planning").contains("etablissements_ids", [etabId]).eq("actif", true).order("prenom"),
       loadEtabParam<unknown>(etabId, CLE_POINTAGE),
+      loadEtabParam<unknown>(etabId, CLE_POINTEUSE),
     ]);
+    setPointeuse(normaliserPointeuse(pz));
     const reglage = normaliserReglagePointage(pt);
     setPointage(reglage);
     setRayon(String(reglage?.rayon ?? RAYON_DEFAUT));
@@ -143,6 +147,7 @@ export function ConfigPlanning() {
     }, (e) => { setLocalise(false); dire(e.code === 1 ? "Autorise la position pour ce site, puis réessaie." : "La position n'a pas pu être lue. Réessaie près d'une fenêtre.", false); }, { enableHighAccuracy: true, timeout: 20000 });
   };
   const enregistrerRayon = async () => { if (!pointage || !rayonValide) return; const v = { ...pointage, rayon: Math.round(Number(rayon)) }; await saveEtabParam(etab.id, CLE_POINTAGE, v); setPointage(v); dire("Rayon enregistré."); };
+  const reglerPointeuse = async (v: ReglagePointeuse) => { setPointeuse(v); await saveEtabParam(etab.id, CLE_POINTEUSE, v); dire("Réglage de la pointeuse enregistré."); };
   const couperPointage = async () => { await deleteEtabParam(etab.id, CLE_POINTAGE); setPointage(null); dire("Pointage sur téléphone désactivé."); };
 
   /* ── Équipes ── */
@@ -313,6 +318,18 @@ export function ConfigPlanning() {
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
             <button type="button" style={{ ...PRIMAIRE, opacity: localise ? 0.6 : 1 }} disabled={localise} onClick={enregistrerPosition}>{localise ? "Lecture de la position…" : pointage ? "Remplacer par ma position actuelle" : "Je suis au restaurant : enregistrer cette position"}</button>
             {pointage && <button type="button" style={LIEN_DANGER} onClick={couperPointage}>Désactiver</button>}
+          </div>
+          <div style={{ borderTop: `1px solid ${BORD}`, paddingTop: 12, display: "grid", gap: 10 }}>
+            <div style={{ fontSize: 12.5, color: MUTED, lineHeight: 1.5 }}>Heures proposées au Contrôle du jour : une arrivée en avance garde l&apos;heure prévue ; un retard compte dès qu&apos;il dépasse la tolérance. Le responsable peut toujours corriger avant de valider.</div>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13, flexWrap: "wrap" }}>Tolérance de retard à l&apos;arrivée
+              <select aria-label="Tolérance de retard à l'arrivée" value={pointeuse.tolerance} onChange={(e) => void reglerPointeuse({ ...pointeuse, tolerance: Number(e.target.value) })} style={champ(130)}>
+                {TOLERANCES.map((t) => <option key={t} value={t}>{t === 0 ? "Aucune" : `${t} minutes`}</option>)}
+              </select>
+            </label>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+              <input type="checkbox" checked={pointeuse.arrondi5} onChange={(e) => void reglerPointeuse({ ...pointeuse, arrondi5: e.target.checked })} style={{ width: 18, height: 18 }} />
+              Arrondir les heures pointées aux 5 minutes les plus proches
+            </label>
           </div>
         </div>
       </Bloc>

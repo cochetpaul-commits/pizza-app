@@ -7,7 +7,8 @@ import { useEtablissement } from "@/lib/EtablissementContext";
 import { Tuile } from "@/components/ui/Tuile";
 import { ACCENT, ATTENTION, BON, BORD, BTN, CADRE, CHAMP, INTERTITRE, MAUVAIS, MUTED, SOMBRE, TD, TH, h1, pastille } from "@/components/ui/charte";
 import { nomComplet } from "@/lib/planning/affichage";
-import { LIBELLE_ETAT, dureeReelle, ecartPointe, etatControle, pointesParShift, reelPropose, reelValide, type EtatControle, type LignePointage, type Pointe, type Reel } from "@/lib/planning/controle";
+import { loadEtabParam } from "@/lib/etabParams";
+import { CLE_POINTEUSE, POINTEUSE_DEFAUT, normaliserPointeuse, LIBELLE_ETAT, dureeReelle, ecartPointe, etatControle, pointesParShift, reelPropose, reelValide, type EtatControle, type LignePointage, type Pointe, type Reel } from "@/lib/planning/controle";
 import { ajouterJours, formatDuree, formatEcartMinutes, heuresNettes, hhmm, type ShiftPlan } from "@/lib/planning/semaine";
 
 /**
@@ -31,6 +32,7 @@ export function ControleJour() {
   const [personnes, setPersonnes] = useState<Map<string, Personne>>(new Map());
   const [postes, setPostes] = useState<Map<string, Poste>>(new Map());
   const [pointes, setPointes] = useState<Map<string, Pointe>>(new Map());
+  const [pointeuse, setPointeuse] = useState(POINTEUSE_DEFAUT);
   const [saisies, setSaisies] = useState<Record<string, Reel>>({});
   const [choisis, setChoisis] = useState<Set<string>>(new Set());
   const [pasVenu, setPasVenu] = useState<string | null>(null);
@@ -43,11 +45,13 @@ export function ControleJour() {
     if (error) { setErreur("Les services du jour n'ont pas pu être lus."); setShifts([]); return; }
     const liste = (data ?? []) as unknown as ShiftPlan[];
     const ids = liste.map((s) => s.id);
-    const [e, p, pt] = await Promise.all([
+    const [e, p, pt, reg] = await Promise.all([
       supabase.from("employes").select("id, prenom, nom").in("id", [...new Set(liste.map((s) => s.employe_id))]),
       supabase.from("postes").select("id, nom, couleur").eq("etablissement_id", etabId),
       ids.length ? supabase.from("pointages").select("shift_id, type, horodatage").in("shift_id", ids) : Promise.resolve({ data: [] }),
+      loadEtabParam<unknown>(etabId, CLE_POINTEUSE),
     ]);
+    setPointeuse(normaliserPointeuse(reg));
     setPersonnes(new Map(((e.data ?? []) as Personne[]).map((x) => [x.id, x])));
     setPostes(new Map(((p.data ?? []) as Poste[]).map((x) => [x.id, x])));
     setPointes(pointesParShift((pt.data ?? []) as LignePointage[]));
@@ -58,11 +62,11 @@ export function ControleJour() {
   const maintenant = paris();
   const lignes = useMemo(() => (shifts ?? []).map((s) => {
     const pointe = pointes.get(s.id);
-    const propose = reelPropose(s, pointe);
+    const propose = reelPropose(s, pointe, pointeuse);
     const reel = saisies[s.id] ?? propose;
     const p = personnes.get(s.employe_id);
     return { s, pointe, propose, reel, etat: etatControle(s, maintenant.jour, maintenant.heure), nom: p ? nomComplet(p.prenom, p.nom) : "Sans fiche", poste: s.poste_id ? postes.get(s.poste_id) ?? null : null };
-  }).sort((a, b) => a.s.heure_debut.localeCompare(b.s.heure_debut) || a.nom.localeCompare(b.nom, "fr")), [shifts, pointes, saisies, personnes, postes, maintenant.jour, maintenant.heure]);
+  }).sort((a, b) => a.s.heure_debut.localeCompare(b.s.heure_debut) || a.nom.localeCompare(b.nom, "fr")), [shifts, pointes, pointeuse, saisies, personnes, postes, maintenant.jour, maintenant.heure]);
   type L = (typeof lignes)[number];
 
   const validables = lignes.filter((l) => l.etat === "a_traiter" || l.etat === "en_cours");

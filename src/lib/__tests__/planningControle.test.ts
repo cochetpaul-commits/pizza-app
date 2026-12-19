@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { dureeReelle, ecartPointe, etatControle, heureParis, pointesParShift, reelPropose, reelValide } from "@/lib/planning/controle";
+import { arrondir5, normaliserPointeuse, dureeReelle, ecartPointe, etatControle, heureParis, pointesParShift, reelPropose, reelValide } from "@/lib/planning/controle";
 import type { ShiftPlan } from "@/lib/planning/semaine";
 
 const s = (plus: Partial<ShiftPlan> = {}): ShiftPlan => ({ id: "s1", employe_id: "e", poste_id: null, date: "2026-12-18", heure_debut: "09:30:00", heure_fin: "14:30:00", pause_minutes: 30, note: null, statut: "publié", ...plus } as ShiftPlan);
@@ -19,6 +19,15 @@ describe("contrôle du jour", () => {
     expect(reelPropose(s(), { arrivee: "09:17", depart: "14:42" })).toEqual({ debut: "09:30", fin: "14:42", pause: 30, origine: "pointage" });
     expect(reelPropose(s(), { arrivee: "09:48", depart: null })).toEqual({ debut: "09:48", fin: "14:30", pause: 30, origine: "pointage" });
     expect(reelPropose(s(), undefined)).toEqual({ debut: "09:30", fin: "14:30", pause: 30, origine: "planning" });
+  });
+  it("applique la tolérance d'arrivée et l'arrondi aux 5 minutes des réglages", () => {
+    const r = { tolerance: 10, arrondi5: true };
+    expect(reelPropose(s(), { arrivee: "09:38", depart: "14:42" }, r)).toEqual({ debut: "09:30", fin: "14:40", pause: 30, origine: "pointage" });
+    expect(reelPropose(s(), { arrivee: "09:48", depart: "14:43" }, r)).toEqual({ debut: "09:50", fin: "14:45", pause: 30, origine: "pointage" });
+    expect(reelPropose(s(), { arrivee: "09:38", depart: null }, { tolerance: 5, arrondi5: false }).debut).toBe("09:38");
+    expect(arrondir5("23:58")).toBe("00:00");
+    expect(normaliserPointeuse({ tolerance: 45, arrondi5: "oui" })).toEqual({ tolerance: 20, arrondi5: false });
+    expect(normaliserPointeuse(null)).toEqual({ tolerance: 0, arrondi5: false });
   });
   it("garde les heures d'un service déjà validé", () => {
     expect(reelPropose(s({ statut: "validé", heures_reelles_debut: "09:30:00", heures_reelles_fin: "15:00:00", pause_reelle_minutes: 20 }), { arrivee: "09:00", depart: "14:00" })).toEqual({ debut: "09:30", fin: "15:00", pause: 20, origine: "valide" });

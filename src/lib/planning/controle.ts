@@ -4,7 +4,8 @@ import { hhmm, type ShiftPlan } from "@/lib/planning/semaine";
  * Contrôle du jour (18/12/2026) : pour chaque service, ce qui était prévu, ce qui a été pointé, et les heures
  * réelles proposées au responsable avant validation.
  * Règle de proposition, reprise de Combo : une arrivée pointée en avance ne compte pas (on garde l'heure prévue),
- * une arrivée en retard compte ; le départ pointé est repris tel quel. Sans pointage, on propose le planning.
+ * un retard compte dès qu'il dépasse la tolérance réglée ; le départ pointé est repris, arrondi aux 5 minutes
+ * si le réglage le demande. Sans pointage, on propose le planning.
  * Ce n'est qu'une proposition : le responsable corrige avant de valider.
  */
 export type Pointe = { arrivee: string | null; depart: string | null };
@@ -28,16 +29,34 @@ export function pointesParShift(lignes: LignePointage[]): Map<string, Pointe> {
 }
 
 const min = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+
+/** Réglages de la pointeuse, par établissement (19/12/2026). */
+export const CLE_POINTEUSE = "planning_pointeuse";
+export type ReglagePointeuse = { tolerance: number; arrondi5: boolean };
+export const POINTEUSE_DEFAUT: ReglagePointeuse = { tolerance: 0, arrondi5: false };
+export const TOLERANCES = [0, 5, 10, 15, 20];
+export function normaliserPointeuse(v: unknown): ReglagePointeuse {
+  const o = v && typeof v === "object" ? (v as Record<string, unknown>) : {};
+  const t = Math.round(Number(o.tolerance));
+  return { tolerance: Number.isFinite(t) ? Math.min(20, Math.max(0, t)) : 0, arrondi5: o.arrondi5 === true };
+}
+/** Arrondit une heure aux 5 minutes les plus proches (23:58 → 00:00). */
+export function arrondir5(t: string): string {
+  const m = (Math.round(min(t) / 5) * 5) % 1440;
+  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+}
 export type Reel = { debut: string; fin: string; pause: number };
 
-export function reelPropose(s: ShiftPlan, pointe: Pointe | undefined): Reel & { origine: "valide" | "pointage" | "planning" } {
+export function reelPropose(s: ShiftPlan, pointe: Pointe | undefined, reglage: ReglagePointeuse = POINTEUSE_DEFAUT): Reel & { origine: "valide" | "pointage" | "planning" } {
   const prevu = { debut: hhmm(s.heure_debut), fin: hhmm(s.heure_fin), pause: s.pause_minutes ?? 0 };
   if (s.statut === "validé" && s.heures_reelles_debut && s.heures_reelles_fin) return { debut: hhmm(s.heures_reelles_debut), fin: hhmm(s.heures_reelles_fin), pause: s.pause_reelle_minutes ?? prevu.pause, origine: "valide" };
   if (!pointe?.arrivee && !pointe?.depart) return { ...prevu, origine: "planning" };
   // En avance de moins de 4 h : on garde l'heure prévue. (Au-delà, c'est un service qui a changé d'horaire.)
+  // Un retard dans la tolérance garde aussi l'heure prévue.
   const avance = pointe.arrivee ? min(prevu.debut) - min(pointe.arrivee) : 0;
-  const debut = pointe.arrivee && !(avance >= 0 && avance < 240) ? pointe.arrivee : prevu.debut;
-  return { debut, fin: pointe.depart ?? prevu.fin, pause: prevu.pause, origine: "pointage" };
+  const rond = (t: string) => (reglage.arrondi5 ? arrondir5(t) : t);
+  const debut = pointe.arrivee && !(avance >= -reglage.tolerance && avance < 240) ? rond(pointe.arrivee) : prevu.debut;
+  return { debut, fin: pointe.depart ? rond(pointe.depart) : prevu.fin, pause: prevu.pause, origine: "pointage" };
 }
 
 /** Durée retenue en heures, pause déduite ; un service peut finir après minuit. */
