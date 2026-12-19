@@ -15,6 +15,7 @@ import { couleurTexteSur, degradeCategorie, stylePastilleBarre } from "@/lib/sty
 import type { ContratInput } from "@/hooks/useConventionLegale";
 import { loadEtabParam, saveEtabParam } from "@/lib/etabParams";
 import { CLE_POINTEUSE, normaliserPointeuse } from "@/lib/planning/controle";
+import { EffectifsJour, type GroupeEffectifs } from "@/components/planning/EffectifsJour";
 import { ALERTES_DEFAUT, CLE_ALERTES, normaliserAlertes, type ReglesAlertes } from "@/lib/planning/alertes";
 import { CLE_HORAIRES, CLE_SHIFTS_TYPES, favorisPour, joursFermes, normaliserHoraires, normaliserShiftsTypes, type ShiftType } from "@/lib/planning/config";
 import { AbsenceModal, type AbsenceEdition, type AbsenceLigne } from "./AbsenceModal";
@@ -509,6 +510,17 @@ export function Planning() {
     </button>
   );
 
+  /* ── Effectifs par demi-heure du jour choisi (brouillons compris) ── */
+  const jourEffectifs = jours.includes(jour) ? jour : jours[0];
+  const groupesEffectifs: GroupeEffectifs[] = groupes.map((g) => ({
+    nom: g.nom, couleur: couleurEquipe(g.nom),
+    personnes: g.lignes.map((l) => ({ nom: l.nom, services: l.shifts.filter((s) => s.date === jourEffectifs).map((s) => ({ heure_debut: s.heure_debut, heure_fin: s.heure_fin, pauses: normaliserPauses(s.pauses), couleur: couleurShift(s, l), brouillon: s.statut === "brouillon" })) })),
+  }));
+  const blocEffectifs = (
+    <EffectifsJour titre={`${JOURS_LONGS[jourSemaine(jourEffectifs)]} ${numeroJour(jourEffectifs)} ${nomMois(jourEffectifs)}`} groupes={groupesEffectifs}
+      choixJour={large ? jours.map((j) => ({ cle: j, libelle: `${JOURS_COURTS[jourSemaine(j)]} ${numeroJour(j)}`, actif: j === jourEffectifs, onChoisir: () => setJour(j) })) : undefined} />
+  );
+
   const vueJour = (
     <div style={{ display: "grid", gap: 12 }}>
       {groupes.map((g) => {
@@ -639,6 +651,8 @@ export function Planning() {
       {chargement ? <p style={{ textAlign: "center", color: MUTED, padding: 30 }}>Chargement du planning…</p>
         : visibles.length === 0 ? <div style={CADRE}><EtatVide titre="Personne à planifier" texte="Aucun employé actif n'est rattaché à cet établissement, ou tous sont masqués du planning." /></div>
         : large ? grille : vue === "semaine" ? vueSemaine : vueJour}
+
+      {!chargement && visibles.length > 0 && (large || vue === "jour") && blocEffectifs}
 
       {!chargement && visibles.length > 0 && (
         <p style={{ margin: 0, fontSize: 12, color: MUTED, lineHeight: 1.6 }}>
