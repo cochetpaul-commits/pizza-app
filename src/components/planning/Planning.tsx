@@ -37,6 +37,7 @@ import { ecartContrat, estTri, fonce, initiales, nomComplet, teinte, trierCartes
 import {
   ajouterJours, bilanPersonne, dureeBruteMinutes, etatSemaine, formatDuree, hhmm, jourSemaine, joursSemaine, lundiDe,
   ecartReelMinutes, formatEcartMinutes, heuresComptees, numeroSemaine, pauseProposee, seChevauchent, type AlertePlan, type ShiftPlan,
+  signatureValidation,
 } from "@/lib/planning/semaine";
 
 /**
@@ -57,7 +58,7 @@ type Ligne = { employe: Employe; nom: string; poste: Poste | null; equipe: strin
 type Vue = "jour" | "semaine";
 
 const COULEUR_EQUIPE_DEFAUT = "#6667AB";
-const SHIFT_COLONNES = "id, employe_id, poste_id, date, heure_debut, heure_fin, pause_minutes, note, statut, source, heures_reelles_debut, heures_reelles_fin, pause_reelle_minutes, pauses, repas";
+const SHIFT_COLONNES = "id, employe_id, poste_id, date, heure_debut, heure_fin, pause_minutes, note, statut, source, heures_reelles_debut, heures_reelles_fin, pause_reelle_minutes, pauses, repas, valide_par_nom, valide_le";
 const CLE_VUE = "planning_vue";
 const CLE_TRI = "planning_tri";
 const CLE_OPTIONS = "planning_affichage";
@@ -776,7 +777,7 @@ export function Planning() {
               <button type="button" role="menuitem" onClick={() => { setMenuPlus(false); setEdition({ shift: null, employe_id: "", date: jour }); }} style={{ ...BTN, background: "#fff", fontWeight: 700, boxShadow: "0 4px 12px rgba(0,0,0,0.15)" }}>Shift</button>
             </div>
           )}
-          <button type="button" aria-label={menuPlus ? "Fermer le menu d'ajout" : "Ajouter un shift ou une absence"} aria-expanded={menuPlus} onClick={() => setMenuPlus((m) => !m)} style={{ width: 54, height: 54, borderRadius: 27, border: "none", background: ACCENT, color: "#fff", fontSize: 30, lineHeight: 1, cursor: "pointer", boxShadow: "0 6px 16px rgba(0,0,0,0.2)", fontFamily: "inherit" }}>{menuPlus ? "×" : "+"}</button>
+          <button type="button" aria-label={menuPlus ? "Fermer le menu d'ajout" : "Ajouter un shift ou une absence"} aria-expanded={menuPlus} className="bouton-rond" onClick={() => setMenuPlus((m) => !m)} style={{ width: 54, height: 54, borderRadius: 27, padding: 0, display: "grid", placeItems: "center", border: "none", background: ACCENT, color: "#fff", fontSize: 30, lineHeight: 1, cursor: "pointer", boxShadow: "0 6px 16px rgba(0,0,0,0.2)", fontFamily: "inherit" }}>{menuPlus ? "×" : "+"}</button>
         </div>
       )}
 
@@ -786,7 +787,7 @@ export function Planning() {
         const pause = fiche.pause_minutes ? `${fiche.pause_minutes} min${normaliserPauses(fiche.pauses).length ? ` (${normaliserPauses(fiche.pauses).map((p) => `${p.debut} – ${p.fin}`).join(", ")})` : ""}` : "Aucune";
         return (
           <FicheShift
-            d={{ nom: l?.nom ?? "", initiales: l ? initiales(l.employe.prenom, l.employe.nom) : "", lieu: `${etab.nom} · ${l?.equipe ?? ""}`, date: `${JOURS_LONGS[jourSemaine(fiche.date)]} ${numeroJour(fiche.date)} ${nomMois(fiche.date)}`, debut: hhmm(fiche.heure_debut), fin: hhmm(fiche.heure_fin), pause, etiquette: etiquetteDe(fiche), repas: resumeRepas(normaliserRepas(fiche.repas)), note: fiche.note ?? null, couleur: l ? couleurShift(fiche, l) : ACCENT, etat: fiche.statut === "validé" ? "validé" : fiche.statut === "brouillon" ? "brouillon" : "publié", reel }}
+            d={{ nom: l?.nom ?? "", initiales: l ? initiales(l.employe.prenom, l.employe.nom) : "", lieu: `${etab.nom} · ${l?.equipe ?? ""}`, date: `${JOURS_LONGS[jourSemaine(fiche.date)]} ${numeroJour(fiche.date)} ${nomMois(fiche.date)}`, debut: hhmm(fiche.heure_debut), fin: hhmm(fiche.heure_fin), pause, etiquette: etiquetteDe(fiche), repas: resumeRepas(normaliserRepas(fiche.repas)), note: fiche.note ?? null, couleur: l ? couleurShift(fiche, l) : ACCENT, etat: fiche.statut === "validé" ? "validé" : fiche.statut === "brouillon" ? "brouillon" : "publié", reel, signature: signatureValidation(fiche) }}
             modifiable={gerable(fiche.employe_id)} validable={fiche.statut !== "brouillon" && fiche.date <= aujourdhui()} occupe={occupe}
             onFermer={() => setFiche(null)}
             onModifier={() => { const f = fiche; setFiche(null); setEdition({ shift: f, employe_id: f.employe_id, date: f.date }); }}
@@ -956,6 +957,8 @@ function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, onCr
   const pauseTropLongue = valide && pauseRetenue >= dureeBruteMinutes(debut, fin);
   const net = valide ? Math.max(0, dureeBruteMinutes(debut, fin) - pauseRetenue) / 60 : 0;
   const genants = indispos.filter((i) => i.employe_id === employeId && (!debut || !fin || debut === fin || gene(i, debut, fin)));
+  // Rien de faux tant que la personne ou les heures ne sont pas saisies : simple rappel, pas une erreur
+  const aCompleter = !employeId || (!absents.includes(employeId) && !valide);
   const probleme = !employeId ? "Choisis la personne à planifier." : absents.includes(employeId) ? "Cette personne est absente ce jour-là." : !valide ? "Indique une heure de début et une heure de fin différentes." : chevauche ? "Ce créneau chevauche un autre shift de la même personne ce jour-là." : soucisPauses ? soucisPauses : pauseTropLongue ? "La pause est aussi longue que le shift." : null;
   const date = `${JOURS_LONGS[jourSemaine(edition.date)]} ${numeroJour(edition.date)} ${nomMois(edition.date)}`;
   const libelle: CSSProperties = { ...INTERTITRE, display: "grid", gap: 5 };
@@ -1012,7 +1015,7 @@ function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, onCr
             </div>
           </div>
         )}
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr)", gap: 10 }}>
           <label style={libelle}>Début<input type="time" value={debut} onChange={(e) => setDebut(e.target.value)} style={{ ...CHAMP, width: "100%", boxSizing: "border-box" }} /></label>
           <label style={libelle}>Fin<input type="time" value={fin} onChange={(e) => setFin(e.target.value)} style={{ ...CHAMP, width: "100%", boxSizing: "border-box" }} /></label>
           <label style={libelle}>Pause (min)<input type="number" min={0} step={5} value={pauseRetenue} disabled={pauses.length > 0} title={pauses.length > 0 ? "Total des pauses saisies ci-dessous" : undefined} onChange={(e) => setPause(Math.max(0, Number(e.target.value) || 0))} style={{ ...CHAMP, width: "100%", boxSizing: "border-box" }} /></label>
@@ -1056,7 +1059,7 @@ function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, onCr
             <div role="group" aria-label="Nouvelle étiquette" style={{ border: `1px solid ${BORD}`, borderRadius: 12, padding: 12, display: "grid", gap: 10, background: "#faf7f1" }}>
               <input type="text" aria-label="Nom de l'étiquette" autoFocus placeholder="Nom de l'étiquette" maxLength={40} value={nouvelle.nom} onChange={(e) => setNouvelle({ ...nouvelle, nom: e.target.value })} style={{ ...CHAMP, width: "100%", boxSizing: "border-box" }} />
               <span role="group" aria-label="Couleur de l'étiquette" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                {PALETTE.map((c) => <button key={c} type="button" aria-label={`Couleur ${c}`} aria-pressed={nouvelle.couleur === c} onClick={() => setNouvelle({ ...nouvelle, couleur: c })} style={{ width: 24, height: 24, borderRadius: "50%", background: c, border: nouvelle.couleur === c ? `2px solid ${SOMBRE}` : "2px solid #fff", boxShadow: `0 0 0 1px ${BORD}`, cursor: "pointer", padding: 0 }} />)}
+                {PALETTE.map((c) => <button key={c} type="button" aria-label={`Couleur ${c}`} aria-pressed={nouvelle.couleur === c} className="bouton-rond" onClick={() => setNouvelle({ ...nouvelle, couleur: c })} style={{ width: 24, height: 24, borderRadius: "50%", background: c, border: nouvelle.couleur === c ? `2px solid ${SOMBRE}` : "2px solid #fff", boxShadow: `0 0 0 1px ${BORD}`, cursor: "pointer", padding: 0 }} />)}
               </span>
               {personne && <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, color: SOMBRE }}><input type="checkbox" checked={nouvelle.rattacher} onChange={(e) => setNouvelle({ ...nouvelle, rattacher: e.target.checked })} />Rattacher à {personne.nom}</label>}
               <div style={{ fontSize: 12, color: nouvelle.nom.trim() && problemeNouvelle ? MAUVAIS : MUTED }}>{nouvelle.nom.trim() && problemeNouvelle ? problemeNouvelle : !employeId ? "Choisis d'abord la personne : l'étiquette sera créée dans son équipe." : `Elle sera créée dans l'équipe ${equipe}.`}</div>
@@ -1084,6 +1087,7 @@ function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, onCr
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
               <span style={INTERTITRE}>Heures réelles</span>
               <span style={pastille(dejaValide ? BON : ATTENTION)}>{dejaValide ? "Service validé" : "À valider"}</span>
+              {dejaValide && s && signatureValidation(s) && <span style={{ fontSize: 12, color: MUTED }}>{signatureValidation(s)}</span>}
             </div>
             {!dejaValide && s.heures_reelles_debut && (
               <div style={{ fontSize: 12, color: MUTED }}>Pointé sur la tablette : arrivée {hhmm(s.heures_reelles_debut)}{s.heures_reelles_fin ? `, départ ${hhmm(s.heures_reelles_fin)}` : ", pas encore de départ"}.</div>
@@ -1104,7 +1108,7 @@ function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, onCr
         )}
         {s?.source === "combo" && <div style={{ fontSize: 12.5, color: MUTED, background: "#faf7f1", borderRadius: 10, padding: "8px 12px", lineHeight: 1.5 }}>Shift recopié de Combo : une modification faite ici sera remplacée à la prochaine recopie. Corrige-le dans Combo.</div>}
         {genants.length > 0 && <div role="note" style={{ fontSize: 12.5, lineHeight: 1.45, color: SOMBRE, background: "#faf7f1", border: `1px solid ${BORD}`, borderRadius: 10, padding: "8px 10px", marginBottom: 8 }}>Cette personne s&apos;est déclarée indisponible ce jour-là : {genants.map((i) => `${plageIndispo(i)}${i.note ? ` (${i.note})` : ""}`).join(" ; ")}. Tu peux quand même enregistrer.</div>}
-        <div style={{ fontSize: 13, color: probleme ? MAUVAIS : MUTED, background: probleme ? alpha(MAUVAIS, 0.08) : "#faf7f1", borderRadius: 10, padding: "8px 12px" }}>
+        <div style={{ fontSize: 13, color: probleme && !aCompleter ? MAUVAIS : MUTED, background: probleme && !aCompleter ? alpha(MAUVAIS, 0.08) : "#faf7f1", borderRadius: 10, padding: "8px 12px" }}>
           {probleme ?? <>Durée payée : <b style={{ color: SOMBRE }}>{formatDuree(net)}</b>{pauseRetenue > 0 ? ` · ${pauseRetenue} min de pause` : ""}{resumeRepas(repas) ? ` · ${resumeRepas(repas)}` : ""}{fin < debut ? " · se termine le lendemain" : ""}</>}
         </div>
       </div>

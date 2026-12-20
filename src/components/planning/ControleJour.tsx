@@ -9,14 +9,14 @@ import { ACCENT, ATTENTION, BON, BORD, BTN, CADRE, CHAMP, INTERTITRE, MAUVAIS, M
 import { nomComplet } from "@/lib/planning/affichage";
 import { loadEtabParam } from "@/lib/etabParams";
 import { CLE_POINTEUSE, POINTEUSE_DEFAUT, serviceDe, normaliserPointeuse, LIBELLE_ETAT, dureeReelle, ecartPointe, etatControle, pointesParShift, reelPropose, reelValide, type EtatControle, type LignePointage, type Pointe, type Reel } from "@/lib/planning/controle";
-import { ajouterJours, formatDuree, formatEcartMinutes, heuresNettes, hhmm, type ShiftPlan } from "@/lib/planning/semaine";
+import { ajouterJours, formatDuree, formatEcartMinutes, heuresNettes, hhmm, signatureValidation, type ShiftPlan } from "@/lib/planning/semaine";
 
 /**
  * Contrôle du jour (18/12/2026) : une ligne par service, avec ce qui était prévu, ce qui a été pointé et les heures
  * réelles à retenir. Le responsable corrige, puis valide un service ou toute la sélection. « Pas venu ? » remplace
  * le service par une absence injustifiée.
  */
-const SHIFT = "id, employe_id, poste_id, date, heure_debut, heure_fin, pause_minutes, note, statut, source, heures_reelles_debut, heures_reelles_fin, pause_reelle_minutes, pauses, repas";
+const SHIFT = "id, employe_id, poste_id, date, heure_debut, heure_fin, pause_minutes, note, statut, source, heures_reelles_debut, heures_reelles_fin, pause_reelle_minutes, pauses, repas, valide_par_nom, valide_le";
 type Personne = { id: string; prenom: string; nom: string | null };
 type Poste = { id: string; nom: string; couleur: string | null };
 const paris = () => { const d = new Date(); return { jour: d.toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" }), heure: d.toLocaleTimeString("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit", hour12: false }).replace("h", ":").slice(0, 5) }; };
@@ -116,7 +116,7 @@ export function ControleJour() {
   };
   const champHeure = (l: L, c: "debut" | "fin", libelle: string) => <input type="time" aria-label={`${libelle} de ${l.nom}`} value={l.reel[c]} onChange={(e) => saisir(l, { [c]: e.target.value })} style={{ ...CHAMP, width: 96, padding: "0 6px" }} />;
   const reelZone = (l: L) => l.etat === "valide" || l.etat === "a_venir"
-    ? <span style={{ fontWeight: l.etat === "valide" ? 700 : 400, color: l.etat === "valide" ? SOMBRE : MUTED }}>{l.etat === "valide" ? `${l.reel.debut} – ${l.reel.fin}${l.reel.pause ? ` (${l.reel.pause} mn)` : ""}` : "—"}</span>
+    ? <span style={{ fontWeight: l.etat === "valide" ? 700 : 400, color: l.etat === "valide" ? SOMBRE : MUTED }}>{l.etat === "valide" ? `${l.reel.debut} – ${l.reel.fin}${l.reel.pause ? ` (${l.reel.pause} mn)` : ""}` : "—"}{l.etat === "valide" && signatureValidation(l.s) && <span style={{ display: "block", fontWeight: 400, fontSize: 11.5, color: MUTED, whiteSpace: "normal" }}>validé {signatureValidation(l.s)}</span>}</span>
     : <span style={{ display: "inline-flex", gap: 6, alignItems: "center", flexWrap: bureau ? "nowrap" : "wrap" }}>
         {champHeure(l, "debut", "Arrivée réelle")}{champHeure(l, "fin", "Départ réel")}
         <input type="number" min={0} step={5} aria-label={`Pause réelle de ${l.nom}`} value={l.reel.pause} onChange={(e) => saisir(l, { pause: Math.max(0, Number(e.target.value) || 0) })} style={{ ...CHAMP, width: 56, padding: "0 6px" }} /><span style={{ color: MUTED, fontSize: 12 }}>mn</span>

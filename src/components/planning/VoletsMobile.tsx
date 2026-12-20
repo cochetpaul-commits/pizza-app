@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { Calendar, Clock, Coffee, MapPin, NotebookPen, Tag, Utensils } from "lucide-react";
+import { Calendar, Check, Clock, Coffee, MapPin, NotebookPen, Tag, Utensils } from "lucide-react";
 import { VoletDroit } from "@/components/produits/BaseProduits";
 import { ACCENT, ATTENTION, BON, BORD, BTN, CADRE, INTERTITRE, MAUVAIS, MUTED, OSWALD, SOMBRE, pastille } from "@/components/ui/charte";
 import { TRIS, teinte, type Tri } from "@/lib/planning/affichage";
@@ -26,7 +26,7 @@ function Ligne({ icone, libelle, children, premier }: { icone: ReactNode; libell
 
 export type FicheShiftDonnees = {
   nom: string; initiales: string; lieu: string; date: string; debut: string; fin: string; pause: string; etiquette: string | null; repas: string | null; note: string | null;
-  couleur: string; etat: "brouillon" | "publié" | "validé"; reel: string | null;
+  couleur: string; etat: "brouillon" | "publié" | "validé"; reel: string | null; signature?: string | null;
 };
 
 export function FicheShift({ d, modifiable, validable, occupe, onFermer, onModifier, onValider, onDevalider }: {
@@ -58,6 +58,7 @@ export function FicheShift({ d, modifiable, validable, occupe, onFermer, onModif
           <Ligne libelle="Début" icone={ic(<Clock size={19} />)}>{d.debut}</Ligne>
           <Ligne libelle="Fin" icone={ic(<Clock size={19} />)}>{d.fin}</Ligne>
           {d.reel && <Ligne libelle="Heures réelles retenues" icone={ic(<Clock size={19} />)}><b style={{ color: BON }}>{d.reel}</b></Ligne>}
+          {d.etat === "validé" && <Ligne libelle="Validé" icone={ic(<Check size={19} />)}>{d.signature ?? "dans Combo"}</Ligne>}
         </div>
         <div style={{ ...CADRE, padding: "0 16px" }}>
           <Ligne premier libelle="Pause" icone={ic(<Coffee size={19} />)}>{d.pause}</Ligne>

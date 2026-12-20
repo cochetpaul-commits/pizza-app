@@ -49,7 +49,7 @@ function Nuancier({ valeur, onChange }: { valeur: string; onChange: (c: string) 
   return (
     <span style={{ display: "flex", gap: 5, flexWrap: "wrap" }} role="group" aria-label="Couleur">
       {PALETTE.map((c) => (
-        <button key={c} type="button" onClick={() => onChange(c)} aria-label={`Couleur ${c}`} aria-pressed={valeur.toLowerCase() === c.toLowerCase()}
+        <button key={c} type="button" onClick={() => onChange(c)} aria-label={`Couleur ${c}`} aria-pressed={valeur.toLowerCase() === c.toLowerCase()} className="bouton-rond"
           style={{ width: 22, height: 22, borderRadius: "50%", background: c, border: valeur.toLowerCase() === c.toLowerCase() ? `2px solid ${SOMBRE}` : "2px solid #fff", boxShadow: `0 0 0 1px ${BORD}`, cursor: "pointer", padding: 0 }} />
       ))}
     </span>

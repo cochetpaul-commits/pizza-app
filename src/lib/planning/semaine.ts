@@ -22,6 +22,9 @@ export type ShiftPlan = {
   heures_reelles_debut?: string | null;
   heures_reelles_fin?: string | null;
   pause_reelle_minutes?: number | null;
+  /** Signature de la validation, écrite par la base : nom du responsable et moment */
+  valide_par_nom?: string | null;
+  valide_le?: string | null;
   /** Pauses à heure choisie [{ debut, fin }] et repas (codes de nature), tels que la base les renvoie */
   pauses?: unknown;
   repas?: unknown;
@@ -102,6 +105,16 @@ export function ecartReelMinutes(s: ShiftPlan): number | null {
 export function formatEcartMinutes(m: number): string {
   const a = Math.abs(m);
   return `${m < 0 ? "−" : "+"}${a >= 60 ? `${Math.floor(a / 60)} h${a % 60 ? ` ${String(a % 60).padStart(2, "0")}` : ""}` : `${a} mn`}`;
+}
+
+/** « par Paul Cochet le 19 décembre à 09:12 » ; null si le service n'est pas validé ou validé sans signataire (recopie Combo). */
+export function signatureValidation(s: Pick<ShiftPlan, "statut" | "valide_par_nom" | "valide_le">): string | null {
+  if (s.statut !== "validé" || !s.valide_le) return null;
+  const d = new Date(s.valide_le);
+  if (Number.isNaN(d.getTime())) return null;
+  const jour = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", day: "numeric", month: "long" }).format(d);
+  const heure = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit", hour12: false }).format(d).replace("h", ":");
+  return `${s.valide_par_nom ? `par ${s.valide_par_nom} ` : ""}le ${jour} à ${heure}`;
 }
 
 /** 4.5 → « 4 h 30 », 5 → « 5 h » */

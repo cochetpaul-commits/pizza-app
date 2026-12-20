@@ -71,3 +71,16 @@ describe("planning : publication", () => {
     expect(etatSemaine([shift("2027-01-05", "10:00", "14:00", 0, "publié"), shift("2027-01-06", "10:00", "14:00")])).toBe("modifie");
   });
 });
+
+describe("signature de la validation", () => {
+  it("donne le signataire et le moment à l'heure de Paris", async () => {
+    const { signatureValidation } = await import("../planning/semaine");
+    expect(signatureValidation({ statut: "validé", valide_par_nom: "Paul Cochet", valide_le: "2026-12-19T08:12:00Z" })).toBe("par Paul Cochet le 19 décembre à 09:12");
+    expect(signatureValidation({ statut: "validé", valide_par_nom: null, valide_le: "2026-07-01T21:30:00Z" })).toBe("le 1 juillet à 23:30");
+  });
+  it("ne signe ni un service non validé ni une validation venue de Combo", async () => {
+    const { signatureValidation } = await import("../planning/semaine");
+    expect(signatureValidation({ statut: "publié", valide_par_nom: "Paul Cochet", valide_le: "2026-12-19T08:12:00Z" })).toBeNull();
+    expect(signatureValidation({ statut: "validé", valide_par_nom: null, valide_le: null })).toBeNull();
+  });
+});
