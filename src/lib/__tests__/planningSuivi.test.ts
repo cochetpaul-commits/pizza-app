@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { coutParContrat, mouvementsDuMois, suiviSemaine, tauxParPersonne, totauxSuivi } from "../planning/suivi";
+import { coutParContrat, mouvementsDuMois, paieDesMois, suiviSemaine, tauxParPersonne, totauxSuivi } from "../planning/suivi";
 import type { ShiftPlan } from "../planning/semaine";
 
 const s = (date: string, debut: string, fin: string, statut = "publié", extra: Partial<ShiftPlan> = {}): ShiftPlan => ({ id: `${date}${debut}${extra.employe_id ?? ""}`, employe_id: "e1", poste_id: null, date, heure_debut: debut, heure_fin: fin, pause_minutes: 30, note: null, statut, ...extra });
@@ -61,6 +61,25 @@ describe("coût de l'équipe par contrat", () => {
     const t = totauxSuivi(suiviSemaine("2026-12-14", shifts, [], { "2026-12-14": 1000 }), 10, r.parJour);
     expect(t.cout).toBe(372);
     expect(t.ratio).toBe(33.2); // le mardi sans vente ne compte pas dans le ratio
+  });
+});
+
+describe("paie réelle des mois", () => {
+  it("ne donne un poids que si la paie et les ventes du mois sont connues", () => {
+    expect(paieDesMois(["2026-09", "2026-10", "2026-11"], { "2026-09": 30500.4, "2026-10": 0, "2026-11": 29000 }, { "2026-09": 100000, "2026-10": 90000 }, "2027-01")).toEqual([
+      { mois: "2026-09", masse: 30500, ca: 100000, ratio: 30.5, partielle: false },
+      { mois: "2026-10", masse: null, ca: 90000, ratio: null, partielle: false },
+      { mois: "2026-11", masse: 29000, ca: null, ratio: null, partielle: false },
+    ]);
+  });
+});
+
+describe("paie en cours d'écriture", () => {
+  it("marque partielle la paie dont le mois d'écriture n'est pas fini", () => {
+    const r = paieDesMois(["2026-10", "2026-11", "2026-12"], { "2026-10": 39000, "2026-11": 14000 }, { "2026-10": 120000, "2026-11": 110000, "2026-12": 60000 }, "2026-12");
+    expect(r[0]).toMatchObject({ ratio: 32.5, partielle: false });
+    expect(r[1]).toMatchObject({ masse: 14000, ratio: null, partielle: true });
+    expect(r[2]).toMatchObject({ masse: null, partielle: false });
   });
 });
 

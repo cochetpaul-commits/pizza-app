@@ -104,5 +104,23 @@ export function coutParContrat(shifts: ShiftPlan[], taux: Record<string, TauxPer
   return { parJour, auTauxMoyen: [...auTauxMoyen] };
 }
 
+export type MoisPaie = { mois: string; masse: number | null; ca: number | null; ratio: number | null; partielle: boolean };
+
+/**
+ * Paie réelle des derniers mois (écritures de paie, charges comprises) rapportée aux ventes hors taxe.
+ * `masse` vaut null tant que la paie du mois n'est pas connue ; le ratio demande les deux chiffres.
+ * La paie d'un mois est écrite le mois suivant : tant que ce mois suivant n'est pas fini (`moisCourant`),
+ * elle est partielle (les cotisations arrivent après les salaires) et ne donne pas de ratio.
+ */
+export function paieDesMois(mois: string[], masses: Record<string, number | null | undefined>, ventes: Record<string, number | undefined>, moisCourant: string): MoisPaie[] {
+  const suivant = (m: string) => { const [a, mm] = m.split("-").map(Number); return mm === 12 ? `${a + 1}-01` : `${a}-${String(mm + 1).padStart(2, "0")}`; };
+  return mois.map((m) => {
+    const masse = masses[m] != null && (masses[m] as number) > 0 ? Math.round(masses[m] as number) : null;
+    const ca = ventes[m] != null && (ventes[m] as number) > 0 ? Math.round(ventes[m] as number) : null;
+    const partielle = masse !== null && suivant(m) >= moisCourant;
+    return { mois: m, masse, ca, ratio: masse !== null && ca !== null && !partielle ? arrondi((masse * 100) / ca, 1) : null, partielle };
+  });
+}
+
 /** 1234.5 → « 1 235 € » */
 export const euros = (n: number) => `${Math.round(n).toLocaleString("fr-FR")} €`;

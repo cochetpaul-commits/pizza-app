@@ -3,7 +3,8 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { getEtablissement, EtabError } from "@/lib/getEtablissement";
 import { ajouterJours, lundiDe, type ShiftPlan } from "@/lib/planning/semaine";
 import { fusionnerReglages, type Reglages } from "@/lib/objectifs";
-import { coutParContrat, mouvementsDuMois, suiviSemaine, tauxParPersonne, totauxSuivi, type ContratCout, type ContratSuivi } from "@/lib/planning/suivi";
+import { chargesParMois, moisPlus } from "@/lib/analyse/chargesParMois";
+import { coutParContrat, mouvementsDuMois, paieDesMois, type MoisPaie, suiviSemaine, tauxParPersonne, totauxSuivi, type ContratCout, type ContratSuivi } from "@/lib/planning/suivi";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -33,6 +34,17 @@ async function ventesParJour(etabId: string, du: string, au: string): Promise<Re
   const { data } = await supabaseAdmin.from("daily_sales").select("date, ca_ht, source").eq("etablissement_id", etabId)
     .not("source", "in", '("kezia_products","kezia_article_stats")').gte("date", du).lte("date", au);
   for (const l of data ?? []) ca[l.date] = (ca[l.date] ?? 0) + (Number(l.ca_ht) || 0);
+  return ca;
+}
+
+/** Ventes hors taxe par mois (AAAA-MM), du premier mois inclus au mois `fin` exclu */
+async function ventesDesMois(etabId: string, debut: string, fin: string): Promise<Record<string, number>> {
+  const ca: Record<string, number> = {};
+  for (let depuis = 0; depuis < 20000; depuis += 1000) {
+    const { data } = await supabaseAdmin.rpc("ventes_services_periode", { p_etab: etabId, p_from: `${debut}-01`, p_to: `${fin}-01` }).order("date_service").order("service").range(depuis, depuis + 999);
+    for (const l of (data ?? []) as { date_service: string; ca_ht: number }[]) { const m = String(l.date_service).slice(0, 7); if (m < fin) ca[m] = (ca[m] ?? 0) + (Number(l.ca_ht) || 0); }
+    if ((data?.length ?? 0) < 1000) break;
+  }
   return ca;
 }
 
@@ -85,9 +97,17 @@ export async function GET(req: NextRequest) {
       const { data: remus } = await supabaseAdmin.from("contrats").select("employe_id, remuneration, heures_semaine, jours_semaine, mesure_temps, actif, date_debut").in("employe_id", [...ids]);
       detail = coutParContrat(duGroupe, tauxParPersonne((remus ?? []) as ContratCout[], Number(etab?.cotisations_patronales) || 0), coutHeure);
     }
+    // Paie réelle des quatre derniers mois (écritures de paie Pennylane), pour les administrateurs
+    let paie: MoisPaie[] | null = null;
+    if (prof?.role === "group_admin") {
+      const liste = [-3, -2, -1, 0].map((n) => moisPlus(mois, n));
+      const [{ parMois }, ventes] = await Promise.all([chargesParMois(etabId, liste), ventesDesMois(etabId, liste[0], moisPlus(mois, 1))]);
+      paie = paieDesMois(liste, Object.fromEntries(liste.map((m) => [m, parMois.get(m)?.paie_connue ? parMois.get(m)?.postes.masse_salariale ?? null : null])), ventes, new Date().toISOString().slice(0, 7));
+    }
     const reglages = fusionnerReglages((param?.valeur ?? null) as Partial<Reglages> | null);
     return NextResponse.json({
       objectifs: { productivite: reglages.productivite, masse: reglages.objectifs.masse_salariale ?? null },
+      paie,
       lundi, jours, totaux: totauxSuivi(jours, coutHeure, detail?.parJour), cout: { mode: detail ? "contrats" : "moyen", auTauxMoyen: (detail?.auTauxMoyen ?? []).map((id) => noms[id]).filter(Boolean).sort((a, b) => a.localeCompare(b, "fr")), cotisations: Number(etab?.cotisations_patronales) || 0 }, coutHeure: Math.round(coutHeure * 100) / 100,
       entrees: mouvements.entrees.map((m) => ({ ...m, nom: noms[m.employe_id] })), sorties: mouvements.sorties.map((m) => ({ ...m, nom: noms[m.employe_id] })),
       incomplets, journal: (journal ?? []).map((l) => ({ ...l, nom: l.employe_id ? noms[l.employe_id] ?? null : null })),

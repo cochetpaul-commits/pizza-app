@@ -9,12 +9,13 @@ import { Tuile } from "@/components/ui/Tuile";
 import { ATTENTION, BON, BORD, BTN, CADRE, INFO, INTERTITRE, MAUVAIS, MUTED, SOMBRE, h1, pastille } from "@/components/ui/charte";
 import { ajouterJours, formatDuree, jourSemaine, lundiDe, numeroSemaine } from "@/lib/planning/semaine";
 import { heureJournal, jourJournal, phraseJournal, type LigneJournal } from "@/lib/planning/journal";
-import { euros, type JourSuivi, type TotauxSuivi } from "@/lib/planning/suivi";
+import { euros, type JourSuivi, type MoisPaie, type TotauxSuivi } from "@/lib/planning/suivi";
 
 type Mouvement = { employe_id: string; date: string; nom: string };
 type Donnees = {
   objectifs: { productivite: number; masse: number | null };
   lundi: string; jours: JourSuivi[]; totaux: TotauxSuivi; coutHeure: number;
+  paie: MoisPaie[] | null;
   cout: { mode: "contrats" | "moyen"; auTauxMoyen: string[]; cotisations: number };
   entrees: Mouvement[]; sorties: Mouvement[];
   incomplets: { id: string; nom: string; trous: string[] }[];
@@ -120,6 +121,33 @@ export function SuiviSemaine() {
               {sansVentes > 0 && ` ${sansVentes} jour${sansVentes > 1 ? "s" : ""} travaillé${sansVentes > 1 ? "s" : ""} sans vente importée : ${sansVentes > 1 ? "ils ne comptent" : "il ne compte"} ni dans la productivité ni dans le poids de l'équipe.`}
             </div>
           </section>
+
+          {donnees.paie && (
+            <section style={cadre}>
+              <div style={INTERTITRE}>Paie réelle des derniers mois</div>
+              <table style={{ width: "100%", borderCollapse: "collapse", marginTop: 10, tableLayout: "fixed" }}>
+                <thead>
+                  <tr>
+                    <th style={{ ...entete, textAlign: "left" }}>Mois</th>
+                    <th style={entete}>Paie</th>
+                    <th style={entete}>Ventes HT</th>
+                    <th style={{ ...entete, width: bureau ? 110 : 76 }}>Poids</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {donnees.paie.map((m) => (
+                    <tr key={m.mois}>
+                      <td style={{ ...cellule, fontWeight: 700, color: SOMBRE }}>{MOIS[Number(m.mois.slice(5, 7)) - 1]}</td>
+                      <td style={{ ...cellule, textAlign: "right", fontVariantNumeric: "tabular-nums", color: m.masse === null ? MUTED : SOMBRE }}>{m.masse === null ? "à venir" : euros(m.masse)}</td>
+                      <td style={{ ...cellule, textAlign: "right", fontVariantNumeric: "tabular-nums", color: m.ca === null ? MUTED : SOMBRE }}>{m.ca === null ? "–" : euros(m.ca)}</td>
+                      <td style={{ ...cellule, textAlign: "right", fontVariantNumeric: "tabular-nums", fontWeight: 700, color: m.ratio === null ? MUTED : donnees.objectifs.masse && m.ratio > donnees.objectifs.masse ? MAUVAIS : BON }}>{m.partielle ? <span style={{ fontWeight: 500 }}>en cours</span> : m.ratio === null ? "–" : `${m.ratio.toLocaleString("fr-FR")} %`}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <div style={{ color: MUTED, fontSize: 12, marginTop: 10 }}>Écritures de paie de Pennylane, charges comprises, avec les corrections de la page Charges. La paie d&apos;un mois s&apos;écrit le mois suivant : tant que ce mois n&apos;est pas fini, elle est « en cours » et ne donne pas de poids. Visible des administrateurs seulement.</div>
+            </section>
+          )}
 
           <div style={{ display: "grid", gridTemplateColumns: bureau ? "1fr 1fr" : "1fr", gap: bureau ? 14 : 0 }}>
             <section style={cadre}>
