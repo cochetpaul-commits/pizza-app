@@ -93,6 +93,7 @@ export function ExportPaie() {
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 14 }}>
         <button type="button" onClick={telecharger} disabled={!dansFichier} style={{ ...BTN, background: ACCENT, borderColor: ACCENT, color: "#fff", fontWeight: 700, opacity: dansFichier ? 1 : 0.5 }}>Télécharger le fichier SILAE</button>
         <button type="button" disabled={!v.length} onClick={() => void openApiFile(`/api/rh/export-paie?du=${periode.debut}&au=${periode.fin}&format=xlsx`, { telecharger: true })} style={{ ...BTN, opacity: v.length ? 1 : 0.5 }}>Export comptable (Excel)</button>
+        <button type="button" disabled={!v.length} onClick={() => void openApiFile(`/api/rh/export-paie?du=${periode.debut}&au=${periode.fin}&format=nuit`, { telecharger: true })} style={{ ...BTN, opacity: v.length ? 1 : 0.5 }}>Nuit et dimanches (Excel)</button>
         <button type="button" onClick={depuisCombo} disabled={occupe} style={{ ...BTN, opacity: occupe ? 0.6 : 1 }}>{occupe ? "Un instant…" : "Mettre à jour depuis Combo"}</button>
       </div>
       {erreur && <div role="alert" style={{ ...CADRE, marginTop: 12, padding: "10px 14px", color: MAUVAIS, fontSize: 13 }}>{erreur}</div>}
@@ -113,7 +114,7 @@ export function ExportPaie() {
       {v.length > 0 && bureau && (
         <div style={{ ...CADRE, marginTop: 14, overflow: "hidden" }}>
           <table style={{ width: "100%", borderCollapse: "collapse" }}>
-            <thead><tr>{["Personne", "Heures", "Jours", "Repas", "HS 10 %", "HS 20 %", "HS 50 %", "Manquantes", ""].map((t, i) => <th key={i} style={{ ...TH, textAlign: i === 0 || i === 8 ? "left" : "right" }}>{t}</th>)}</tr></thead>
+            <thead><tr>{["Personne", "Heures", "Jours", "Repas", "HS 10 %", "HS 20 %", "HS 50 %", "Manquantes", "Nuit", "Dim.", ""].map((t, i) => <th key={i} style={{ ...TH, textAlign: i === 0 || i === 10 ? "left" : "right" }}>{t}</th>)}</tr></thead>
             <tbody>
               {v.map((x) => (
                 <tr key={x.employe_id}>
@@ -129,6 +130,8 @@ export function ExportPaie() {
                   <td style={{ ...TD, textAlign: "right" }}>{h(x.hs20)}</td>
                   <td style={{ ...TD, textAlign: "right" }}>{h(x.hs50)}</td>
                   <td style={{ ...TD, textAlign: "right", color: x.manquantes > 0.004 ? ATTENTION : undefined }}>{h(x.manquantes)}</td>
+                  <td style={{ ...TD, textAlign: "right" }}>{h(x.nuit)}</td>
+                  <td style={{ ...TD, textAlign: "right" }} title={x.dimanches.map(fr).join(", ")}>{x.dimanches.length || "—"}</td>
                   <td style={TD}>{etat(x)}</td>
                 </tr>
               ))}
@@ -145,7 +148,7 @@ export function ExportPaie() {
                 {etat(x)}
               </div>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "8px 10px", marginTop: 10, fontSize: 13 }}>
-                {([["Heures", h(x.heures)], ["Jours", x.jours || "—"], ["Repas", `${x.repas || "—"}${x.repasEstimes ? " *" : ""}`], ["HS 10 %", h(x.hs10)], ["HS 20 %", h(x.hs20)], ["HS 50 %", h(x.hs50)], ["Manquantes", h(x.manquantes)]] as [string, string | number][]).map(([l, val]) => (
+                {([["Heures", h(x.heures)], ["Jours", x.jours || "—"], ["Repas", `${x.repas || "—"}${x.repasEstimes ? " *" : ""}`], ["HS 10 %", h(x.hs10)], ["HS 20 %", h(x.hs20)], ["HS 50 %", h(x.hs50)], ["Manquantes", h(x.manquantes)], ["Nuit", h(x.nuit)], ["Dimanches", x.dimanches.length || "—"]] as [string, string | number][]).map(([l, val]) => (
                   <div key={l}><div style={{ ...INTERTITRE, fontSize: 10 }}>{l}</div><div style={{ fontWeight: 700, marginTop: 2 }}>{val}</div></div>
                 ))}
               </div>

@@ -79,6 +79,19 @@ export async function GET(req: NextRequest) {
     }).filter((v): v is NonNullable<typeof v> => !!v).sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
 
     const comptable: LigneComptable[] = variables.map((v) => ({ v, f: fiches.get(v.employe_id)! }));
+    if (req.nextUrl.searchParams.get("format") === "nuit") {
+      // Heures de nuit et dimanches travaillés : les deux exports que Combo fait à part
+      const feuille = (lignes: Cellule[][], largeurs: number[]) => { const ws = XLSX.utils.aoa_to_sheet(lignes); ws["!cols"] = largeurs.map((wch) => ({ wch })); return ws; };
+      const jourFr = (j: string) => `${j.slice(8, 10)}/${j.slice(5, 7)}/${j.slice(0, 4)}`;
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, feuille([["Personne", "Matricule", "Heures de nuit (22 h - 7 h)"], ...variables.filter((v) => v.nuit > 0).map((v) => [v.nom, v.matricule ?? "", v.nuit])], [28, 12, 26]), "Heures de nuit");
+      XLSX.utils.book_append_sheet(wb, feuille([["Personne", "Matricule", "Date", "Début", "Fin", "Heures de nuit"], ...variables.flatMap((v) => v.nuitDetail.map((d) => [v.nom, v.matricule ?? "", jourFr(d.date), d.debut, d.fin, d.heures] as Cellule[]))], [28, 12, 12, 8, 8, 16]), "Détail par service");
+      XLSX.utils.book_append_sheet(wb, feuille([["Personne", "Matricule", "Dimanches travaillés", "Dates"], ...variables.filter((v) => v.dimanches.length > 0).map((v) => [v.nom, v.matricule ?? "", v.dimanches.length, v.dimanches.map(jourFr).join(", ")])], [28, 12, 20, 60]), "Dimanches travaillés");
+      const tiret = (j: string) => `${j.slice(8, 10)}-${j.slice(5, 7)}-${j.slice(0, 4)}`;
+      const nom = `${etab?.nom ?? "export"} - ${tiret(du)} - ${tiret(au)} - nuit et dimanches.xlsx`;
+      const octets = XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer;
+      return new NextResponse(new Uint8Array(octets), { headers: { "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": `attachment; filename="nuit-et-dimanches.xlsx"; filename*=UTF-8''${encodeURIComponent(nom)}` } });
+    }
     if (req.nextUrl.searchParams.get("format") === "xlsx") {
       const { evp, absences, synthese } = feuillesComptables(comptable);
       const feuille = (lignes: Cellule[][], largeurs: number[]) => { const ws = XLSX.utils.aoa_to_sheet(lignes); ws["!cols"] = largeurs.map((wch) => ({ wch })); return ws; };
