@@ -62,7 +62,7 @@ export function SoldesConges() {
     <div style={{ display: "grid", gap: 10 }}>
       <div>
         <div style={{ fontFamily: OSWALD, fontWeight: 700, fontSize: 18, textTransform: "uppercase", color: "#1a1a1a" }}>Soldes de congés payés</div>
-        <div style={{ fontSize: 12.5, color: MUTED }}>2,5 jours acquis par mois, du 1er juin au 31 mai. Décompte du lundi au samedi, hors dimanches et jours fériés.{aCaler > 0 ? ` ${aCaler} solde${aCaler > 1 ? "s" : ""} à caler sur un bulletin de paie : touche une ligne.` : ""}</div>
+        <div style={{ fontSize: 12.5, color: MUTED }}>2,5 jours acquis par mois, du 1er juin au 31 mai. Décompte du lundi au samedi, jours fériés compris, hors dimanches.{aCaler > 0 ? ` ${aCaler} solde${aCaler > 1 ? "s" : ""} à caler sur un bulletin de paie : touche une ligne.` : ""}</div>
       </div>
       {bureau ? (
         <div style={{ ...CADRE, overflowX: "auto" }}>

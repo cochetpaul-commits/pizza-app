@@ -1,8 +1,8 @@
 /**
  * Soldes de congés payés (18/12/2026).
  * Règles : 2,5 jours ouvrables acquis par mois (30 par an), période du 1er juin au 31 mai. Un congé se décompte en
- * jours ouvrables : du lundi au samedi, hors dimanches et jours fériés (c'est ainsi que les congés sont posés dans
- * Combo : du lundi au samedi). Les jours pris sont retirés d'abord du reliquat N-1, puis de l'acquis N.
+ * jours ouvrables : du lundi au samedi, jours fériés compris, hors dimanches (c'est le décompte de Combo, vérifié le
+ * 20/12/2026 : le congé du 24 midi au 26 décembre y vaut 2,5 jours, celui du 28 décembre au 2 janvier 6 jours). Les jours pris sont retirés d'abord du reliquat N-1, puis de l'acquis N.
  * Le point de départ fiable est la « reprise » : les soldes lus sur un bulletin de paie à une date donnée.
  * Sans reprise, le calcul part de l'entrée (au plus tôt du début de la période précédente) et reste une estimation.
  */
@@ -40,13 +40,8 @@ export function joursFeries(annee: number): Set<string> {
   const paques = iso(new Date(Date.UTC(annee, mois - 1, jour, 12)));
   return new Set([`${annee}-01-01`, plus(paques, 1), `${annee}-05-01`, `${annee}-05-08`, plus(paques, 39), plus(paques, 50), `${annee}-07-14`, `${annee}-08-15`, `${annee}-11-01`, `${annee}-11-11`, `${annee}-12-25`]);
 }
-const feries = new Map<number, Set<string>>();
-export function estOuvrable(j: string): boolean {
-  if (date(j).getUTCDay() === 0) return false;
-  const an = Number(j.slice(0, 4));
-  if (!feries.has(an)) feries.set(an, joursFeries(an));
-  return !feries.get(an)!.has(j);
-}
+/** Un jour décompté d'un congé : du lundi au samedi, même férié (comme Combo). */
+export const estOuvrable = (j: string): boolean => date(j).getUTCDay() !== 0;
 
 /** Les jours ouvrables d'un congé, chacun avec son poids (1, ou 0,5 pour une demi-journée). */
 export function joursDeConge(a: AbsenceCP): Map<string, number> {

@@ -9,10 +9,11 @@ describe("soldes de congés payés", () => {
     expect(f.has("2027-05-17")).toBe(true); // lundi de Pentecôte
     expect(f.size).toBe(11);
   });
-  it("décompte en jours ouvrables : lundi à samedi, hors dimanches et fériés", () => {
+  it("décompte en jours ouvrables : lundi à samedi, fériés compris, hors dimanches", () => {
     expect(joursOuvrables({ date_debut: "2026-10-19", date_fin: "2026-10-24" })).toBe(6); // lundi → samedi
     expect(joursOuvrables({ date_debut: "2026-10-19", date_fin: "2026-10-25" })).toBe(6); // le dimanche ne compte pas
-    expect(joursOuvrables({ date_debut: "2026-12-28", date_fin: "2027-01-02" })).toBe(5); // 1er janvier férié
+    expect(joursOuvrables({ date_debut: "2026-12-28", date_fin: "2027-01-02" })).toBe(6); // le 1er janvier férié est décompté, comme dans Combo
+    expect(joursOuvrables({ date_debut: "2026-12-24", date_fin: "2026-12-26", nb_jours: 2.5 })).toBe(2.5); // 24 midi, 25 férié, 26
     expect(joursOuvrables({ date_debut: "2027-01-04", date_fin: "2027-01-04", nb_jours: 0.5 })).toBe(0.5);
   });
   it("situe la période du 1er juin au 31 mai", () => {
@@ -26,8 +27,8 @@ describe("soldes de congés payés", () => {
     expect(s.n1).toBe(6); // 8 − 2 jours pris en décembre
     expect(s.n).toBeCloseTo(15 + 18 * 30 / 365, 1); // 18 jours d'acquisition depuis le bulletin
     expect(s.pris).toBe(8); // 6 en octobre (avant le bulletin) + 2 en décembre
-    expect(s.aVenir).toBe(5);
-    expect(s.apres).toBeCloseTo(s.solde - 5, 2);
+    expect(s.aVenir).toBe(6); // 1er janvier compris
+    expect(s.apres).toBeCloseTo(s.solde - 6, 2);
   });
   it("sans reprise, estime depuis l'entrée et le signale", () => {
     const s = soldeConges({ entree: "2026-10-12", reprise: null, aujourdhui: "2026-12-18", absences: [{ date_debut: "2026-11-24", date_fin: "2026-11-25" }] });
