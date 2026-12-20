@@ -3,7 +3,7 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { getEtablissement, EtabError } from "@/lib/getEtablissement";
 import { ajouterJours, lundiDe, type ShiftPlan } from "@/lib/planning/semaine";
 import { fusionnerReglages, type Reglages } from "@/lib/objectifs";
-import { mouvementsDuMois, suiviSemaine, totauxSuivi, type ContratSuivi } from "@/lib/planning/suivi";
+import { coutParContrat, mouvementsDuMois, suiviSemaine, tauxParPersonne, totauxSuivi, type ContratCout, type ContratSuivi } from "@/lib/planning/suivi";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -11,8 +11,11 @@ export const dynamic = "force-dynamic";
 /**
  * Tableau de bord de la semaine (20/12/2026), réservé aux responsables.
  * GET ?lundi=AAAA-MM-JJ : heures, chiffre d'affaires hors taxe, productivité et absences par jour, coût estimé
- * de l'équipe (taux horaire moyen chargé de l'établissement, aucun salaire lu), entrées et sorties du mois,
+ * de l'équipe, entrées et sorties du mois,
  * fiches à compléter et dernières lignes du journal.
+ * Coût : pour un administrateur, chaque heure au taux chargé du contrat de la personne (seuls le total et le
+ * ratio de la semaine sortent, jamais un montant par personne ni par jour) ; pour un responsable, les heures
+ * au taux horaire moyen chargé de l'établissement, sans lire aucun salaire.
  */
 const SHIFT = "id, employe_id, poste_id, date, heure_debut, heure_fin, pause_minutes, note, statut, heures_reelles_debut, heures_reelles_fin, pause_reelle_minutes";
 
@@ -61,7 +64,8 @@ export async function GET(req: NextRequest) {
     const actifs = gens.filter((e) => e.actif !== false && e.affichage_planning !== false);
     const visibles = new Set(actifs.map((e) => e.id));
 
-    const jours = suiviSemaine(lundi, ((shifts ?? []) as ShiftPlan[]).filter((s) => ids.has(s.employe_id)), (absences ?? []).filter((a) => visibles.has(a.employe_id)), ca);
+    const duGroupe = ((shifts ?? []) as ShiftPlan[]).filter((s) => ids.has(s.employe_id));
+    const jours = suiviSemaine(lundi, duGroupe, (absences ?? []).filter((a) => visibles.has(a.employe_id)), ca);
     const coutHeure = (Number(etab?.taux_horaire_moyen) || 0) * (1 + (Number(etab?.cotisations_patronales) || 0) / 100);
 
     // Entrées et sorties : dates de la fiche, sinon dates des contrats
@@ -75,10 +79,16 @@ export async function GET(req: NextRequest) {
       return trous.length ? { id: e.id, nom: noms[e.id], trous } : null;
     }).filter((x): x is { id: string; nom: string; trous: string[] } => !!x).sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
 
+    // Coût par contrat : réservé aux administrateurs (un jour à une seule personne révélerait son salaire)
+    let detail: ReturnType<typeof coutParContrat> | null = null;
+    if (prof?.role === "group_admin" && ids.size) {
+      const { data: remus } = await supabaseAdmin.from("contrats").select("employe_id, remuneration, heures_semaine, jours_semaine, mesure_temps, actif, date_debut").in("employe_id", [...ids]);
+      detail = coutParContrat(duGroupe, tauxParPersonne((remus ?? []) as ContratCout[], Number(etab?.cotisations_patronales) || 0), coutHeure);
+    }
     const reglages = fusionnerReglages((param?.valeur ?? null) as Partial<Reglages> | null);
     return NextResponse.json({
       objectifs: { productivite: reglages.productivite, masse: reglages.objectifs.masse_salariale ?? null },
-      lundi, jours, totaux: totauxSuivi(jours, coutHeure), coutHeure: Math.round(coutHeure * 100) / 100,
+      lundi, jours, totaux: totauxSuivi(jours, coutHeure, detail?.parJour), cout: { mode: detail ? "contrats" : "moyen", auTauxMoyen: (detail?.auTauxMoyen ?? []).map((id) => noms[id]).filter(Boolean).sort((a, b) => a.localeCompare(b, "fr")), cotisations: Number(etab?.cotisations_patronales) || 0 }, coutHeure: Math.round(coutHeure * 100) / 100,
       entrees: mouvements.entrees.map((m) => ({ ...m, nom: noms[m.employe_id] })), sorties: mouvements.sorties.map((m) => ({ ...m, nom: noms[m.employe_id] })),
       incomplets, journal: (journal ?? []).map((l) => ({ ...l, nom: l.employe_id ? noms[l.employe_id] ?? null : null })),
     });

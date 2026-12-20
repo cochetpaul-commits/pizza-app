@@ -15,6 +15,7 @@ type Mouvement = { employe_id: string; date: string; nom: string };
 type Donnees = {
   objectifs: { productivite: number; masse: number | null };
   lundi: string; jours: JourSuivi[]; totaux: TotauxSuivi; coutHeure: number;
+  cout: { mode: "contrats" | "moyen"; auTauxMoyen: string[]; cotisations: number };
   entrees: Mouvement[]; sorties: Mouvement[];
   incomplets: { id: string; nom: string; trous: string[] }[];
   journal: (LigneJournal & { nom: string | null })[];
@@ -76,7 +77,7 @@ export function SuiviSemaine() {
             <Tuile libelle="Heures" valeur={formatDuree(t.heures)} sous={t.heures > 0 ? `dont ${formatDuree(t.heuresValidees)} validées` : "aucun service"} couleur={SOMBRE} />
             <Tuile libelle="Ventes hors taxe" valeur={t.ca === null ? "–" : euros(t.ca)} sous={t.ca === null ? "aucune vente connue" : "jours importés de la caisse"} couleur={SOMBRE} />
             <Tuile libelle="Productivité" valeur={t.productivite === null ? "–" : `${Math.round(t.productivite)} €/h`} sous={`objectif ${Math.round(donnees.objectifs.productivite)} €/h`} couleur={t.productivite === null ? INFO : t.productivite >= donnees.objectifs.productivite ? BON : MAUVAIS} />
-            <Tuile libelle="Poids de l'équipe" valeur={t.ratio === null ? "–" : `${t.ratio.toLocaleString("fr-FR")} %`} sous={donnees.objectifs.masse ? `objectif ${donnees.objectifs.masse.toLocaleString("fr-FR")} % · estimé ${euros(t.cout)}` : `coût estimé ${euros(t.cout)}`} couleur={t.ratio === null || !donnees.objectifs.masse ? ATTENTION : t.ratio <= donnees.objectifs.masse ? BON : MAUVAIS} />
+            <Tuile libelle="Poids de l'équipe" valeur={t.ratio === null ? "–" : `${t.ratio.toLocaleString("fr-FR")} %`} sous={donnees.objectifs.masse ? `objectif ${donnees.objectifs.masse.toLocaleString("fr-FR")} % · ${donnees.cout.mode === "contrats" ? "coût" : "estimé"} ${euros(t.cout)}` : `coût ${donnees.cout.mode === "contrats" ? "" : "estimé "}${euros(t.cout)}`} couleur={t.ratio === null || !donnees.objectifs.masse ? ATTENTION : t.ratio <= donnees.objectifs.masse ? BON : MAUVAIS} />
           </div>
 
           <section style={cadre}>
@@ -113,7 +114,9 @@ export function SuiviSemaine() {
               </tbody>
             </table>
             <div style={{ color: MUTED, fontSize: 12, marginTop: 10 }}>
-              Heures réelles des services validés, heures planifiées pour les autres. Les objectifs se règlent dans <Link href="/objectifs#reglages" style={{ color: MUTED }}>Rentabilité › Objectifs › Réglages</Link>. Le poids de l&apos;équipe est une estimation : heures au taux moyen chargé de {donnees.coutHeure.toLocaleString("fr-FR")} € de l&apos;heure, pas les salaires réels.
+              Heures réelles des services validés, heures planifiées pour les autres. Les objectifs se règlent dans <Link href="/objectifs#reglages" style={{ color: MUTED }}>Rentabilité › Objectifs › Réglages</Link>. {donnees.cout.mode === "contrats"
+                ? <> Le coût de l&apos;équipe compte chaque heure au taux du contrat de la personne (brut du contrat, cotisations patronales de {donnees.cout.cotisations.toLocaleString("fr-FR")} %), hors primes et majorations. Ce calcul n&apos;est visible que des administrateurs.{donnees.cout.auTauxMoyen.length > 0 && ` Sans contrat ou sans rémunération, comptés au taux moyen de ${donnees.coutHeure.toLocaleString("fr-FR")} € : ${donnees.cout.auTauxMoyen.join(", ")}.`}</>
+                : <> Le poids de l&apos;équipe est une estimation : heures au taux moyen chargé de {donnees.coutHeure.toLocaleString("fr-FR")} € de l&apos;heure, pas les salaires réels.</>}
               {sansVentes > 0 && ` ${sansVentes} jour${sansVentes > 1 ? "s" : ""} travaillé${sansVentes > 1 ? "s" : ""} sans vente importée : ${sansVentes > 1 ? "ils ne comptent" : "il ne compte"} ni dans la productivité ni dans le poids de l'équipe.`}
             </div>
           </section>

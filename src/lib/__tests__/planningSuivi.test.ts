@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mouvementsDuMois, suiviSemaine, totauxSuivi } from "../planning/suivi";
+import { coutParContrat, mouvementsDuMois, suiviSemaine, tauxParPersonne, totauxSuivi } from "../planning/suivi";
 import type { ShiftPlan } from "../planning/semaine";
 
 const s = (date: string, debut: string, fin: string, statut = "publié", extra: Partial<ShiftPlan> = {}): ShiftPlan => ({ id: `${date}${debut}${extra.employe_id ?? ""}`, employe_id: "e1", poste_id: null, date, heure_debut: debut, heure_fin: fin, pause_minutes: 30, note: null, statut, ...extra });
@@ -33,6 +33,34 @@ describe("tableau de bord de la semaine", () => {
   it("ne donne ni chiffre d'affaires ni ratio sans aucune vente", () => {
     const t = totauxSuivi(suiviSemaine("2026-12-14", shifts, [], {}), 20);
     expect(t).toMatchObject({ ca: null, productivite: null, ratio: null, cout: 260 });
+  });
+});
+
+describe("coût de l'équipe par contrat", () => {
+  const c = (employe_id: string, remuneration: number | null, heures_semaine: number | null, extra: object = {}) => ({ employe_id, remuneration, heures_semaine, jours_semaine: 5, mesure_temps: "heures", actif: true, date_debut: "2026-01-01", ...extra });
+  const taux = tauxParPersonne([
+    c("e1", 2600, 39), // 2600 × 1,35 / 169 h = 20,77 € de l'heure
+    c("e1", 9999, 10, { actif: false, date_debut: "2020-01-01" }), // ancien contrat : ignoré
+    c("e2", 4000, 39, { mesure_temps: "forfait_jour" }), // 5400 / 21,67 jours = 249,23 € par jour
+    c("e3", null, 35), c("e4", 2000, 0),
+  ], 35);
+
+  it("tire le taux chargé du brut mensuel du contrat actif", () => {
+    expect(Math.round((taux.e1 as { horaire: number }).horaire * 100) / 100).toBe(20.77);
+    expect(Math.round((taux.e2 as { jour: number }).jour * 100) / 100).toBe(249.23);
+    expect(taux.e3).toBeUndefined();
+    expect(taux.e4).toBeUndefined();
+  });
+
+  it("compte chaque heure au taux de la personne, le forfait à la journée et les autres au taux moyen", () => {
+    const shifts = [s("2026-12-14", "10:00", "14:30"), s("2026-12-14", "10:00", "14:30", "publié", { employe_id: "e2" }), s("2026-12-14", "18:00", "22:30", "publié", { employe_id: "e2" }), s("2026-12-15", "10:00", "14:30", "publié", { employe_id: "e3" })];
+    const r = coutParContrat(shifts, taux, 10);
+    expect(Math.round(r.parJour["2026-12-14"])).toBe(332); // 4 h × 20,77 + une seule journée de forfait
+    expect(r.parJour["2026-12-15"]).toBe(40);
+    expect(r.auTauxMoyen).toEqual(["e3"]);
+    const t = totauxSuivi(suiviSemaine("2026-12-14", shifts, [], { "2026-12-14": 1000 }), 10, r.parJour);
+    expect(t.cout).toBe(372);
+    expect(t.ratio).toBe(33.2); // le mardi sans vente ne compte pas dans le ratio
   });
 });
 

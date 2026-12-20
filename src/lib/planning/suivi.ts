@@ -29,7 +29,8 @@ export function suiviSemaine(lundi: string, shifts: ShiftPlan[], absences: Absen
  * Totaux de la semaine. La productivité et le poids de l'équipe ne portent que sur les jours qui ont
  * à la fois des ventes et des heures : un jour sans vente connue ne fait pas baisser le chiffre.
  */
-export function totauxSuivi(jours: JourSuivi[], coutHeure: number): TotauxSuivi {
+export function totauxSuivi(jours: JourSuivi[], coutHeure: number, coutParJour?: Record<string, number>): TotauxSuivi {
+  const coutDe = (j: JourSuivi) => (coutParJour ? coutParJour[j.date] ?? 0 : j.heures * coutHeure);
   const heures = arrondi(jours.reduce((t, j) => t + j.heures, 0));
   const avecVentes = jours.filter((j) => j.ca !== null);
   const ca = avecVentes.length ? arrondi(avecVentes.reduce((t, j) => t + (j.ca ?? 0), 0)) : null;
@@ -39,8 +40,8 @@ export function totauxSuivi(jours: JourSuivi[], coutHeure: number): TotauxSuivi 
     heuresValidees: arrondi(jours.reduce((t, j) => t + j.heuresValidees, 0)),
     ca,
     productivite: ca !== null && heuresVendues > 0 ? arrondi(ca / heuresVendues, 1) : null,
-    cout: Math.round(heures * coutHeure),
-    ratio: ca !== null && ca > 0 && heuresVendues > 0 ? arrondi((heuresVendues * coutHeure * 100) / ca, 1) : null,
+    cout: Math.round(jours.reduce((t, j) => t + coutDe(j), 0)),
+    ratio: ca !== null && ca > 0 && heuresVendues > 0 ? arrondi((avecVentes.reduce((t, j) => t + coutDe(j), 0) * 100) / ca, 1) : null,
     absences: jours.reduce((t, j) => t + j.absents, 0),
   };
 }
@@ -61,6 +62,46 @@ export function mouvementsDuMois(contrats: ContratSuivi[], mois: string): { entr
   }
   const tri = (a: { date: string }, b: { date: string }) => a.date.localeCompare(b.date);
   return { entrees: entrees.sort(tri), sorties: sorties.sort(tri) };
+}
+
+export type ContratCout = { employe_id: string; remuneration: number | null; heures_semaine: number | null; jours_semaine: number | null; mesure_temps: string | null; actif: boolean | null; date_debut: string | null };
+/** Coût chargé d'une personne : à l'heure, ou à la journée travaillée pour un forfait jour */
+export type TauxPersonne = { horaire: number } | { jour: number };
+
+/**
+ * Taux chargé de chaque personne d'après son contrat (brut mensuel) : brut × (1 + cotisations) rapporté aux
+ * heures mensuelles du contrat (heures par semaine × 52 / 12), ou aux jours du mois pour un forfait jour.
+ * Contrat retenu : l'actif, sinon le plus récent. Sans rémunération ou sans durée : pas de taux.
+ */
+export function tauxParPersonne(contrats: ContratCout[], cotisationsPct: number): Record<string, TauxPersonne> {
+  const retenu = new Map<string, ContratCout>();
+  for (const c of [...contrats].sort((a, b) => Number(!!b.actif) - Number(!!a.actif) || (b.date_debut ?? "").localeCompare(a.date_debut ?? ""))) if (!retenu.has(c.employe_id)) retenu.set(c.employe_id, c);
+  const taux: Record<string, TauxPersonne> = {};
+  for (const [id, c] of retenu) {
+    const charge = (Number(c.remuneration) || 0) * (1 + cotisationsPct / 100);
+    if (charge <= 0) continue;
+    if (c.mesure_temps === "forfait_jour") { const jours = ((Number(c.jours_semaine) || 5) * 52) / 12; taux[id] = { jour: charge / jours }; continue; }
+    const heures = ((Number(c.heures_semaine) || 0) * 52) / 12;
+    if (heures > 0) taux[id] = { horaire: charge / heures };
+  }
+  return taux;
+}
+
+/**
+ * Coût de l'équipe jour par jour, au taux de chaque personne. Une personne sans taux est comptée au taux
+ * moyen de l'établissement et listée dans `auTauxMoyen`.
+ */
+export function coutParContrat(shifts: ShiftPlan[], taux: Record<string, TauxPersonne>, coutHeureMoyen: number): { parJour: Record<string, number>; auTauxMoyen: string[] } {
+  const parJour: Record<string, number> = {}, auTauxMoyen = new Set<string>(), forfaits = new Set<string>();
+  for (const s of shifts) {
+    const t = taux[s.employe_id];
+    let cout: number;
+    if (!t) { auTauxMoyen.add(s.employe_id); cout = heuresComptees(s) * coutHeureMoyen; }
+    else if ("jour" in t) { const cle = `${s.employe_id}|${s.date}`; cout = forfaits.has(cle) ? 0 : t.jour; forfaits.add(cle); }
+    else cout = heuresComptees(s) * t.horaire;
+    parJour[s.date] = (parJour[s.date] ?? 0) + cout;
+  }
+  return { parJour, auTauxMoyen: [...auTauxMoyen] };
 }
 
 /** 1234.5 → « 1 235 € » */
