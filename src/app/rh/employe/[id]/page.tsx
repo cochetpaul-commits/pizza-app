@@ -12,6 +12,7 @@ import { EMPLOYE_COLONNES, EMPLOYE_CONFIDENTIEL, CONTRAT_COLONNES } from "@/lib/
 import Image from "next/image";
 import { PERM_SECTIONS, DEFAULT_PERMS, ROLE_INFO, mapToPermRole, type PermRole } from "@/lib/permissions";
 import { fetchApi, openApiFile } from "@/lib/fetchApi";
+import { EquipesGereesFiche } from "@/components/planning/EquipesGereesFiche";
 
 /* ── Types ─────────────────────────────────────────────────────── */
 
@@ -1895,6 +1896,7 @@ function CompteAcces({ emp, setEmp, isGroupAdmin, etabIds, prenom, nom, email }:
         })}
       </div>
       <div style={{ fontSize: 10.5, color: "#999", marginBottom: 4 }}>{ROLE_INFO[permRole].description}</div>
+      {isGroupAdmin && permRole === "manager" && <EquipesGereesFiche empId={String(emp.id)} etabIds={etabIds} />}
       {msg && <div style={{ fontSize: 11, fontWeight: 600, color: msg.startsWith("Erreur") || msg.startsWith("Renseigne") ? "#DC2626" : "#2D6A4F", marginBottom: 6 }}>{msg}</div>}
 
       {/* Exceptions de permissions (admins) */}

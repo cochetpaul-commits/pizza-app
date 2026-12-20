@@ -3,6 +3,7 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { notifyUsers } from "@/lib/pushNotify";
 import { ajouterJours } from "@/lib/planning/semaine";
 import { avisPublication, type ShiftPublie } from "@/lib/planning/publication";
+import { equipeDe, gereesDuCompte, peutGerer } from "@/lib/planning/equipesGerees";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -40,7 +41,19 @@ export async function POST(req: NextRequest) {
   if (lecture) return NextResponse.json({ error: lecture.message }, { status: 500 });
 
   const demandes = Array.isArray(ids) && ids.length > 0 ? new Set(ids) : null;
-  const aPublier = ((semaine ?? []) as ShiftPublie[]).filter((s) => s.statut === "brouillon" && (!demandes || demandes.has(s.id))).map((s) => s.id);
+  let candidats = ((semaine ?? []) as ShiftPublie[]).filter((s) => s.statut === "brouillon" && (!demandes || demandes.has(s.id)));
+  // Un responsable limité à certaines équipes ne publie que les services de ces équipes
+  if (caller?.role !== "group_admin" && candidats.length > 0) {
+    const { data: moi } = await supabaseAdmin.from("employes").select("equipes_gerees").eq("auth_user_id", auth.user.id);
+    const gerees = gereesDuCompte((moi ?? []) as { equipes_gerees?: unknown }[]);
+    if (gerees) {
+      const { data: gens } = await supabaseAdmin.from("employes").select("id, equipes_access, postes(equipe)").in("id", [...new Set(candidats.map((s) => s.employe_id))]);
+      const equipes = new Map(((gens ?? []) as unknown as { id: string; equipes_access: string[] | null; postes: { equipe: string | null } | { equipe: string | null }[] | null }[])
+        .map((g) => [g.id, equipeDe(Array.isArray(g.postes) ? g.postes[0]?.equipe : g.postes?.equipe, g.equipes_access)]));
+      candidats = candidats.filter((s) => peutGerer(gerees, equipes.get(s.employe_id)));
+    }
+  }
+  const aPublier = candidats.map((s) => s.id);
   if (aPublier.length === 0) return NextResponse.json({ ok: true, publies: 0, prevenus: 0 });
 
   const { error } = await supabaseAdmin.from("shifts").update({ statut: "publié" }).in("id", aPublier);

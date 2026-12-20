@@ -6,6 +6,7 @@ import { supabase } from "@/lib/supabaseClient";
 import { fetchApi } from "@/lib/fetchApi";
 import { useEtablissement } from "@/lib/EtablissementContext";
 import { useProfile } from "@/lib/ProfileContext";
+import { gereesDuCompte, peutGerer, phraseGerees } from "@/lib/planning/equipesGerees";
 import { useBureau, useLarge } from "@/hooks/useBureau";
 import { useVoirMontants } from "@/lib/useVoirMontants";
 import { Tuile } from "@/components/ui/Tuile";
@@ -101,10 +102,21 @@ export function Planning() {
   const [erreur, setErreur] = useState<string | null>(null);
   const { isGroupAdmin } = useProfile();
   const [forcage, setForcage] = useState<{ ids: string[] | null; message: string; texte: string; alertes: string[] } | null>(null);
+  // Équipes que ce responsable gère (null = toutes) : les autres sont en lecture seule, et la base applique la même règle
+  const [gerees, setGerees] = useState<string[] | null>(null);
+  useEffect(() => {
+    (async () => {
+      if (isGroupAdmin) { setGerees(null); return; }
+      const { data: u } = await supabase.auth.getUser();
+      if (!u.user) return;
+      const { data } = await supabase.from("employes").select("equipes_gerees").eq("auth_user_id", u.user.id);
+      setGerees(gereesDuCompte((data ?? []) as { equipes_gerees?: unknown }[]));
+    })();
+  }, [isGroupAdmin]);
   const [info, setInfo] = useState<string | null>(null);
   const [comparaison, setComparaison] = useState<Comparaison | null>(null);
-  const [edition, setEdition] = useState<Edition | null>(null);
-  const [editionAbsence, setEditionAbsence] = useState<AbsenceEdition | null>(null);
+  const [edition, setEditionBrut] = useState<Edition | null>(null);
+  const [editionAbsence, setEditionAbsenceBrut] = useState<AbsenceEdition | null>(null);
   const [menuPlus, setMenuPlus] = useState(false);
   const [occupe, setOccupe] = useState(false);
   const [survol, setSurvol] = useState<string | null>(null);
@@ -184,6 +196,11 @@ export function Planning() {
     return { employe, nom: nomComplet(employe.prenom, employe.nom), poste, equipe: poste?.equipe ?? employe.equipes_access?.[0] ?? "Autres", contratHeures: contrat?.mesure_temps === "forfait_jour" ? null : contrat?.heures_semaine ?? null, forfait: contrat?.mesure_temps === "forfait_jour", joursContrat: contrat?.jours_semaine ?? null, heures: bilan.heures, alertes: bilan.alertes, shifts: siens };
   }), [employes, posteDe, contrats, shiftsSemaine, shifts, veille, convention, regles]);
 
+  const gerable = (employeId: string) => gerees === null || !employeId || peutGerer(gerees, lignes.find((l) => l.employe.id === employeId)?.equipe);
+  const refusEquipe = () => { setInfo(null); setErreur("Cette personne n'est pas dans une équipe que tu gères : son planning est en lecture seule pour toi."); };
+  const setEdition = (ed: Edition | null) => { if (ed && !gerable(ed.employe_id)) { refusEquipe(); return; } setEditionBrut(ed); };
+  const setEditionAbsence = (ed: AbsenceEdition | null) => { if (ed && !gerable(ed.employe_id)) { refusEquipe(); return; } setEditionAbsenceBrut(ed); };
+
   const couleurEquipe = useCallback((nom: string) => equipesConfig.find((e) => e.nom === nom)?.couleur ?? COULEUR_EQUIPE_DEFAUT, [equipesConfig]);
   const equipes = useMemo(() => {
     const rang = (nom: string) => equipesConfig.find((e) => e.nom === nom)?.ordre ?? 99;
@@ -225,6 +242,7 @@ export function Planning() {
   const deplacer = (id: string, employeId: string, date: string, copie: boolean) => {
     const s = shifts.find((x) => x.id === id);
     if (!s || !etabId || (s.employe_id === employeId && s.date === date)) return;
+    if (!gerable(employeId) || !gerable(s.employe_id)) { refusEquipe(); return; }
     if (absenceDe(employeId, date)?.statut === "valide") { setErreur("Cette personne est absente ce jour-là."); return; }
     if (shiftsSemaine.some((x) => x.id !== id && x.employe_id === employeId && x.date === date && seChevauchent(x, s))) { setErreur("Ce shift chevauche un autre shift de la même personne."); return; }
     if (copie) {
@@ -290,7 +308,13 @@ export function Planning() {
     const r = await fetchApi("/api/planning/publier", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ etablissement_id: etabId, lundi, ids, alertes_forcees: forcees ?? [] }) });
     return { error: r.ok ? null : { message } };
   }, message);
-  const publier = () => etabId && publierIds(null, "La semaine n'a pas pu être publiée.");
+  const publier = () => {
+    if (!etabId) return;
+    if (gerees === null) return void publierIds(null, "La semaine n'a pas pu être publiée.");
+    const ids = brouillonsDe(lignes.filter((l) => peutGerer(gerees, l.equipe)));
+    if (ids.length === 0) { setErreur(null); setInfo("Aucun brouillon à publier dans tes équipes."); return; }
+    void publierIds(ids, "Tes équipes n'ont pas pu être publiées.");
+  };
 
   // Tant que Combo reste la référence : sa semaine est recopiée ici pour comparer les deux outils.
   const recopierCombo = async () => {
@@ -401,7 +425,9 @@ export function Planning() {
     return (
       <div style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 46, padding: "0 14px", background: degradeCategorie(c), borderRadius: arrondie ? 16 : 0 }}>
         <span style={{ fontFamily: OSWALD, fontWeight: 700, fontSize: 15, textTransform: "uppercase", letterSpacing: "0.04em", color: texte }}>{nom}</span>
-        {aPublier > 0
+        {aPublier > 0 && !peutGerer(gerees, nom)
+          ? <span style={stylePastilleBarre(c)}>{aPublier} à publier</span>
+          : aPublier > 0
           ? <button type="button" disabled={occupe} onClick={() => publierEquipe(nom, liste)} title={`Publier les ${aPublier} shift${aPublier > 1 ? "s" : ""} en brouillon de l'équipe ${nom}`} style={{ ...stylePastilleBarre(c), border: "none", cursor: "pointer", fontFamily: "inherit" }}>Publier ({aPublier})</button>
           : planifie ? <span style={stylePastilleBarre(c)}>Publié</span> : null}
         <span style={{ marginLeft: "auto", fontSize: 12, color: texte, opacity: 0.92, whiteSpace: "nowrap" }}>{presents.length} personne{presents.length > 1 ? "s" : ""} · {formatDuree(h)}</span>
@@ -673,11 +699,12 @@ export function Planning() {
       {etabId && !chargement && visibles.length > 0 && (large || vue === "jour") && (
         <APourvoir etablissementId={etabId} semaine={jours} jours={large ? jours : [jours.includes(jour) ? jour : jours[0]]} equipes={equipes}
           etiquettes={postes.filter((p) => p.type === "etiquette" && p.actif).map((p) => ({ id: p.id, nom: sansEmoji(p.nom), equipe: p.equipe, couleur: p.couleur })).sort((a, b) => a.nom.localeCompare(b.nom, "fr"))}
-          personnes={lignes.map((l) => ({ id: l.employe.id, nom: l.nom, equipe: l.equipe }))}
+          personnes={lignes.filter((l) => peutGerer(gerees, l.equipe)).map((l) => ({ id: l.employe.id, nom: l.nom, equipe: l.equipe }))}
           refus={(employeId, date, debut, fin) => absenceDe(employeId, date)?.statut === "valide" ? "Cette personne est absente ce jour-là." : shiftsSemaine.some((x) => x.employe_id === employeId && x.date === date && seChevauchent(x, { heure_debut: debut, heure_fin: fin })) ? "Ce service chevauche un autre service de cette personne." : null}
           onAttribue={chargerSemaine} />
       )}
 
+      {gerees && <div role="note" style={{ color: MUTED, fontSize: 12.5 }}>{phraseGerees(gerees)}</div>}
       {info && <div role="status" style={{ ...CADRE, boxShadow: `inset 6px 0 0 ${BON}`, padding: "10px 14px 10px 18px", fontSize: 13, display: "flex", justifyContent: "space-between", gap: 10 }}><span>{info}</span><button type="button" onClick={() => setInfo(null)} style={{ border: "none", background: "none", color: MUTED, cursor: "pointer", fontFamily: "inherit" }}>Fermer</button></div>}
 
       {forcage && (
@@ -718,7 +745,7 @@ export function Planning() {
       )}
 
       {voletSemaines && (
-        <SemainesFavorites favorites={semainesFav} personnes={lignes.map((l) => ({ id: l.employe.id, nom: l.nom }))} avecShifts={new Set(shiftsSemaine.map((x) => x.employe_id))}
+        <SemainesFavorites favorites={semainesFav} personnes={lignes.filter((l) => peutGerer(gerees, l.equipe)).map((l) => ({ id: l.employe.id, nom: l.nom }))} avecShifts={new Set(shiftsSemaine.map((x) => x.employe_id))}
           titreSemaine={`Semaine ${numeroSemaine(lundi)}, du ${numeroJour(lundi)} ${nomMois(lundi)}`} occupe={occupe} onFermer={() => setVoletSemaines(false)}
           onAppliquer={(f, id) => void appliquerFavorite(f, id)} onGarder={garderSemaine}
           onRetirer={(nom) => void enregistrerSemaines(semainesFav.filter((f) => f.nom !== nom), `« ${nom} » retirée des semaines favorites.`)} />
@@ -728,7 +755,7 @@ export function Planning() {
       {editionAbsence && (
         <AbsenceModal
           edition={editionAbsence}
-          personnes={visibles.map((l) => ({ id: l.employe.id, nom: l.nom, equipe: l.equipe, contratHeures: l.contratHeures, joursContrat: l.joursContrat }))}
+          personnes={visibles.filter((l) => peutGerer(gerees, l.equipe)).map((l) => ({ id: l.employe.id, nom: l.nom, equipe: l.equipe, contratHeures: l.contratHeures, joursContrat: l.joursContrat }))}
           autres={absences}
           shifts={shiftsSemaine}
           fermes={fermes}
@@ -756,7 +783,7 @@ export function Planning() {
       {edition && (
         <ShiftModal
           edition={edition}
-          personnes={visibles.map((l) => ({ id: l.employe.id, nom: l.nom, equipe: l.equipe }))}
+          personnes={visibles.filter((l) => peutGerer(gerees, l.equipe)).map((l) => ({ id: l.employe.id, nom: l.nom, equipe: l.equipe }))}
           absents={visibles.filter((l) => absenceDe(l.employe.id, edition.date)?.statut === "valide").map((l) => l.employe.id)}
           postes={postes.filter((p) => p.type === "etiquette" && (p.actif || p.id === edition.shift?.poste_id))}
           etiquetteDefaut={derniereEtiquette}
