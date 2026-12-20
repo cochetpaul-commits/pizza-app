@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { getEtablissement, EtabError } from "@/lib/getEtablissement";
 import { ajouterJours, lundiDe, type ShiftPlan } from "@/lib/planning/semaine";
+import { fusionnerReglages, type Reglages } from "@/lib/objectifs";
 import { mouvementsDuMois, suiviSemaine, totauxSuivi, type ContratSuivi } from "@/lib/planning/suivi";
 
 export const runtime = "nodejs";
@@ -42,13 +43,14 @@ export async function GET(req: NextRequest) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(demande)) return NextResponse.json({ error: "Semaine attendue." }, { status: 400 });
     const lundi = lundiDe(demande), dimanche = ajouterJours(lundi, 6), mois = lundi.slice(0, 7);
 
-    const [{ data: etab }, { data: shifts, error }, { data: absences }, { data: emps }, { data: contrats }, { data: journal }, ca] = await Promise.all([
+    const [{ data: etab }, { data: shifts, error }, { data: absences }, { data: emps }, { data: contrats }, { data: journal }, { data: param }, ca] = await Promise.all([
       supabaseAdmin.from("etablissements").select("taux_horaire_moyen, cotisations_patronales").eq("id", etabId).maybeSingle(),
       supabaseAdmin.from("shifts").select(SHIFT).eq("etablissement_id", etabId).gte("date", lundi).lte("date", dimanche),
       supabaseAdmin.from("absences").select("employe_id, date_debut, date_fin, statut").eq("etablissement_id", etabId).eq("statut", "valide").lte("date_debut", dimanche).gte("date_fin", lundi),
       supabaseAdmin.from("employes").select("id, prenom, nom, matricule, poste_id, equipes_access, date_entree, date_sortie, actif, affichage_planning").contains("etablissements_ids", [etabId]),
       supabaseAdmin.from("contrats").select("employe_id, date_debut, date_fin"),
       supabaseAdmin.from("journal_activite").select("id, created_at, acteur_nom, domaine, action, employe_id, detail").eq("etablissement_id", etabId).order("created_at", { ascending: false }).limit(6),
+      supabaseAdmin.from("etablissement_params").select("valeur").eq("etablissement_id", etabId).eq("cle", "objectifs").maybeSingle(),
       ventesParJour(etabId, lundi, dimanche),
     ]);
     if (error) return NextResponse.json({ error: "Le planning n'a pas pu être lu." }, { status: 500 });
@@ -73,7 +75,9 @@ export async function GET(req: NextRequest) {
       return trous.length ? { id: e.id, nom: noms[e.id], trous } : null;
     }).filter((x): x is { id: string; nom: string; trous: string[] } => !!x).sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
 
+    const reglages = fusionnerReglages((param?.valeur ?? null) as Partial<Reglages> | null);
     return NextResponse.json({
+      objectifs: { productivite: reglages.productivite, masse: reglages.objectifs.masse_salariale ?? null },
       lundi, jours, totaux: totauxSuivi(jours, coutHeure), coutHeure: Math.round(coutHeure * 100) / 100,
       entrees: mouvements.entrees.map((m) => ({ ...m, nom: noms[m.employe_id] })), sorties: mouvements.sorties.map((m) => ({ ...m, nom: noms[m.employe_id] })),
       incomplets, journal: (journal ?? []).map((l) => ({ ...l, nom: l.employe_id ? noms[l.employe_id] ?? null : null })),
