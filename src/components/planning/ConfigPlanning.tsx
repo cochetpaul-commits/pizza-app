@@ -7,7 +7,7 @@ import { useEtablissement } from "@/lib/EtablissementContext";
 import { useProfile } from "@/lib/ProfileContext";
 import { useBureau } from "@/hooks/useBureau";
 import { deleteEtabParam, loadEtabParam, saveEtabParam } from "@/lib/etabParams";
-import { ACCENT, ATTENTION, BON, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, INTERTITRE, MAUVAIS, MUTED, OSWALD, SOMBRE, h1, pastille } from "@/components/ui/charte";
+import { ACCENT, ATTENTION, BON, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, INTERTITRE, MAUVAIS, MUTED, OSWALD, SOMBRE, filtre, h1, pastille } from "@/components/ui/charte";
 import {
   CLE_HORAIRES, CLE_SHIFTS_TYPES, NOMS_JOURS, ORDRE_JOURS, PALETTE, joursFermes, normaliserHoraires, normaliserShiftsTypes, serviceValide,
   type Horaires, type ShiftType,
@@ -15,6 +15,7 @@ import {
 import { ALERTES_DEFAUT, CLE_ALERTES, DESCRIPTION_ALERTES, normaliserAlertes, type CodeAlerte, type RegleAlerte, type ReglesAlertes } from "@/lib/planning/alertes";
 import { CLE_POINTEUSE, HEURES_SOIR, POINTEUSE_DEFAUT, TOLERANCES, normaliserPointeuse, type ReglagePointeuse } from "@/lib/planning/controle";
 import { CLE_POINTAGE, RAYON_DEFAUT, normaliserReglagePointage, type ReglagePointage } from "@/lib/planning/pointage";
+import { basculerPersonne } from "@/lib/planning/etiquettes";
 
 /**
  * Configuration du planning d'un établissement (18/12/2026) : ouverture et services, équipes, étiquettes de shift,
@@ -22,7 +23,7 @@ import { CLE_POINTAGE, RAYON_DEFAUT, normaliserReglagePointage, type ReglagePoin
  */
 
 type Equipe = { id: string; nom: string; couleur: string | null; ordre: number };
-type Poste = { id: string; nom: string; equipe: string; couleur: string; type: "metier" | "etiquette"; actif: boolean };
+type Poste = { id: string; nom: string; equipe: string; couleur: string; type: "metier" | "etiquette"; actif: boolean; employes_ids?: string[] | null };
 type Employe = { id: string; prenom: string; nom: string; poste_id: string | null; equipes_access: string[] | null };
 
 const PRIMAIRE: CSSProperties = { ...BTN, background: ACCENT, borderColor: ACCENT, color: "#fff", fontWeight: 700 };
@@ -76,7 +77,7 @@ export function ConfigPlanning() {
   const [alertes, setAlertes] = useState<ReglesAlertes>(ALERTES_DEFAUT);
   const [rayon, setRayon] = useState(String(RAYON_DEFAUT));
   const [localise, setLocalise] = useState(false);
-  const [edition, setEdition] = useState<{ id: string | null; type: Poste["type"]; nom: string; equipe: string; couleur: string } | null>(null);
+  const [edition, setEdition] = useState<{ id: string | null; type: Poste["type"]; nom: string; equipe: string; couleur: string; employes_ids: string[] } | null>(null);
   const fermeture = etab?.jours_fermeture;
 
   const charger = useCallback(async () => {
@@ -85,7 +86,7 @@ export function ConfigPlanning() {
       loadEtabParam<unknown>(etabId, CLE_HORAIRES),
       loadEtabParam<unknown>(etabId, CLE_SHIFTS_TYPES),
       supabase.from("equipes").select("id, nom, couleur, ordre").eq("etablissement_id", etabId).eq("actif", true).order("ordre").order("nom"),
-      supabase.from("postes").select("id, nom, equipe, couleur, type, actif").eq("etablissement_id", etabId).eq("actif", true).order("nom"),
+      supabase.from("postes").select("id, nom, equipe, couleur, type, actif, employes_ids").eq("etablissement_id", etabId).eq("actif", true).order("nom"),
       supabase.from("employes").select("id, prenom, nom, poste_id, equipes_access, affichage_planning").contains("etablissements_ids", [etabId]).eq("actif", true).order("prenom"),
       loadEtabParam<unknown>(etabId, CLE_POINTAGE),
       loadEtabParam<unknown>(etabId, CLE_POINTEUSE),
@@ -176,10 +177,11 @@ export function ConfigPlanning() {
   /* ── Étiquettes et métiers ── */
   const enregistrerPoste = async () => {
     if (!edition || !edition.nom.trim() || !edition.equipe) return;
-    const valeurs = { nom: edition.nom.trim(), equipe: edition.equipe, couleur: edition.couleur, type: edition.type };
+    const valeurs = { nom: edition.nom.trim(), equipe: edition.equipe, couleur: edition.couleur, type: edition.type, ...(edition.type === "etiquette" ? { employes_ids: edition.employes_ids } : {}) };
     setEdition(null);
     await ecrire(edition.id ? supabase.from("postes").update(valeurs).eq("id", edition.id) : supabase.from("postes").insert({ ...valeurs, etablissement_id: etab.id, actif: true }), edition.type === "etiquette" ? "Étiquette enregistrée." : "Métier enregistré.");
   };
+  const equipeEmploye = (e: Employe) => postes.find((p) => p.id === e.poste_id)?.equipe ?? e.equipes_access?.[0] ?? null;
   const listePostes = (type: Poste["type"]) => {
     const liste = postes.filter((p) => p.type === type);
     const nb = (id: string) => employes.filter((e) => e.poste_id === id).length;
@@ -192,12 +194,12 @@ export function ConfigPlanning() {
               <span style={INTERTITRE}>{eq.nom}</span>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                 {siens.map((p) => (
-                  <button key={p.id} type="button" onClick={() => setEdition({ id: p.id, type, nom: p.nom, equipe: p.equipe, couleur: p.couleur })} style={{ ...BTN, display: "flex", alignItems: "center", gap: 7 }}>
+                  <button key={p.id} type="button" onClick={() => setEdition({ id: p.id, type, nom: p.nom, equipe: p.equipe, couleur: p.couleur, employes_ids: p.employes_ids ?? [] })} style={{ ...BTN, display: "flex", alignItems: "center", gap: 7 }}>
                     <span style={{ width: 10, height: 10, borderRadius: "50%", background: p.couleur }} />{p.nom}
-                    {type === "metier" && <span style={{ color: MUTED, fontSize: 12 }}>{nb(p.id)}</span>}
+                    {type === "metier" ? <span style={{ color: MUTED, fontSize: 12 }}>{nb(p.id)}</span> : (p.employes_ids?.length ?? 0) > 0 && <span style={{ color: MUTED, fontSize: 12 }}>{p.employes_ids!.filter((id) => employes.some((e) => e.id === id)).length}</span>}
                   </button>
                 ))}
-                <button type="button" onClick={() => setEdition({ id: null, type, nom: "", equipe: eq.nom, couleur: eq.couleur ?? PALETTE[0] })} style={{ ...BTN, borderStyle: "dashed", color: MUTED }}>+ Ajouter</button>
+                <button type="button" onClick={() => setEdition({ id: null, type, nom: "", equipe: eq.nom, couleur: eq.couleur ?? PALETTE[0], employes_ids: [] })} style={{ ...BTN, borderStyle: "dashed", color: MUTED }}>+ Ajouter</button>
               </div>
             </div>
           );
@@ -209,6 +211,17 @@ export function ConfigPlanning() {
               <select value={edition.equipe} onChange={(e) => setEdition({ ...edition, equipe: e.target.value })} style={champ(bureau ? 150 : "100%")}>{equipes.map((e) => <option key={e.id} value={e.nom}>{e.nom}</option>)}</select>
             </div>
             <Nuancier valeur={edition.couleur} onChange={(c) => setEdition({ ...edition, couleur: c })} />
+            {type === "etiquette" && (
+              <div style={{ display: "grid", gap: 6 }}>
+                <span style={INTERTITRE}>Collaborateurs habituels</span>
+                <div role="group" aria-label="Collaborateurs de l'étiquette" style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                  {[...employes].sort((a, b) => Number(equipeEmploye(b) === edition.equipe) - Number(equipeEmploye(a) === edition.equipe) || a.prenom.localeCompare(b.prenom, "fr")).map((e) => (
+                    <button key={e.id} type="button" aria-pressed={edition.employes_ids.includes(e.id)} onClick={() => setEdition({ ...edition, employes_ids: basculerPersonne(edition.employes_ids, e.id) })} style={filtre(edition.employes_ids.includes(e.id))}>{e.prenom} {e.nom}</button>
+                  ))}
+                </div>
+                <span style={{ fontSize: 12, color: MUTED }}>L{"'"}étiquette leur est proposée en premier à la création d{"'"}un service.</span>
+              </div>
+            )}
             <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
               {edition.id && (type === "etiquette" || nb(edition.id) === 0) && <button type="button" style={LIEN_DANGER} onClick={() => { const id = edition.id!; setEdition(null); void ecrire(supabase.from("postes").update({ actif: false }).eq("id", id), "Retiré de la liste."); }}>Retirer</button>}
               <span style={{ flex: 1 }} />

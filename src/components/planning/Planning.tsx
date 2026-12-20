@@ -24,7 +24,8 @@ import { AffichageJour, AlertesEtPublication, FicheShift, type OptionsAffichage 
 import { APourvoir } from "@/components/planning/APourvoir";
 import { EffectifsJour, type GroupeEffectifs } from "@/components/planning/EffectifsJour";
 import { ALERTES_DEFAUT, CLE_ALERTES, normaliserAlertes, type ReglesAlertes } from "@/lib/planning/alertes";
-import { CLE_HORAIRES, CLE_SHIFTS_TYPES, favorisPour, joursFermes, normaliserHoraires, normaliserShiftsTypes, type ShiftType } from "@/lib/planning/config";
+import { etiquetteProposee, etiquettesPour, nomEtiquettePropre, problemeNomEtiquette } from "@/lib/planning/etiquettes";
+import { CLE_HORAIRES, CLE_SHIFTS_TYPES, PALETTE, favorisPour, joursFermes, normaliserHoraires, normaliserShiftsTypes, type ShiftType } from "@/lib/planning/config";
 import { AbsenceModal, type AbsenceEdition, type AbsenceLigne } from "./AbsenceModal";
 import { ComparaisonCombo } from "./ComparaisonCombo";
 import { SemainesFavorites } from "./SemainesFavorites";
@@ -47,7 +48,7 @@ import {
  */
 
 type Employe = { id: string; prenom: string; nom: string; poste_id: string | null; equipes_access: string[] | null; affichage_planning: boolean | null };
-type Poste = { id: string; nom: string; equipe: string; couleur: string; type: "metier" | "etiquette"; actif: boolean };
+type Poste = { id: string; nom: string; equipe: string; couleur: string; type: "metier" | "etiquette"; actif: boolean; employes_ids?: string[] | null };
 type Equipe = { nom: string; couleur: string | null; ordre: number };
 type Contrat = { employe_id: string; type: string; heures_semaine: number; jours_semaine: number | null; date_debut: string; mesure_temps?: string | null };
 type Absence = AbsenceLigne;
@@ -151,7 +152,7 @@ export function Planning() {
     (async () => {
       const [e, p, q, h, t] = await Promise.all([
         supabase.from("employes").select("id, prenom, nom, poste_id, equipes_access, affichage_planning").contains("etablissements_ids", [etabId]).eq("actif", true).order("prenom"),
-        supabase.from("postes").select("id, nom, equipe, couleur, type, actif").eq("etablissement_id", etabId),
+        supabase.from("postes").select("id, nom, equipe, couleur, type, actif, employes_ids").eq("etablissement_id", etabId),
         supabase.from("equipes").select("nom, couleur, ordre").eq("etablissement_id", etabId).eq("actif", true),
         loadEtabParam<unknown>(etabId, CLE_HORAIRES),
         loadEtabParam<unknown>(etabId, CLE_SHIFTS_TYPES),
@@ -843,6 +844,12 @@ export function Planning() {
           absents={visibles.filter((l) => absenceDe(l.employe.id, edition.date)?.statut === "valide").map((l) => l.employe.id)}
           postes={postes.filter((p) => p.type === "etiquette" && (p.actif || p.id === edition.shift?.poste_id))}
           etiquetteDefaut={derniereEtiquette}
+          onCreerEtiquette={async (nom, couleur, equipe, employeId) => {
+            const { data, error } = await supabase.from("postes").insert({ etablissement_id: etab.id, nom, couleur, equipe, type: "etiquette", actif: true, employes_ids: employeId ? [employeId] : [] }).select("id, nom, equipe, couleur, type, actif, employes_ids").single();
+            if (error || !data) return null;
+            setPostes((p) => [...p, data as Poste]);
+            return (data as Poste).id;
+          }}
           shiftsTypes={shiftsTypes}
           onFavori={async (t) => {
             const liste = normaliserShiftsTypes([...shiftsTypes, t]);
@@ -886,12 +893,14 @@ export function Planning() {
 
 type Valeurs = { heure_debut: string; heure_fin: string; pause_minutes: number; pauses: Pause[]; repas: string[]; poste_id: string | null; note: string | null };
 
-function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, shiftsTypes, shiftsJour, reglage, natureRepas, repasDefaut, indispos, occupe, onFermer, onEnregistrer, onSupprimer, onValider, onDevalider, onFavori }: {
+function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, onCreerEtiquette, shiftsTypes, shiftsJour, reglage, natureRepas, repasDefaut, indispos, occupe, onFermer, onEnregistrer, onSupprimer, onValider, onDevalider, onFavori }: {
   edition: Edition;
   personnes: { id: string; nom: string; equipe: string }[];
   absents: string[];
   postes: Poste[];
   etiquetteDefaut: (employeId: string) => string;
+  /** Crée une étiquette dans l'équipe de la personne et renvoie son identifiant (null en cas d'échec) */
+  onCreerEtiquette: (nom: string, couleur: string, equipe: string, employeId: string | null) => Promise<string | null>;
   shiftsTypes: ShiftType[];
   shiftsJour: ShiftPlan[];
   reglage: Parameters<typeof pauseProposee>[2];
@@ -913,6 +922,7 @@ function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, shif
 }) {
   const s = edition.shift;
   const aChoisir = !s && !edition.employe_id;
+  const proposee = (id: string) => etiquetteProposee(etiquetteDefaut(id), etiquettesPour(postes.filter((p) => p.actif), id, null).siennes);
   const [employeId, setEmployeId] = useState(edition.employe_id);
   const personne = personnes.find((x) => x.id === employeId) ?? null;
   const equipe = personne?.equipe ?? null;
@@ -922,7 +932,9 @@ function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, shif
   const [fin, setFin] = useState(s ? hhmm(s.heure_fin) : "");
   const [nomFavori, setNomFavori] = useState<string | null>(null);
   const [pause, setPause] = useState<number | null>(s ? s.pause_minutes ?? 0 : null);
-  const [posteId, setPosteId] = useState<string>(s ? s.poste_id ?? "" : edition.employe_id ? etiquetteDefaut(edition.employe_id) : "");
+  const [posteId, setPosteId] = useState<string>(s ? s.poste_id ?? "" : edition.employe_id ? proposee(edition.employe_id) : "");
+  const [nouvelle, setNouvelle] = useState<{ nom: string; couleur: string; rattacher: boolean } | null>(null);
+  const [erreurEtiquette, setErreurEtiquette] = useState<string | null>(null);
   const [note, setNote] = useState(s?.note ?? "");
   const [pauses, setPauses] = useState<Pause[]>(normaliserPauses(s?.pauses));
   const [repas, setRepas] = useState<string[]>(s ? normaliserRepas(s.repas) : repasDefaut ? [NATURES_REPAS.some((n) => n.cle === natureRepas) ? natureRepas : "AN"] : []);
@@ -947,7 +959,15 @@ function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, shif
   const probleme = !employeId ? "Choisis la personne à planifier." : absents.includes(employeId) ? "Cette personne est absente ce jour-là." : !valide ? "Indique une heure de début et une heure de fin différentes." : chevauche ? "Ce créneau chevauche un autre shift de la même personne ce jour-là." : soucisPauses ? soucisPauses : pauseTropLongue ? "La pause est aussi longue que le shift." : null;
   const date = `${JOURS_LONGS[jourSemaine(edition.date)]} ${numeroJour(edition.date)} ${nomMois(edition.date)}`;
   const libelle: CSSProperties = { ...INTERTITRE, display: "grid", gap: 5 };
-  const choix = [...postes].sort((a, b) => Number(b.equipe === equipe) - Number(a.equipe === equipe) || a.equipe.localeCompare(b.equipe, "fr") || sansEmoji(a.nom).localeCompare(sansEmoji(b.nom), "fr"));
+  const choix = etiquettesPour(postes, employeId || null, equipe ?? null);
+  const problemeNouvelle = nouvelle ? problemeNomEtiquette(nouvelle.nom, employeId ? equipe ?? null : null, postes) : null;
+  const creerEtiquette = async () => {
+    if (!nouvelle || problemeNouvelle || !equipe) return;
+    setErreurEtiquette(null);
+    const id = await onCreerEtiquette(nomEtiquettePropre(nouvelle.nom), nouvelle.couleur, equipe, nouvelle.rattacher ? employeId : null);
+    if (!id) { setErreurEtiquette("L'étiquette n'a pas pu être créée."); return; }
+    setPosteId(id); setNouvelle(null);
+  };
   const raccourcis = favorisPour(shiftsTypes, equipe, posteId || null);
   const appliquer = (t: ShiftType) => {
     setDebut(t.debut); setFin(t.fin); setPause(t.pause ?? null); setPauses(t.pauses ?? []); setRepas(t.repas ?? []);
@@ -973,7 +993,7 @@ function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, shif
             <select value={employeId} onChange={(e) => {
               const id = e.target.value;
               setEmployeId(id);
-              setPosteId(id ? etiquetteDefaut(id) : "");
+              setPosteId(id ? proposee(id) : "");
             }} style={{ ...CHAMP, width: "100%", boxSizing: "border-box" }}>
               <option value="">Choisir…</option>
               {[...new Set(personnes.map((x) => x.equipe))].map((eq) => (
@@ -1024,9 +1044,29 @@ function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, shif
         <label style={libelle}>Étiquette
           <select value={posteId} onChange={(e) => setPosteId(e.target.value)} style={{ ...CHAMP, width: "100%", boxSizing: "border-box" }}>
             <option value="">Sans étiquette</option>
-            {choix.map((p) => <option key={p.id} value={p.id}>{p.equipe} · {sansEmoji(p.nom)}</option>)}
+            {choix.siennes.length > 0 && <optgroup label={`Étiquettes de ${personne?.nom ?? "la personne"}`}>{choix.siennes.map((p) => <option key={p.id} value={p.id}>{sansEmoji(p.nom)}</option>)}</optgroup>}
+            {choix.siennes.length > 0
+              ? <optgroup label="Autres étiquettes">{choix.autres.map((p) => <option key={p.id} value={p.id}>{p.equipe} · {sansEmoji(p.nom)}</option>)}</optgroup>
+              : choix.autres.map((p) => <option key={p.id} value={p.id}>{p.equipe} · {sansEmoji(p.nom)}</option>)}
           </select>
         </label>
+        {nouvelle === null
+          ? <button type="button" onClick={() => { setErreurEtiquette(null); setNouvelle({ nom: "", couleur: PALETTE[postes.length % PALETTE.length], rattacher: true }); }} style={{ border: "none", background: "none", color: MUTED, fontWeight: 700, fontSize: 13, cursor: "pointer", fontFamily: "inherit", padding: 0, justifySelf: "start", textDecoration: "underline" }}>Créer une étiquette</button>
+          : (
+            <div role="group" aria-label="Nouvelle étiquette" style={{ border: `1px solid ${BORD}`, borderRadius: 12, padding: 12, display: "grid", gap: 10, background: "#faf7f1" }}>
+              <input type="text" aria-label="Nom de l'étiquette" autoFocus placeholder="Nom de l'étiquette" maxLength={40} value={nouvelle.nom} onChange={(e) => setNouvelle({ ...nouvelle, nom: e.target.value })} style={{ ...CHAMP, width: "100%", boxSizing: "border-box" }} />
+              <span role="group" aria-label="Couleur de l'étiquette" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {PALETTE.map((c) => <button key={c} type="button" aria-label={`Couleur ${c}`} aria-pressed={nouvelle.couleur === c} onClick={() => setNouvelle({ ...nouvelle, couleur: c })} style={{ width: 24, height: 24, borderRadius: "50%", background: c, border: nouvelle.couleur === c ? `2px solid ${SOMBRE}` : "2px solid #fff", boxShadow: `0 0 0 1px ${BORD}`, cursor: "pointer", padding: 0 }} />)}
+              </span>
+              {personne && <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, color: SOMBRE }}><input type="checkbox" checked={nouvelle.rattacher} onChange={(e) => setNouvelle({ ...nouvelle, rattacher: e.target.checked })} />Rattacher à {personne.nom}</label>}
+              <div style={{ fontSize: 12, color: nouvelle.nom.trim() && problemeNouvelle ? MAUVAIS : MUTED }}>{nouvelle.nom.trim() && problemeNouvelle ? problemeNouvelle : !employeId ? "Choisis d'abord la personne : l'étiquette sera créée dans son équipe." : `Elle sera créée dans l'équipe ${equipe}.`}</div>
+              {erreurEtiquette && <div role="alert" style={{ fontSize: 12, color: MAUVAIS }}>{erreurEtiquette}</div>}
+              <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+                <button type="button" style={BTN} onClick={() => setNouvelle(null)}>Annuler</button>
+                <button type="button" disabled={!!problemeNouvelle} onClick={() => void creerEtiquette()} style={{ ...BTN, background: ACCENT, borderColor: ACCENT, color: "#fff", fontWeight: 700, opacity: problemeNouvelle ? 0.5 : 1 }}>Créer</button>
+              </div>
+            </div>
+          )}
         <label style={libelle}>Note (facultatif)<input type="text" value={note} onChange={(e) => setNote(e.target.value)} maxLength={140} style={{ ...CHAMP, width: "100%", boxSizing: "border-box" }} /></label>
         {valide && !probleme && (
           nomFavori === null
