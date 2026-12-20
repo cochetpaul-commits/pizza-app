@@ -19,6 +19,8 @@ import { loadEtabParam, saveEtabParam } from "@/lib/etabParams";
 import { CLE_POINTEUSE, normaliserPointeuse } from "@/lib/planning/controle";
 import { INDISPO_COLONNES, gene, indisposDuJour, plageIndispo, type Indisponibilite } from "@/lib/planning/indisponibilites";
 import { NotesJour } from "@/components/planning/NotesJour";
+import { Check, ChevronDown, ChevronUp, MoreHorizontal, SlidersHorizontal } from "lucide-react";
+import { AffichageJour, AlertesEtPublication, FicheShift, type OptionsAffichage } from "@/components/planning/VoletsMobile";
 import { APourvoir } from "@/components/planning/APourvoir";
 import { EffectifsJour, type GroupeEffectifs } from "@/components/planning/EffectifsJour";
 import { ALERTES_DEFAUT, CLE_ALERTES, normaliserAlertes, type ReglesAlertes } from "@/lib/planning/alertes";
@@ -30,7 +32,7 @@ import { CLE_SEMAINES_FAVORITES, appliquerSemaine, normaliserSemainesFavorites, 
 import type { Comparaison } from "@/lib/planning/comparaisonCombo";
 import { heuresAbsenceSemaine, libelleCourtAbsence } from "@/lib/planning/absences";
 import { NATURES_REPAS, avecDuree, dureePause, minutesPauses, normaliserPauses, normaliserRepas, pauseProposeeAuMilieu, problemePauses, resumeRepas, type Pause } from "@/lib/planning/pauses";
-import { TRIS, ecartContrat, estTri, fonce, initiales, nomComplet, teinte, trierCartes, type Ecart, type Tri } from "@/lib/planning/affichage";
+import { ecartContrat, estTri, fonce, initiales, nomComplet, teinte, trierCartes, type Ecart, type Tri } from "@/lib/planning/affichage";
 import {
   ajouterJours, bilanPersonne, dureeBruteMinutes, etatSemaine, formatDuree, hhmm, jourSemaine, joursSemaine, lundiDe,
   ecartReelMinutes, formatEcartMinutes, heuresComptees, numeroSemaine, pauseProposee, seChevauchent, type AlertePlan, type ShiftPlan,
@@ -57,6 +59,7 @@ const COULEUR_EQUIPE_DEFAUT = "#6667AB";
 const SHIFT_COLONNES = "id, employe_id, poste_id, date, heure_debut, heure_fin, pause_minutes, note, statut, source, heures_reelles_debut, heures_reelles_fin, pause_reelle_minutes, pauses, repas";
 const CLE_VUE = "planning_vue";
 const CLE_TRI = "planning_tri";
+const CLE_OPTIONS = "planning_affichage";
 const TON: Record<Ecart["ton"], string> = { ok: BON, moins: ATTENTION, plus: MAUVAIS };
 const lireLocal = (cle: string): string | null => { try { return typeof window === "undefined" ? null : window.localStorage.getItem(cle); } catch { return null; } };
 const ecrireLocal = (cle: string, v: string) => { try { window.localStorage.setItem(cle, v); } catch { /* stockage indisponible */ } };
@@ -118,6 +121,12 @@ export function Planning() {
   const [edition, setEditionBrut] = useState<Edition | null>(null);
   const [editionAbsence, setEditionAbsenceBrut] = useState<AbsenceEdition | null>(null);
   const [menuPlus, setMenuPlus] = useState(false);
+  // Téléphone et tablette : fiche d'un service, équipes repliées, options d'affichage, alertes et publication
+  const [fiche, setFiche] = useState<ShiftPlan | null>(null);
+  const [replies, setReplies] = useState<ReadonlySet<string>>(new Set());
+  const [options, setOptions] = useState<OptionsAffichage>(() => { try { const o = JSON.parse(lireLocal(CLE_OPTIONS) ?? "{}") as Partial<OptionsAffichage>; return { grouper: o.grouper !== false, absences: o.absences !== false, aPourvoir: o.aPourvoir !== false }; } catch { return { grouper: true, absences: true, aPourvoir: true }; } });
+  const [voletAffichage, setVoletAffichage] = useState(false);
+  const [voletPlus, setVoletPlus] = useState(false);
   const [occupe, setOccupe] = useState(false);
   const [survol, setSurvol] = useState<string | null>(null);
   const [vue, setVue] = useState<Vue>(() => (lireLocal(CLE_VUE) === "semaine" ? "semaine" : "jour"));
@@ -353,6 +362,21 @@ export function Planning() {
   };
   const choisirVue = (v: Vue) => { setVue(v); ecrireLocal(CLE_VUE, v); };
   const choisirTri = (t: Tri) => { setTri(t); ecrireLocal(CLE_TRI, t); };
+  const choisirOptions = (o: OptionsAffichage) => { setOptions(o); ecrireLocal(CLE_OPTIONS, JSON.stringify(o)); };
+  const basculerEquipe = (nom: string) => setReplies((r) => { const n = new Set(r); if (n.has(nom)) n.delete(nom); else n.add(nom); return n; });
+  // Valider en un toucher : les heures prévues sont retenues. Pour d'autres heures, le volet de modification ou le Contrôle du jour.
+  const validerRapide = async (s: ShiftPlan) => {
+    if (await agir(() => supabase.from("shifts").update({ heures_reelles_debut: hhmm(s.heure_debut), heures_reelles_fin: hhmm(s.heure_fin), pause_reelle_minutes: s.pause_minutes ?? 0, statut: "validé" }).eq("id", s.id), "Le service n'a pas pu être validé.")) { setFiche(null); setInfo("Le service a été validé."); }
+  };
+  const devaliderRapide = async (s: ShiftPlan) => {
+    if (await agir(() => supabase.from("shifts").update({ heures_reelles_debut: null, heures_reelles_fin: null, pause_reelle_minutes: null, statut: "publié" }).eq("id", s.id), "Le service n'a pas pu être dévalidé.")) { setFiche(null); setInfo("Le service a été dévalidé."); }
+  };
+  const publiesGerables = shiftsSemaine.filter((s) => s.statut === "publié" && gerable(s.employe_id)).map((s) => s.id);
+  const depublier = async () => {
+    if (publiesGerables.length === 0) return;
+    const n = publiesGerables.length;
+    if (await agir(() => supabase.from("shifts").update({ statut: "brouillon" }).in("id", publiesGerables), "La semaine n'a pas pu être dépubliée.")) { setVoletPlus(false); setInfo(`${n} service${n > 1 ? "s" : ""} repassé${n > 1 ? "s" : ""} en brouillon.`); }
+  };
 
   const allerA = (nouveau: string) => { setLundi(nouveau); setJour(nouveau); };
 
@@ -431,6 +455,7 @@ export function Planning() {
           ? <button type="button" disabled={occupe} onClick={() => publierEquipe(nom, liste)} title={`Publier les ${aPublier} shift${aPublier > 1 ? "s" : ""} en brouillon de l'équipe ${nom}`} style={{ ...stylePastilleBarre(c), border: "none", cursor: "pointer", fontFamily: "inherit" }}>Publier ({aPublier})</button>
           : planifie ? <span style={stylePastilleBarre(c)}>Publié</span> : null}
         <span style={{ marginLeft: "auto", fontSize: 12, color: texte, opacity: 0.92, whiteSpace: "nowrap" }}>{presents.length} personne{presents.length > 1 ? "s" : ""} · {formatDuree(h)}</span>
+        {duJour && <button type="button" aria-expanded={!replies.has(nom)} aria-label={`${replies.has(nom) ? "Déplier" : "Replier"} l'équipe ${nom}`} onClick={() => basculerEquipe(nom)} style={{ border: "none", background: "none", color: texte, cursor: "pointer", padding: 4, margin: "0 -6px 0 0", display: "grid", placeItems: "center" }}>{replies.has(nom) ? <ChevronDown size={20} /> : <ChevronUp size={20} />}</button>}
       </div>
     );
   };
@@ -533,21 +558,27 @@ export function Planning() {
     const couleur = couleurShift(s, l);
     const brouillon = s.statut === "brouillon";
     const nom = etiquetteDe(s);
+    const valide = s.statut === "validé";
+    const ecart = ecartReelMinutes(s);
     return (
       <button
-        key={s.id} type="button" onClick={() => setEdition({ shift: s, employe_id: s.employe_id, date: s.date })}
-        style={{ display: "grid", gap: 9, width: "100%", minWidth: 0, boxSizing: "border-box", textAlign: "left", border: "none", outline: brouillon ? `1.5px dashed ${FAIBLE}` : "none", outlineOffset: -1.5, borderRadius: 18, padding: "13px 14px 13px 20px", background: teinte(couleur, 0.22), boxShadow: `inset 6px 0 0 ${couleur}`, fontFamily: "inherit", color: SOMBRE, cursor: "pointer" }}
+        key={s.id} type="button" onClick={() => setFiche(s)}
+        style={{ position: "relative", display: "grid", gap: 9, width: "100%", minWidth: 0, boxSizing: "border-box", textAlign: "left", border: "none", outline: brouillon ? `1.5px dashed ${FAIBLE}` : "none", outlineOffset: -1.5, borderRadius: 18, padding: "13px 14px 13px 20px", background: teinte(couleur, 0.22), boxShadow: `inset 6px 0 0 ${couleur}`, fontFamily: "inherit", color: SOMBRE, cursor: "pointer" }}
       >
         <span style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, minWidth: 0 }}>
           <span style={{ fontSize: 15.5, fontWeight: 600, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{l.nom}</span>
-          <span style={{ background: "#fff", borderRadius: 8, padding: "3px 8px", fontSize: 14.5, fontWeight: 600, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums", flexShrink: 0 }}>{hhmm(s.heure_debut)} – {hhmm(s.heure_fin)}</span>
+          <span style={{ display: "flex", flexShrink: 0, borderRadius: 8, overflow: "hidden", fontSize: 14.5, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
+            <span style={{ background: "#fff", padding: "3px 8px" }}>{hhmm(valide ? s.heures_reelles_debut ?? s.heure_debut : s.heure_debut)} – <b style={{ color: valide ? BON : SOMBRE }}>{hhmm(valide ? s.heures_reelles_fin ?? s.heure_fin : s.heure_fin)}</b></span>
+            {ecart ? <span style={{ background: SOMBRE, color: "#fff", padding: "3px 7px", fontWeight: 600 }}>{formatEcartMinutes(ecart)}</span> : null}
+          </span>
         </span>
+        {valide && <span aria-hidden style={{ position: "absolute", top: -7, right: -5, width: 24, height: 24, borderRadius: 12, background: BON, color: "#fff", display: "grid", placeItems: "center", boxShadow: "0 0 0 2px #f2ede4" }}><Check size={15} strokeWidth={3} /></span>}
         <span style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", minWidth: 0 }}>
           {nom && <span style={{ background: fonce(couleur), color: "#fff", borderRadius: 14, padding: "4px 12px", fontSize: 13, fontWeight: 600 }}>{nom}</span>}
           {brouillon && <span style={{ fontSize: 12, color: MUTED, fontWeight: 600 }}>Brouillon</span>}
           {normaliserRepas(s.repas).length > 0 && <span style={{ fontSize: 12, color: MUTED, fontWeight: 600 }}>{normaliserRepas(s.repas).length} repas</span>}
           {premier && pastillesAlerte(l.alertes.filter((a) => a.date === s.date && a.type !== "semaine"))}
-          <span style={{ marginLeft: "auto", fontSize: 12, color: MUTED, whiteSpace: "nowrap" }}>{formatDuree(heuresComptees(s))}{ecartReelMinutes(s) ? <b style={{ color: SOMBRE }}> · {formatEcartMinutes(ecartReelMinutes(s)!)}</b> : null}</span>
+          <span style={{ marginLeft: "auto", fontSize: 12, color: valide ? SOMBRE : MUTED, fontWeight: valide ? 600 : 400, whiteSpace: "nowrap" }}>{valide ? "Validé · " : ""}{formatDuree(heuresComptees(s))}</span>
         </span>
       </button>
     );
@@ -573,12 +604,13 @@ export function Planning() {
 
   const vueJour = (
     <div style={{ display: "grid", gap: 12 }}>
-      {groupes.map((g) => {
+      {(options.grouper ? groupes : [{ nom: "Toute l'équipe", lignes: visibles }]).map((g) => {
         const cartes = trierCartes(g.lignes.flatMap((l) => {
           const duJour = l.shifts.filter((s) => s.date === jour);
           return duJour.map((s, i) => ({ s, l, premier: i === 0, debut: hhmm(s.heure_debut), nom: l.nom, etiquette: etiquetteDe(s) }));
         }), tri);
-        const absents = g.lignes.flatMap((l) => { const a = absenceDe(l.employe.id, jour); return a ? [{ l, a }] : []; });
+        const absents = options.absences ? g.lignes.flatMap((l) => { const a = absenceDe(l.employe.id, jour); return a ? [{ l, a }] : []; }) : [];
+        if (replies.has(g.nom)) return <div key={g.nom}>{barreEquipe(g.nom, g.lignes, true)}</div>;
         return (
           <div key={g.nom} style={{ display: "grid", gap: 8 }}>
             {barreEquipe(g.nom, g.lignes, true)}
@@ -682,13 +714,14 @@ export function Planning() {
           <span role="group" aria-label="Affichage" style={{ display: "flex", gap: 6 }}>
             <button type="button" style={filtre(vue === "jour")} aria-pressed={vue === "jour"} onClick={() => choisirVue("jour")}>Jour</button>
             <button type="button" style={filtre(vue === "semaine")} aria-pressed={vue === "semaine"} onClick={() => choisirVue("semaine")}>Semaine</button>
+            <Link href="/mon-planning" style={{ ...filtre(false), textDecoration: "none" }}>Mes shifts</Link>
           </span>
           <span style={{ flex: 1 }} />
-          {vue === "jour" && (
-            <select aria-label="Trier les shifts" value={tri} onChange={(e) => { if (estTri(e.target.value)) choisirTri(e.target.value); }} style={{ ...CHAMP, borderRadius: 20, width: "auto", paddingRight: 8 }}>
-              {TRIS.map((t) => <option key={t.cle} value={t.cle}>{t.libelle}</option>)}
-            </select>
-          )}
+          {vue === "jour" && <button type="button" aria-label="Options d'affichage" onClick={() => setVoletAffichage(true)} style={{ ...BTN, width: 40, height: 40, padding: 0, display: "grid", placeItems: "center" }}><SlidersHorizontal size={18} /></button>}
+          <button type="button" aria-label={`Alertes et publication${toutesAlertes.length ? ` : ${toutesAlertes.length} alerte${toutesAlertes.length > 1 ? "s" : ""}` : ""}`} onClick={() => setVoletPlus(true)} style={{ ...BTN, position: "relative", width: 40, height: 40, padding: 0, display: "grid", placeItems: "center" }}>
+            <MoreHorizontal size={18} />
+            {toutesAlertes.length > 0 && <span aria-hidden style={{ position: "absolute", top: -5, right: -5, minWidth: 18, height: 18, borderRadius: 9, padding: "0 4px", boxSizing: "border-box", background: toutesAlertes.some((a) => a.bloquante) ? MAUVAIS : ATTENTION, color: "#fff", fontSize: 11, fontWeight: 700, display: "grid", placeItems: "center" }}>{toutesAlertes.length}</span>}
+          </button>
         </div>
       )}
 
@@ -696,7 +729,7 @@ export function Planning() {
 
       {etabId && (large || vue === "jour") && <NotesJour etablissementId={etabId} semaine={jours} jours={large ? jours : [jours.includes(jour) ? jour : jours[0]]} />}
 
-      {etabId && !chargement && visibles.length > 0 && (large || vue === "jour") && (
+      {etabId && !chargement && visibles.length > 0 && (large || (vue === "jour" && options.aPourvoir)) && (
         <APourvoir etablissementId={etabId} semaine={jours} jours={large ? jours : [jours.includes(jour) ? jour : jours[0]]} equipes={equipes}
           etiquettes={postes.filter((p) => p.type === "etiquette" && p.actif).map((p) => ({ id: p.id, nom: sansEmoji(p.nom), equipe: p.equipe, couleur: p.couleur })).sort((a, b) => a.nom.localeCompare(b.nom, "fr"))}
           personnes={lignes.filter((l) => peutGerer(gerees, l.equipe)).map((l) => ({ id: l.employe.id, nom: l.nom, equipe: l.equipe }))}
@@ -705,7 +738,9 @@ export function Planning() {
       )}
 
       {gerees && <div role="note" style={{ color: MUTED, fontSize: 12.5 }}>{phraseGerees(gerees)}</div>}
-      {info && <div role="status" style={{ ...CADRE, boxShadow: `inset 6px 0 0 ${BON}`, padding: "10px 14px 10px 18px", fontSize: 13, display: "flex", justifyContent: "space-between", gap: 10 }}><span>{info}</span><button type="button" onClick={() => setInfo(null)} style={{ border: "none", background: "none", color: MUTED, cursor: "pointer", fontFamily: "inherit" }}>Fermer</button></div>}
+      {info && (large
+        ? <div role="status" style={{ ...CADRE, boxShadow: `inset 6px 0 0 ${BON}`, padding: "10px 14px 10px 18px", fontSize: 13, display: "flex", justifyContent: "space-between", gap: 10 }}><span>{info}</span><button type="button" onClick={() => setInfo(null)} style={{ border: "none", background: "none", color: MUTED, cursor: "pointer", fontFamily: "inherit" }}>Fermer</button></div>
+        : <div role="status" style={{ position: "fixed", left: 14, right: 14, bottom: 84, zIndex: 70, maxWidth: 520, margin: "0 auto", background: SOMBRE, color: "#fff", borderRadius: 14, padding: "14px 16px", fontSize: 14.5, display: "flex", alignItems: "center", gap: 12, boxShadow: "0 8px 24px rgba(0,0,0,0.25)" }}><Check size={20} style={{ flexShrink: 0 }} /><span style={{ flex: 1, minWidth: 0 }}>{info}</span><button type="button" aria-label="Fermer le message" onClick={() => setInfo(null)} style={{ border: "none", background: "none", color: "#fff", cursor: "pointer", fontSize: 20, lineHeight: 1, padding: 2 }}>×</button></div>)}
 
       {forcage && (
         <div role="alert" style={{ ...CADRE, boxShadow: `inset 6px 0 0 ${MAUVAIS}`, padding: "10px 14px 10px 18px", fontSize: 13, display: "grid", gap: 8 }}>
@@ -744,6 +779,27 @@ export function Planning() {
         </div>
       )}
 
+      {fiche && (() => {
+        const l = lignes.find((x) => x.employe.id === fiche.employe_id);
+        const reel = fiche.statut === "validé" && fiche.heures_reelles_debut && fiche.heures_reelles_fin ? `${hhmm(fiche.heures_reelles_debut)} – ${hhmm(fiche.heures_reelles_fin)}` : null;
+        const pause = fiche.pause_minutes ? `${fiche.pause_minutes} min${normaliserPauses(fiche.pauses).length ? ` (${normaliserPauses(fiche.pauses).map((p) => `${p.debut} – ${p.fin}`).join(", ")})` : ""}` : "Aucune";
+        return (
+          <FicheShift
+            d={{ nom: l?.nom ?? "", initiales: l ? initiales(l.employe.prenom, l.employe.nom) : "", lieu: `${etab.nom} · ${l?.equipe ?? ""}`, date: `${JOURS_LONGS[jourSemaine(fiche.date)]} ${numeroJour(fiche.date)} ${nomMois(fiche.date)}`, debut: hhmm(fiche.heure_debut), fin: hhmm(fiche.heure_fin), pause, etiquette: etiquetteDe(fiche), repas: resumeRepas(normaliserRepas(fiche.repas)), note: fiche.note ?? null, couleur: l ? couleurShift(fiche, l) : ACCENT, etat: fiche.statut === "validé" ? "validé" : fiche.statut === "brouillon" ? "brouillon" : "publié", reel }}
+            modifiable={gerable(fiche.employe_id)} validable={fiche.statut !== "brouillon" && fiche.date <= aujourdhui()} occupe={occupe}
+            onFermer={() => setFiche(null)}
+            onModifier={() => { const f = fiche; setFiche(null); setEdition({ shift: f, employe_id: f.employe_id, date: f.date }); }}
+            onValider={() => void validerRapide(fiche)} onDevalider={() => void devaliderRapide(fiche)}
+          />
+        );
+      })()}
+      {voletAffichage && <AffichageJour options={options} tri={tri} onOptions={choisirOptions} onTri={choisirTri} onFermer={() => setVoletAffichage(false)} />}
+      {voletPlus && (
+        <AlertesEtPublication
+          alertes={visibles.flatMap((l) => l.alertes.map((a) => ({ nom: l.nom, libelle: a.libelle, detail: a.detail, bloquante: a.bloquante, jour: a.date ? `${JOURS_COURTS[jourSemaine(a.date)]} ${numeroJour(a.date)}` : "Semaine" })))}
+          publies={publiesGerables.length} occupe={occupe} onDepublier={() => void depublier()} onFermer={() => setVoletPlus(false)}
+        />
+      )}
       {voletSemaines && (
         <SemainesFavorites favorites={semainesFav} personnes={lignes.filter((l) => peutGerer(gerees, l.equipe)).map((l) => ({ id: l.employe.id, nom: l.nom }))} avecShifts={new Set(shiftsSemaine.map((x) => x.employe_id))}
           titreSemaine={`Semaine ${numeroSemaine(lundi)}, du ${numeroJour(lundi)} ${nomMois(lundi)}`} occupe={occupe} onFermer={() => setVoletSemaines(false)}
