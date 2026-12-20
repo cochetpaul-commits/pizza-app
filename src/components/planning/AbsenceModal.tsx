@@ -79,14 +79,14 @@ export function AbsenceModal({ edition, personnes, autres, shifts, fermes, occup
           </label>
         )}
         <label style={libelle}>Type d&apos;absence
-          <select value={type} onChange={(e) => setType(e.target.value)} disabled={combo} style={champ}>
+          <select value={type} onChange={(e) => setType(e.target.value)} style={champ}>
             {TYPES_ABSENCE.map((t) => <option key={t.cle} value={t.cle}>{t.libelle}</option>)}
           </select>
           <span style={{ fontSize: 12, color: MUTED, textTransform: "none", letterSpacing: 0, fontWeight: 400 }}>{TYPES_ABSENCE.find((t) => t.cle === type)?.aide}</span>
         </label>
         <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 10 }}>
-          <label style={libelle}>Du<input type="date" value={debut} disabled={combo} onChange={(e) => { setDebut(e.target.value); if (e.target.value > fin) setFin(e.target.value); }} style={champ} /></label>
-          <label style={libelle}>Au<input type="date" value={fin} min={debut} disabled={combo} onChange={(e) => setFin(e.target.value)} style={champ} /></label>
+          <label style={libelle}>Du<input type="date" value={debut} onChange={(e) => { setDebut(e.target.value); if (e.target.value > fin) setFin(e.target.value); }} style={champ} /></label>
+          <label style={libelle}>Au<input type="date" value={fin} min={debut} onChange={(e) => setFin(e.target.value)} style={champ} /></label>
         </div>
         <label style={libelle}>Heures comptées
           <input type="text" inputMode="decimal" value={heures} onChange={(e) => setHeures(e.target.value)} placeholder={personne ? `${String(auto).replace(".", ",")} (calcul automatique)` : "calcul automatique"} style={champ} />
@@ -100,7 +100,7 @@ export function AbsenceModal({ edition, personnes, autres, shifts, fermes, occup
         <label style={libelle}>Note (facultatif)<input type="text" value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} style={champ} /></label>
         {(probleme || combo || shiftsDessus > 0) && (
           <div style={{ fontSize: 13, color: probleme ? MAUVAIS : SOMBRE, background: probleme ? alpha(MAUVAIS, 0.08) : "#faf7f1", borderRadius: 10, padding: "8px 12px", lineHeight: 1.5 }}>
-            {probleme ?? (combo ? "Absence venue de Combo : le type et les dates se modifient dans Combo, les heures comptées ici. Si tu la supprimes alors qu'elle existe encore dans Combo, elle reviendra à la prochaine synchronisation." : `${shiftsDessus} shift${shiftsDessus > 1 ? "s sont déjà planifiés" : " est déjà planifié"} sur ces dates : pense à ${shiftsDessus > 1 ? "les" : "le"} retirer.`)}
+            {probleme ?? (combo ? "Absence venue de Combo : tu peux la modifier ici. Si tu relances « Recopier Combo », elle reprendra les dates de Combo, et reviendra si tu l'as supprimée." : `${shiftsDessus} shift${shiftsDessus > 1 ? "s sont déjà planifiés" : " est déjà planifié"} sur ces dates : pense à ${shiftsDessus > 1 ? "les" : "le"} retirer.`)}
           </div>
         )}
       </div>

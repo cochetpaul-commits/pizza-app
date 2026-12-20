@@ -7,7 +7,7 @@ import { usePathname, useRouter } from "next/navigation";
 const PILOTAGE_PAGES = [
   { href: "/analyse/chiffre-affaires", label: "CA" },
   { href: "/ventes", label: "Produits" },
-  { href: "/rh/masse-salariale", label: "Masse sal." },
+  { href: "/analyse/masse-salariale", label: "Masse sal." },
 ];
 
 const SWIPE_THRESHOLD = 60;

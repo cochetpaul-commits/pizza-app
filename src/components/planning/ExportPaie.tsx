@@ -11,7 +11,7 @@ import { bornesMois, valeurSilae, type VariablesPaie } from "@/lib/planning/expo
 
 /**
  * Paie (18/12/2026) : les variables de la période par personne et le fichier SILAE, au format de celui de Combo.
- * Tant que Combo reste la référence, « Mettre à jour depuis Combo » recopie d'abord ses services sur la période.
+ * Combo n'est plus lu tout seul : « Mettre à jour depuis Combo » recopie ses services et ses absences sur la période, pour comparer les exports.
  */
 type Donnees = { du: string; au: string; semaines: { lundi: string; dimanche: string }[]; codes: Record<string, string>; variables: VariablesPaie[]; csv: string; etablissement: string; horsSynthese?: string[] };
 const fr = (j: string) => `${j.slice(8, 10)}/${j.slice(5, 7)}/${j.slice(0, 4)}`;
@@ -109,7 +109,7 @@ export function ExportPaie() {
       )}
 
       {!donnees && !erreur && <div style={{ padding: 40, textAlign: "center", color: MUTED }}>Calcul en cours…</div>}
-      {donnees && v.length === 0 && <div style={{ ...CADRE, marginTop: 14, padding: 28, textAlign: "center", color: MUTED }}>Aucun service ni absence sur cette période. Si le planning est encore dans Combo, utilise « Mettre à jour depuis Combo ».</div>}
+      {donnees && v.length === 0 && <div style={{ ...CADRE, marginTop: 14, padding: 28, textAlign: "center", color: MUTED }}>Aucun service ni absence sur cette période. Pour comparer avec Combo, utilise « Mettre à jour depuis Combo ».</div>}
 
       {v.length > 0 && bureau && (
         <div style={{ ...CADRE, marginTop: 14, overflow: "hidden" }}>

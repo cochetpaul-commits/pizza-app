@@ -80,22 +80,5 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  // Rappel de saisie : l'API partenaire Combo est en lecture seule sur les
-  // absences — impossible de pré-remplir. On notifie donc les admins pour
-  // que le congé validé soit reporté dans Combo (la synchro de nuit le
-  // rapprochera ensuite de cette demande, sans doublon).
-  if (action === "valide") {
-    const { data: admins } = await supabaseAdmin
-      .from("profiles").select("id").eq("role", "group_admin");
-    const notifs = (admins ?? []).map(a => ({
-      user_id: a.id,
-      type: "conge",
-      titre: "À saisir dans Combo",
-      corps: `${emp?.prenom ?? "?"} ${emp?.nom ?? ""} : ${abs.type} du ${fmt(abs.date_debut)} au ${fmt(abs.date_fin)}${abs.nb_jours ? ` (${abs.nb_jours} j)` : ""}`,
-      lien: "/rh/conges",
-    }));
-    if (notifs.length) await supabaseAdmin.from("notifications").insert(notifs);
-  }
-
   return NextResponse.json({ ok: true });
 }

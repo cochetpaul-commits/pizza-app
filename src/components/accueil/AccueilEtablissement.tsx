@@ -138,7 +138,7 @@ export function AccueilEtablissement({ slug, couleur, evenements = false }: { sl
     if (!etab) return;
     let annule = false;
     (async () => {
-      // Par blocs (03/11/2026) : chaque bloc s'affiche dès que ses données arrivent, sans attendre le plus lent (Combo, météo)
+      // Par blocs (03/11/2026) : chaque bloc s'affiche dès que ses données arrivent, sans attendre le plus lent (météo)
       const quand = <T,>(p: PromiseLike<T>, f: (v: T) => void) => { Promise.resolve(p).then((v) => { if (!annule) f(v); }).catch(() => undefined); };
       if (canSeePilotage) quand(supabase.rpc("accueil_ventes_jour", { p_etab: etab.id, p_from: shift(semaineDebut, -7), p_to: today }), (r) => setVentes((r.data ?? []) as VenteJour[]));
       quand(supabase.rpc("accueil_compteurs", { p_etab: etab.id, p_debut_mois: moisDebut }), (cpt) => {
@@ -150,8 +150,8 @@ export function AccueilEtablissement({ slug, couleur, evenements = false }: { sl
         const pl = (r.data ?? []) as { montant_ht: number | string | null }[];
         setAchatsPennylane(pl.length ? { total: pl.reduce((t, x) => t + Number(x.montant_ht ?? 0), 0), nb: pl.length } : null);
       });
-      // Équipe du jour : le planning Combo du jour (le planning n'est pas tenu dans l'application)
-      quand(fetchApi(`/api/combo/planning-jour?date=${today}`).then((r) => (r.ok ? r.json() : null)).catch(() => null), (shiftsRes) => {
+      // Équipe du jour : les services publiés du planning de l'appli
+      quand(fetchApi(`/api/planning/jour?date=${today}`).then((r) => (r.ok ? r.json() : null)).catch(() => null), (shiftsRes) => {
         setShifts(((shiftsRes?.shifts ?? []) as Shift[]).map((r) => ({ employe: r.employe, debut: r.debut, fin: r.fin, poste: r.poste })));
         setPlanningIndispo(!shiftsRes);
       });
@@ -218,7 +218,7 @@ export function AccueilEtablissement({ slug, couleur, evenements = false }: { sl
     }
     const actions: string[] = [];
     if (brouillons.length) actions.push(`${brouillons.length} commande${brouillons.length > 1 ? "s" : ""} attend${brouillons.length > 1 ? "ent" : ""} une validation`);
-    if (!planningIndispo) actions.push(shifts.length ? `${shifts.length} personne${shifts.length > 1 ? "s" : ""} au planning Combo aujourd'hui` : "aucun shift n'est planifié dans Combo aujourd'hui");
+    if (!planningIndispo) actions.push(shifts.length ? `${shifts.length} personne${shifts.length > 1 ? "s" : ""} au planning aujourd'hui` : "aucun service n'est publié au planning aujourd'hui");
     parts.push(actions.join(", et ") + ".");
     return parts.join(" ");
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -327,15 +327,15 @@ export function AccueilEtablissement({ slug, couleur, evenements = false }: { sl
       {/* Équipe + meilleures ventes (+ événements) */}
       <div className="accueil-deux" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
         <div style={CARD}>
-          <Titre droite={<a href="https://app.combohr.com" target="_blank" rel="noreferrer" style={lien}>Planning Combo →</a>}>Équipe du jour</Titre>
+          <Titre droite={<a href="/rh/planning" style={lien}>Planning →</a>}>Équipe du jour</Titre>
           {planningIndispo ? (
             <div style={{ padding: "18px 10px", textAlign: "center", color: T.muted, fontSize: 13 }}>
-              <b style={{ display: "block", color: T.dark, marginBottom: 4 }}>Planning Combo indisponible</b>
+              <b style={{ display: "block", color: T.dark, marginBottom: 4 }}>Planning indisponible</b>
               Impossible de lire le planning du jour pour le moment.
             </div>
           ) : shifts.length === 0 ? (
             <div style={{ padding: "18px 10px", textAlign: "center", color: T.muted, fontSize: 13 }}>
-              <b style={{ display: "block", color: T.dark, marginBottom: 4 }}>Aucun shift dans Combo aujourd&apos;hui</b>
+              <b style={{ display: "block", color: T.dark, marginBottom: 4 }}>Aucun service au planning aujourd&apos;hui</b>
               Le planning du {jourCourt(today)} est vide ou pas encore publié.
             </div>
           ) : shifts.map((s, i) => (

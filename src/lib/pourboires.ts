@@ -12,10 +12,10 @@
  *   Formation, visite médicale, RTT, récupération, férié travaillé : présence ;
  * - les ajustements par personne et par mois (acompte à déduire, report du mois précédent, « ne pas
  *   compter ») s'ajoutent à la part.
- * Logique pure : les présences viennent de Combo, les absences et les ajustements de la base.
+ * Logique pure : les présences viennent du planning de l'appli (lib/planning/presences), les absences et les ajustements de la base.
  */
 
-/** pointe : la personne a pointé son arrivée sur ce service (Combo) */
+/** pointe : la personne a pointé son arrivée sur ce service, ou un responsable l'a validé */
 export type Service = { employeId: string; date: string; minutes: number; pointe?: boolean };
 export type Absence = { employeId: string; debut: string; fin: string; type: string };
 export type Ajustement = { employeId: string; montant: number; motif: string };

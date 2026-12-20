@@ -476,16 +476,6 @@ export default function CongesPage() {
     [absences]
   );
 
-  /* ── À saisir dans Combo ────────────────────────────────────── */
-  // Congés validés côté app mais pas encore rapprochés d'un rest Combo :
-  // Paul les saisit dans Combo, la synchro de nuit les pointera.
-  const aSaisirDansCombo = useMemo(
-    () => absences.filter(
-      (a) => a.statut === "valide" && !a.combo_rest_id && a.source !== "combo" && a.date_fin >= today,
-    ),
-    [absences, today]
-  );
-
   /* ── Calendar click handlers ────────────────────────────────── */
 
   const handleDayClick = (iso: string) => {
@@ -666,21 +656,6 @@ export default function CongesPage() {
     }
   };
 
-  // Rapatrier les conges valides depuis Combo
-  const [comboSyncing, setComboSyncing] = useState(false);
-  const syncCombo = async () => {
-    setComboSyncing(true);
-    const { data: sess } = await supabase.auth.getSession();
-    const res = await fetchApi("/api/combo/sync-rests", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${sess?.session?.access_token ?? ""}` },
-    });
-    const j = await res.json().catch(() => ({}));
-    if (!res.ok) alert("Erreur Combo : " + (j.error ?? res.status));
-    else alert(`Synchro Combo : ${j.synced ?? 0} congé(s) rapatrié(s)${j.unmatched ? `, ${j.unmatched} non rattaché(s)` : ""}`);
-    setComboSyncing(false);
-    loadData();
-  };
 
   /* ── Determine visual end for hover preview ─────────────────── */
   const visualEnd = selectEnd ?? (selectStart && hoveredDate ? hoveredDate : null);
@@ -743,19 +718,6 @@ export default function CongesPage() {
   return (
     <RequireRole allowedRoles={["group_admin", "manager", "equipier"]}>
       <div style={{ maxWidth: 900, margin: "0 auto", padding: "24px 16px 120px" }}>
-
-        {/* ── Synchro Combo ──────────────────────────────────── */}
-        {!isEquipier && (
-          <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 10 }}>
-            <button type="button" onClick={syncCombo} disabled={comboSyncing} style={{
-              padding: "8px 16px", borderRadius: 10, border: "1px solid #ddd6c8",
-              background: "#fff", fontSize: 12, fontWeight: 700, color: "#1a1a1a",
-              cursor: "pointer", opacity: comboSyncing ? 0.6 : 1,
-            }}>
-              {comboSyncing ? "Synchronisation…" : "⟳ Synchroniser les congés Combo"}
-            </button>
-          </div>
-        )}
 
         {/* ── Choix de l'établissement affiché ─────────────────── */}
         {!isEquipier && etablissements.length > 1 && (
@@ -1696,46 +1658,6 @@ export default function CongesPage() {
 
             {/* ── Soldes de congés payés (18/12/2026) : calcul partagé, calé sur les bulletins de paie ── */}
             {!isEquipier && <div style={{ marginBottom: 24 }}><SoldesConges /></div>}
-
-            {/* ── À saisir dans Combo ─────────────────────────── */}
-            {!isEquipier && aSaisirDansCombo.length > 0 && (
-              <div style={{
-                background: "rgba(37,99,235,0.05)", border: "1px solid rgba(37,99,235,0.25)",
-                borderRadius: 16, padding: "16px 20px", marginBottom: 24,
-              }}>
-                <h2 style={{ ...sectionTitleStyle, marginBottom: 4, color: "#1d4ed8" }}>
-                  À saisir dans Combo ({aSaisirDansCombo.length})
-                </h2>
-                <div style={{ fontSize: 11, color: "#666", marginBottom: 10 }}>
-                  Congés validés ici mais pas encore dans Combo (son API ne permet pas de les
-                  y écrire). Une fois saisis, la synchro les rapproche automatiquement — sans doublon.
-                </div>
-                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                  {aSaisirDansCombo.map((a) => {
-                    const emp = getEmpFromAbsence(a) ?? empMap.get(a.employe_id);
-                    return (
-                      <div key={a.id} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
-                        <span style={{ fontWeight: 700, color: "#1a1a1a" }}>
-                          {emp ? `${emp.prenom} ${emp.nom}` : "Inconnu"}
-                        </span>
-                        <span style={{
-                          padding: "1px 8px", borderRadius: 6, fontSize: 11, fontWeight: 600,
-                          background: (TYPE_BADGE_COLORS[a.type] ?? { bg: "#f0ece6", fg: "#666" }).bg,
-                          color: (TYPE_BADGE_COLORS[a.type] ?? { bg: "#f0ece6", fg: "#666" }).fg,
-                        }}>
-                          {TYPE_LABELS[a.type] ?? libelleAbsence(a.type)}
-                        </span>
-                        <span style={{ color: "#666" }}>
-                          {formatDateFR(a.date_debut)}
-                          {a.date_debut !== a.date_fin && ` → ${formatDateFR(a.date_fin)}`}
-                          {a.nb_jours != null && <span style={{ color: "#999" }}> · {a.nb_jours} j</span>}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
 
             {/* ── All Absences ────────────────────────────────── */}
             <div>

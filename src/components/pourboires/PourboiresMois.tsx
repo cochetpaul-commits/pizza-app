@@ -5,7 +5,7 @@ import { triParLibelle } from "@/lib/tri";
 import { fetchApi } from "@/lib/fetchApi";
 
 /**
- * Pourboires du mois (26/10/2026) : le pot (carte + espèces), les jours comptés d'après Combo et la part
+ * Pourboires du mois (26/10/2026) : le pot (carte + espèces), les jours comptés d'après le planning et la part
  * de chacun. En mode « direction », le tableau complet avec les ajustements ; sinon la carte « Mes
  * pourboires » de l'équipier (sa ligne, le pot, la valeur du jour), à J-1.
  */
@@ -169,7 +169,7 @@ export function TableauPourboires({ mois, onMois }: { mois: string; onMois: (m: 
         {data.soirs_cagnotte.length > 0 && <div style={{ fontSize: 12.5, color: MUTED }}>Cagnotte vidée le : {data.soirs_cagnotte.map(dateCourte).join(", ")}.</div>}
         {data.jours_sans_cloture.length > 0 && <div style={{ fontSize: 12.5, color: ROUGE }}>Jours au planning sans clôture dans l&apos;app (leurs pourboires carte manquent au pot) : {data.jours_sans_cloture.map(dateCourte).join(", ")}. Complète le pot avec le rapport du TPE, ci-dessous.</div>}
         {data.pot.complements.length > 0 && <div style={{ fontSize: 12.5, color: MUTED }}>Compléments du pot : {data.pot.complements.map((c) => <span key={c.id} style={{ marginRight: 8 }}>{c.motif} <b>{eur(c.montant)}</b> <button type="button" onClick={() => void retirer(c.id)} aria-label="Retirer" style={{ border: 0, background: "none", color: MUTED, cursor: "pointer", padding: 0 }}>×</button></span>)}</div>}
-        {data.inconnus.length > 0 && <div style={{ fontSize: 12.5, color: ROUGE }}>Dans le planning Combo mais sans fiche employé ici (jours non comptés) : {data.inconnus.join(", ")}.</div>}
+        {data.inconnus.length > 0 && <div style={{ fontSize: 12.5, color: ROUGE }}>Dans l&apos;historique Combo mais sans fiche employé ici (jours non comptés) : {data.inconnus.join(", ")}.</div>}
         <div style={{ ...CADRE, overflowX: "auto" }}>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, minWidth: 560 }}>
             <thead><tr>
@@ -187,7 +187,7 @@ export function TableauPourboires({ mois, onMois }: { mois: string; onMois: (m: 
                       : <button type="button" onClick={() => void exclure(x.employe_id)} title="Ne pas compter ce mois" style={{ border: 0, background: "none", color: MUTED, cursor: "pointer", padding: "0 4px", fontSize: 11 }}>ne pas compter</button>}
                   </td>
                   <td style={{ ...cellule, color: MUTED }}>{x.poste ?? "—"}</td>
-                  <td style={{ ...cellule, textAlign: "right", whiteSpace: "nowrap" }} title={x.jours_force ? `Corrigé par la direction (planning Combo : ${jours(x.jours_combo)})` : Object.entries(x.detail).map(([j, v]) => `${dateCourte(j)} : ${v}`).join("\n")}>
+                  <td style={{ ...cellule, textAlign: "right", whiteSpace: "nowrap" }} title={x.jours_force ? `Corrigé par la direction (planning : ${jours(x.jours_combo)})` : Object.entries(x.detail).map(([j, v]) => `${dateCourte(j)} : ${v}`).join("\n")}>
                     {edition?.employe === x.employe_id ? (
                       <input autoFocus inputMode="decimal" value={edition.valeur} onChange={(e) => setEdition({ employe: x.employe_id, valeur: e.target.value })}
                         onKeyDown={(e) => { if (e.key === "Enter") void forcerJours(x.employe_id, edition.valeur); if (e.key === "Escape") setEdition(null); }}
@@ -195,7 +195,7 @@ export function TableauPourboires({ mois, onMois }: { mois: string; onMois: (m: 
                     ) : x.exclu ? jours(x.jours) : (
                       <button type="button" onClick={() => setEdition({ employe: x.employe_id, valeur: String(x.jours).replace(".", ",") })} title="Corriger le compteur" style={{ border: 0, background: "none", font: "inherit", cursor: "pointer", color: x.jours_force ? ACCENT : "#1a1a1a", fontWeight: x.jours_force ? 700 : 400, padding: 0, textDecoration: "underline dotted" }}>{jours(x.jours)}</button>
                     )}
-                    {x.jours_force && !edition && <button type="button" onClick={() => void forcerJours(x.employe_id, null)} title={`Revenir au planning Combo (${jours(x.jours_combo)})`} style={{ border: 0, background: "none", color: MUTED, cursor: "pointer", padding: "0 0 0 4px", fontSize: 11 }}>↺</button>}
+                    {x.jours_force && !edition && <button type="button" onClick={() => void forcerJours(x.employe_id, null)} title={`Revenir au planning (${jours(x.jours_combo)})`} style={{ border: 0, background: "none", color: MUTED, cursor: "pointer", padding: "0 0 0 4px", fontSize: 11 }}>↺</button>}
                   </td>
                   <td style={{ ...cellule, textAlign: "right", color: MUTED }}>{jours(x.jours_absents)}</td>
                   <td style={{ ...cellule, textAlign: "right" }}>{eur(x.part)}</td>
@@ -246,8 +246,8 @@ export function TableauPourboires({ mois, onMois }: { mois: string; onMois: (m: 
         <details style={{ fontSize: 13, color: MUTED, lineHeight: 1.5, maxWidth: "70ch" }}>
           <summary style={{ cursor: "pointer", fontWeight: 700, color: "#1a1a1a" }}>Les règles</summary>
           <p>Pot = pourboires carte (ticket Z du TPE, Conecs compris, chaque clôture) + pourboires espèces (cagnotte vidée et comptée le vendredi à la clôture), du 1er au dernier jour du mois.</p>
-          <p>Part = pot ÷ jours comptés de l&apos;équipe × jours comptés de la personne. Les jours viennent du planning Combo, jusqu&apos;à la veille. Un jour travaillé compte 1, comme dans Combo. Autour d&apos;un congé, une demi-journée travaillée compte 0,5. Congés payés, maladie et absence injustifiée ne comptent pas ; formation, visite médicale, RTT et récupération comptent. Les jours d&apos;absence ne créent pas de reliquat : la valeur du jour monte pour les présents.</p>
-          <p>Le compteur « Jours présents » se corrige en cliquant dessus (la direction) : le nombre saisi remplace le planning Combo pour le mois, ↺ y revient. Les ajustements (acompte à déduire, report du mois précédent) s&apos;ajoutent à la part. « Ne pas compter » sort la personne du mois : ni ses jours, ni de part. Versement mensuel avec la paie.</p>
+          <p>Part = pot ÷ jours comptés de l&apos;équipe × jours comptés de la personne. Les jours viennent du planning de l&apos;appli (services publiés ou validés), jusqu&apos;à la veille. Un jour travaillé compte 1, comme dans Combo. Autour d&apos;un congé, une demi-journée travaillée compte 0,5. Congés payés, maladie et absence injustifiée ne comptent pas ; formation, visite médicale, RTT et récupération comptent. Les jours d&apos;absence ne créent pas de reliquat : la valeur du jour monte pour les présents.</p>
+          <p>Le compteur « Jours présents » se corrige en cliquant dessus (la direction) : le nombre saisi remplace le planning pour le mois, ↺ y revient. Les ajustements (acompte à déduire, report du mois précédent) s&apos;ajoutent à la part. « Ne pas compter » sort la personne du mois : ni ses jours, ni de part. Versement mensuel avec la paie.</p>
         </details>
       </>)}
     </div>

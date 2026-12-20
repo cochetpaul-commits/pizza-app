@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { getEtablissement, EtabError } from "@/lib/getEtablissement";
 import { recopierPlanningCombo } from "@/lib/combo/miroirPlanning";
+import { syncRestsFromCombo } from "@/lib/combo/syncRests";
 import { CLE_CODES_SILAE, debutDonnees, fichierSilae, normaliserCodes, periodeValide, semainesCloses, variablesPaie, type AbsencePaie } from "@/lib/planning/exportPaie";
 import type { ShiftPlan } from "@/lib/planning/semaine";
 import * as XLSX from "xlsx";
@@ -116,7 +117,10 @@ export async function POST(req: NextRequest) {
     const { du, au } = (await req.json().catch(() => ({}))) as { du?: string; au?: string };
     if (!du || !au || !periodeValide(du, au)) return NextResponse.json({ error: "Période attendue" }, { status: 400 });
     try {
-      return NextResponse.json({ ok: true, ...(await recopierPlanningCombo(debutDonnees(du, au), au, etabId)) });
+      const resultat = await recopierPlanningCombo(debutDonnees(du, au), au, etabId);
+      // Depuis le 20/12/2026 plus rien n'est recopié tout seul : la recopie à la main ramène aussi les absences de Combo
+      const absences = await syncRestsFromCombo().then((r) => r.synced).catch(() => null);
+      return NextResponse.json({ ok: true, ...resultat, absences });
     } catch (e) {
       const message = e instanceof Error ? e.message : "erreur";
       console.error("[rh/export-paie]", message);

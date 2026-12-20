@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { recopierPlanningCombo } from "@/lib/combo/miroirPlanning";
+import { syncRestsFromCombo } from "@/lib/combo/syncRests";
 import { ajouterJours } from "@/lib/planning/semaine";
 
 export const runtime = "nodejs";
@@ -24,7 +25,9 @@ export async function POST(req: NextRequest) {
 
   try {
     const resultat = await recopierPlanningCombo(lundi, ajouterJours(lundi, 6), etablissement_id);
-    return NextResponse.json({ ok: true, ...resultat });
+    // Depuis le 20/12/2026 plus rien n'est recopié tout seul : la recopie à la main ramène aussi les absences de Combo
+    const absences = await syncRestsFromCombo().then((r) => r.synced).catch(() => null);
+    return NextResponse.json({ ok: true, ...resultat, absences });
   } catch (e) {
     const message = e instanceof Error ? e.message : "erreur";
     console.error("[planning/recopier-combo]", message);

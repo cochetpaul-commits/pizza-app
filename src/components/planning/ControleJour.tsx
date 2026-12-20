@@ -217,7 +217,7 @@ export function ControleJour() {
           </Fragment>))}
         </div>
       )}
-      {lignes.some((l) => l.s.source === "combo") && <div style={{ color: MUTED, fontSize: 12, marginTop: 10, lineHeight: 1.5, borderTop: `1px solid ${BORD}`, paddingTop: 10 }}>Des services de ce jour viennent de Combo : tant que Combo reste la référence, ses heures réelles reprennent la main à la recopie suivante.</div>}
+      {lignes.some((l) => l.s.source === "combo") && <div style={{ color: MUTED, fontSize: 12, marginTop: 10, lineHeight: 1.5, borderTop: `1px solid ${BORD}`, paddingTop: 10 }}>Des services de ce jour viennent de Combo : si tu relances « Recopier Combo » sur cette semaine, ses heures réelles reprennent la main.</div>}
     </div>
   );
 }

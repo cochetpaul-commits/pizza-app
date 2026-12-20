@@ -12,7 +12,7 @@ import { SoldeSalarie } from "@/components/planning/SoldesConges";
  * le planning d'équipe (qui est absent quand), la demande directement
  * sur le calendrier, ses compteurs et son historique.
  * La demande part en attente ; un manager la valide dans /rh/conges,
- * puis elle est saisie dans Combo (source de vérité des congés validés).
+ * et vaut dès sa validation (Combo n'est plus la référence depuis le 20/12/2026).
  * Les règles d'absences simultanées (max d'absents par équipe) sont
  * vérifiées à l'envoi — le calendrier prévient avant.
  */
@@ -550,8 +550,8 @@ export default function MesCongesPage() {
       )}
 
       <p style={{ fontSize: 11, color: "#999", marginTop: 4 }}>
-        Les congés validés viennent de Combo (synchronisés chaque nuit). Une demande faite ici est
-        d&apos;abord validée par un responsable, puis enregistrée dans Combo.
+        Une demande faite ici est validée par un responsable : elle compte dès sa validation.
+        Les congés marqués « Combo » ont été repris de l&apos;ancien outil.
       </p>
     </div>
   );

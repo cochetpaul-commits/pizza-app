@@ -327,16 +327,19 @@ export function Planning() {
     void publierIds(ids, "Tes équipes n'ont pas pu être publiées.");
   };
 
-  // Tant que Combo reste la référence : sa semaine est recopiée ici pour comparer les deux outils.
+  // Combo n'est plus lu tout seul (20/12/2026) : ce bouton recopie sa semaine à la demande, pour comparer les exports.
   const recopierCombo = async () => {
     if (!etabId) return;
+    const saisis = shifts.filter((s) => s.source !== "combo" && s.statut !== "brouillon").length;
+    if (saisis > 0 && !window.confirm(`Cette semaine contient déjà ${saisis} service${saisis > 1 ? "s" : ""} saisi${saisis > 1 ? "s" : ""} dans l'appli. La recopie ajoutera ceux de Combo à côté : les heures seront comptées deux fois. Continuer ?`)) return;
     setOccupe(true); setErreur(null); setInfo(null);
     try {
       const r = await fetchApi("/api/planning/recopier-combo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ etablissement_id: etabId, lundi }) });
-      const c = (await r.json().catch(() => ({}))) as { error?: string; inseres?: number; misAJour?: number; retires?: number; sansFiche?: string[]; etiquettesCreees?: string[] };
+      const c = (await r.json().catch(() => ({}))) as { error?: string; inseres?: number; misAJour?: number; retires?: number; sansFiche?: string[]; etiquettesCreees?: string[]; absences?: number | null };
       if (!r.ok) setErreur(c.error ?? "Combo n'a pas pu être recopié.");
       else setInfo([
         `Combo recopié : ${c.inseres ?? 0} shift${(c.inseres ?? 0) > 1 ? "s" : ""} ajouté${(c.inseres ?? 0) > 1 ? "s" : ""}, ${c.misAJour ?? 0} corrigé${(c.misAJour ?? 0) > 1 ? "s" : ""}, ${c.retires ?? 0} retiré${(c.retires ?? 0) > 1 ? "s" : ""}.`,
+        c.absences == null ? "Les absences de Combo n'ont pas pu être relues." : `Absences de Combo relues : ${c.absences}.`,
         c.etiquettesCreees?.length ? `Étiquettes créées : ${c.etiquettesCreees.join(", ")}.` : "",
         c.sansFiche?.length ? `Sans fiche employé dans l'appli, donc non recopiés : ${c.sansFiche.join(", ")}.` : "",
       ].filter(Boolean).join(" "));
@@ -705,7 +708,7 @@ export function Planning() {
         {isGroupAdmin && <Link href="/rh/planning/configuration" style={{ ...BTN, textDecoration: "none", color: SOMBRE }}>Configurer</Link>}
         <button type="button" style={BTN} onClick={() => setEditionAbsence({ absence: null, employe_id: "", date: large ? lundi : jour })}>Ajouter une absence</button>
         <button type="button" style={BTN} onClick={() => setVoletSemaines(true)}>Semaines favorites</button>
-        <button type="button" style={{ ...BTN, opacity: occupe ? 0.5 : 1 }} disabled={occupe} onClick={() => void recopierCombo()} title="Recopie dans ce planning la semaine telle qu'elle est dans Combo. Les shifts créés ici ne sont pas touchés.">Recopier Combo</button>
+        <button type="button" style={{ ...BTN, opacity: occupe ? 0.5 : 1 }} disabled={occupe} onClick={() => void recopierCombo()} title="Recopie dans ce planning la semaine telle qu'elle est dans Combo, avec ses absences, pour comparer les exports. Plus rien n'est recopié automatiquement. Les shifts créés ici ne sont pas touchés.">Recopier Combo</button>
         <button type="button" style={{ ...BTN, opacity: occupe ? 0.5 : 1 }} disabled={occupe} onClick={() => void comparerCombo()} title="Recopie la semaine depuis Combo, puis compare contrat, heures planifiées et absences de chaque personne.">Comparer avec Combo</button>
         <button type="button" style={{ ...BTN, opacity: etat === "vide" && !occupe ? 1 : 0.5 }} disabled={etat !== "vide" || occupe} onClick={copierSemaineAvant} title={etat === "vide" ? undefined : "Possible seulement sur une semaine vide"}>Copier la semaine d’avant</button>
         <button type="button" disabled={brouillons === 0 || occupe} onClick={() => void publier()} style={{ ...BTN, background: ACCENT, borderColor: ACCENT, color: "#fff", fontWeight: 700, opacity: brouillons === 0 || occupe ? 0.5 : 1 }}>{etat === "modifie" ? "Publier les modifications" : "Publier la semaine"}</button>
@@ -823,8 +826,7 @@ export function Planning() {
             const existante = editionAbsence.absence;
             let ok: boolean;
             if (existante) {
-              // Absence venue de Combo : seules les heures comptées se corrigent ici.
-              const champs = existante.source === "combo" ? { heures: v.heures } : v;
+              const champs = v;
               ok = await agir(() => supabase.from("absences").update(champs).eq("id", existante.id), "L'absence n'a pas pu être enregistrée.");
             } else {
               const { data } = await supabase.auth.getUser();
@@ -1106,7 +1108,7 @@ function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, onCr
             </div>
           </div>
         )}
-        {s?.source === "combo" && <div style={{ fontSize: 12.5, color: MUTED, background: "#faf7f1", borderRadius: 10, padding: "8px 12px", lineHeight: 1.5 }}>Shift recopié de Combo : une modification faite ici sera remplacée à la prochaine recopie. Corrige-le dans Combo.</div>}
+        {s?.source === "combo" && <div style={{ fontSize: 12.5, color: MUTED, background: "#faf7f1", borderRadius: 10, padding: "8px 12px", lineHeight: 1.5 }}>Shift recopié de Combo : tu peux le modifier ici. Si tu relances « Recopier Combo » sur cette semaine, il reprendra les horaires de Combo.</div>}
         {genants.length > 0 && <div role="note" style={{ fontSize: 12.5, lineHeight: 1.45, color: SOMBRE, background: "#faf7f1", border: `1px solid ${BORD}`, borderRadius: 10, padding: "8px 10px", marginBottom: 8 }}>Cette personne s&apos;est déclarée indisponible ce jour-là : {genants.map((i) => `${plageIndispo(i)}${i.note ? ` (${i.note})` : ""}`).join(" ; ")}. Tu peux quand même enregistrer.</div>}
         <div style={{ fontSize: 13, color: probleme && !aCompleter ? MAUVAIS : MUTED, background: probleme && !aCompleter ? alpha(MAUVAIS, 0.08) : "#faf7f1", borderRadius: 10, padding: "8px 12px" }}>
           {probleme ?? <>Durée payée : <b style={{ color: SOMBRE }}>{formatDuree(net)}</b>{pauseRetenue > 0 ? ` · ${pauseRetenue} min de pause` : ""}{resumeRepas(repas) ? ` · ${resumeRepas(repas)}` : ""}{fin < debut ? " · se termine le lendemain" : ""}</>}

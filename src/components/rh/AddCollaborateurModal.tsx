@@ -127,7 +127,7 @@ export function AddCollaborateurModal({ etablissementId, onClose, onCreated }: P
 
           <div>
             <label style={{ fontSize: 12, fontWeight: 600, color: "#666", marginBottom: 4, display: "block" }}>Matricule</label>
-            <input value={matricule} onChange={e => setMatricule(e.target.value)} placeholder="Pour la synchronisation Combo"
+            <input value={matricule} onChange={e => setMatricule(e.target.value)} placeholder="Numéro de paie (SILAE)"
               style={{ width: "100%", padding: "10px 14px", borderRadius: 8, border: "1px solid #ddd6c8", fontSize: 14, boxSizing: "border-box" }} />
           </div>
         </div>
