@@ -13,6 +13,7 @@ import Image from "next/image";
 import { PERM_SECTIONS, DEFAULT_PERMS, ROLE_INFO, mapToPermRole, type PermRole } from "@/lib/permissions";
 import { fetchApi, openApiFile } from "@/lib/fetchApi";
 import { EquipesGereesFiche } from "@/components/planning/EquipesGereesFiche";
+import { MesIndisponibilites } from "@/components/planning/MesIndisponibilites";
 
 /* ── Types ─────────────────────────────────────────────────────── */
 
@@ -770,6 +771,14 @@ export default function EmployeDetailPage() {
             );
           })()}
         </AccordionSection>
+
+        {/* Indisponibilités : le responsable peut les saisir pour une personne sans compte (20/12/2026) */}
+        {canWrite && (() => {
+          const e = emp as Record<string, unknown>;
+          const siens = ((e.etablissements_ids as string[] | null) ?? []).concat(e.etablissement_id ? [String(e.etablissement_id)] : []);
+          const etabIndispo = etab && siens.includes(etab.id) ? etab.id : siens[0];
+          return etabIndispo ? <div style={{ marginBottom: 14 }}><MesIndisponibilites employeId={String(e.id)} etablissementId={etabIndispo} pour={`${prenom} ${nom}`.trim() || "cette personne"} /></div> : null;
+        })()}
 
         {/* ═══ COMPTE & ACCES ═══ */}
         <AccordionSection

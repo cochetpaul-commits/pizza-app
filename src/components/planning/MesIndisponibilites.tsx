@@ -12,8 +12,9 @@ const aujourdhui = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Pa
 /**
  * Les indisponibilités d'une personne : la liste, et un petit formulaire pour en ajouter. Sert au salarié dans
  * « Mon planning » ; le responsable les voit dans le planning au moment de placer un service.
+ * Avec `pour` (le nom de la personne), c'est le responsable qui les saisit à sa place, depuis sa fiche.
  */
-export function MesIndisponibilites({ employeId, etablissementId }: { employeId: string; etablissementId: string }) {
+export function MesIndisponibilites({ employeId, etablissementId, pour }: { employeId: string; etablissementId: string; pour?: string }) {
   const [liste, setListe] = useState<Indisponibilite[] | null>(null);
   const [saisie, setSaisie] = useState<SaisieIndispo | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
@@ -21,9 +22,9 @@ export function MesIndisponibilites({ employeId, etablissementId }: { employeId:
 
   const charger = useCallback(async () => {
     const { data, error } = await supabase.from("indisponibilites").select(INDISPO_COLONNES).eq("employe_id", employeId);
-    if (error) setErreur("Tes indisponibilités n'ont pas pu être lues.");
+    if (error) setErreur(pour ? "Les indisponibilités n'ont pas pu être lues." : "Tes indisponibilités n'ont pas pu être lues.");
     setListe((data ?? []) as Indisponibilite[]);
-  }, [employeId]);
+  }, [employeId, pour]);
   useEffect(() => { (async () => { await charger(); })(); }, [charger]);
 
   const ceJour = aujourdhui();
@@ -45,11 +46,11 @@ export function MesIndisponibilites({ employeId, etablissementId }: { employeId:
   };
 
   return (
-    <section aria-label="Mes indisponibilités" style={{ ...CADRE, padding: "14px 16px", display: "grid", gap: 10 }}>
+    <section aria-label={pour ? `Indisponibilités de ${pour}` : "Mes indisponibilités"} style={{ ...CADRE, padding: "14px 16px", display: "grid", gap: 10 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
         <div style={{ flex: "1 1 200px", minWidth: 0 }}>
-          <div style={INTERTITRE}>Mes indisponibilités</div>
-          <div style={{ fontSize: 13, color: MUTED, marginTop: 2 }}>Les moments où tu ne peux pas travailler. Ton responsable les voit en préparant le planning.</div>
+          <div style={INTERTITRE}>{pour ? "Indisponibilités" : "Mes indisponibilités"}</div>
+          <div style={{ fontSize: 13, color: MUTED, marginTop: 2 }}>{pour ? `Les moments où ${pour} ne peut pas travailler, saisis par la personne ou par un responsable. Le planning les signale au moment de placer un service.` : "Les moments où tu ne peux pas travailler. Ton responsable les voit en préparant le planning."}</div>
         </div>
         {!saisie && <button type="button" style={BTN} onClick={() => setSaisie(VIDE)}>+ Ajouter</button>}
       </div>
