@@ -133,3 +133,9 @@ insert into public.vins_accords (vin_id, plat_nom, plat_popina_id, raison, ordre
 select v.id, l.plat, (select p.id from public.popina_products p where p.active and p.category in ('ANTIPASTI','PIZZE','CUCINA','DOLCI') and p.name = l.touche order by p.id limit 1), l.raison, l.ordre, 'inverno27', l.type
 from lignes l join public.vins v on v.nom = l.vin
 where not exists (select 1 from public.vins_accords x where x.source = 'inverno27');
+
+-- Vins absents de la carte finale, archivés à la demande de Paul (21/12/2026) : fiches gardées, sorties de la carte.
+update public.vins set sur_carte = false, statut = 'archive' where sur_carte and id in (
+  'deeb357d-91d1-4228-990c-b738f2766370','0b1093c7-bfa7-4a14-b13b-5c5a6d854bb0','f574dedb-8be5-486d-b031-8d2812f8b1d1',
+  'ca12368c-3f5b-405b-bab5-f5861714507d','523aeda0-82ae-4a61-b7f5-f491e0425d2b','3376e8e9-11c7-4c26-a0e1-cf1757c0f38d',
+  'fa4c6754-787a-4765-8117-bfe21fa47e95','d66e616f-0c63-46fc-a6d8-61ddc279d516','1a655082-7fe6-419b-9682-3c1257e0994b');
