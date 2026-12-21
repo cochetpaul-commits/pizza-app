@@ -146,12 +146,14 @@ function Fiche({ v, donnees, onFermer, onRecharger }: { v: VinCave; donnees: Don
   const ajouterAccord = async () => {
     const plat = donnees.plats.find((p) => p.id === accordPlat);
     if (!plat) { setEtat("Choisis un plat."); return; }
-    const r = await fetchApi("/api/cave", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ vin_id: v.id, plat_nom: plat.nom, plat_popina_id: plat.id, raison: accordRaison }) });
+    const r = await fetchApi("/api/cave", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ vin_id: v.id, plat_nom: plat.nom, plat_popina_id: plat.id, raison: accordRaison, type: accordType }) });
     if (r.ok) { setAccordPlat(""); setAccordRaison(""); onRecharger(); } else setEtat("Accord non enregistré");
   };
   const retirerAccord = async (id: string) => { const r = await fetchApi(`/api/cave?accord=${id}`, { method: "DELETE" }); if (r.ok) onRecharger(); };
   const input: CSSProperties = { ...CHAMP, height: undefined, width: "100%" };
   const platPar = new Map(donnees.plats.map((p) => [p.id, p]));
+  const remplacant = v.remplacant_id ? donnees.vins.find((x) => x.id === v.remplacant_id) ?? null : null;
+  const [accordType, setAccordType] = useState("verre");
   const pied = donnees.edition ? (
     <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", width: "100%" }}>
       {etat && <span style={{ fontSize: 12.5, color: etat.startsWith("Enregistrement") ? MUTED : ROUGE }}>{etat}</span>}
@@ -197,6 +199,7 @@ function Fiche({ v, donnees, onFermer, onRecharger }: { v: VinCave; donnees: Don
             {v.stock != null && <span style={pastille(v.stock <= 0 ? ROUGE : v.stock <= 3 ? AMBRE : MUTED, v.stock > 3 ? "rgba(0,0,0,0.06)" : undefined)}>{v.stock <= 0 ? "Plus en cave" : `${v.stock.toLocaleString("fr-FR")} en cave`}</span>}
             {v.stock == null && <span style={{ color: MUTED, fontSize: 12 }}>stock inconnu : produit non relié</span>}
             {!v.sur_carte && <span style={pastille(MUTED, "rgba(0,0,0,0.06)")}>Archivé</span>}
+            {v.en_rupture && <span style={pastille(ROUGE)}>En rupture{remplacant ? `, remplacé par ${remplacant.nom}` : ""}</span>}
             <span style={{ flex: 1 }} />
             {v.ingredient_id && <Link href={`/ingredients?edit=${v.ingredient_id}&back=${encodeURIComponent("/cave")}`} style={{ fontSize: 12.5, color: ACCENT, fontWeight: 700, textDecoration: "none" }}>Voir le produit →</Link>}
           </div>
@@ -214,13 +217,23 @@ function Fiche({ v, donnees, onFermer, onRecharger }: { v: VinCave; donnees: Don
           {v.histoire && <div><Cat>L&apos;histoire</Cat><div style={{ fontSize: 13.5, lineHeight: 1.45 }}>{v.histoire}</div></div>}
           {v.vinification && <details style={{ fontSize: 13 }}><summary style={{ cursor: "pointer", color: ACCENT, fontWeight: 700 }}>Vinification et élevage</summary><div style={{ lineHeight: 1.45, marginTop: 4 }}>{v.vinification}</div></details>}
           <div>
-            <Cat>Va avec</Cat>
+            {donnees.edition && (
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", fontSize: 13, marginBottom: 12, padding: "8px 12px", borderRadius: 10, background: "#faf7f1" }}>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 600 }}><input type="checkbox" checked={!!v.en_rupture} onChange={(e) => void envoyer({ en_rupture: e.target.checked })} />En rupture</label>
+                <select aria-label="Remplaçant en cas de rupture" value={v.remplacant_id ?? ""} onChange={(e) => void envoyer({ remplacant_id: e.target.value || null })} style={{ ...input, width: "auto", flex: "1 1 180px" }}>
+                  <option value="">Pas de remplaçant</option>
+                  {donnees.vins.filter((x) => x.sur_carte && x.id !== v.id).map((x) => <option key={x.id} value={x.id}>{x.nom}</option>)}
+                </select>
+              </div>
+            )}
+            <Cat>Se marie avec</Cat>
             {v.accords.length === 0 && <div style={{ fontSize: 13, color: MUTED }}>Pas encore d&apos;accord.</div>}
             {v.accords.map((a) => {
               const p = a.plat_popina_id ? platPar.get(a.plat_popina_id) : null;
               return (
                 <div key={a.id} style={{ display: "flex", gap: 8, alignItems: "baseline", padding: "6px 0", borderTop: `1px solid ${BORD}`, fontSize: 13.5 }}>
                   <span style={{ fontWeight: 600 }}>{a.plat_nom}</span>
+                  {a.type && <span style={pastille(MUTED, "rgba(0,0,0,0.06)")}>{a.type === "verre" ? "Au verre" : "Bouteille"}</span>}
                   {a.raison && <span style={{ color: MUTED, fontSize: 12.5 }}>{a.raison}</span>}
                   <span style={{ marginLeft: "auto", color: MUTED, fontSize: 12, whiteSpace: "nowrap" }}>{p ? `${CATS[p.categorie] ?? p.categorie} · ${eur(p.prix)}` : ""}</span>
                   {donnees.edition && <button type="button" onClick={() => void retirerAccord(a.id)} aria-label="Retirer" style={{ border: 0, background: "none", color: MUTED, cursor: "pointer", padding: 0 }}>×</button>}
@@ -233,6 +246,7 @@ function Fiche({ v, donnees, onFermer, onRecharger }: { v: VinCave; donnees: Don
                   <option value="">Ajouter un plat…</option>
                   {donnees.plats.map((p) => <option key={p.id} value={p.id}>{CATS[p.categorie] ?? p.categorie} · {p.nom}</option>)}
                 </select>
+                <select aria-label="Conseil au verre ou à la bouteille" value={accordType} onChange={(e) => setAccordType(e.target.value)} style={{ ...input, width: "auto" }}><option value="verre">Au verre</option><option value="bouteille">Bouteille</option></select>
                 <input value={accordRaison} onChange={(e) => setAccordRaison(e.target.value)} placeholder="Pourquoi, en une phrase" style={{ ...input, width: "auto", flex: "2 1 200px" }} />
                 <button type="button" onClick={() => void ajouterAccord()} style={BTN}>Ajouter</button>
               </div>
@@ -392,6 +406,7 @@ export function Cave({ vueInitiale }: { vueInitiale?: "service" | "cave" }) {
           {(["service", "cave"] as const).map((t) => <button key={t} type="button" onClick={() => setVue(t)} style={styleFiltre(vue === t)}>{t === "service" ? "Service" : "Cave"}</button>)}
           {/* Quiz vins (05/11/2026) : s'entraîner avant le service */}
           {/* Vini d'Italia (12/11/2026) : le livret de formation salle */}
+          <Link href="/cave/fiche-salle" style={{ ...BTN, textDecoration: "none" }}>Fiche salle</Link>
           <Link href="/cave/livret" style={{ ...BTN, textDecoration: "none" }}>Livret</Link>
           <Link href="/quiz?theme=vins" style={{ ...BTN, textDecoration: "none", background: "#1a1a1a", color: "#f2ede4", borderColor: "#1a1a1a" }}>S&apos;entraîner</Link>
         </div>
