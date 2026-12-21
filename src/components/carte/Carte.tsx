@@ -49,6 +49,7 @@ const BORD = "#ddd6c8";
 const MUTED = "#6f6a61";
 const FAIBLE = "#a39d92";
 const BON = "#4a6741";
+import { REGLE_PIZZE } from "@/lib/cave/accords";
 const ATTENTION = "#b7791f";
 const MAUVAIS = "#b4443a";
 const ACCENT = "#D4775A";
@@ -238,11 +239,12 @@ function PanneauDose({ article, onFait }: { article: ArticleCarte; onFait: () =>
 }
 
 /* ── Vins conseillés (cave) ──────────────────────────────────────────────── */
-type VinPlat = { id: string; nom: string; couleur: string; pitch: string | null; prix: { b?: number; v?: number; d?: number } | null; stock: number | null; raison: string | null };
+type ConseilPlat = { type: "verre" | "bouteille" | null; vin: { id: string; nom: string; couleur: string; pitch: string | null }; raison: string | null; remplace: string | null; rupture: boolean; prix_texte: string };
 const COULEUR_VIN: Record<string, string> = { rouge: "#8a2f3a", blanc: "#c9a84c", rose: "#e09a9a", bulles: "#8aa8b8", doux: "#b7791f", champagne: "#8aa8b8" };
+/** « À boire avec » (21/12/2026) : le vin au verre, puis la bouteille pour monter en gamme, avec la raison de l'accord */
 function VinsPourPlat({ nom, categorie }: { nom: string; categorie: string }) {
   const router = useRouter();
-  const [vins, setVins] = useState<VinPlat[] | null>(null);
+  const [conseils, setConseils] = useState<ConseilPlat[] | null>(null);
   const concerne = ["ANTIPASTI", "PIZZE", "CUCINA", "DOLCI"].includes(categorie);
   useEffect(() => {
     let annule = false;
@@ -251,26 +253,30 @@ function VinsPourPlat({ nom, categorie }: { nom: string; categorie: string }) {
       try {
         const r = await fetchApi(`/api/cave?plat=${encodeURIComponent(nom.trim())}`);
         const j = await r.json().catch(() => null);
-        if (!annule) setVins(r.ok ? (j?.vins ?? []) : []);
-      } catch { if (!annule) setVins([]); }
+        if (!annule) setConseils(r.ok ? ((j?.conseils ?? []) as ConseilPlat[]) : []);
+      } catch { if (!annule) setConseils([]); }
     })();
     return () => { annule = true; };
   }, [nom, concerne]);
-  if (!concerne || !vins || vins.length === 0) return null;
+  if (!concerne || !conseils || conseils.length === 0) return null;
   return (
     <>
-      <Titre>Vins conseillés</Titre>
+      <Titre>À boire avec</Titre>
       <div style={{ display: "grid", gap: 6 }}>
-        {vins.slice(0, 3).map((v) => (
-          <button key={v.id} type="button" onClick={() => router.push("/cave?vue=cave")} style={{ textAlign: "left", border: `1px solid ${BORD}`, borderRadius: 12, background: "#fff", padding: "8px 12px", cursor: "pointer", font: "inherit", color: "#1a1a1a" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-              <span style={{ fontWeight: 700 }}><span style={{ display: "inline-block", width: 9, height: 9, borderRadius: "50%", background: COULEUR_VIN[v.couleur] ?? MUTED, marginRight: 6 }} />{v.nom}</span>
-              <span style={{ fontSize: 12, color: MUTED, whiteSpace: "nowrap" }}>{v.prix?.v != null ? `${v.prix.v} € verre · ` : ""}{v.prix?.b != null ? `${v.prix.b} € btl` : ""}</span>
+        {conseils.slice(0, 4).map((c) => (
+          <button key={`${c.type}-${c.vin.id}`} type="button" onClick={() => router.push("/cave?vue=cave")} style={{ textAlign: "left", border: `1px solid ${BORD}`, borderRadius: 12, background: "#fff", padding: "8px 12px", cursor: "pointer", font: "inherit", color: "#1a1a1a" }}>
+            <div style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: ".1em", textTransform: "uppercase", color: MUTED }}>{c.type === "verre" ? "Au verre" : c.type === "bouteille" ? "À la bouteille" : "Conseil"}</div>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginTop: 2 }}>
+              <span style={{ fontWeight: 700, minWidth: 0 }}><span style={{ display: "inline-block", width: 9, height: 9, borderRadius: "50%", background: COULEUR_VIN[c.vin.couleur] ?? MUTED, marginRight: 6 }} />{c.vin.nom}</span>
+              <span style={{ fontSize: 12, color: MUTED, whiteSpace: "nowrap" }}>{c.prix_texte}</span>
             </div>
-            {(v.raison || v.pitch) && <div style={{ fontSize: 12.5, color: MUTED, marginTop: 2 }}>{v.raison ?? v.pitch}</div>}
+            {c.raison && <div style={{ fontSize: 12.5, color: MUTED, marginTop: 2 }}>{c.raison}</div>}
+            {c.remplace && <div style={{ fontSize: 12, color: ATTENTION, marginTop: 2, fontWeight: 600 }}>Remplace {c.remplace}, en rupture</div>}
+            {c.rupture && <div style={{ fontSize: 12, color: MAUVAIS, marginTop: 2, fontWeight: 600 }}>En rupture pour le moment</div>}
           </button>
         ))}
       </div>
+      {categorie === "PIZZE" && <div style={{ fontSize: 12, color: MUTED, marginTop: 6 }}>{REGLE_PIZZE}</div>}
     </>
   );
 }
