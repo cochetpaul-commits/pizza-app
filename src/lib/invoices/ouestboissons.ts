@@ -5,6 +5,7 @@
  * Le prix retenu est le montant HT divisé par la quantité, droits compris, comme chez Cozigou.
  */
 import type { ParsedInvoice, ParsedLine } from "@/lib/invoices/importEngine";
+import { extractPackFromName } from "@/lib/invoices/utils";
 
 const LIGNE = /^(\d{7})\s+(.+?)\s+(\d+)\s+([A-Z]{1,4})\s+(\d+(?:\.\d+)?)\s+([A-Z]{1,4})\s+(\d+\.\d{4})\s+(\d+\.\d{2})\s+([12])(?:\s|$)/;
 
@@ -31,7 +32,11 @@ function lignes(text: string): ParsedLine[] {
     // Fût et bib : la quantité facturée est en litres. On retient le nombre de contenants (1 fût à 97,26 €,
     // pas 30 litres à 3,24 €) et le volume du contenant.
     const auLitre = uFac === "L";
-    const quantity = auLitre ? Math.max(commande, 1) : facture;
+    // Carton entier (« 100CL X6 », 1 CAR facturé 6 BTL) : l'import lit « X6 » dans le nom et attend le prix du
+    // carton, qu'il divise par 6. On retient donc le nombre de cartons (1 carton à 11,43 €, soit 1,905 € la bouteille).
+    const colis = extractPackFromName(name);
+    const cartonEntier = !auLitre && colis != null && colis.count > 1 && commande > 0 && facture === commande * colis.count;
+    const quantity = auLitre ? Math.max(commande, 1) : cartonEntier ? commande : facture;
     let volume: number | null = null;
     if (auLitre) volume = Math.round((facture / quantity) * 1000);
     else {

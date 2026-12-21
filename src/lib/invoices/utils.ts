@@ -88,7 +88,8 @@ export function extractPackFromName(name: string): { count: number; eachQty: num
   }
 
   // Pattern: "LOT DE 6", "CARTON DE 12", "PACK 6", "PACK DE 24"
-  const lotM = s.match(/\b(?:LOT|CARTON|PACK|CAISSE|COLIS|BTE)\s*(?:DE\s+)?(\d+)\b/);
+  // Pas un poids ni un volume décimal : « CARTON 2.4KG » est un carton de 2,4 kg, pas 2 pièces (vécu 21/12)
+  const lotM = s.match(/\b(?:LOT|CARTON|PACK|CAISSE|COLIS|BTE)\s*(?:DE\s+)?(\d+)\b(?![.,]\d)/);
   if (lotM) {
     const count = parseInt(lotM[1]);
     if (count > 1 && count <= 100) {

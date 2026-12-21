@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { parseOuestBoissonsInvoiceText } from "@/lib/invoices/ouestboissons";
 import { detectInvoice } from "@/lib/invoices/invoiceDetector";
+import { extractPackFromName } from "@/lib/invoices/utils";
 
 // Extrait du texte lu par l'appli sur la facture VTE-20261210509 du 21/12/2026
 const TEXTE = `OUEST BOISSONS MAYENNE - ILLE ET VILAINE 009197 (DSAC) COMMUNAUTE EUROPEENNE
@@ -63,11 +64,19 @@ describe("facture Ouest Boissons", () => {
     expect(ligne("0002553")).toMatchObject({ quantity: 1, unit_price: 76.49, piece_volume_ml: 3000 });
   });
 
-  it("compte les cartons à la bouteille ou à la boîte", () => {
-    expect(ligne("0000488")).toMatchObject({ quantity: 6, unit_price: 1.905, piece_volume_ml: 1000, notes: "Dont 1 BOUTEILLE Offerts" });
+  it("compte un carton entier au prix du carton", () => {
+    // « X6 » dans le nom : l'import divise le prix par 6, il lui faut donc le prix du carton (vécu 21/12 : 0,32 € la bouteille)
+    expect(ligne("0000488")).toMatchObject({ quantity: 1, unit_price: 11.43, piece_volume_ml: 1000, notes: "Dont 1 BOUTEILLE Offerts" });
+    expect(ligne("0072607")).toMatchObject({ quantity: 1, unit_price: 5.01, name: "PET LIMONADE ABEILLE PET 100CL X6" });
+    // 12 boîtes de 100 pastilles : le prix est celui de la boîte
     expect(ligne("0006424")).toMatchObject({ quantity: 12, unit_price: 13.3733 });
-    expect(ligne("0072607")).toMatchObject({ quantity: 6, name: "PET LIMONADE ABEILLE PET 100CL X6" });
     expect(ligne("0003952").piece_weight_g).toBe(2400);
+  });
+
+  it("ne prend pas un carton de 2,4 kg pour un lot de 2", () => {
+    expect(extractPackFromName("SUCRE BUCHET EXTRA FIN ILLY CARTON 2.4KG")).toBeNull();
+    expect(extractPackFromName("CARTON DE 12")?.count).toBe(12);
+    expect(extractPackFromName("PET LA FRENCH GINGER BEER 100CL X6")?.count).toBe(6);
   });
 
   it("est reconnue comme Ouest Boissons, pour Bello Mio", () => {
