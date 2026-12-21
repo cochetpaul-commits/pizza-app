@@ -16,6 +16,7 @@ import { parseSnakInvoiceText } from "@/lib/invoices/snak";
 import { parsePomonaInvoiceText } from "@/lib/invoices/pomona";
 import { parseBillardInvoiceText } from "@/lib/invoices/billard";
 import { parseCeltikInvoiceText } from "@/lib/invoices/celtik";
+import { parseOuestBoissonsInvoiceText } from "@/lib/invoices/ouestboissons";
 
 /**
  * Registre des parsers dédiés : slug de détection (invoiceDetector) →
@@ -45,5 +46,6 @@ export const PARSERS: Record<string, ParserEntry> = {
   snak:       { parse: parseSnakInvoiceText,       supplierName: "SNAK",             defaultUnit: "pc" },
   pomona:     { parse: parsePomonaInvoiceText,     supplierName: "POMONA TERREAZUR", defaultUnit: "g" },
   celtik:     { parse: parseCeltikInvoiceText,     supplierName: "CAFES CELTIK",     defaultUnit: "kg" }, // café au kilo (Bello 66a991aa, Piccola 1dd3cdf3)
+  ouestboissons: { parse: parseOuestBoissonsInvoiceText, supplierName: "OUEST BOISSONS", defaultUnit: "pc" },
   billard:    { parse: parseBillardInvoiceText,    supplierName: "LE PERE BILLARD",  defaultUnit: "kg" },
 };

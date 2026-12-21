@@ -63,6 +63,7 @@ const SUPPLIERS = [
   { slug: "hardy", name: "Maison Hardy" },
   { slug: "pomona", name: "Pomona TerreAzur" },
   { slug: "billard", name: "Le Père Billard" },
+  { slug: "ouestboissons", name: "Ouest Boissons" },
 ];
 
 const ETABS = [

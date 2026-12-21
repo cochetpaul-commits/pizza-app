@@ -32,6 +32,8 @@ const ETAB_KEYWORDS: Record<string, { name: string; keywords: string[] }> = {
 };
 
 const SUPPLIER_KEYWORDS: Record<string, { name: string; keywords: string[] }> = {
+  // En tête : ses factures ne doivent pas être prises pour un autre grossiste en boissons
+  ouestboissons: { name: "Ouest Boissons", keywords: ["OUEST BOISSONS", "ST MALO BOISSONS DISTRIBUTION"] },
   mael:     { name: "Maël",     keywords: ["MAEL", "MAËL", "MAEL SARL"] },
   pomona:   { name: "Pomona TerreAzur", keywords: ["TERREAZUR", "TERRE AZUR", "TA BRETAGNE", "TA RENNES", "POMONA"] },
   billard:  { name: "Le Père Billard", keywords: ["LE PERE BILLARD", "PERE BILLARD", "LEPEREBILLARD", "CORSAIRE MAREE"] },
@@ -105,6 +107,7 @@ export function supplierSlugToRoute(slug: string): string {
     snak: "snak",
     pomona: "pomona",
     billard: "billard",
+    ouestboissons: "ouestboissons",
   };
   return map[slug] ?? slug;
 }
