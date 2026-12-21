@@ -406,7 +406,6 @@ export function Cave({ vueInitiale }: { vueInitiale?: "service" | "cave" }) {
           {(["service", "cave"] as const).map((t) => <button key={t} type="button" onClick={() => setVue(t)} style={styleFiltre(vue === t)}>{t === "service" ? "Service" : "Cave"}</button>)}
           {/* Quiz vins (05/11/2026) : s'entraîner avant le service */}
           {/* Vini d'Italia (12/11/2026) : le livret de formation salle */}
-          <Link href="/cave/fiche-salle" style={{ ...BTN, textDecoration: "none" }}>Fiche salle</Link>
           <Link href="/cave/livret" style={{ ...BTN, textDecoration: "none" }}>Livret</Link>
           <Link href="/quiz?theme=vins" style={{ ...BTN, textDecoration: "none", background: "#1a1a1a", color: "#f2ede4", borderColor: "#1a1a1a" }}>S&apos;entraîner</Link>
         </div>
