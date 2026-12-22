@@ -49,7 +49,8 @@ export function AbsenceModal({ edition, personnes, autres, shifts, fermes, occup
   const probleme = !employeId ? "Choisis la personne absente."
     : !datesValides ? "Indique une date de début et une date de fin, dans cet ordre."
     : !heuresValides ? "Les heures comptées doivent être un nombre positif."
-    : doublon ? "Cette personne a déjà une absence sur ces dates."
+    // Une absence existante reste modifiable même si une autre la recouvre déjà : sinon un doublon ne se corrige plus
+    : doublon && !a ? "Cette personne a déjà une absence sur ces dates."
     : null;
   const libelle: CSSProperties = { ...INTERTITRE, display: "grid", gap: 5 };
   const champ: CSSProperties = { ...CHAMP, width: "100%", minWidth: 0, boxSizing: "border-box" };
@@ -100,7 +101,7 @@ export function AbsenceModal({ edition, personnes, autres, shifts, fermes, occup
         <label style={libelle}>Note (facultatif)<input type="text" value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} style={champ} /></label>
         {(probleme || combo || shiftsDessus > 0) && (
           <div style={{ fontSize: 13, color: probleme ? MAUVAIS : SOMBRE, background: probleme ? alpha(MAUVAIS, 0.08) : "#faf7f1", borderRadius: 10, padding: "8px 12px", lineHeight: 1.5 }}>
-            {probleme ?? (combo ? "Absence venue de Combo : tu peux la modifier ici. Si tu relances « Recopier Combo », elle reprendra les dates de Combo, et reviendra si tu l'as supprimée." : `${shiftsDessus} shift${shiftsDessus > 1 ? "s sont déjà planifiés" : " est déjà planifié"} sur ces dates : pense à ${shiftsDessus > 1 ? "les" : "le"} retirer.`)}
+            {probleme ?? (doublon ? "Une autre absence de cette personne couvre déjà ces dates : supprime celle qui est en trop, sinon les jours sont comptés deux fois." : combo ? "Absence venue de Combo : tu peux la modifier ici. Si tu relances « Recopier Combo », elle reprendra les dates de Combo, et reviendra si tu l'as supprimée." : `${shiftsDessus} shift${shiftsDessus > 1 ? "s sont déjà planifiés" : " est déjà planifié"} sur ces dates : pense à ${shiftsDessus > 1 ? "les" : "le"} retirer.`)}
           </div>
         )}
       </div>

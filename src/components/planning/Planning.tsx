@@ -305,7 +305,6 @@ export function Planning() {
     const s = shifts.find((x) => x.id === id);
     if (!s || !etabId || (s.employe_id === employeId && s.date === date)) return;
     if (!gerable(employeId) || !gerable(s.employe_id)) { refusEquipe(); return; }
-    if (absenceDe(employeId, date)?.statut === "valide") { setErreur("Cette personne est absente ce jour-là."); return; }
     if (shiftsSemaine.some((x) => x.id !== id && x.employe_id === employeId && x.date === date && seChevauchent(x, s))) { setErreur("Ce shift chevauche un autre shift de la même personne."); return; }
     if (copie) {
       void agir(() => supabase.from("shifts").insert({ employe_id: employeId, etablissement_id: etabId, poste_id: s.poste_id, date, heure_debut: s.heure_debut, heure_fin: s.heure_fin, pause_minutes: s.pause_minutes ?? 0, pauses: normaliserPauses(s.pauses), repas: normaliserRepas(s.repas), note: s.note, statut: "brouillon" }), "Le shift n'a pas pu être copié.");
@@ -620,7 +619,7 @@ export function Planning() {
                   const cle = `${l.employe.id}|${j}`;
                   const duJour = l.shifts.filter((s) => s.date === j);
                   const absence = absenceDe(l.employe.id, j);
-                  const bloque = absence?.statut === "valide";
+                  const bloque = false; // une absence prévient dans le volet, elle n'empêche plus de planifier
                   const seg = segments.get(j);
                   return (
                     <td
@@ -881,7 +880,7 @@ export function Planning() {
         <APourvoir etablissementId={etabId} semaine={jours} jours={large ? jours : [jours.includes(jour) ? jour : jours[0]]} equipes={equipes}
           etiquettes={postes.filter((p) => p.type === "etiquette" && p.actif).map((p) => ({ id: p.id, nom: sansEmoji(p.nom), equipe: p.equipe, couleur: p.couleur })).sort((a, b) => a.nom.localeCompare(b.nom, "fr"))}
           personnes={lignes.filter((l) => peutGerer(gerees, l.equipe)).map((l) => ({ id: l.employe.id, nom: l.nom, equipe: l.equipe }))}
-          refus={(employeId, date, debut, fin) => absenceDe(employeId, date)?.statut === "valide" ? "Cette personne est absente ce jour-là." : shiftsSemaine.some((x) => x.employe_id === employeId && x.date === date && seChevauchent(x, { heure_debut: debut, heure_fin: fin })) ? "Ce service chevauche un autre service de cette personne." : null}
+          refus={(employeId, date, debut, fin) => shiftsSemaine.some((x) => x.employe_id === employeId && x.date === date && seChevauchent(x, { heure_debut: debut, heure_fin: fin })) ? "Ce service chevauche un autre service de cette personne." : null}
           onAttribue={chargerSemaine} />
       )}
 
@@ -1108,8 +1107,9 @@ function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, onCr
   const net = valide ? Math.max(0, dureeBruteMinutes(debut, fin) - pauseRetenue) / 60 : 0;
   const genants = indispos.filter((i) => i.employe_id === employeId && (!debut || !fin || debut === fin || gene(i, debut, fin)));
   // Rien de faux tant que la personne ou les heures ne sont pas saisies : simple rappel, pas une erreur
-  const aCompleter = !employeId || (!absents.includes(employeId) && !valide);
-  const probleme = !employeId ? "Choisis la personne à planifier." : absents.includes(employeId) ? "Cette personne est absente ce jour-là." : !valide ? "Indique une heure de début et une heure de fin différentes." : chevauche ? "Ce créneau chevauche un autre shift de la même personne ce jour-là." : soucisPauses ? soucisPauses : pauseTropLongue ? "La pause est aussi longue que le shift." : null;
+  const aCompleter = !employeId || !valide;
+  const absentCeJour = !!employeId && absents.includes(employeId);
+  const probleme = !employeId ? "Choisis la personne à planifier." : !valide ? "Indique une heure de début et une heure de fin différentes." : chevauche ? "Ce créneau chevauche un autre shift de la même personne ce jour-là." : soucisPauses ? soucisPauses : pauseTropLongue ? "La pause est aussi longue que le shift." : null;
   const date = `${JOURS_LONGS[jourSemaine(edition.date)]} ${numeroJour(edition.date)} ${nomMois(edition.date)}`;
   const libelle: CSSProperties = { ...INTERTITRE, display: "grid", gap: 5 };
   const choix = etiquettesPour(postes, employeId || null, equipe ?? null);
@@ -1151,7 +1151,7 @@ function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, onCr
               <option value="">Choisir…</option>
               {[...new Set(personnes.map((x) => x.equipe))].map((eq) => (
                 <optgroup key={eq} label={eq}>
-                  {personnes.filter((x) => x.equipe === eq).map((x) => <option key={x.id} value={x.id} disabled={absents.includes(x.id)}>{x.nom}{absents.includes(x.id) ? " (absent)" : ""}</option>)}
+                  {personnes.filter((x) => x.equipe === eq).map((x) => <option key={x.id} value={x.id}>{x.nom}{absents.includes(x.id) ? " (absent)" : ""}</option>)}
                 </optgroup>
               ))}
             </select>
@@ -1259,7 +1259,7 @@ function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, onCr
         {s?.source === "combo" && <div style={{ fontSize: 12.5, color: MUTED, background: "#faf7f1", borderRadius: 10, padding: "8px 12px", lineHeight: 1.5 }}>Shift recopié de Combo : tu peux le modifier ici. Si tu relances « Recopier Combo » sur cette semaine, il reprendra les horaires de Combo.</div>}
         {genants.length > 0 && <div role="note" style={{ fontSize: 12.5, lineHeight: 1.45, color: SOMBRE, background: "#faf7f1", border: `1px solid ${BORD}`, borderRadius: 10, padding: "8px 10px", marginBottom: 8 }}>Cette personne s&apos;est déclarée indisponible ce jour-là : {genants.map((i) => `${plageIndispo(i)}${i.note ? ` (${i.note})` : ""}`).join(" ; ")}. Tu peux quand même enregistrer.</div>}
         <div style={{ fontSize: 13, color: probleme && !aCompleter ? MAUVAIS : MUTED, background: probleme && !aCompleter ? alpha(MAUVAIS, 0.08) : "#faf7f1", borderRadius: 10, padding: "8px 12px" }}>
-          {probleme ?? <>Durée payée : <b style={{ color: SOMBRE }}>{formatDuree(net)}</b>{pauseRetenue > 0 ? ` · ${pauseRetenue} min de pause` : ""}{resumeRepas(repas) ? ` · ${resumeRepas(repas)}` : ""}{fin < debut ? " · se termine le lendemain" : ""}</>}
+          {probleme ?? <>{absentCeJour && <span style={{ display: "block", color: ATTENTION, fontWeight: 600, marginBottom: 2 }}>Cette personne a une absence ce jour-là : vérifie avant d&apos;enregistrer.</span>}Durée payée : <b style={{ color: SOMBRE }}>{formatDuree(net)}</b>{pauseRetenue > 0 ? ` · ${pauseRetenue} min de pause` : ""}{resumeRepas(repas) ? ` · ${resumeRepas(repas)}` : ""}{fin < debut ? " · se termine le lendemain" : ""}</>}
         </div>
       </div>
     </VoletDroit>
