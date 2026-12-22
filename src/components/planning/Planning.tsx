@@ -12,7 +12,7 @@ import { useVoirMontants } from "@/lib/useVoirMontants";
 import { Tuile } from "@/components/ui/Tuile";
 import { EtatVide } from "@/components/ui/EtatVide";
 import { VoletDroit } from "@/components/produits/BaseProduits";
-import { ACCENT, ATTENTION, BON, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, FAIBLE, FOND_SURVOL, INTERTITRE, MAUVAIS, MUTED, OSWALD, SOMBRE, TH, alpha, filtre, h1, pastille } from "@/components/ui/charte";
+import { ACCENT, ATTENTION, BON, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, FAIBLE, FOND_SURVOL, INFO, INTERTITRE, MAUVAIS, MUTED, OSWALD, SOMBRE, TH, alpha, filtre, h1, pastille } from "@/components/ui/charte";
 import { couleurTexteSur, degradeCategorie, stylePastilleBarre } from "@/lib/styleCategories";
 import type { ContratInput } from "@/hooks/useConventionLegale";
 import { loadEtabParam, saveEtabParam } from "@/lib/etabParams";
@@ -20,7 +20,7 @@ import { CLE_ORDRE, deplacerDansOrdre, libelleJours, normaliserOrdre, segmentsAb
 import { CLE_POINTEUSE, normaliserPointeuse } from "@/lib/planning/controle";
 import { INDISPO_COLONNES, gene, indisposDuJour, plageIndispo, type Indisponibilite } from "@/lib/planning/indisponibilites";
 import { NotesJour } from "@/components/planning/NotesJour";
-import { Check, ChevronDown, ChevronUp, MoreHorizontal, SlidersHorizontal } from "lucide-react";
+import { ArrowUpDown, CalendarDays, CalendarOff, Check, ChevronDown, ChevronUp, Copy, MoreHorizontal, Move, Settings, SlidersHorizontal, Star, Trash2, UserPlus } from "lucide-react";
 import { AffichageJour, AlertesEtPublication, FicheShift, type OptionsAffichage } from "@/components/planning/VoletsMobile";
 import { APourvoir } from "@/components/planning/APourvoir";
 import { EchangesAValider } from "@/components/planning/Echanges";
@@ -68,6 +68,10 @@ const TON: Record<Ecart["ton"], string> = { ok: BON, moins: ATTENTION, plus: MAU
 const lireLocal = (cle: string): string | null => { try { return typeof window === "undefined" ? null : window.localStorage.getItem(cle); } catch { return null; } };
 const ecrireLocal = (cle: string, v: string) => { try { window.localStorage.setItem(cle, v); } catch { /* stockage indisponible */ } };
 const JOURS_COURTS = ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."];
+// Barre du planning (23/12/2026) : les actions secondaires sont des icônes rondes, le reste est dans le menu « … »
+const ICONE_BARRE: CSSProperties = { width: 38, height: 38, padding: 0, boxSizing: "border-box", display: "inline-grid", placeItems: "center", borderRadius: 19, border: `1px solid ${BORD}`, background: "#fff", color: SOMBRE, cursor: "pointer", flexShrink: 0 };
+const ICONE_ACTIVE: CSSProperties = { borderColor: ACCENT, background: "#f5e9e2", color: ACCENT };
+const LIGNE_MENU: CSSProperties = { display: "block", width: "100%", textAlign: "left", padding: "9px 10px", border: "none", background: "none", fontFamily: "inherit", fontSize: 13.5, color: SOMBRE, cursor: "pointer" };
 const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
 const JOURS_LONGS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
 
@@ -96,6 +100,24 @@ export function Planning() {
   const [ordre, setOrdre] = useState<string[]>([]);
   const [modeOrdre, setModeOrdre] = useState(false);
   const [alerteVue, setAlerteVue] = useState<string | null>(null);
+  // Service en cours de glisser : la case survolée propose Déplacer ou Dupliquer, et une zone Supprimer apparaît en bas
+  const [glisse, setGlisse] = useState<string | null>(null);
+  const [menuBarre, setMenuBarreBrut] = useState(false);
+  // Le menu se place sous son bouton sans sortir de l'écran (le bouton peut être à gauche sur téléphone)
+  const [posMenu, setPosMenu] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
+  const setMenuBarre = useCallback((v: boolean) => setMenuBarreBrut(v), []);
+  // Bande des shifts favoris, à glisser sur une case (l'étoile de la barre)
+  const [bandeFavoris, setBandeFavoris] = useState(false);
+  useEffect(() => {
+    if (!menuBarre) return;
+    const fermer = () => setMenuBarre(false);
+    window.addEventListener("click", fermer);
+    window.addEventListener("scroll", fermer, true);
+    return () => { window.removeEventListener("click", fermer); window.removeEventListener("scroll", fermer, true); };
+  }, [menuBarre, setMenuBarre]);
+  // Encadré au survol d'un service : étiquette, jour, horaires, pause, repas, note
+  const [apercu, setApercu] = useState<{ id: string; x: number; y: number; gauche: boolean } | null>(null);
+  const [zone, setZone] = useState<string | null>(null);
   useEffect(() => {
     if (!alerteVue) return;
     const fermer = () => setAlerteVue(null);
@@ -313,6 +335,29 @@ export function Planning() {
     }
   };
 
+  /** Pose un shift favori glissé sur la case d'une personne */
+  const poserFavori = (rang: number, employeId: string, date: string) => {
+    const t = shiftsTypes[rang];
+    if (!t || !etabId || !etab) return;
+    if (!gerable(employeId)) { refusEquipe(); return; }
+    const debut = `${t.debut}:00`.slice(0, 8), fin = `${t.fin}:00`.slice(0, 8);
+    if (shiftsSemaine.some((x) => x.employe_id === employeId && x.date === date && seChevauchent(x, { heure_debut: debut, heure_fin: fin }))) { setErreur("Ce favori chevauche un autre shift de la même personne."); return; }
+    const pauses = normaliserPauses(t.pauses);
+    const pause = pauses.length ? pauses.reduce((n, x) => n + Math.max(0, dureeBruteMinutes(x.debut, x.fin)), 0) : t.pause ?? pauseProposee(t.debut, t.fin, etab as unknown as Parameters<typeof pauseProposee>[2]);
+    void agir(() => supabase.from("shifts").insert({ employe_id: employeId, etablissement_id: etabId, poste_id: t.poste_id ?? null, date, heure_debut: t.debut, heure_fin: t.fin, pause_minutes: pause, pauses, repas: [], note: null, statut: "brouillon" }), "Le shift n'a pas pu être créé.");
+  };
+
+  const supprimerGlisse = async (id: string) => {
+    const s = shifts.find((x) => x.id === id);
+    setGlisse(null); setZone(null); setSurvol(null);
+    if (!s || !etabId) return;
+    if (!gerable(s.employe_id)) { refusEquipe(); return; }
+    if (s.statut === "validé") { setInfo(null); setErreur("Un service validé ne se supprime pas en le glissant : dévalide-le d'abord."); return; }
+    if (await agir(() => supabase.from("shifts").delete().eq("id", s.id), "Le shift n'a pas pu être supprimé.") && s.statut !== "brouillon") {
+      void fetchApi("/api/planning/avis", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "service_supprime", etablissement_id: etabId, employe_id: s.employe_id, date: s.date, heure_debut: s.heure_debut, heure_fin: s.heure_fin }) }).catch(() => undefined);
+    }
+  };
+
   const copierSemaineAvant = async () => {
     if (!etabId) return;
     setOccupe(true);
@@ -450,9 +495,11 @@ export function Planning() {
     return (
       <button
         key={s.id} type="button" className="case-planning" draggable={glisser}
-        onDragStart={glisser ? (e: DragEvent) => { e.dataTransfer.setData("text/plain", s.id); e.dataTransfer.effectAllowed = "copyMove"; } : undefined}
+        onDragStart={glisser ? (e: DragEvent) => { e.dataTransfer.setData("text/plain", s.id); e.dataTransfer.effectAllowed = "copyMove"; setApercu(null); window.setTimeout(() => setGlisse(s.id), 0); } : undefined}
+        onDragEnd={glisser ? () => { setGlisse(null); setZone(null); setSurvol(null); } : undefined}
         onClick={(e) => { e.stopPropagation(); setEdition({ shift: s, employe_id: s.employe_id, date: s.date }); }}
-        title={[formatDuree(heuresComptees(s)), s.statut === "validé" ? "validé" : null, brouillon ? "brouillon" : null, normaliserPauses(s.pauses).map((x) => `pause ${x.debut} – ${x.fin}`).join(", ") || null, resumeRepas(normaliserRepas(s.repas)), s.note].filter(Boolean).join(" · ")}
+        onMouseEnter={(e) => { const r = e.currentTarget.getBoundingClientRect(); const gauche = r.right + 268 > window.innerWidth; setApercu({ id: s.id, x: gauche ? r.left - 8 : r.right + 8, y: Math.max(70, Math.min(r.top, window.innerHeight - 200)), gauche }); }}
+        onMouseLeave={() => setApercu((a) => (a?.id === s.id ? null : a))}
         style={{ display: "grid", gap: 1, width: "100%", boxSizing: "border-box", minWidth: 0, overflow: "hidden", border: "none", outline: brouillon ? `1.5px dashed ${FAIBLE}` : "none", outlineOffset: -1.5, borderRadius: 3, background: teinte(couleur, 0.55), boxShadow: `inset 5px 0 0 ${s.statut === "validé" ? SOMBRE : fonce(couleur, 0.72)}`, padding: "5px 6px 5px 11px", fontFamily: "inherit", fontSize: 12, cursor: "pointer", textAlign: "left", color: SOMBRE }}
       >
         <span style={{ fontWeight: 700, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{hhmm(s.heure_debut)} – {hhmm(s.heure_fin)}</span>
@@ -468,8 +515,8 @@ export function Planning() {
     const c = alertes.some((a) => a.bloquante) ? MAUVAIS : ATTENTION;
     const ouvert = alerteVue === cle;
     return (
-      <span style={{ ...pos, display: "inline-block", lineHeight: 0 }} onClick={(e) => e.stopPropagation()}>
-        <button type="button" className="bouton-rond" aria-expanded={ouvert} aria-label={`${alertes.length} alerte${alertes.length > 1 ? "s" : ""} : voir la raison`} onClick={() => setAlerteVue(ouvert ? null : cle)}
+      <span style={{ ...pos, display: "inline-block", lineHeight: 0 }} onClick={(e) => e.stopPropagation()} onMouseEnter={() => setAlerteVue(cle)} onMouseLeave={() => setAlerteVue((v) => (v === cle ? null : v))}>
+        <button type="button" className="bouton-rond" aria-expanded={ouvert} aria-label={`${alertes.length} alerte${alertes.length > 1 ? "s" : ""} : voir la raison`} onClick={() => setAlerteVue(cle)}
           style={{ width: 18, height: 18, minWidth: 0, minHeight: 0, padding: 0, border: "2px solid #fff", background: c, color: "#fff", fontFamily: "inherit", fontSize: 11, fontWeight: 800, lineHeight: "14px", textAlign: "center", cursor: "pointer", boxSizing: "border-box" }}>!</button>
         {ouvert && (
           <span role="dialog" style={{ position: "absolute", top: 22, [cote]: 0, zIndex: 8, width: 230, display: "grid", gap: 6, padding: "10px 12px", background: "#fff", border: `1px solid ${BORD}`, borderRadius: 10, boxShadow: "0 6px 18px rgba(0,0,0,.12)", fontSize: 12.5, lineHeight: 1.45, color: SOMBRE, textAlign: "left", whiteSpace: "normal", cursor: "default" }}>
@@ -627,13 +674,26 @@ export function Planning() {
                       onClick={bloque ? undefined : () => setEdition({ shift: null, employe_id: l.employe.id, date: j })}
                       onDragOver={bloque ? undefined : (e) => { e.preventDefault(); setSurvol(cle); }}
                       onDragLeave={() => setSurvol((s) => (s === cle ? null : s))}
-                      onDrop={bloque ? undefined : (e) => { e.preventDefault(); setSurvol(null); deplacer(e.dataTransfer.getData("text/plain"), l.employe.id, j, e.altKey || e.ctrlKey); }}
+                      onDrop={bloque ? undefined : (e) => { e.preventDefault(); setSurvol(null); const d = e.dataTransfer.getData("text/plain"); if (d.startsWith("fav:")) poserFavori(Number(d.slice(4)), l.employe.id, j); else deplacer(d, l.employe.id, j, e.altKey || e.ctrlKey); }}
                       onMouseEnter={() => setSurvol(cle)} onMouseLeave={() => setSurvol((s) => (s === cle ? null : s))}
                       style={{ position: "relative", padding: 5, paddingBottom: segments.size > 0 ? 30 : 5, borderBottom: `1px solid ${BORD_LIGNE}`, borderLeft: `1px solid ${BORD_LIGNE}`, verticalAlign: "top", overflow: (seg?.debut && seg.longueur > 1) || alerteVue === cle ? "visible" : "hidden", cursor: bloque ? "default" : "pointer", background: survol === cle && !bloque ? FOND_SURVOL : "transparent", height: 72 }}
                     >
                       <div style={{ display: "grid", gap: 4, gridTemplateColumns: "minmax(0, 1fr)" }}>
                         {duJour.map((s) => etiquette(s, l, true))}
                         {!absence && indisposDuJour(indispos, l.employe.id, j).map((i) => <span key={i.id} title={`Indisponible ${plageIndispo(i)}${i.note ? ` : ${i.note}` : ""}`} style={{ ...pastille(MUTED), alignSelf: "flex-start", justifySelf: "start", fontSize: 10.5, padding: "2px 6px", whiteSpace: "normal" }}>Indispo{i.heure_debut ? ` ${plageIndispo(i)}` : ""}</span>)}
+                        {glisse && survol === cle && !duJour.some((x) => x.id === glisse) && (
+                          <div style={{ position: "absolute", inset: 2, zIndex: 6, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 3 }}>
+                            {([["deplacer", "Déplacer", false], ["dupliquer", "Dupliquer", true]] as const).map(([code, texte, copie]) => { const actif = zone === `${cle}|${code}`; return (
+                              <div key={code}
+                                onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setSurvol(cle); setZone(`${cle}|${code}`); }}
+                                onDrop={(e) => { e.preventDefault(); e.stopPropagation(); const id = e.dataTransfer.getData("text/plain") || glisse; setSurvol(null); setGlisse(null); setZone(null); deplacer(id, l.employe.id, j, copie); }}
+                                style={{ display: "grid", placeItems: "center", alignContent: "center", gap: 3, borderRadius: 6, border: `1px solid ${actif ? INFO : BORD}`, background: actif ? "#eef3fe" : "rgba(255,255,255,.96)", color: actif ? INFO : SOMBRE, fontSize: 11, fontWeight: 600, minWidth: 0 }}>
+                                {copie ? <Copy size={15} /> : <Move size={15} />}
+                                <span style={{ overflow: "hidden", textOverflow: "ellipsis", maxWidth: "100%" }}>{texte}</span>
+                              </div>
+                            ); })}
+                          </div>
+                        )}
                         {seg?.debut && bandeAbsence(seg.absence, seg.longueur, seg.total)}
                         {signalAlerte(l.alertes.filter((a) => a.date === j && !estHebdo(a)), cle, { position: "absolute", top: 1, right: 1, zIndex: alerteVue === cle ? 8 : 2 }, j >= jours[4] ? "right" : "left")}
                         {duJour.length === 0 && !absence && indisposDuJour(indispos, l.employe.id, j).length === 0 && (
@@ -824,17 +884,54 @@ export function Planning() {
           </span>
         )}
         <span style={{ flex: 1 }} />
-        <Link href="/rh/planning/mois" style={{ ...BTN, textDecoration: "none", color: SOMBRE }}>Vue mois</Link>
-        {isGroupAdmin && <Link href="/rh/planning/configuration" style={{ ...BTN, textDecoration: "none", color: SOMBRE }}>Configurer</Link>}
-        <button type="button" style={BTN} onClick={() => setEditionAbsence({ absence: null, employe_id: "", date: large ? lundi : jour })}>Ajouter une absence</button>
-        {ailleurs.length > 0 && <button type="button" style={filtre(ajoutRenfort !== null)} onClick={() => setAjoutRenfort(ajoutRenfort ? null : { id: "", equipe: equipe ?? equipes[0] ?? "" })}>Ajouter une personne</button>}
-        {large && <button type="button" style={filtre(modeOrdre)} aria-pressed={modeOrdre} onClick={() => setModeOrdre(!modeOrdre)}>{modeOrdre ? "Terminer l'ordre" : "Changer l'ordre"}</button>}
-        <button type="button" style={BTN} onClick={() => setVoletSemaines(true)}>Semaines favorites</button>
-        <button type="button" style={{ ...BTN, opacity: occupe ? 0.5 : 1 }} disabled={occupe} onClick={() => void recopierCombo()} title="Recopie dans ce planning la semaine telle qu'elle est dans Combo, avec ses absences, pour comparer les exports. Plus rien n'est recopié automatiquement. Les shifts créés ici ne sont pas touchés.">Recopier Combo</button>
-        <button type="button" style={{ ...BTN, opacity: occupe ? 0.5 : 1 }} disabled={occupe} onClick={() => void comparerCombo()} title="Recopie la semaine depuis Combo, puis compare contrat, heures planifiées et absences de chaque personne.">Comparer avec Combo</button>
-        <button type="button" style={{ ...BTN, opacity: etat === "vide" && !occupe ? 1 : 0.5 }} disabled={etat !== "vide" || occupe} onClick={copierSemaineAvant} title={etat === "vide" ? undefined : "Possible seulement sur une semaine vide"}>Copier la semaine d’avant</button>
+        <Link href="/rh/planning/mois" aria-label="Vue mois" title="Vue mois" style={{ ...ICONE_BARRE, textDecoration: "none" }}><CalendarDays size={17} /></Link>
+        <button type="button" aria-label="Ajouter une absence" title="Ajouter une absence" style={ICONE_BARRE} onClick={() => setEditionAbsence({ absence: null, employe_id: "", date: large ? lundi : jour })}><CalendarOff size={17} /></button>
+        {ailleurs.length > 0 && <button type="button" aria-label="Ajouter une personne d'un autre établissement" title="Ajouter une personne d'un autre établissement" aria-pressed={ajoutRenfort !== null} style={{ ...ICONE_BARRE, ...(ajoutRenfort !== null ? ICONE_ACTIVE : null) }} onClick={() => setAjoutRenfort(ajoutRenfort ? null : { id: "", equipe: equipe ?? equipes[0] ?? "" })}><UserPlus size={17} /></button>}
+        {large && <button type="button" aria-label={modeOrdre ? "Terminer l'ordre" : "Changer l'ordre des personnes"} title={modeOrdre ? "Terminer l'ordre" : "Changer l'ordre des personnes"} aria-pressed={modeOrdre} style={{ ...ICONE_BARRE, ...(modeOrdre ? ICONE_ACTIVE : null) }} onClick={() => setModeOrdre(!modeOrdre)}><ArrowUpDown size={17} /></button>}
+        {large && <button type="button" aria-label="Shifts favoris à glisser dans le planning" title="Shifts favoris à glisser dans le planning" aria-pressed={bandeFavoris} style={{ ...ICONE_BARRE, ...(bandeFavoris ? ICONE_ACTIVE : null) }} onClick={() => setBandeFavoris(!bandeFavoris)}><Star size={17} /></button>}
+        {isGroupAdmin && <Link href="/rh/planning/configuration" aria-label="Configurer le planning" title="Configurer le planning" style={{ ...ICONE_BARRE, textDecoration: "none" }}><Settings size={17} /></Link>}
+        <span style={{ position: "relative" }} onClick={(e) => e.stopPropagation()}>
+          <button type="button" aria-label="Autres actions" title="Autres actions" aria-expanded={menuBarre} style={{ ...ICONE_BARRE, ...(menuBarre ? ICONE_ACTIVE : null) }} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setPosMenu({ top: r.bottom + 6, left: Math.max(8, Math.min(r.right - 250, window.innerWidth - 258)) }); setMenuBarre(!menuBarre); }}><MoreHorizontal size={17} /></button>
+          {menuBarre && (
+            <span role="menu" style={{ position: "fixed", top: posMenu.top, left: posMenu.left, zIndex: 30, width: 250, display: "grid", padding: 6, background: "#fff", border: `1px solid ${BORD}`, borderRadius: 12, boxShadow: "0 8px 24px rgba(0,0,0,.14)" }}>
+              <button type="button" role="menuitem" className="barre-sous-categorie" onClick={() => { setMenuBarre(false); setVoletSemaines(true); }} style={LIGNE_MENU}>Semaines favorites</button>
+              <button type="button" role="menuitem" className="barre-sous-categorie" disabled={etat !== "vide" || occupe} title={etat === "vide" ? undefined : "Possible seulement sur une semaine vide"} onClick={() => { setMenuBarre(false); void copierSemaineAvant(); }} style={{ ...LIGNE_MENU, opacity: etat === "vide" && !occupe ? 1 : 0.45 }}>Copier la semaine d&apos;avant</button>
+              <button type="button" role="menuitem" className="barre-sous-categorie" disabled={occupe} title="Recopie dans ce planning la semaine telle qu'elle est dans Combo, avec ses absences, pour comparer les exports. Plus rien n'est recopié automatiquement. Les shifts créés ici ne sont pas touchés." onClick={() => { setMenuBarre(false); void recopierCombo(); }} style={{ ...LIGNE_MENU, opacity: occupe ? 0.45 : 1 }}>Recopier Combo</button>
+              <button type="button" role="menuitem" className="barre-sous-categorie" disabled={occupe} title="Recopie la semaine depuis Combo, puis compare contrat, heures planifiées et absences de chaque personne." onClick={() => { setMenuBarre(false); void comparerCombo(); }} style={{ ...LIGNE_MENU, opacity: occupe ? 0.45 : 1 }}>Comparer avec Combo</button>
+            </span>
+          )}
+        </span>
         <button type="button" disabled={brouillons === 0 || occupe} onClick={() => void publier()} style={{ ...BTN, background: ACCENT, borderColor: ACCENT, color: "#fff", fontWeight: 700, opacity: brouillons === 0 || occupe ? 0.5 : 1 }}>{etat === "modifie" ? "Publier les modifications" : "Publier la semaine"}</button>
       </div>
+
+      {apercu && !glisse && !edition && (() => {
+        const s = shiftsSemaine.find((x) => x.id === apercu.id);
+        const l = s ? lignes.find((x) => x.employe.id === s.employe_id) : null;
+        if (!s || !l) return null;
+        const couleur = couleurShift(s, l), pauses = normaliserPauses(s.pauses), repas = resumeRepas(normaliserRepas(s.repas)), reel = ecartReelMinutes(s);
+        const rang = (k: string, v: string) => <span style={{ display: "grid", gridTemplateColumns: "62px minmax(0, 1fr)", gap: 8 }}><span style={{ color: MUTED }}>{k}</span><span>{v}</span></span>;
+        return (
+          <div role="tooltip" style={{ position: "fixed", top: apercu.y, left: apercu.gauche ? undefined : apercu.x, right: apercu.gauche ? window.innerWidth - apercu.x : undefined, zIndex: 50, width: 250, boxSizing: "border-box", display: "grid", gap: 5, padding: "11px 13px", background: "#fff", border: `1px solid ${BORD}`, borderRadius: 12, boxShadow: "0 8px 24px rgba(0,0,0,.14)", fontSize: 12.5, lineHeight: 1.4, color: SOMBRE, pointerEvents: "none" }}>
+            <span style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, fontWeight: 700 }}><span style={{ width: 10, height: 10, borderRadius: "50%", background: couleur, flexShrink: 0 }} />{etiquetteDe(s) ?? "Sans étiquette"}</span>
+            <span style={{ color: MUTED, marginBottom: 2 }}>{l.nom} · {JOURS_LONGS[jourSemaine(s.date)]} {numeroJour(s.date)} {nomMois(s.date)}</span>
+            {rang("Horaires", `${hhmm(s.heure_debut)} – ${hhmm(s.heure_fin)} (${formatDuree(heuresComptees(s))})`)}
+            {rang("Pause", pauses.length ? pauses.map((x) => `${x.debut} – ${x.fin}`).join(", ") : (s.pause_minutes ?? 0) > 0 ? `${s.pause_minutes} min` : "aucune")}
+            {repas && rang("Repas", repas)}
+            {rang("État", s.statut === "validé" ? `validé${reel ? ` · écart ${formatEcartMinutes(reel)}` : ""}` : s.statut === "brouillon" ? "brouillon, pas encore publié" : "publié")}
+            {s.note && rang("Note", s.note)}
+          </div>
+        );
+      })()}
+
+      {glisse && (
+        <div onDragOver={(e) => { e.preventDefault(); setZone("supprimer"); }} onDragLeave={() => setZone((z) => (z === "supprimer" ? null : z))}
+          onDrop={(e) => { e.preventDefault(); void supprimerGlisse(e.dataTransfer.getData("text/plain") || glisse); }}
+          style={{ position: "fixed", left: "50%", bottom: 22, transform: "translateX(-50%)", zIndex: 60, width: 260, padding: "12px 16px", display: "grid", justifyItems: "center", gap: 2, borderRadius: 14, border: `2px dashed ${MAUVAIS}`, background: zone === "supprimer" ? "#f3cfcb" : "#fbe9e7", color: MAUVAIS, boxShadow: "0 8px 24px rgba(0,0,0,.14)" }}>
+          <Trash2 size={18} />
+          <b style={{ fontSize: 14 }}>Supprimer</b>
+          <span style={{ fontSize: 12 }}>Glisser ici</span>
+        </div>
+      )}
 
       {ajoutRenfort && (
         <div style={{ ...CADRE, padding: 14, display: "grid", gap: 10 }}>
@@ -873,6 +970,21 @@ export function Planning() {
       {!large && vue === "jour" && bandeJours}
 
       {etabId && <EchangesAValider etablissementId={etabId} onValide={chargerSemaine} />}
+
+      {large && bandeFavoris && (
+        <div style={{ ...CADRE, padding: "10px 12px", display: "flex", gap: 8, alignItems: "center", overflowX: "auto" }}>
+          <span style={{ ...INTERTITRE, flexShrink: 0 }}>Favoris</span>
+          {shiftsTypes.length === 0
+            ? <span style={{ fontSize: 13, color: MUTED }}>Aucun shift favori. Crée un service, puis « Ajouter aux favoris » dans son volet.</span>
+            : shiftsTypes.map((t, i) => { const p = t.poste_id ? posteDe.get(t.poste_id) : null; const c = p?.couleur ?? (t.equipe ? couleurEquipe(t.equipe) : MUTED); return (
+              <div key={`${t.nom}-${i}`} draggable onDragStart={(e) => { e.dataTransfer.setData("text/plain", `fav:${i}`); e.dataTransfer.effectAllowed = "copy"; }} title="Glisse ce favori sur la case d'une personne"
+                style={{ flexShrink: 0, display: "grid", gap: 1, padding: "5px 10px 5px 12px", borderRadius: 3, background: teinte(c, 0.45), boxShadow: `inset 5px 0 0 ${fonce(c, 0.72)}`, fontSize: 12, cursor: "grab", userSelect: "none" }}>
+                <b style={{ whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{t.debut} – {t.fin}</b>
+                <span style={{ fontSize: 10.5, fontWeight: 700, color: fonce(c, 0.38), whiteSpace: "nowrap" }}>{sansEmoji(t.nom)}</span>
+              </div>
+            ); })}
+        </div>
+      )}
 
       {etabId && (large || vue === "jour") && <NotesJour etablissementId={etabId} semaine={jours} jours={large ? jours : [jours.includes(jour) ? jour : jours[0]]} />}
 
@@ -1002,13 +1114,15 @@ export function Planning() {
             catch { setErreur("Le favori n'a pas pu être enregistré."); }
           }}
           shiftsJour={shiftsSemaine.filter((s) => s.date === edition.date && s.id !== edition.shift?.id)}
+          jours={jours}
+          onAbsence={(employeId) => { const d = edition.date; setEditionBrut(null); setEditionAbsence({ absence: null, employe_id: employeId, date: d }); }}
           reglage={etab as unknown as Parameters<typeof pauseProposee>[2]}
           repasDefaut={repasDefaut}
           indispos={indispos.filter((i) => indisposDuJour([i], i.employe_id, edition.date).length > 0)}
           natureRepas={(etab as unknown as { type_indemnisation_repas?: string | null }).type_indemnisation_repas ?? "AN"}
           occupe={occupe}
           onFermer={() => setEdition(null)}
-          onEnregistrer={async (v, employeId) => {
+          onEnregistrer={async (v, employeId, dates) => {
             const ok = edition.shift
               ? await agir(() => {
                   // Horaires et étiquette inchangés (repas, note) : le shift garde son état, publié ou validé.
@@ -1016,7 +1130,15 @@ export function Planning() {
                   const memes = hhmm(a.heure_debut) === v.heure_debut && hhmm(a.heure_fin) === v.heure_fin && (a.pause_minutes ?? 0) === v.pause_minutes && (a.poste_id ?? null) === v.poste_id;
                   return supabase.from("shifts").update({ ...v, statut: memes ? a.statut : "brouillon" }).eq("id", a.id);
                 }, "Le shift n'a pas pu être enregistré.")
-              : await agir(() => supabase.from("shifts").insert({ ...v, employe_id: employeId, etablissement_id: etab.id, date: edition.date, statut: "brouillon" }), "Le shift n'a pas pu être créé.");
+              : await (async () => {
+                  // Répété sur plusieurs jours : un service par jour choisi, sauf là où il chevaucherait un service existant
+                  const voulus = dates.length ? dates : [edition.date];
+                  const libres = voulus.filter((d) => !shiftsSemaine.some((x) => x.employe_id === employeId && x.date === d && seChevauchent(x, v)));
+                  if (libres.length === 0) { setErreur("Ce créneau chevauche déjà un service sur chacun des jours choisis."); return false; }
+                  const fait = await agir(() => supabase.from("shifts").insert(libres.map((d) => ({ ...v, employe_id: employeId, etablissement_id: etab.id, date: d, statut: "brouillon" }))), "Le shift n'a pas pu être créé.");
+                  if (fait && voulus.length > 1) setInfo(`${libres.length} service${libres.length > 1 ? "s créés" : " créé"}${libres.length < voulus.length ? `, ${voulus.length - libres.length} jour${voulus.length - libres.length > 1 ? "s" : ""} laissé${voulus.length - libres.length > 1 ? "s" : ""} de côté (un service y chevauche)` : ""}.`);
+                  return fait;
+                })();
             if (ok) setEdition(null);
           }}
           onValider={async (reel) => {
@@ -1043,7 +1165,7 @@ export function Planning() {
 
 type Valeurs = { heure_debut: string; heure_fin: string; pause_minutes: number; pauses: Pause[]; repas: string[]; poste_id: string | null; note: string | null };
 
-function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, onCreerEtiquette, shiftsTypes, shiftsJour, reglage, natureRepas, repasDefaut, indispos, occupe, onFermer, onEnregistrer, onSupprimer, onValider, onDevalider, onFavori }: {
+function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, onCreerEtiquette, shiftsTypes, shiftsJour, jours, onAbsence, reglage, natureRepas, repasDefaut, indispos, occupe, onFermer, onEnregistrer, onSupprimer, onValider, onDevalider, onFavori }: {
   edition: Edition;
   personnes: { id: string; nom: string; equipe: string }[];
   absents: string[];
@@ -1053,6 +1175,10 @@ function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, onCr
   onCreerEtiquette: (nom: string, couleur: string, equipe: string, employeId: string | null) => Promise<string | null>;
   shiftsTypes: ShiftType[];
   shiftsJour: ShiftPlan[];
+  /** Les sept jours de la semaine affichée, pour répéter un nouveau service */
+  jours: string[];
+  /** Bascule vers la saisie d'une absence pour la même personne et le même jour */
+  onAbsence: (employeId: string) => void;
   reglage: Parameters<typeof pauseProposee>[2];
   /** Nature de repas par défaut de l'établissement (AN, IR, TR, PP) */
   natureRepas: string;
@@ -1062,7 +1188,7 @@ function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, onCr
   indispos: Indisponibilite[];
   occupe: boolean;
   onFermer: () => void;
-  onEnregistrer: (v: Valeurs, employeId: string) => void;
+  onEnregistrer: (v: Valeurs, employeId: string, dates: string[]) => void;
   onSupprimer: () => void;
   /** Valide le service avec ses heures réelles (pointage du responsable) */
   onValider: (reel: { debut: string; fin: string; pause: number }) => void;
@@ -1108,6 +1234,7 @@ function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, onCr
   const genants = indispos.filter((i) => i.employe_id === employeId && (!debut || !fin || debut === fin || gene(i, debut, fin)));
   // Rien de faux tant que la personne ou les heures ne sont pas saisies : simple rappel, pas une erreur
   const aCompleter = !employeId || !valide;
+  const [autresJours, setAutresJours] = useState<string[]>([]);
   const absentCeJour = !!employeId && absents.includes(employeId);
   const probleme = !employeId ? "Choisis la personne à planifier." : !valide ? "Indique une heure de début et une heure de fin différentes." : chevauche ? "Ce créneau chevauche un autre shift de la même personne ce jour-là." : soucisPauses ? soucisPauses : pauseTropLongue ? "La pause est aussi longue que le shift." : null;
   const date = `${JOURS_LONGS[jourSemaine(edition.date)]} ${numeroJour(edition.date)} ${nomMois(edition.date)}`;
@@ -1137,10 +1264,27 @@ function ShiftModal({ edition, personnes, absents, postes, etiquetteDefaut, onCr
         {s && <button type="button" onClick={onSupprimer} disabled={occupe} style={{ border: "none", background: "none", color: MAUVAIS, fontWeight: 700, fontSize: 13, cursor: "pointer", fontFamily: "inherit", padding: "6px 4px" }}>Supprimer</button>}
         <span style={{ flex: 1 }} />
         <button type="button" onClick={onFermer} style={BTN}>Annuler</button>
-        <button type="button" disabled={!!probleme || occupe} onClick={() => onEnregistrer({ heure_debut: debut, heure_fin: fin, pause_minutes: pauseRetenue, pauses, repas, poste_id: posteId || null, note: note.trim() || null }, employeId)} style={{ ...BTN, background: ACCENT, borderColor: ACCENT, color: "#fff", fontWeight: 700, opacity: probleme || occupe ? 0.5 : 1 }}>Enregistrer</button>
+        <button type="button" disabled={!!probleme || occupe} onClick={() => onEnregistrer({ heure_debut: debut, heure_fin: fin, pause_minutes: pauseRetenue, pauses, repas, poste_id: posteId || null, note: note.trim() || null }, employeId, s ? [] : [...autresJours, edition.date].sort())} style={{ ...BTN, background: ACCENT, borderColor: ACCENT, color: "#fff", fontWeight: 700, opacity: probleme || occupe ? 0.5 : 1 }}>Enregistrer</button>
       </>}
     >
       <div style={{ display: "grid", gap: 14, gridTemplateColumns: "minmax(0, 1fr)" }}>
+        {!s && (
+          <div role="group" aria-label="Type de saisie" style={{ display: "flex", gap: 6 }}>
+            <button type="button" aria-pressed style={{ ...filtre(true), flex: 1 }}>Nouveau shift</button>
+            <button type="button" aria-pressed={false} style={{ ...filtre(false), flex: 1 }} onClick={() => onAbsence(employeId)}>Nouvelle absence</button>
+          </div>
+        )}
+        {!s && (
+          <div style={{ display: "grid", gap: 6 }}>
+            <span style={INTERTITRE}>Répéter sur plusieurs jours{autresJours.length > 0 ? ` · ${autresJours.length + 1} jours` : ""}</span>
+            <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+              {jours.map((j) => { const base = j === edition.date; const pris = base || autresJours.includes(j); return (
+                <button key={j} type="button" aria-pressed={pris} disabled={base} onClick={() => setAutresJours((l) => (l.includes(j) ? l.filter((x) => x !== j) : [...l, j]))} style={{ ...filtre(pris), padding: "6px 9px", fontSize: 12.5, opacity: 1, cursor: base ? "default" : "pointer" }}>{JOURS_COURTS[jourSemaine(j)].replace(".", "")} {numeroJour(j)}</button>
+              ); })}
+              <button type="button" onClick={() => setAutresJours(autresJours.length === jours.length - 1 ? [] : jours.filter((j) => j !== edition.date))} style={{ ...BTN, padding: "6px 10px", fontSize: 12.5 }}>{autresJours.length === jours.length - 1 ? "Ce jour seulement" : "Toute la semaine"}</button>
+            </div>
+          </div>
+        )}
         {aChoisir && (
           <label style={libelle}>Personne
             <select value={employeId} onChange={(e) => {
