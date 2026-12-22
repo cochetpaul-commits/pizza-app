@@ -180,6 +180,7 @@ export default function EmployeDetailPage() {
   const [cType, setCType] = useState("CDI");
   const [cDebut, setCDebut] = useState("");
   const [cFin, setCFin] = useState("");
+  const [cFinEssai, setCFinEssai] = useState("");
   const [cRemuneration, setCRemuneration] = useState(0);
   const [cEmploi, setCEmploi] = useState("");
   const [cQualification, setCQualification] = useState("");
@@ -207,6 +208,7 @@ export default function EmployeDetailPage() {
       setCType(ac.type);
       setCDebut(ac.date_debut);
       setCFin(ac.date_fin ?? "");
+      setCFinEssai(ac.date_fin_essai ?? "");
       setCRemuneration(ac.remuneration);
       setCEmploi(ac.emploi ?? "");
       setCQualification(ac.qualification ?? "");
@@ -397,6 +399,7 @@ export default function EmployeDetailPage() {
       type: cType,
       date_debut: cDebut,
       date_fin: cFin || null,
+      date_fin_essai: cFinEssai || null,
       remuneration: cRemuneration,
       emploi: cEmploi || null,
       qualification: cQualification || null,
@@ -491,6 +494,7 @@ export default function EmployeDetailPage() {
     setCType(c.type);
     setCDebut(c.date_debut);
     setCFin(c.date_fin ?? "");
+    setCFinEssai(c.date_fin_essai ?? "");
     setCRemuneration(c.remuneration);
     setCEmploi(c.emploi ?? "");
     setCQualification(c.qualification ?? "");
@@ -1008,6 +1012,12 @@ export default function EmployeDetailPage() {
                   </div>
                 </div>
               )}
+
+              <div style={fieldRow}>
+                <label style={labelSt}>Fin de période d&apos;essai</label>
+                <input type="date" style={{ ...inputSt, maxWidth: 220 }} value={cFinEssai} onChange={(e) => setCFinEssai(e.target.value)} />
+                <span style={{ fontSize: 12, color: "#999" }}>Dernier jour de l&apos;essai, renouvellement compris. Sert à l&apos;échéance affichée sur la page Équipe ; vide, un CDI est estimé à 2 mois.</span>
+              </div>
 
               <div style={fieldRow}>
                 <label style={labelSt}>Date de fin de période d&apos;essai</label>

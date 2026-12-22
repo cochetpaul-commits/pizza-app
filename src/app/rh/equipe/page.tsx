@@ -9,6 +9,7 @@ import { RequireRole } from "@/components/RequireRole";
 import { EtatVide } from "@/components/ui/EtatVide";
 import { useEtablissement } from "@/lib/EtablissementContext";
 import { AddCollaborateurModal } from "@/components/rh/AddCollaborateurModal";
+import { Echeances } from "@/components/rh/Echeances";
 
 /* ── Types ─────────────────────────────────────────────────────── */
 
@@ -25,6 +26,7 @@ type Employe = {
   tel_mobile: string | null;
   role: string | null;
   auth_user_id: string | null;
+  prochaine_visite_medicale?: string | null;
   postes?: { nom: string; equipe: string | null } | null;
 };
 
@@ -99,6 +101,8 @@ export default function EquipePage() {
             background: "#2D6A4F", color: "#fff", fontSize: 12, fontWeight: 700, cursor: "pointer",
           }}>+ Ajouter un employe</button>
         </div>
+
+        {!loading && <Echeances employes={filtered} />}
 
         {/* ── Table ── */}
         {loading ? (
