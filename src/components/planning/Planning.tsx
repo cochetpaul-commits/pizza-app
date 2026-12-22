@@ -22,6 +22,7 @@ import { NotesJour } from "@/components/planning/NotesJour";
 import { Check, ChevronDown, ChevronUp, MoreHorizontal, SlidersHorizontal } from "lucide-react";
 import { AffichageJour, AlertesEtPublication, FicheShift, type OptionsAffichage } from "@/components/planning/VoletsMobile";
 import { APourvoir } from "@/components/planning/APourvoir";
+import { EchangesAValider } from "@/components/planning/Echanges";
 import { EffectifsJour, type GroupeEffectifs } from "@/components/planning/EffectifsJour";
 import { ALERTES_DEFAUT, CLE_ALERTES, normaliserAlertes, type ReglesAlertes } from "@/lib/planning/alertes";
 import { etiquetteProposee, etiquettesPour, nomEtiquettePropre, problemeNomEtiquette } from "@/lib/planning/etiquettes";
@@ -731,6 +732,8 @@ export function Planning() {
       )}
 
       {!large && vue === "jour" && bandeJours}
+
+      {etabId && <EchangesAValider etablissementId={etabId} onValide={chargerSemaine} />}
 
       {etabId && (large || vue === "jour") && <NotesJour etablissementId={etabId} semaine={jours} jours={large ? jours : [jours.includes(jour) ? jour : jours[0]]} />}
 

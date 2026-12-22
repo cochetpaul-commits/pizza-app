@@ -7,6 +7,7 @@ import { useBureau } from "@/hooks/useBureau";
 import { Tuile } from "@/components/ui/Tuile";
 import { EtatVide } from "@/components/ui/EtatVide";
 import { MesIndisponibilites } from "@/components/planning/MesIndisponibilites";
+import { MesEchanges, ProposerEchange, useMesEchanges } from "@/components/planning/Echanges";
 import { CartePointage, type PointageTablette } from "@/components/tablette/AccueilTablette";
 import { ACCENT, BORD, BTN, CADRE, FAIBLE, MAUVAIS, MUTED, OSWALD, SOMBRE, BON, filtre, h1, pastille } from "@/components/ui/charte";
 import { fonce, teinte } from "@/lib/planning/affichage";
@@ -101,6 +102,11 @@ export function MonPlanning() {
   }, [lundi]);
   useEffect(() => { (async () => { await charger(); })(); }, [charger]);
 
+  // Échanges de services : demandes reçues et envoyées, et le service pour lequel le formulaire est ouvert
+  const echanges = useMesEchanges();
+  const [proposer, setProposer] = useState<string | null>(null);
+  const enEchange = new Set([...echanges.recus, ...echanges.envoyes].filter((e) => e.statut === "propose" || e.statut === "accepte").flatMap((e) => [e.service?.id, e.retour?.id]).filter(Boolean) as string[]);
+
   const chargement = charge !== lundi;
   const jours = useMemo(() => joursSemaine(lundi), [lundi]);
   const ceJour = aujourdhui();
@@ -127,6 +133,11 @@ export function MonPlanning() {
         </div>
         {s.note && <div style={{ fontSize: 13, lineHeight: 1.45 }}>{s.note}</div>}
         {prenoms.length > 0 && <div style={{ fontSize: 12.5, color: MUTED, lineHeight: 1.45 }}>Avec {prenoms.join(", ")}</div>}
+        {(s.date > ceJour || (s.date === ceJour && s.debut > new Date().toTimeString().slice(0, 5))) && (enEchange.has(s.id)
+          ? <div style={{ fontSize: 12.5, fontWeight: 600, color: MUTED }}>Échange en cours pour ce service</div>
+          : proposer === s.id
+            ? <ProposerEchange shiftId={s.id} onFerme={() => setProposer(null)} onEnvoye={async () => { setProposer(null); await echanges.charger(); }} />
+            : <div><button type="button" style={{ ...BTN, fontSize: 13, padding: "5px 12px" }} onClick={() => setProposer(s.id)}>Proposer un échange</button></div>)}
       </div>
     );
   };
@@ -139,6 +150,8 @@ export function MonPlanning() {
       </div>
 
       <PointageTelephone />
+
+      <MesEchanges recus={echanges.recus} envoyes={echanges.envoyes} onChange={async () => { await Promise.all([echanges.charger(), charger()]); }} />
 
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
         <button type="button" style={BTN} onClick={() => setLundi(ajouterJours(lundi, -7))} aria-label="Semaine précédente">‹</button>
