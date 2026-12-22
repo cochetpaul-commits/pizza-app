@@ -102,7 +102,10 @@ export async function notifyUsers(userIds: string[], payload: PushPayload): Prom
       try {
         await webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.keys_p256dh, auth: sub.keys_auth } }, jsonPayload);
       } catch (err: unknown) {
-        if ((err as { statusCode?: number }).statusCode === 410) expired.push(sub.id);
+        // 404 et 410 : abonnement disparu. 403 : abonnement créé avec une ancienne clé serveur, il ne marchera plus.
+        const code = (err as { statusCode?: number }).statusCode;
+        if (code === 410 || code === 404 || code === 403) expired.push(sub.id);
+        else console.error("[push] envoi refusé :", code ?? (err instanceof Error ? err.message : err));
       }
     }),
   );

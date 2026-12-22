@@ -1,5 +1,6 @@
 "use client";
 
+import { ActiverNotifications } from "@/components/ActiverNotifications";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { fetchApi } from "@/lib/fetchApi";
@@ -149,6 +150,7 @@ export function MonPlanning() {
         <p style={{ margin: "2px 0 0", fontSize: 13, color: MUTED }}>Semaine {numeroSemaine(lundi)} · du {jourMois(lundi)} au {jourMois(ajouterJours(lundi, 6))} {ajouterJours(lundi, 6).slice(0, 4)}</p>
       </div>
 
+      <ActiverNotifications />
       <PointageTelephone />
 
       <MesEchanges recus={echanges.recus} envoyes={echanges.envoyes} onChange={async () => { await Promise.all([echanges.charger(), charger()]); }} />

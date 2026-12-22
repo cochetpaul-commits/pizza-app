@@ -1,6 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { getEtablissement, EtabError } from "@/lib/getEtablissement";
+
+/**
+ * Le compte connecté, sans exiger d'établissement (23/12/2026) : un équipier sans établissement
+ * dans son profil était refusé, et son abonnement n'était jamais enregistré.
+ */
+async function compte(req: NextRequest): Promise<string | null> {
+  const token = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
+  if (!token) return null;
+  const { data: auth } = await supabaseAdmin.auth.getUser(token);
+  if (!auth?.user) return null;
+  const { data: profil } = await supabaseAdmin.from("profiles").select("desactive_le").eq("id", auth.user.id).maybeSingle();
+  return profil?.desactive_le ? null : auth.user.id;
+}
 
 /**
  * POST /api/push/subscribe
@@ -8,13 +20,8 @@ import { getEtablissement, EtabError } from "@/lib/getEtablissement";
  * Body: { endpoint, keys: { p256dh, auth } }
  */
 export async function POST(req: NextRequest) {
-  let userId: string;
-  try {
-    ({ userId } = await getEtablissement(req));
-  } catch (e) {
-    if (e instanceof EtabError) return NextResponse.json({ error: e.message }, { status: e.status });
-    throw e;
-  }
+  const userId = await compte(req);
+  if (!userId) return NextResponse.json({ error: "Non authentifié" }, { status: 401 });
 
   const { endpoint, keys } = await req.json();
   if (!endpoint || !keys?.p256dh || !keys?.auth) {
@@ -43,13 +50,8 @@ export async function POST(req: NextRequest) {
  * Body: { endpoint }
  */
 export async function DELETE(req: NextRequest) {
-  let userId: string;
-  try {
-    ({ userId } = await getEtablissement(req));
-  } catch (e) {
-    if (e instanceof EtabError) return NextResponse.json({ error: e.message }, { status: e.status });
-    throw e;
-  }
+  const userId = await compte(req);
+  if (!userId) return NextResponse.json({ error: "Non authentifié" }, { status: 401 });
 
   const { endpoint } = await req.json();
   if (!endpoint) {
