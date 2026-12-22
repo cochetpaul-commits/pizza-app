@@ -463,10 +463,6 @@ export function Planning() {
     );
   };
 
-  const pastillesAlerte = (alertes: AlertePlan[]) => alertes.map((a, i) => (
-    <span key={i} title={a.detail} style={{ ...pastille(a.bloquante ? MAUVAIS : ATTENTION), alignSelf: "flex-start", justifySelf: "start", whiteSpace: "normal", fontSize: 10.5, padding: "2px 6px" }}>{a.libelle}</span>
-  ));
-
   // Alerte discrète (23/12/2026) : un petit signe, et la raison au clic, au lieu d'un texte dans la grille
   const signalAlerte = (alertes: AlertePlan[], cle: string, pos: CSSProperties, cote: "left" | "right") => {
     if (alertes.length === 0) return null;
@@ -680,10 +676,13 @@ export function Planning() {
     const nom = etiquetteDe(s);
     const valide = s.statut === "validé";
     const ecart = ecartReelMinutes(s);
+    const duJourAlertes = premier ? l.alertes.filter((a) => a.date === s.date && !estHebdo(a)) : [];
     return (
+      <div key={s.id} style={{ position: "relative", minWidth: 0 }}>
+      {signalAlerte(duJourAlertes, `${l.employe.id}|${s.date}`, { position: "absolute", top: -7, right: valide ? 22 : -4, zIndex: alerteVue === `${l.employe.id}|${s.date}` ? 8 : 2 }, "right")}
       <button
-        key={s.id} type="button" onClick={() => setFiche(s)}
-        style={{ position: "relative", display: "grid", gap: 9, width: "100%", minWidth: 0, boxSizing: "border-box", textAlign: "left", border: "none", outline: brouillon ? `1.5px dashed ${FAIBLE}` : "none", outlineOffset: -1.5, borderRadius: 18, padding: "13px 14px 13px 20px", background: teinte(couleur, 0.5), boxShadow: `inset 6px 0 0 ${valide ? SOMBRE : fonce(couleur, 0.72)}`, fontFamily: "inherit", color: SOMBRE, cursor: "pointer" }}
+        type="button" className="case-planning" onClick={() => setFiche(s)}
+        style={{ position: "relative", display: "grid", gap: 9, width: "100%", minWidth: 0, boxSizing: "border-box", textAlign: "left", border: "none", outline: brouillon ? `1.5px dashed ${FAIBLE}` : "none", outlineOffset: -1.5, borderRadius: 3, padding: "13px 14px 13px 20px", background: teinte(couleur, 0.5), boxShadow: `inset 6px 0 0 ${valide ? SOMBRE : fonce(couleur, 0.72)}`, fontFamily: "inherit", color: SOMBRE, cursor: "pointer" }}
       >
         <span style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, minWidth: 0 }}>
           <span style={{ fontSize: 15.5, fontWeight: 600, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{l.nom}</span>
@@ -697,15 +696,15 @@ export function Planning() {
           {nom && <span style={{ background: fonce(couleur), color: "#fff", borderRadius: 14, padding: "4px 12px", fontSize: 13, fontWeight: 600 }}>{nom}</span>}
           {brouillon && <span style={{ fontSize: 12, color: MUTED, fontWeight: 600 }}>Brouillon</span>}
           {normaliserRepas(s.repas).length > 0 && <span style={{ fontSize: 12, color: MUTED, fontWeight: 600 }}>{normaliserRepas(s.repas).length} repas</span>}
-          {premier && pastillesAlerte(l.alertes.filter((a) => a.date === s.date && !estHebdo(a)))}
           <span style={{ marginLeft: "auto", fontSize: 12, color: valide ? SOMBRE : MUTED, fontWeight: valide ? 600 : 400, whiteSpace: "nowrap" }}>{valide ? "Validé · " : ""}{formatDuree(heuresComptees(s))}</span>
         </span>
       </button>
+      </div>
     );
   };
 
   const carteAbsence = (l: Ligne, a: Absence) => (
-    <button type="button" key={`abs-${l.employe.id}`} onClick={() => ouvrirAbsence(a)} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, width: "100%", fontFamily: "inherit", color: SOMBRE, cursor: "pointer", textAlign: "left", borderRadius: 18, padding: "13px 14px 13px 20px", boxSizing: "border-box", minWidth: 0, ...fondAbsence(a) }}>
+    <button type="button" className="case-planning" key={`abs-${l.employe.id}`} onClick={() => ouvrirAbsence(a)} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, width: "100%", fontFamily: "inherit", color: SOMBRE, cursor: "pointer", textAlign: "left", borderRadius: 3, padding: "8px 14px 8px 20px", boxSizing: "border-box", minWidth: 0, ...fondAbsence(a) }}>
       <span style={{ fontSize: 15.5, fontWeight: 600, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{l.nom}</span>
       <span style={{ fontSize: 13.5, color: MUTED, fontWeight: 500, whiteSpace: "nowrap" }}>{libelleAbsence(a)}</span>
     </button>
@@ -764,12 +763,19 @@ export function Planning() {
                   <button type="button" aria-expanded={deplie} onClick={() => setOuvert(deplie ? null : l.employe.id)} style={{ display: "flex", alignItems: "center", gap: 11, width: "100%", boxSizing: "border-box", padding: "12px 14px", border: "none", background: deplie ? "#faf7f1" : "#fff", fontFamily: "inherit", color: SOMBRE, textAlign: "left", cursor: "pointer" }}>
                     <span aria-hidden style={{ width: 40, height: 40, borderRadius: "50%", background: "#f5e9e2", color: "#9a4f35", fontWeight: 700, fontSize: 14, display: "grid", placeItems: "center", flexShrink: 0 }}>{initiales(l.employe.prenom, l.employe.nom)}</span>
                     <span style={{ flex: 1, minWidth: 0, display: "grid", gap: 3 }}>
-                      <span style={{ fontSize: 15, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{l.nom}</span>
+                      <span style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+                        <span style={{ fontSize: 15, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{l.nom}</span>
+                        {l.alertes.length > 0 && <span aria-label={`${l.alertes.length} alerte${l.alertes.length > 1 ? "s" : ""}`} style={{ width: 18, height: 18, borderRadius: "50%", flexShrink: 0, background: l.alertes.some((a) => a.bloquante) ? MAUVAIS : ATTENTION, color: "#fff", fontSize: 11, fontWeight: 800, display: "grid", placeItems: "center" }}>!</span>}
+                      </span>
                       {compteurs(l)}
-                      {l.alertes.length > 0 && <span style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>{pastillesAlerte(l.alertes)}</span>}
                     </span>
                     {pastilleEcart(l)}
                   </button>
+                  {deplie && l.alertes.length > 0 && (
+                    <div style={{ display: "grid", gap: 6, padding: "10px 14px 2px", background: "#faf7f1", fontSize: 12.5, lineHeight: 1.45 }}>
+                      {l.alertes.map((a, k) => <div key={k} style={{ boxShadow: `inset 3px 0 0 ${a.bloquante ? MAUVAIS : ATTENTION}`, paddingLeft: 9 }}><b style={{ display: "block" }}>{a.libelle}{a.bloquante ? " · bloquante" : ""}</b>{a.detail}</div>)}
+                    </div>
+                  )}
                   {deplie && (
                     <div style={{ display: "grid", gap: 6, padding: "4px 14px 14px", background: "#faf7f1" }}>
                       {jours.map((j) => {
