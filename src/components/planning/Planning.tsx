@@ -110,6 +110,7 @@ export function Planning() {
   // Bande des shifts favoris, à glisser sur une case (l'étoile de la barre)
   const [bandeFavoris, setBandeFavoris] = useState(false);
   const [bandeBudget, setBandeBudget] = useState(false);
+  const [detailAlertes, setDetailAlertes] = useState(false);
   useEffect(() => {
     if (!menuBarre) return;
     const fermer = () => setMenuBarre(false);
@@ -480,6 +481,15 @@ export function Planning() {
     if (await agir(() => supabase.from("shifts").update({ statut: "brouillon" }).in("id", publiesGerables), "La semaine n'a pas pu être dépubliée.")) { setVoletPlus(false); setInfo(`${n} service${n > 1 ? "s" : ""} repassé${n > 1 ? "s" : ""} en brouillon.`); }
   };
 
+  /** Dépublie une seule équipe : ses services publiés repassent en brouillon (les validés ne bougent pas) */
+  const depublierEquipe = async (nom: string, liste: Ligne[]) => {
+    if (!peutGerer(gerees, nom)) { refusEquipe(); return; }
+    const ids = liste.flatMap((l) => l.shifts.filter((x) => x.statut === "publié").map((x) => x.id));
+    if (ids.length === 0) return;
+    if (!window.confirm(`Dépublier l'équipe ${nom} ? Ses ${ids.length} service${ids.length > 1 ? "s" : ""} publié${ids.length > 1 ? "s" : ""} de la semaine repassent en brouillon et ne sont plus visibles par l'équipe.`)) return;
+    if (await agir(() => supabase.from("shifts").update({ statut: "brouillon" }).in("id", ids), `L'équipe ${nom} n'a pas pu être dépubliée.`)) setInfo(`Équipe ${nom} : ${ids.length} service${ids.length > 1 ? "s" : ""} repassé${ids.length > 1 ? "s" : ""} en brouillon.`);
+  };
+
   const allerA = (nouveau: string) => { setLundi(nouveau); setJour(nouveau); };
 
   if (!etab) return <p style={{ textAlign: "center", color: MUTED, padding: 40 }}>Chargement…</p>;
@@ -588,7 +598,9 @@ export function Planning() {
               ? <button type="button" disabled={occupe} onClick={() => publierEquipe(nom, liste)} title={`Publier les ${aPublier} shift${aPublier > 1 ? "s" : ""} en brouillon de l'équipe ${nom}`} style={{ ...stylePastilleBarre(c), border: "none", cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}>Publier ({aPublier})</button>
               : planifie ? <span style={stylePastilleBarre(c)}>Publié</span> : null}
           </div>
-          <div style={{ fontSize: 11.5, opacity: 0.92, whiteSpace: "nowrap" }}>{liste.length} personne{liste.length > 1 ? "s" : ""} · {formatDuree(h)}</div>
+          <div style={{ fontSize: 11.5, opacity: 0.92, whiteSpace: "nowrap" }}>{liste.length} personne{liste.length > 1 ? "s" : ""} · {formatDuree(h)}
+            {peutGerer(gerees, nom) && liste.some((l) => l.shifts.some((x) => x.statut === "publié")) && <> · <button type="button" disabled={occupe} onClick={() => void depublierEquipe(nom, liste)} title={`Repasser en brouillon les services publiés de l'équipe ${nom}`} style={{ border: "none", background: "none", padding: 0, color: "inherit", fontFamily: "inherit", fontSize: 11.5, textDecoration: "underline", cursor: "pointer" }}>Dépublier</button></>}
+          </div>
         </div>
         {jours.map((j) => { const hj = heuresDe(liste, j); return <div key={j} title={`Heures de l'équipe ${nom} ce jour-là`} style={{ padding: "0 10px", fontFamily: OSWALD, fontWeight: 700, fontSize: 14, opacity: hj > 0 ? 1 : 0.55, fontVariantNumeric: "tabular-nums" }}>{hj > 0 ? formatDuree(hj) : "–"}</div>; })}
       </div>
@@ -620,7 +632,7 @@ export function Planning() {
   const tuiles = (
     <div style={{ display: "grid", gridTemplateColumns: bureau ? "repeat(4, minmax(0, 1fr))" : "repeat(2, minmax(0, 1fr))", gap: bureau ? 12 : 8 }}>
       <Tuile libelle="Heures planifiées" valeur={formatDuree(totalHeures)} sous={totalContrat > 0 ? `pour ${formatDuree(totalContrat)} de contrat` : undefined} couleur={SOMBRE} compacte={!bureau} />
-      <Tuile libelle="Alertes" valeur={toutesAlertes.length} sous={toutesAlertes.length === 0 ? "repos, amplitude et durées respectés" : [...new Set(toutesAlertes.map((a) => a.libelle.split(" ")[0].toLowerCase()))].join(", ")} couleur={toutesAlertes.length > 0 ? MAUVAIS : BON} compacte={!bureau} />
+      <Tuile libelle="Alertes" active={detailAlertes && toutesAlertes.length > 0} onClick={toutesAlertes.length > 0 ? () => setDetailAlertes(!detailAlertes) : undefined} valeur={toutesAlertes.length} sous={toutesAlertes.length === 0 ? "repos, amplitude et durées respectés" : [...new Set(toutesAlertes.map((a) => a.libelle.split(" ")[0].toLowerCase()))].join(", ")} couleur={toutesAlertes.length > 0 ? MAUVAIS : BON} compacte={!bureau} />
       {voirMontants
         ? <Tuile libelle="Coût estimé de l'équipe" valeur={`${Math.round(totalHeures * coutHeure).toLocaleString("fr-FR")} €`} sous="heures planifiées au taux horaire moyen chargé" couleur={SOMBRE} compacte={!bureau} />
         : <Tuile libelle="Personnes planifiées" valeur={visibles.filter((l) => l.shifts.length > 0).length} sous={`sur ${visibles.length}`} couleur={SOMBRE} compacte={!bureau} />}
@@ -642,6 +654,7 @@ export function Planning() {
           </tr>
         </thead>
         <tbody>
+          {etabId && <tr><td colSpan={8} style={{ padding: 0, borderBottom: `1px solid ${BORD}` }}><NotesJour etablissementId={etabId} semaine={jours} jours={jours} aligne /></td></tr>}
           {groupes.map((g) => [
             <tr key={`b-${g.nom}`}><td colSpan={8} style={{ padding: 0 }}>{barreEquipeGrille(g.nom, g.lignes)}</td></tr>,
             ...g.lignes.map((l, rang) => { const segments = segmentsAbsence(absences, l.employe.id, jours); return (
@@ -974,8 +987,6 @@ export function Planning() {
 
       {etabId && <EchangesAValider etablissementId={etabId} onValide={chargerSemaine} />}
 
-      {large && bandeBudget && etabId && <BandeBudget etabId={etabId} lundi={lundi} jours={jours} version={shiftsSemaine.filter((s) => s.statut !== "brouillon").map((s) => `${s.id}${s.heure_debut}${s.heure_fin}${s.pause_minutes ?? 0}`).join("|")} />}
-
       {large && bandeFavoris && (
         <div style={{ ...CADRE, padding: "10px 12px", display: "flex", gap: 8, alignItems: "center", overflowX: "auto" }}>
           <span style={{ ...INTERTITRE, flexShrink: 0 }}>Favoris</span>
@@ -991,7 +1002,7 @@ export function Planning() {
         </div>
       )}
 
-      {etabId && (large || vue === "jour") && <NotesJour etablissementId={etabId} semaine={jours} jours={large ? jours : [jours.includes(jour) ? jour : jours[0]]} />}
+      {etabId && !large && vue === "jour" && <NotesJour etablissementId={etabId} semaine={jours} jours={[jours.includes(jour) ? jour : jours[0]]} />}
 
       {etabId && !chargement && visibles.length > 0 && (large || (vue === "jour" && options.aPourvoir)) && (
         <APourvoir etablissementId={etabId} semaine={jours} jours={large ? jours : [jours.includes(jour) ? jour : jours[0]]} equipes={equipes}
@@ -1018,6 +1029,25 @@ export function Planning() {
       {erreur && <div role="alert" style={{ ...CADRE, boxShadow: `inset 6px 0 0 ${MAUVAIS}`, padding: "10px 14px 10px 18px", fontSize: 13, display: "flex", justifyContent: "space-between", gap: 10 }}><span>{erreur}</span><button type="button" onClick={() => setErreur(null)} style={{ border: "none", background: "none", color: MUTED, cursor: "pointer", fontFamily: "inherit" }}>Fermer</button></div>}
 
       {tuiles}
+
+      {detailAlertes && toutesAlertes.length > 0 && (
+        <div style={{ ...CADRE, padding: "12px 14px", display: "grid", gap: 6 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+            <span style={INTERTITRE}>Alertes de la semaine</span>
+            <button type="button" onClick={() => setDetailAlertes(false)} style={{ border: "none", background: "none", color: MUTED, fontFamily: "inherit", fontSize: 13, cursor: "pointer" }}>Fermer</button>
+          </div>
+          {visibles.filter((l) => l.alertes.length > 0).map((l) => (
+            <div key={l.employe.id} style={{ display: "grid", gridTemplateColumns: large ? "190px minmax(0, 1fr)" : "minmax(0, 1fr)", gap: large ? 10 : 2, padding: "7px 0 7px 12px", borderTop: `1px solid ${BORD_LIGNE}`, boxShadow: `inset 4px 0 0 ${l.alertes.some((a) => a.bloquante) ? MAUVAIS : ATTENTION}`, fontSize: 13 }}>
+              <b>{l.nom}</b>
+              <span style={{ display: "grid", gap: 3 }}>
+                {l.alertes.map((a, i) => <span key={i}><b style={{ color: a.bloquante ? MAUVAIS : ATTENTION }}>{a.libelle}</b>{a.date ? ` · ${JOURS_LONGS[jourSemaine(a.date)]} ${numeroJour(a.date)}` : " · sur la semaine"}{a.detail ? ` : ${a.detail}` : ""}{a.bloquante ? " (bloquante)" : ""}</span>)}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {large && bandeBudget && etabId && <BandeBudget etabId={etabId} lundi={lundi} jours={jours} version={shiftsSemaine.filter((s) => s.statut !== "brouillon").map((s) => `${s.id}${s.heure_debut}${s.heure_fin}${s.pause_minutes ?? 0}`).join("|")} />}
 
       {chargement ? <p style={{ textAlign: "center", color: MUTED, padding: 30 }}>Chargement du planning…</p>
         : visibles.length === 0 ? <div style={CADRE}><EtatVide titre="Personne à planifier" texte="Aucun employé actif n'est rattaché à cet établissement, ou tous sont masqués du planning." /></div>

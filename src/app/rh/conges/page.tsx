@@ -819,14 +819,15 @@ export default function CongesPage() {
                   <div style={{ fontSize: 12, color: "#999", marginTop: 4, fontWeight: 600 }}>Employes</div>
                 </div>
                 {(() => {
-                  const lowCp = cpBalances.filter(b => b.solde_total <= 5 && b.solde_total >= 0);
+                  // 23/12/2026 : on signale les soldes élevés (à faire poser), plus les soldes bas
+                  const lowCp = cpBalances.filter(b => b.solde_total >= 20).sort((a, b) => b.solde_total - a.solde_total);
                   if (lowCp.length === 0) return null;
                   return (
-                    <div style={{ ...kpiCardStyle, borderLeft: "4px solid #DC2626", textAlign: "left" }}>
-                      <div style={{ fontSize: 11, fontWeight: 700, color: "#DC2626", textTransform: "uppercase", letterSpacing: ".06em", marginBottom: 6 }}>Alertes CP bas</div>
+                    <div style={{ ...kpiCardStyle, borderLeft: "4px solid #b7791f", textAlign: "left" }}>
+                      <div style={{ fontSize: 11, fontWeight: 700, color: "#b7791f", textTransform: "uppercase", letterSpacing: ".06em", marginBottom: 6 }}>CP à faire poser (20 j et plus)</div>
                       {lowCp.slice(0, 3).map(b => (
                         <div key={b.employe_id} style={{ fontSize: 12, color: "#1a1a1a", marginBottom: 2 }}>
-                          <strong>{b.prenom} {b.nom}</strong> : <span style={{ color: b.solde_total <= 0 ? "#DC2626" : "#E65100", fontWeight: 700 }}>{b.solde_total}j</span>
+                          <strong>{b.prenom} {b.nom}</strong> : <span style={{ color: b.solde_total >= 30 ? "#b4443a" : "#b7791f", fontWeight: 700 }}>{b.solde_total}j</span>
                         </div>
                       ))}
                       {lowCp.length > 3 && <div style={{ fontSize: 10, color: "#999" }}>+{lowCp.length - 3} autres</div>}

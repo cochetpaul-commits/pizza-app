@@ -15,7 +15,9 @@ export const LONGUEUR_NOTE = 300;
  * `jours` : les jours affichés — la semaine entière sur grand écran, le seul jour choisi sur téléphone.
  * L'équipe lit ces notes dans « Mon planning ».
  */
-export function NotesJour({ etablissementId, jours, semaine }: { etablissementId: string; jours: string[]; semaine: string[] }) {
+export function NotesJour({ etablissementId, jours, semaine, aligne }: { etablissementId: string; jours: string[]; semaine: string[];
+  /** Dans la grille du planning : pas de cadre, une case par colonne de jour, sous l'en-tête */
+  aligne?: boolean }) {
   const [notes, setNotes] = useState<Map<string, string>>(new Map());
   const [edition, setEdition] = useState<{ jour: string; texte: string } | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
@@ -48,23 +50,24 @@ export function NotesJour({ etablissementId, jours, semaine }: { etablissementId
 
   const seul = jours.length === 1;
   return (
-    <section aria-label="Notes du jour" style={{ ...CADRE, padding: "12px 14px", display: "grid", gap: 8 }}>
-      <div style={INTERTITRE}>{seul ? `Note du ${LONGS[jourDe(jours[0])]} ${Number(jours[0].slice(8))}` : "Notes du jour"}</div>
+    <section aria-label="Notes du jour" style={aligne ? { display: "grid", gap: 6, padding: "5px 0", background: "#fff" } : { ...CADRE, padding: "12px 14px", display: "grid", gap: 8 }}>
+      {!aligne && <div style={INTERTITRE}>{seul ? `Note du ${LONGS[jourDe(jours[0])]} ${Number(jours[0].slice(8))}` : "Notes du jour"}</div>}
       {erreur && <div role="alert" style={{ fontSize: 13, color: MAUVAIS }}>{erreur}</div>}
-      <div style={{ display: "grid", gridTemplateColumns: seul ? "minmax(0, 1fr)" : `repeat(${jours.length}, minmax(0, 1fr))`, gap: 8 }}>
+      <div style={aligne ? { display: "grid", gridTemplateColumns: "184px repeat(7, minmax(0, 1fr))", alignItems: "stretch" } : { display: "grid", gridTemplateColumns: seul ? "minmax(0, 1fr)" : `repeat(${jours.length}, minmax(0, 1fr))`, gap: 8 }}>
+        {aligne && <span style={{ ...INTERTITRE, fontSize: 10, padding: "0 12px", alignSelf: "center" }}>Notes du jour</span>}
         {jours.map((j) => {
           const texte = notes.get(j);
           return (
             <button key={j} type="button" onClick={() => setEdition({ jour: j, texte: texte ?? "" })} aria-label={`${texte ? "Modifier" : "Ajouter"} la note du ${LONGS[jourDe(j)]} ${Number(j.slice(8))}`}
-              style={{ textAlign: "left", fontFamily: "inherit", cursor: "pointer", background: edition?.jour === j ? "#f5e9e2" : texte ? "#faf7f1" : "transparent", border: `1px ${texte ? "solid" : "dashed"} ${edition?.jour === j ? ACCENT : BORD}`, borderRadius: 10, padding: "7px 9px", minHeight: 44, display: "grid", gap: 2, alignContent: "start", minWidth: 0 }}>
-              {!seul && <span style={{ fontSize: 11, color: MUTED }}>{JOURS[jourDe(j)]} {Number(j.slice(8))}</span>}
+              style={{ textAlign: "left", fontFamily: "inherit", cursor: "pointer", background: edition?.jour === j ? "#f5e9e2" : texte ? "#faf7f1" : "transparent", border: `1px ${texte ? "solid" : "dashed"} ${edition?.jour === j ? ACCENT : BORD}`, borderRadius: aligne ? 3 : 10, padding: aligne ? "4px 7px" : "7px 9px", margin: aligne ? "0 3px" : 0, minHeight: aligne ? 30 : 44, display: "grid", gap: 2, alignContent: "start", minWidth: 0 }}>
+              {!seul && !aligne && <span style={{ fontSize: 11, color: MUTED }}>{JOURS[jourDe(j)]} {Number(j.slice(8))}</span>}
               <span style={{ fontSize: 13, lineHeight: 1.4, color: texte ? SOMBRE : FAIBLE, overflowWrap: "anywhere", display: "-webkit-box", WebkitLineClamp: seul ? 6 : 3, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{texte ?? "+ Note"}</span>
             </button>
           );
         })}
       </div>
       {edition && (
-        <div style={{ display: "grid", gap: 8, borderTop: `1px solid ${BORD}`, paddingTop: 10 }}>
+        <div style={{ display: "grid", gap: 8, borderTop: `1px solid ${BORD}`, paddingTop: 10, ...(aligne ? { padding: "10px 12px 6px" } : null) }}>
           <label style={{ fontSize: 13, color: MUTED }}>Note du {LONGS[jourDe(edition.jour)]} {Number(edition.jour.slice(8))}, lue par toute l&apos;équipe dans « Mon planning »
             <textarea autoFocus aria-label="Texte de la note" value={edition.texte} maxLength={LONGUEUR_NOTE} rows={3} onChange={(e) => setEdition({ ...edition, texte: e.target.value })} placeholder="Groupe de 20 à 20 h, livraison à 8 h, inventaire après le service…" style={{ ...CHAMP, height: "auto", width: "100%", boxSizing: "border-box", padding: "8px 10px", marginTop: 4, resize: "vertical", fontFamily: "inherit", color: SOMBRE }} />
           </label>
