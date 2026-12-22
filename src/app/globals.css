@@ -178,6 +178,8 @@ button.barre-categorie { border-radius: 14px !important; }
 button.barre-categorie.ouverte { border-radius: 14px 14px 0 0 !important; }
 /* Barre de sous-catégorie : bande carrée collée aux lignes */
 button.barre-sous-categorie { border-radius: 0 !important; }
+/* Cases du planning : coins presque droits, comme une grille */
+button.case-planning { border-radius: 3px !important; }
 
 /* Tableaux (maquette Carte validée le 09/10/2026, appliquée partout) : en-tête en petites
    capitales espacées et discrètes, filets légers entre les lignes, pas de filet sous la dernière */

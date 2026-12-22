@@ -3,7 +3,7 @@
  * interrupteur et son caractère bloquant : une alerte bloquante empêche de publier, les autres préviennent.
  * Les seuils par défaut sont ceux du code du travail et de la convention, comme dans Combo.
  */
-export type CodeAlerte = "amplitude" | "repos" | "journee" | "semaine" | "pause" | "consecutifs" | "prevenance";
+export type CodeAlerte = "amplitude" | "repos" | "journee" | "semaine" | "pause" | "consecutifs" | "prevenance" | "partiel";
 export type RegleAlerte = { actif: boolean; seuil: number; bloquante: boolean };
 export type ReglesAlertes = Record<CodeAlerte, RegleAlerte>;
 export const CLE_ALERTES = "planning_alertes";
@@ -15,6 +15,7 @@ export const DESCRIPTION_ALERTES: { code: CodeAlerte; libelle: string; unite: st
   { code: "journee", libelle: "Travail dans la journée", unite: "h maximum", aide: "Heures travaillées, pauses déduites.", min: 6, max: 14, defaut: 11 },
   { code: "pause", libelle: "Service sans pause", unite: "h maximum", aide: "Un service de cette durée sans pause prévue.", min: 3, max: 10, defaut: 6 },
   { code: "repos", libelle: "Repos entre deux journées", unite: "h minimum", aide: "De la fin du dernier service au début du premier du lendemain.", min: 8, max: 14, defaut: 11 },
+  { code: "partiel", libelle: "Temps partiel au-delà du contrat", unite: "% maximum", aide: "Heures de la semaine au-delà du contrat d'un temps partiel (heures complémentaires). Alerte aussi dès 35 h.", min: 0, max: 33, defaut: 10 },
   { code: "semaine", libelle: "Travail dans la semaine", unite: "h maximum", aide: "Du lundi au dimanche.", min: 35, max: 60, defaut: 48 },
 ];
 export const ALERTES_DEFAUT = Object.fromEntries(DESCRIPTION_ALERTES.map((d) => [d.code, { actif: true, seuil: d.defaut, bloquante: false }])) as ReglesAlertes;
@@ -44,7 +45,11 @@ const fr = (j: string) => `${j.slice(8, 10)}/${j.slice(5, 7)}`;
 const joursEntre = (a: string, b: string) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 86400000);
 
 /** `aujourdhui` (AAAA-MM-JJ) sert au délai de prévenance ; sans lui, cette règle n'est pas contrôlée. */
-export function alertesPersonne(shifts: ServiceAlerte[], veille: ServiceAlerte[], regles: ReglesAlertes = ALERTES_DEFAUT, aujourdhui?: string): Alerte[] {
+/** Durée légale du travail : un temps partiel ne doit jamais l'atteindre */
+export const DUREE_LEGALE = 35;
+
+/** `contratHeures` : heures par semaine du contrat ; en dessous de 35 h, c'est un temps partiel (règle « partiel »). */
+export function alertesPersonne(shifts: ServiceAlerte[], veille: ServiceAlerte[], regles: ReglesAlertes = ALERTES_DEFAUT, aujourdhui?: string, contratHeures?: number | null): Alerte[] {
   const out: Alerte[] = [];
   const poser = (type: CodeAlerte, date: string, libelle: string, detail: string) => { if (regles[type].actif) out.push({ type, date, libelle, detail, bloquante: regles[type].bloquante }); };
   const parJour = new Map<string, ServiceAlerte[]>();
@@ -72,6 +77,11 @@ export function alertesPersonne(shifts: ServiceAlerte[], veille: ServiceAlerte[]
   }
   const dernier = [...semaine].sort().at(-1);
   if (dernier && total > regles.semaine.seuil * 60) poser("semaine", dernier, `Semaine ${duree(total)}`, `${duree(total)} de travail dans la semaine, pour ${regles.semaine.seuil} h au plus.`);
+  if (dernier && contratHeures != null && contratHeures > 0 && contratHeures < DUREE_LEGALE) {
+    const contrat = Math.round(contratHeures * 60), plafond = Math.round(contrat * (1 + regles.partiel.seuil / 100));
+    if (total >= DUREE_LEGALE * 60) poser("partiel", dernier, `Temps partiel à ${duree(total)}`, `${duree(total)} dans la semaine pour un contrat à temps partiel de ${duree(contrat)} : un temps partiel doit rester sous ${DUREE_LEGALE} h.`);
+    else if (total > plafond) poser("partiel", dernier, `Temps partiel +${duree(total - contrat)}`, `${duree(total)} dans la semaine pour un contrat de ${duree(contrat)}, soit ${duree(total - contrat)} d'heures complémentaires : ${regles.partiel.seuil} % du contrat au plus (${duree(plafond - contrat)}).`);
+  }
   let suite = 0;
   for (let i = 0; i < jours.length; i++) {
     suite = i > 0 && lendemain(jours[i - 1]) === jours[i] ? suite + 1 : 1;
@@ -85,3 +95,6 @@ export function alertesPersonne(shifts: ServiceAlerte[], veille: ServiceAlerte[]
   }
   return out;
 }
+
+/** Alerte portant sur la semaine entière (affichée sous le nom, pas dans un jour) */
+export const estHebdo = (a: { type: string }) => a.type === "semaine" || a.type === "partiel";

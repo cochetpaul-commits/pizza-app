@@ -25,7 +25,7 @@ import { AffichageJour, AlertesEtPublication, FicheShift, type OptionsAffichage 
 import { APourvoir } from "@/components/planning/APourvoir";
 import { EchangesAValider } from "@/components/planning/Echanges";
 import { EffectifsJour, type GroupeEffectifs } from "@/components/planning/EffectifsJour";
-import { ALERTES_DEFAUT, CLE_ALERTES, normaliserAlertes, type ReglesAlertes } from "@/lib/planning/alertes";
+import { estHebdo, ALERTES_DEFAUT, CLE_ALERTES, normaliserAlertes, type ReglesAlertes } from "@/lib/planning/alertes";
 import { etiquetteProposee, etiquettesPour, nomEtiquettePropre, problemeNomEtiquette } from "@/lib/planning/etiquettes";
 import { CLE_HORAIRES, CLE_SHIFTS_TYPES, PALETTE, favorisPour, joursFermes, normaliserHoraires, normaliserShiftsTypes, type ShiftType } from "@/lib/planning/config";
 import { AbsenceModal, type AbsenceEdition, type AbsenceLigne } from "./AbsenceModal";
@@ -95,6 +95,13 @@ export function Planning() {
   // Ordre des personnes choisi par le responsable, et personnes d'un autre établissement ajoutées en renfort
   const [ordre, setOrdre] = useState<string[]>([]);
   const [modeOrdre, setModeOrdre] = useState(false);
+  const [alerteVue, setAlerteVue] = useState<string | null>(null);
+  useEffect(() => {
+    if (!alerteVue) return;
+    const fermer = () => setAlerteVue(null);
+    window.addEventListener("click", fermer);
+    return () => window.removeEventListener("click", fermer);
+  }, [alerteVue]);
   const [ailleurs, setAilleurs] = useState<(Employe & { etablissement_id: string | null; origine: string; equipeOrigine: string | null })[]>([]);
   const [invites, setInvites] = useState<Record<string, { id: string; equipe: string }[]>>({});
   const [ajoutRenfort, setAjoutRenfort] = useState<{ id: string; equipe: string } | null>(null);
@@ -443,11 +450,11 @@ export function Planning() {
     const reel = ecartReelMinutes(s);
     return (
       <button
-        key={s.id} type="button" draggable={glisser}
+        key={s.id} type="button" className="case-planning" draggable={glisser}
         onDragStart={glisser ? (e: DragEvent) => { e.dataTransfer.setData("text/plain", s.id); e.dataTransfer.effectAllowed = "copyMove"; } : undefined}
         onClick={(e) => { e.stopPropagation(); setEdition({ shift: s, employe_id: s.employe_id, date: s.date }); }}
         title={[formatDuree(heuresComptees(s)), s.statut === "validé" ? "validé" : null, brouillon ? "brouillon" : null, normaliserPauses(s.pauses).map((x) => `pause ${x.debut} – ${x.fin}`).join(", ") || null, resumeRepas(normaliserRepas(s.repas)), s.note].filter(Boolean).join(" · ")}
-        style={{ display: "grid", gap: 1, width: "100%", boxSizing: "border-box", minWidth: 0, overflow: "hidden", border: "none", outline: brouillon ? `1.5px dashed ${FAIBLE}` : "none", outlineOffset: -1.5, borderRadius: 6, background: teinte(couleur, 0.55), boxShadow: `inset 5px 0 0 ${s.statut === "validé" ? SOMBRE : fonce(couleur, 0.72)}`, padding: "5px 6px 5px 11px", fontFamily: "inherit", fontSize: 12, cursor: "pointer", textAlign: "left", color: SOMBRE }}
+        style={{ display: "grid", gap: 1, width: "100%", boxSizing: "border-box", minWidth: 0, overflow: "hidden", border: "none", outline: brouillon ? `1.5px dashed ${FAIBLE}` : "none", outlineOffset: -1.5, borderRadius: 3, background: teinte(couleur, 0.55), boxShadow: `inset 5px 0 0 ${s.statut === "validé" ? SOMBRE : fonce(couleur, 0.72)}`, padding: "5px 6px 5px 11px", fontFamily: "inherit", fontSize: 12, cursor: "pointer", textAlign: "left", color: SOMBRE }}
       >
         <span style={{ fontWeight: 700, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{hhmm(s.heure_debut)} – {hhmm(s.heure_fin)}</span>
         {nom && <span style={{ fontSize: 10.5, fontWeight: 700, color: fonce(couleur, 0.38), whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{nom}</span>}
@@ -459,6 +466,24 @@ export function Planning() {
   const pastillesAlerte = (alertes: AlertePlan[]) => alertes.map((a, i) => (
     <span key={i} title={a.detail} style={{ ...pastille(a.bloquante ? MAUVAIS : ATTENTION), alignSelf: "flex-start", justifySelf: "start", whiteSpace: "normal", fontSize: 10.5, padding: "2px 6px" }}>{a.libelle}</span>
   ));
+
+  // Alerte discrète (23/12/2026) : un petit signe, et la raison au clic, au lieu d'un texte dans la grille
+  const signalAlerte = (alertes: AlertePlan[], cle: string, pos: CSSProperties, cote: "left" | "right") => {
+    if (alertes.length === 0) return null;
+    const c = alertes.some((a) => a.bloquante) ? MAUVAIS : ATTENTION;
+    const ouvert = alerteVue === cle;
+    return (
+      <span style={{ ...pos, display: "inline-block", lineHeight: 0 }} onClick={(e) => e.stopPropagation()}>
+        <button type="button" className="bouton-rond" aria-expanded={ouvert} aria-label={`${alertes.length} alerte${alertes.length > 1 ? "s" : ""} : voir la raison`} onClick={() => setAlerteVue(ouvert ? null : cle)}
+          style={{ width: 18, height: 18, minWidth: 0, minHeight: 0, padding: 0, border: "2px solid #fff", background: c, color: "#fff", fontFamily: "inherit", fontSize: 11, fontWeight: 800, lineHeight: "14px", textAlign: "center", cursor: "pointer", boxSizing: "border-box" }}>!</button>
+        {ouvert && (
+          <span role="dialog" style={{ position: "absolute", top: 22, [cote]: 0, zIndex: 8, width: 230, display: "grid", gap: 6, padding: "10px 12px", background: "#fff", border: `1px solid ${BORD}`, borderRadius: 10, boxShadow: "0 6px 18px rgba(0,0,0,.12)", fontSize: 12.5, lineHeight: 1.45, color: SOMBRE, textAlign: "left", whiteSpace: "normal", cursor: "default" }}>
+            {alertes.map((a, i) => <span key={i} style={{ display: "block", boxShadow: `inset 3px 0 0 ${a.bloquante ? MAUVAIS : ATTENTION}`, paddingLeft: 9 }}><b style={{ display: "block", fontWeight: 700 }}>{a.libelle}{a.bloquante ? " · bloquante" : ""}</b>{a.detail}</span>)}
+          </span>
+        )}
+      </span>
+    );
+  };
 
   const pastilleEcart = (l: Ligne) => {
     const e = ecartDe(l);
@@ -493,9 +518,9 @@ export function Planning() {
     const attente = a.statut !== "valide";
     const fond = PAYEES.has(a.type) ? BON : MUTED;
     return (
-      <button type="button" onClick={(e) => { e.stopPropagation(); ouvrirAbsence(a); }}
+      <button type="button" className="case-planning" onClick={(e) => { e.stopPropagation(); ouvrirAbsence(a); }}
         title={`${libelleLongAbsence(a.type)}${attente ? " (demande en attente)" : ""} · du ${numeroJour(a.date_debut)} ${nomMois(a.date_debut)} au ${numeroJour(a.date_fin)} ${nomMois(a.date_fin)}${a.heures != null ? ` · ${formatDuree(a.heures)} comptées` : ""}${a.note ? ` · ${a.note}` : ""}`}
-        style={{ position: "relative", zIndex: 1, display: "block", width: `calc(${longueur * 100}% + ${(longueur - 1) * 11}px)`, height: 20, boxSizing: "border-box", padding: "0 8px", border: attente ? `1px dashed ${MUTED}` : "none", borderRadius: 6, background: attente ? "#fff" : fond, color: attente ? MUTED : "#fff", fontFamily: "inherit", fontSize: 11, fontWeight: 600, lineHeight: attente ? "18px" : "20px", textAlign: "left", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", cursor: "pointer" }}>
+        style={{ position: "absolute", left: 5, bottom: 5, zIndex: 1, display: "block", width: `calc(${longueur * 100}% + ${longueur - 11}px)`, height: 20, boxSizing: "border-box", padding: "0 8px", border: attente ? `1px dashed ${MUTED}` : "none", borderRadius: 3, background: attente ? "#fff" : fond, color: attente ? MUTED : "#fff", fontFamily: "inherit", fontSize: 11, fontWeight: 600, lineHeight: attente ? "18px" : "20px", textAlign: "left", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", cursor: "pointer" }}>
         {longueur > 1 ? libelleLongAbsence(a.type) : libelleCourtAbsence(a.type)} ({libelleJours(total)}){attente ? " · demandé" : ""}
       </button>
     );
@@ -592,8 +617,8 @@ export function Planning() {
                   <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                     <span style={{ fontSize: 12, color: MUTED, whiteSpace: "nowrap" }} title={absenceHeures(l) > 0 ? `dont absence ${formatDuree(absenceHeures(l))}` : undefined}>{formatDuree(l.heures)}{l.contratHeures != null ? ` / ${formatDuree(l.contratHeures)}` : ""}</span>
                     {pastilleEcart(l)}
+                    {signalAlerte(l.alertes.filter((a) => estHebdo(a)), `${l.employe.id}|semaine`, { position: "relative" }, "left")}
                   </div>
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 4 }}>{pastillesAlerte(l.alertes.filter((a) => a.type === "semaine"))}</div>
                 </td>
                 {jours.map((j) => {
                   const cle = `${l.employe.id}|${j}`;
@@ -609,13 +634,13 @@ export function Planning() {
                       onDragLeave={() => setSurvol((s) => (s === cle ? null : s))}
                       onDrop={bloque ? undefined : (e) => { e.preventDefault(); setSurvol(null); deplacer(e.dataTransfer.getData("text/plain"), l.employe.id, j, e.altKey || e.ctrlKey); }}
                       onMouseEnter={() => setSurvol(cle)} onMouseLeave={() => setSurvol((s) => (s === cle ? null : s))}
-                      style={{ padding: 5, borderBottom: `1px solid ${BORD_LIGNE}`, borderLeft: `1px solid ${BORD_LIGNE}`, verticalAlign: "top", overflow: seg?.debut && seg.longueur > 1 ? "visible" : "hidden", cursor: bloque ? "default" : "pointer", background: survol === cle && !bloque ? FOND_SURVOL : "transparent", height: 72 }}
+                      style={{ position: "relative", padding: 5, paddingBottom: segments.size > 0 ? 30 : 5, borderBottom: `1px solid ${BORD_LIGNE}`, borderLeft: `1px solid ${BORD_LIGNE}`, verticalAlign: "top", overflow: (seg?.debut && seg.longueur > 1) || alerteVue === cle ? "visible" : "hidden", cursor: bloque ? "default" : "pointer", background: survol === cle && !bloque ? FOND_SURVOL : "transparent", height: 72 }}
                     >
                       <div style={{ display: "grid", gap: 4, gridTemplateColumns: "minmax(0, 1fr)" }}>
-                        {seg && (seg.debut ? bandeAbsence(seg.absence, seg.longueur, seg.total) : <div aria-hidden style={{ height: 20 }} />)}
-                        {!absence && indisposDuJour(indispos, l.employe.id, j).map((i) => <span key={i.id} title={`Indisponible ${plageIndispo(i)}${i.note ? ` : ${i.note}` : ""}`} style={{ ...pastille(MUTED), alignSelf: "flex-start", justifySelf: "start", fontSize: 10.5, padding: "2px 6px", whiteSpace: "normal" }}>Indispo{i.heure_debut ? ` ${plageIndispo(i)}` : ""}</span>)}
                         {duJour.map((s) => etiquette(s, l, true))}
-                        {pastillesAlerte(l.alertes.filter((a) => a.date === j && a.type !== "semaine"))}
+                        {!absence && indisposDuJour(indispos, l.employe.id, j).map((i) => <span key={i.id} title={`Indisponible ${plageIndispo(i)}${i.note ? ` : ${i.note}` : ""}`} style={{ ...pastille(MUTED), alignSelf: "flex-start", justifySelf: "start", fontSize: 10.5, padding: "2px 6px", whiteSpace: "normal" }}>Indispo{i.heure_debut ? ` ${plageIndispo(i)}` : ""}</span>)}
+                        {seg?.debut && bandeAbsence(seg.absence, seg.longueur, seg.total)}
+                        {signalAlerte(l.alertes.filter((a) => a.date === j && !estHebdo(a)), cle, { position: "absolute", top: 1, right: 1, zIndex: alerteVue === cle ? 8 : 2 }, j >= jours[4] ? "right" : "left")}
                         {duJour.length === 0 && !absence && indisposDuJour(indispos, l.employe.id, j).length === 0 && (
                           <div style={{ textAlign: "center", color: FAIBLE, fontSize: fermes.has(jourSemaine(j)) ? 10.5 : 16, letterSpacing: fermes.has(jourSemaine(j)) ? ".08em" : 0, textTransform: "uppercase", paddingTop: 20 }}>
                             {survol === cle ? "+" : fermes.has(jourSemaine(j)) ? "Fermé" : ""}
@@ -672,7 +697,7 @@ export function Planning() {
           {nom && <span style={{ background: fonce(couleur), color: "#fff", borderRadius: 14, padding: "4px 12px", fontSize: 13, fontWeight: 600 }}>{nom}</span>}
           {brouillon && <span style={{ fontSize: 12, color: MUTED, fontWeight: 600 }}>Brouillon</span>}
           {normaliserRepas(s.repas).length > 0 && <span style={{ fontSize: 12, color: MUTED, fontWeight: 600 }}>{normaliserRepas(s.repas).length} repas</span>}
-          {premier && pastillesAlerte(l.alertes.filter((a) => a.date === s.date && a.type !== "semaine"))}
+          {premier && pastillesAlerte(l.alertes.filter((a) => a.date === s.date && !estHebdo(a)))}
           <span style={{ marginLeft: "auto", fontSize: 12, color: valide ? SOMBRE : MUTED, fontWeight: valide ? 600 : 400, whiteSpace: "nowrap" }}>{valide ? "Validé · " : ""}{formatDuree(heuresComptees(s))}</span>
         </span>
       </button>
