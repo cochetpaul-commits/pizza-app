@@ -53,6 +53,12 @@ type Doc = {
   created_at: string;
 };
 
+/** Chemin du fichier dans le dossier « event-documents », tiré de l'adresse enregistrée. */
+function cheminDocument(url: string | null | undefined): string | null {
+  const m = (url ?? "").match(/\/event-documents\/([^?#]+)/);
+  return m ? decodeURIComponent(m[1]) : null;
+}
+
 type RecipeOption = {
   id: string;
   name: string;
@@ -136,6 +142,22 @@ export default function EventForm({ eventId }: { eventId?: string }) {
 
   // Documents
   const [docs, setDocs] = useState<Doc[]>([]);
+  // Le dossier « event-documents » est privé : chaque document s'ouvre par un lien
+  // temporaire (1 h), demandé avec le compte connecté.
+  const [liensDocs, setLiensDocs] = useState<Record<string, string>>({});
+  useEffect(() => {
+    const aSigner = docs.filter((d) => !liensDocs[d.id] && cheminDocument(d.file_url));
+    if (aSigner.length === 0) return;
+    let actif = true;
+    (async () => {
+      const { data } = await supabase.storage.from("event-documents").createSignedUrls(aSigner.map((d) => cheminDocument(d.file_url) as string), 3600);
+      if (!actif || !data) return;
+      const ajout: Record<string, string> = {};
+      data.forEach((l, i) => { if (l.signedUrl) ajout[aSigner[i].id] = l.signedUrl; });
+      if (Object.keys(ajout).length > 0) setLiensDocs((prev) => ({ ...prev, ...ajout }));
+    })();
+    return () => { actif = false; };
+  }, [docs, liensDocs]);
   const [uploadDocType, setUploadDocType] = useState("devis");
   const [uploading, setUploading] = useState(false);
 
@@ -904,7 +926,9 @@ export default function EventForm({ eventId }: { eventId?: string }) {
               </div>
               <div style={{ display: "flex", gap: 6, flexShrink: 0, marginLeft: 8 }}>
                 <a
-                  href={d.file_url}
+                  href={liensDocs[d.id] ?? "#"}
+                  onClick={(e) => { if (!liensDocs[d.id]) e.preventDefault(); }}
+                  aria-disabled={!liensDocs[d.id]}
                   target="_blank"
                   rel="noopener noreferrer"
                   style={{
