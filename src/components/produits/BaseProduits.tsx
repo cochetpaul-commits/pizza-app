@@ -432,9 +432,9 @@ export function BaseProduits(p: BaseProduitsProps) {
   const boutonSous = (couleur: string, nom: string, cle: string, n: number, style?: CSSProperties) => {
     const ouverte = !sousFermees.has(cle) || recherche;
     return (
-      <button type="button" onClick={() => basculerSous(cle)} aria-expanded={ouverte} style={{ ...styleSousCategorie(couleur, ouverte), ...style }}>
+      <button type="button" className="barre-sous-categorie" onClick={() => basculerSous(cle)} aria-expanded={ouverte} style={{ ...styleSousCategorie(couleur, ouverte), ...style }}>
         <span>{nom} <span style={{ fontWeight: 500, opacity: 0.8 }}>({n})</span></span>
-        <span style={{ fontSize: 10, transition: "transform 0.2s", transform: ouverte ? "rotate(0)" : "rotate(-90deg)" }}>▼</span>
+        <span aria-hidden style={{ fontSize: 12, transition: "transform 0.2s", transform: ouverte ? "rotate(0)" : "rotate(-90deg)" }}>▼</span>
       </button>
     );
   };
@@ -575,8 +575,8 @@ export function BaseProduits(p: BaseProduitsProps) {
                 {estOuverte(g.cat) && tableauMobile(g.sous.map((sg) => (
                   <React.Fragment key={sg.cle}>
                     {sg.nom != null && (
-                      <tr><td colSpan={nbColonnesMobile} style={{ padding: "4px 8px 2px", background: "#f2ede4", borderBottom: "none" }}>
-                        {boutonSous(g.couleur, sg.nom, sg.cle, sg.items.length, { margin: "2px 0" })}
+                      <tr><td colSpan={nbColonnesMobile} style={{ padding: 0, borderBottom: "none" }}>
+                        {boutonSous(g.couleur, sg.nom, sg.cle, sg.items.length)}
                       </td></tr>
                     )}
                     {(sg.nom == null || !sousFermees.has(sg.cle) || recherche) && sg.items.map((l) => ligneMobile(l, true))}
@@ -674,8 +674,8 @@ export function BaseProduits(p: BaseProduitsProps) {
                         {g.sous.map((sg) => (
                           <React.Fragment key={sg.cle}>
                             {sg.nom != null && (
-                              <tr><td colSpan={nbColonnes(true)} style={{ padding: "6px 10px 4px", background: "#f2ede4", borderBottom: "none" }}>
-                                {boutonSous(g.couleur, sg.nom, sg.cle, sg.items.length, { margin: "2px 0" })}
+                              <tr><td colSpan={nbColonnes(true)} style={{ padding: 0, borderBottom: "none" }}>
+                                {boutonSous(g.couleur, sg.nom, sg.cle, sg.items.length)}
                               </td></tr>
                             )}
                             {(sg.nom == null || !sousFermees.has(sg.cle) || recherche) && sg.items.map((l) => ligne(l, true))}
