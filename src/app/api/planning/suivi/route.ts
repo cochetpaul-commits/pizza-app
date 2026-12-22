@@ -108,7 +108,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       objectifs: { productivite: reglages.productivite, masse: reglages.objectifs.masse_salariale ?? null },
       paie,
-      lundi, jours, totaux: totauxSuivi(jours, coutHeure, detail?.parJour), cout: { mode: detail ? "contrats" : "moyen", auTauxMoyen: (detail?.auTauxMoyen ?? []).map((id) => noms[id]).filter(Boolean).sort((a, b) => a.localeCompare(b, "fr")), cotisations: Number(etab?.cotisations_patronales) || 0 }, coutHeure: Math.round(coutHeure * 100) / 100,
+      lundi, jours, coutJours: detail?.parJour ?? null, totaux: totauxSuivi(jours, coutHeure, detail?.parJour), cout: { mode: detail ? "contrats" : "moyen", auTauxMoyen: (detail?.auTauxMoyen ?? []).map((id) => noms[id]).filter(Boolean).sort((a, b) => a.localeCompare(b, "fr")), cotisations: Number(etab?.cotisations_patronales) || 0 }, coutHeure: Math.round(coutHeure * 100) / 100,
       entrees: mouvements.entrees.map((m) => ({ ...m, nom: noms[m.employe_id] })), sorties: mouvements.sorties.map((m) => ({ ...m, nom: noms[m.employe_id] })),
       incomplets, journal: (journal ?? []).map((l) => ({ ...l, nom: l.employe_id ? noms[l.employe_id] ?? null : null })),
     });

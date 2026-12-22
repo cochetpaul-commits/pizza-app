@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type CSSProperties, type DragEvent } from "react";
+import { BandeBudget } from "@/components/planning/BandeBudget";
 import Link from "next/link";
 import { supabase } from "@/lib/supabaseClient";
 import { fetchApi } from "@/lib/fetchApi";
@@ -20,7 +21,7 @@ import { CLE_ORDRE, deplacerDansOrdre, libelleJours, normaliserOrdre, segmentsAb
 import { CLE_POINTEUSE, normaliserPointeuse } from "@/lib/planning/controle";
 import { INDISPO_COLONNES, gene, indisposDuJour, plageIndispo, type Indisponibilite } from "@/lib/planning/indisponibilites";
 import { NotesJour } from "@/components/planning/NotesJour";
-import { ArrowUpDown, CalendarDays, CalendarOff, Check, ChevronDown, ChevronUp, Copy, MoreHorizontal, Move, Settings, SlidersHorizontal, Star, Trash2, UserPlus } from "lucide-react";
+import { ArrowUpDown, BarChart3, CalendarDays, CalendarOff, Check, ChevronDown, ChevronUp, Copy, MoreHorizontal, Move, Settings, SlidersHorizontal, Star, Trash2, UserPlus } from "lucide-react";
 import { AffichageJour, AlertesEtPublication, FicheShift, type OptionsAffichage } from "@/components/planning/VoletsMobile";
 import { APourvoir } from "@/components/planning/APourvoir";
 import { EchangesAValider } from "@/components/planning/Echanges";
@@ -108,6 +109,7 @@ export function Planning() {
   const setMenuBarre = useCallback((v: boolean) => setMenuBarreBrut(v), []);
   // Bande des shifts favoris, à glisser sur une case (l'étoile de la barre)
   const [bandeFavoris, setBandeFavoris] = useState(false);
+  const [bandeBudget, setBandeBudget] = useState(false);
   useEffect(() => {
     if (!menuBarre) return;
     const fermer = () => setMenuBarre(false);
@@ -888,6 +890,7 @@ export function Planning() {
         <button type="button" aria-label="Ajouter une absence" title="Ajouter une absence" style={ICONE_BARRE} onClick={() => setEditionAbsence({ absence: null, employe_id: "", date: large ? lundi : jour })}><CalendarOff size={17} /></button>
         {ailleurs.length > 0 && <button type="button" aria-label="Ajouter une personne d'un autre établissement" title="Ajouter une personne d'un autre établissement" aria-pressed={ajoutRenfort !== null} style={{ ...ICONE_BARRE, ...(ajoutRenfort !== null ? ICONE_ACTIVE : null) }} onClick={() => setAjoutRenfort(ajoutRenfort ? null : { id: "", equipe: equipe ?? equipes[0] ?? "" })}><UserPlus size={17} /></button>}
         {large && <button type="button" aria-label={modeOrdre ? "Terminer l'ordre" : "Changer l'ordre des personnes"} title={modeOrdre ? "Terminer l'ordre" : "Changer l'ordre des personnes"} aria-pressed={modeOrdre} style={{ ...ICONE_BARRE, ...(modeOrdre ? ICONE_ACTIVE : null) }} onClick={() => setModeOrdre(!modeOrdre)}><ArrowUpDown size={17} /></button>}
+        {large && <button type="button" aria-label="Budget de la semaine" title="Budget de la semaine : ventes, heures, productivité, coût" aria-pressed={bandeBudget} style={{ ...ICONE_BARRE, ...(bandeBudget ? ICONE_ACTIVE : null) }} onClick={() => setBandeBudget(!bandeBudget)}><BarChart3 size={17} /></button>}
         {large && <button type="button" aria-label="Shifts favoris à glisser dans le planning" title="Shifts favoris à glisser dans le planning" aria-pressed={bandeFavoris} style={{ ...ICONE_BARRE, ...(bandeFavoris ? ICONE_ACTIVE : null) }} onClick={() => setBandeFavoris(!bandeFavoris)}><Star size={17} /></button>}
         {isGroupAdmin && <Link href="/rh/planning/configuration" aria-label="Configurer le planning" title="Configurer le planning" style={{ ...ICONE_BARRE, textDecoration: "none" }}><Settings size={17} /></Link>}
         <span style={{ position: "relative" }} onClick={(e) => e.stopPropagation()}>
@@ -970,6 +973,8 @@ export function Planning() {
       {!large && vue === "jour" && bandeJours}
 
       {etabId && <EchangesAValider etablissementId={etabId} onValide={chargerSemaine} />}
+
+      {large && bandeBudget && etabId && <BandeBudget etabId={etabId} lundi={lundi} jours={jours} version={shiftsSemaine.filter((s) => s.statut !== "brouillon").map((s) => `${s.id}${s.heure_debut}${s.heure_fin}${s.pause_minutes ?? 0}`).join("|")} />}
 
       {large && bandeFavoris && (
         <div style={{ ...CADRE, padding: "10px 12px", display: "flex", gap: 8, alignItems: "center", overflowX: "auto" }}>
