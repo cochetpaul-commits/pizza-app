@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
+import { fetchApi } from "@/lib/fetchApi";
 import { ACCENT, BORD, BTN, CADRE, CHAMP, FAIBLE, INTERTITRE, MAUVAIS, MUTED, SOMBRE } from "@/components/ui/charte";
 
 const JOURS = ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."];
@@ -36,7 +37,12 @@ export function NotesJour({ etablissementId, jours, semaine }: { etablissementId
     const { error } = texte
       ? await supabase.from("planning_notes").upsert({ etablissement_id: etablissementId, date: edition.jour, texte, updated_at: new Date().toISOString(), updated_by: u.user?.id ?? null }, { onConflict: "etablissement_id,date" })
       : await supabase.from("planning_notes").delete().eq("etablissement_id", etablissementId).eq("date", edition.jour);
-    if (error) setErreur("La note n'a pas pu être enregistrée."); else { setEdition(null); await charger(); }
+    if (error) setErreur("La note n'a pas pu être enregistrée.");
+    else {
+      // Ceux qui travaillent ce jour-là sont prévenus de la note
+      if (texte) void fetchApi("/api/planning/avis", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "note", etablissement_id: etablissementId, date: edition.jour }) }).catch(() => undefined);
+      setEdition(null); await charger();
+    }
     setOccupe(false);
   };
 

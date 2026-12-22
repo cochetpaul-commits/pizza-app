@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { prevenirComptes } from "@/lib/notifier";
 import { verifierReglesConges, formatViolations, verifierPeriodesConges, formatPeriodes } from "@/lib/conges/regles";
 
 export const runtime = "nodejs";
@@ -71,13 +72,8 @@ export async function POST(req: NextRequest) {
 
   // Notifier l'employé s'il a un compte
   if (emp?.auth_user_id) {
-    await supabaseAdmin.from("notifications").insert({
-      user_id: emp.auth_user_id,
-      type: "conge",
-      titre: action === "valide" ? "Congé accepté ✅" : "Congé refusé",
-      corps: `Ta demande du ${fmt(abs.date_debut)} au ${fmt(abs.date_fin)} a été ${action === "valide" ? "acceptée" : `refusée${motif ? ` : ${motif}` : ""}`}`,
-      lien: "/mes-conges",
-    });
+    await prevenirComptes([emp.auth_user_id], "conge", action === "valide" ? "Congé accepté" : "Congé refusé",
+      `Ta demande du ${fmt(abs.date_debut)} au ${fmt(abs.date_fin)} a été ${action === "valide" ? "acceptée" : `refusée${motif ? ` : ${motif}` : ""}`}`, "/mes-conges");
   }
 
   return NextResponse.json({ ok: true });

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { comptesResponsables, prevenirComptes } from "@/lib/notifier";
 import { verifierReglesConges, formatViolations, verifierPeriodesConges, formatPeriodes } from "@/lib/conges/regles";
 
 export const runtime = "nodejs";
@@ -171,19 +172,10 @@ export async function POST(req: NextRequest) {
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
   // Notifier les managers et admins
-  const { data: bosses } = await supabaseAdmin
-    .from("profiles")
-    .select("id, role")
-    .in("role", ["group_admin", "manager"]);
+  // Les responsables de son établissement et les administrateurs, dans l'appli et sur le téléphone
   const fmt = (d: string) => d.split("-").reverse().slice(0, 2).join("/");
-  const notifs = (bosses ?? []).map(b => ({
-    user_id: b.id,
-    type: "conge",
-    titre: "Demande de congé",
-    corps: `${emp.prenom} ${emp.nom} : du ${fmt(date_debut)} au ${fmt(date_fin)} (${nbJours} j)`,
-    lien: "/rh/conges",
-  }));
-  if (notifs.length) await supabaseAdmin.from("notifications").insert(notifs);
+  await prevenirComptes(await comptesResponsables(emp.etablissement_id, me.userId), "conge", "Demande de congé",
+    `${emp.prenom} ${emp.nom} : du ${fmt(date_debut)} au ${fmt(date_fin)} (${nbJours} j)`, "/rh/conges");
 
   return NextResponse.json({ ok: true, id: abs.id });
 }

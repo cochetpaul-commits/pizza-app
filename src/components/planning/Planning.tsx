@@ -1027,7 +1027,12 @@ export function Planning() {
             if (await agir(() => supabase.from("shifts").update({ heures_reelles_debut: null, heures_reelles_fin: null, pause_reelle_minutes: null, statut: "publié" }).eq("id", edition.shift!.id), "Le service n'a pas pu être dévalidé.")) setEdition(null);
           }}
           onSupprimer={async () => {
-            if (await agir(() => supabase.from("shifts").delete().eq("id", edition.shift!.id), "Le shift n'a pas pu être supprimé.")) setEdition(null);
+            const s = edition.shift!;
+            if (await agir(() => supabase.from("shifts").delete().eq("id", s.id), "Le shift n'a pas pu être supprimé.")) {
+              setEdition(null);
+              // Un service déjà publié disparaît : la personne est prévenue
+              if (s.statut !== "brouillon" && etabId) void fetchApi("/api/planning/avis", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "service_supprime", etablissement_id: etabId, employe_id: s.employe_id, date: s.date, heure_debut: s.heure_debut, heure_fin: s.heure_fin }) }).catch(() => undefined);
+            }
           }}
         />
       )}
