@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { EtabError, getEtablissement } from "@/lib/getEtablissement";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { detectAllergensFromName } from "@/lib/invoices/allergenDetector";
+import { calculerAllergenes, indexerSorties, lireAllergenesProduit, type ContexteAllergenes } from "@/lib/fiche/allergenesFiche";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -45,13 +45,16 @@ export type ArticleCarte = {
     resume_salle: string | null;
     photo_url: string | null;
     allergenes: string[];
+    /** Faux tant qu'un produit de la fiche n'a pas ses allergènes renseignés : ne jamais afficher « aucun » */
+    allergenes_complets: boolean;
+    allergenes_a_verifier: string[];
     lignes: LigneRecette[];
     total_cost: number | null;
     pivot_ingredient_id: string | null;
     etapes: string[];
     paton_g: number | null;
   } | null;
-  produit: { id: string; nom: string; dose: string | null; allergenes: string[] } | null;
+  produit: { id: string; nom: string; dose: string | null; allergenes: string[]; allergenes_complets: boolean } | null;
   /** Coût matière d'une vente (une part, une pizza, une dose) */
   cout: number | null;
   cout_source: "fiche" | "produit" | null;
@@ -100,6 +103,10 @@ export type FicheCarte = {
   composition: { nom: string; contenu?: string[] }[];
   /** Allergènes devinés d'après le nom des ingrédients mais pas déclarés sur le produit : à vérifier */
   allergenes_a_verifier: string[];
+  /** Faux tant qu'un produit de la fiche (sous-préparations comprises) n'a pas ses allergènes renseignés : ne jamais afficher « aucun » */
+  allergenes_complets: boolean;
+  /** Produits sans allergènes renseignés et préparations sans ligne, à compléter */
+  allergenes_manquants: string[];
   /** Date de création (pastille « Nouveau » dans la Carte) */
   cree_le: string | null;
 };
@@ -120,13 +127,6 @@ function normaliser(nom: string): string {
   return nom.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]/g, " ").replace(/\s+/g, " ").trim();
 }
 
-function lireAllergenes(brut: unknown): string[] {
-  if (Array.isArray(brut)) return brut.filter((a): a is string => typeof a === "string");
-  if (typeof brut === "string") {
-    try { const v = JSON.parse(brut); return Array.isArray(v) ? v.filter((a): a is string => typeof a === "string") : []; } catch { return []; }
-  }
-  return [];
-}
 
 const arrondi = (n: number) => Math.round(n * 100) / 100;
 
@@ -171,7 +171,17 @@ export async function GET(req: NextRequest) {
     supabaseAdmin
       .from("kitchen_recipes")
       .select("id, name, category, sous_categorie, fiche_type, statut, nb_parts, portions_count, total_cost, cost_per_portion, cost_per_kg, sell_price_per_kg, vat_rate_kg, description_courte, resume_salle, photo_url, output_ingredient_id, sell_price, vat_rate, in_catalogue, establishments, is_active, yield_grams, procedure, pivot_ingredient_id, ball_weight_g, created_at"),
-    supabaseAdmin.from("kitchen_recipe_lines").select("recipe_id, ingredient_id, qty, unit, sort_order").order("sort_order"),
+    // Par pages : au-delà de 1 000 lignes, une lecture simple en perdrait sans le dire (940 lignes au 24/12/2026)
+    (async () => {
+      const tout: { recipe_id: string; ingredient_id: string | null; qty: number | null; unit: string | null; sort_order: number | null }[] = [];
+      for (let de = 0; de < 20000; de += 1000) {
+        const { data, error } = await supabaseAdmin.from("kitchen_recipe_lines").select("recipe_id, ingredient_id, qty, unit, sort_order").order("sort_order").order("id").range(de, de + 999);
+        if (error) return { data: null, error };
+        tout.push(...(data ?? []));
+        if (!data || data.length < 1000) break;
+      }
+      return { data: tout, error: null };
+    })(),
     supabaseAdmin.from("popina_dose_map").select("popina_product_id, ingredient_id, dose, dose_unit"),
     supabaseAdmin.from("etablissements").select("slug").eq("id", etabId).maybeSingle(),
     supabaseAdmin.from("categories").select("slug, nom, couleur, famille_id, sort_order").order("sort_order").order("nom"),
@@ -217,8 +227,9 @@ export async function GET(req: NextRequest) {
   const idsAvecSous = new Set(ingredientIds);
   const pile = ingredientIds.filter((id) => ficheParSortie.has(id));
   while (pile.length) {
-    const sous = ficheParSortie.get(pile.pop() as string);
-    const lignesSous = sous ? lignesParFiche.get(sous) ?? [] : [];
+    // Toutes les fiches qui produisent cet ingrédient (deux fiches peuvent partager la même sortie)
+    const idSortie = pile.pop() as string;
+    const lignesSous = (toutesFiches ?? []).filter((s) => s.output_ingredient_id === idSortie && s.is_active !== false).flatMap((s) => lignesParFiche.get(s.id) ?? []);
     for (const l of lignesSous) {
       if (l.ingredient_id && !idsAvecSous.has(l.ingredient_id)) { idsAvecSous.add(l.ingredient_id); if (ficheParSortie.has(l.ingredient_id)) pile.push(l.ingredient_id); }
     }
@@ -249,18 +260,13 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  function allergenesFiche(ficheId: string, vus = new Set<string>()): string[] {
-    const out = new Set<string>();
-    for (const l of lignesParFiche.get(ficheId) ?? []) {
-      if (!l.ingredient_id || vus.has(l.ingredient_id)) continue;
-      vus.add(l.ingredient_id);
-      const ing = ingParId.get(l.ingredient_id);
-      if (ing) for (const a of lireAllergenes(ing.allergens)) out.add(a);
-      const sous = ficheParSortie.get(l.ingredient_id);
-      if (sous) for (const a of allergenesFiche(sous, vus)) out.add(a);
-    }
-    return [...out].sort();
-  }
+  // Allergènes : une seule règle, partagée avec le formulaire (src/lib/fiche/allergenesFiche.ts)
+  const ctxAllergenes: ContexteAllergenes = {
+    lignesParFiche: new Map([...lignesParFiche].map(([id, l]) => [id, l.map((x) => x.ingredient_id)])),
+    fichesParSortie: indexerSorties(toutesFiches ?? []),
+    produits: new Map((ingredients ?? []).map((i) => [i.id, { id: i.id, name: i.name, allergens: i.allergens }])),
+  };
+  const allergenesDe = (f: { id: string; category: string }) => calculerAllergenes(ctxAllergenes.lignesParFiche.get(f.id) ?? [], ctxAllergenes, { pizza: f.category === "pizza" });
 
   /** Tout ce que contient une préparation maison, sous-recettes suivies : les noms des produits achetés */
   function feuilles(ficheId: string, vus = new Set<string>()): string[] {
@@ -268,14 +274,12 @@ export async function GET(req: NextRequest) {
     for (const l of lignesParFiche.get(ficheId) ?? []) {
       if (!l.ingredient_id || vus.has(l.ingredient_id)) continue;
       vus.add(l.ingredient_id);
-      const sous = ficheParSortie.get(l.ingredient_id);
-      if (sous) out.push(...feuilles(sous, vus));
+      const sous = ctxAllergenes.fichesParSortie.get(l.ingredient_id) ?? [];
+      if (sous.length) for (const f of sous) out.push(...feuilles(f, vus));
       else { const nom = ingParId.get(l.ingredient_id)?.name; if (nom) out.push(nom); }
     }
     return out;
   }
-  // « noix de muscade » et « noix de coco » ne sont pas des fruits à coque au sens des 14 allergènes
-  const allergenesDevines = (nom: string) => detectAllergensFromName(nom).filter((a) => !(a === "Fruits à coque" && /noix de (muscade|coco)/i.test(nom) && !/(amande|noisette|pistache|cajou|p[ée]can|pignon)/i.test(nom)));
 
   type FicheBrute = Fiche;
   const coutFiche = (f: FicheBrute): { cout: number | null; detail: string; parts: number } => {
@@ -293,7 +297,7 @@ export async function GET(req: NextRequest) {
     id: f.id, nom: f.name, categorie: f.category, fiche_type: f.fiche_type ?? null, statut: f.statut ?? null, nb_parts: parts,
     description: f.description_courte ?? null, resume_salle: f.resume_salle ?? null, photo_url: f.photo_url ?? null,
     // La pâte n'est pas une ligne de la fiche d'une pizza : le gluten s'ajoute d'office (12/11/2026)
-    allergenes: f.category === "pizza" ? [...new Set(["Gluten", ...allergenesFiche(f.id)])].sort() : allergenesFiche(f.id),
+    allergenes: allergenesDe(f).declares, allergenes_complets: allergenesDe(f).complet, allergenes_a_verifier: allergenesDe(f).aVerifier,
     lignes: (lignesParFiche.get(f.id) ?? []).map((l) => {
       const ing = l.ingredient_id ? ingParId.get(l.ingredient_id) : undefined;
       const preparation = !!(l.ingredient_id && ficheParSortie.has(l.ingredient_id));
@@ -358,7 +362,7 @@ export async function GET(req: NextRequest) {
         } else {
           coutDetail = "produit sans prix d'achat";
         }
-        produit = { id: ing.id, nom: ing.name, dose: doseTexte, allergenes: lireAllergenes(ing.allergens) };
+        produit = { id: ing.id, nom: ing.name, dose: doseTexte, allergenes: lireAllergenesProduit(ing.allergens) ?? [], allergenes_complets: lireAllergenesProduit(ing.allergens) !== null };
       }
     }
 
@@ -406,13 +410,12 @@ export async function GET(req: NextRequest) {
       tva_kg: f.vat_rate_kg != null ? Number(f.vat_rate_kg) * 100 : 5.5,
       ...(() => {
         const composition = contenu.lignes.map((l) => {
-          const sous = l.ingredient_id ? ficheParSortie.get(l.ingredient_id) : undefined;
-          return sous ? { nom: l.nom, contenu: [...new Set(feuilles(sous, new Set([l.ingredient_id as string])))] } : { nom: l.nom };
+          const sous = l.ingredient_id ? ctxAllergenes.fichesParSortie.get(l.ingredient_id) ?? [] : [];
+          const vus = new Set([l.ingredient_id as string]);
+          return sous.length ? { nom: l.nom, contenu: [...new Set(sous.flatMap((f) => feuilles(f, vus)))] } : { nom: l.nom };
         });
-        const declares = new Set(contenu.allergenes);
-        const devines = new Set<string>();
-        for (const c of composition) for (const nom of c.contenu ?? [c.nom]) for (const a of allergenesDevines(nom)) if (!declares.has(a)) devines.add(a);
-        return { composition, allergenes_a_verifier: [...devines].sort(), cree_le: (f.created_at as string | null) ?? null };
+        const al = allergenesDe(f);
+        return { composition, allergenes_a_verifier: al.aVerifier, allergenes_complets: al.complet, allergenes_manquants: [...al.sansInfo, ...al.preparationsVides.map((n) => `${n} (préparation sans ingrédient)`)], cree_le: (f.created_at as string | null) ?? null };
       })(),
     };
   });

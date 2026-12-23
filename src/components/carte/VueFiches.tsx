@@ -19,6 +19,7 @@ import { calculKilo } from "@/lib/fiche/modeVente";
 import { useEtablissement } from "@/lib/EtablissementContext";
 import { RecalculCouts } from "./RecalculCouts";
 import { useReglageDemande } from "@/hooks/useReglageDemande";
+import { BlocAllergenes, compteAllergenes, texteAllergenes } from "./BlocAllergenes";
 import { ouvrirVoletProduit, quandProduitEnregistre } from "@/lib/voletProduit";
 import type { FicheCarte, ReponseCarte } from "@/app/api/carte/route";
 import { couleurFamillePrep, nomLisible, paletteDepuis } from "@/lib/ficheTechnique";
@@ -260,29 +261,25 @@ function VoletLecture({ fiche: ficheRecue, groupe, peutEcrire, onFermer, onEdite
         {signature && <div style={{ fontSize: 12, color: MUTED }}>{signature}</div>}
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
           {!voir ? (
-            <Kpi l="Ingrédients" val={String(fiche.lignes.length)} s={fiche.allergenes.length ? `${fiche.allergenes.length} allergène${fiche.allergenes.length > 1 ? "s" : ""}` : "aucun allergène"} />
+            <Kpi l="Ingrédients" val={String(fiche.lignes.length)} s={compteAllergenes(fiche)} />
           ) : prep ? (
             <>
               <Kpi l="Coût de la recette" val={fiche.total_cost != null ? euros(fiche.total_cost) : "—"} s={fiche.poids_g ? `${fiche.poids_g} g produits` : fiche.nb_parts > 1 ? `${fiche.nb_parts} parts` : "au prix d'achat du moment"} />
-              <Kpi l="Ingrédients" val={String(fiche.lignes.length)} s={fiche.allergenes.length ? `${fiche.allergenes.length} allergène${fiche.allergenes.length > 1 ? "s" : ""}` : "aucun allergène"} />
+              <Kpi l="Ingrédients" val={String(fiche.lignes.length)} s={compteAllergenes(fiche)} />
             </>
           ) : (
             <>
               <Kpi l="Prix de vente TTC" val={fiche.prix_ttc != null ? euros(fiche.prix_ttc) : "—"} s={fiche.prix_source === "popina" ? `touche « ${fiche.popina_nom} »` : fiche.prix_source === "fiche" ? "prix de la fiche" : "pas de prix"} />
               <Kpi l="Coût matière" val={fiche.cout != null ? euros(fiche.cout) : "—"} s={fiche.cout != null ? (fiche.categorie === "pizza" ? "la pizza" : fiche.nb_parts > 1 ? `la part (${fiche.nb_parts} parts)` : "la portion") : "fiche sans coût"} />
               <Kpi l="Food cost (HT)" val={fiche.food_cost != null ? pct(fiche.food_cost) : "—"} s={v ? v.libelle : "coût ou prix manquant"} couleur={v?.couleur} />
-              <Kpi l="Ingrédients" val={String(fiche.lignes.length)} s={fiche.allergenes.length ? `${fiche.allergenes.length} allergène${fiche.allergenes.length > 1 ? "s" : ""}` : "aucun allergène"} />
+              <Kpi l="Ingrédients" val={String(fiche.lignes.length)} s={compteAllergenes(fiche)} />
             </>
           )}
         </div>
         {fiche.description && (<><Titre>Description (carte du restaurant)</Titre><div style={{ fontSize: 13.5 }}>{fiche.description}</div></>)}
         {fiche.resume_salle && (<><Titre>Résumé pour la salle</Titre><div style={{ fontSize: 13.5 }}>{fiche.resume_salle}</div></>)}
-        {fiche.allergenes.length > 0 && (
-          <>
-            <Titre>Allergènes (depuis les ingrédients)</Titre>
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{fiche.allergenes.map((a) => <span key={a} style={{ fontSize: 11, fontWeight: 700, padding: "3px 8px", borderRadius: 8, background: "rgba(180,68,58,0.1)", color: MAUVAIS }}>{a}</span>)}</div>
-          </>
-        )}
+        <Titre>Allergènes (depuis les ingrédients)</Titre>
+        <BlocAllergenes allergenes={fiche.allergenes} aVerifier={fiche.allergenes_a_verifier} complets={fiche.allergenes_complets} manquants={fiche.allergenes_manquants} />
         <Titre>Recette</Titre>
         <div style={{ fontSize: 12, color: MUTED }}>{fiche.categorie === "pizza" ? "Quantités pour une pizza." : fiche.nb_parts > 1 ? `Quantités pour ${fiche.nb_parts} parts.` : "Quantités pour une portion."}</div>
         {peutEcrire && !pivot && fiche.lignes.some((l) => l.ingredient_id) && <div style={{ fontSize: 12, color: ATTENTION }}>Pas encore d&apos;ingrédient phare : touchez l&apos;étoile de celui qui sert de repère pour produire.</div>}
@@ -326,7 +323,6 @@ function VoletSalle({ fiche, groupe, peutEcrire, onFermer }: { fiche: FicheCarte
       {peutEcrire && <button type="button" onClick={() => router.push(`/fiches-techniques?fiche=${fiche.id}`)} style={{ ...BTN, background: "#1a1a1a", color: "#f2ede4", border: "none", fontWeight: 700 }}>Ouvrir la fiche technique</button>}
     </div>
   );
-  const pastilleAllergene = (a: string, couleur: string) => <span key={a} style={{ fontSize: 11, fontWeight: 700, padding: "3px 8px", borderRadius: 8, background: `${couleur}1f`, color: couleur }}>{a}</span>;
   return (
     <VoletDroit titre={fiche.nom} sousTitre={[groupe.libelle, `${nb} ingrédient${nb > 1 ? "s" : ""}`].filter(Boolean).join(" · ")} onFermer={onFermer} pied={pied}>
       <div style={{ display: "grid", gap: 10, alignContent: "start" }}>
@@ -334,15 +330,7 @@ function VoletSalle({ fiche, groupe, peutEcrire, onFermer }: { fiche: FicheCarte
         {fiche.description && <div style={{ fontSize: 14 }}>{fiche.description}</div>}
         {fiche.resume_salle && (<><Titre>À dire au client</Titre><div style={{ fontSize: 13.5 }}>{fiche.resume_salle}</div></>)}
         <Titre>Allergènes</Titre>
-        {fiche.allergenes.length > 0
-          ? <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{fiche.allergenes.map((a) => pastilleAllergene(a, MAUVAIS))}</div>
-          : <div style={{ fontSize: 13, color: MUTED }}>Aucun allergène déclaré sur les ingrédients.</div>}
-        {fiche.allergenes_a_verifier.length > 0 && (
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-            <span style={{ fontSize: 12, color: MUTED }}>À vérifier en cuisine :</span>
-            {fiche.allergenes_a_verifier.map((a) => pastilleAllergene(a, ATTENTION))}
-          </div>
-        )}
+        <BlocAllergenes allergenes={fiche.allergenes} aVerifier={fiche.allergenes_a_verifier} complets={fiche.allergenes_complets} />
         <Titre>Ce qu&apos;il y a dedans</Titre>
         {fiche.categorie === "pizza" && <div style={{ fontSize: 13.5, fontWeight: 600, padding: "6px 0", borderBottom: "1px solid #ece6db" }}>Pâte à pizza <span style={{ fontSize: 11.5, color: MUTED, fontWeight: 500 }}>· farine de blé</span></div>}
         {fiche.composition.length === 0 && <div style={{ fontSize: 13, color: FAIBLE }}>La recette n&apos;est pas encore détaillée.</div>}
@@ -423,7 +411,7 @@ export function VueFiches({ bureau, peutEcrire, onEditer, editionOuverte, source
   const enRecherche = q.trim().length > 0;
   const texteCherche = sansAccent(q.trim());
   const indice = (l: Ligne) => (l.fiche && texteCherche ? indiceRecherche(l.fiche, texteCherche) : null);
-  const allergenesTexte = (l: Ligne) => (l.fiche?.allergenes.length ? l.fiche.allergenes.join(", ") : "aucun déclaré");
+  const allergenesTexte = (l: Ligne) => (l.fiche ? texteAllergenes(l.fiche) : "à vérifier avec la cuisine");
   const nouveau = (l: Ligne) => salle && estNouveau(l.fiche) && <span style={{ marginLeft: 8, fontSize: 11, fontWeight: 700, padding: "2px 7px", borderRadius: 8, background: "rgba(74,103,65,0.12)", color: BON, whiteSpace: "nowrap" }}>Nouveau</span>;
   const ouverte = ouvertId ? lignes.find((l) => l.id === ouvertId) ?? null : null;
 
@@ -459,7 +447,7 @@ export function VueFiches({ bureau, peutEcrire, onEditer, editionOuverte, source
           {l.sous && !(prep && l.sous === l.famille) && <div style={{ fontSize: 12, color: MUTED, marginTop: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 420 }}>{l.sous}</div>}
         </td>
         {!enSection && <td style={TD}><span style={{ fontSize: 12, fontWeight: 600, color: "#1a1a1a" }}><Point couleur={g?.couleur ?? FAIBLE} />{g?.libelle}</span></td>}
-        {salle ? <td style={{ ...TD, fontSize: 12.5, color: l.fiche?.allergenes.length ? "#1a1a1a" : FAIBLE }}>{allergenesTexte(l)}</td> : <><td style={TD}><Statut s={l.statut} /></td>
+        {salle ? <td style={{ ...TD, fontSize: 12.5, color: l.fiche && !l.fiche.allergenes_complets ? ATTENTION : l.fiche?.allergenes.length ? "#1a1a1a" : FAIBLE }}>{allergenesTexte(l)}</td> : <><td style={TD}><Statut s={l.statut} /></td>
         <td style={{ ...TD, textAlign: "right", fontVariantNumeric: "tabular-nums", color: l.nbIngredients == null ? FAIBLE : "#1a1a1a" }}>{l.nbIngredients ?? "—"}</td></>}
         {voir && !prep && piccola && <td style={{ ...TD, textAlign: "right", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums", fontWeight: 700, color: l.coutKg == null ? FAIBLE : "#1a1a1a" }}>
           {l.coutKg != null ? `${euros(l.coutKg)} / kg` : "—"}

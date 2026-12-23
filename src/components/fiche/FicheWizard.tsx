@@ -11,13 +11,16 @@ import { IngredientListDnD, type IngredientLine } from "@/components/v2/Ingredie
 import { buildRecipeMeta, type RecipeIngredientMeta } from "@/lib/recipeMeta";
 import {
   type FicheState, type Categorie, type Famille, type IngredientRef, type LigneIngredient, type Zone, type PrixLigne,
-  ALLERGENES_14, PATON_BASE, coutRecetteTotal, coutPaton, coutPortion, prixTTC, prixHT,
+  PATON_BASE, coutRecetteTotal, coutPaton, coutPortion, prixTTC, prixHT,
   foodCostPct, margeBrute, prixConseille, fcColor, allergenesActifs, resumeAuto,
   eur, tmpKey, defaultFiche, ligneWeightG,
 } from "./ficheTypes";
 import type { CpuByUnit } from "@/lib/offerPricing";
 import { formatCpuLabel } from "@/lib/formatPrice";
-import { openApiFile } from "@/lib/fetchApi";
+import { fetchApi, openApiFile } from "@/lib/fetchApi";
+import { ALLERGENS } from "@/lib/allergens";
+import { BlocAllergenes } from "@/components/carte/BlocAllergenes";
+import type { AllergenesFiche } from "@/lib/fiche/allergenesFiche";
 import { ProduireFiche } from "./ProduireFiche";
 import { couleurTexte } from "@/lib/styleCategories";
 import { useBureau } from "@/hooks/useBureau";
@@ -349,7 +352,22 @@ export default function FicheWizard({ recipeId, recipeType, initialCategorie, in
   const marge = margeBrute(ht, costPerPortion);
   const conseille = prixConseille(costPerPortion, fam.objectif_fc, fiche.tva);
   const fcCol = fcColor(fc, fam.objectif_fc);
-  const actifs = allergenesActifs(fiche.lignes);
+  // Allergènes : même règle que la Carte, sous-préparations suivies (src/lib/fiche/allergenesFiche.ts).
+  // Tant que le serveur n'a pas répondu, ou si un produit n'est pas renseigné : « à vérifier », jamais « aucun ».
+  const [allerg, setAllerg] = useState<AllergenesFiche | null>(null);
+  const cleLignes = fiche.lignes.map((l: LigneIngredient) => l.ingredient?.id ?? l.ingredient_id ?? "").filter(Boolean).join(",");
+  useEffect(() => {
+    let vivant = true;
+    const t = setTimeout(async () => {
+      try {
+        const r = await fetchApi("/api/fiches/allergenes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ingredient_ids: cleLignes ? cleLignes.split(",") : [], pizza: isPizza }) });
+        const j = r.ok ? ((await r.json()) as AllergenesFiche) : null;
+        if (vivant) setAllerg(j);
+      } catch { if (vivant) setAllerg(null); }
+    }, 500);
+    return () => { vivant = false; clearTimeout(t); };
+  }, [cleLignes, isPizza]);
+  const actifs = new Set<string>([...allergenesActifs(fiche.lignes), ...(allerg?.declares ?? [])]);
 
   const update = useCallback((partial: Partial<FicheState>) => {
     setFiche(prev => ({ ...prev, ...partial }));
@@ -1161,12 +1179,9 @@ export default function FicheWizard({ recipeId, recipeType, initialCategorie, in
         {/* ALLERGÈNES */}
         <div style={SEC}>
           <h2 style={H2}>Allergènes</h2>
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-            {ALLERGENES_14.map(a => (
-              <span key={a} style={{ fontSize: 13, fontWeight: 600, padding: "6px 12px", borderRadius: 10, border: `1px solid ${actifs.has(a) ? "transparent" : BORD}`, background: actifs.has(a) ? "rgba(180,68,58,0.12)" : "transparent", color: actifs.has(a) ? "#b4443a" : "#6f6a61" }}>{a}</span>
-            ))}
-          </div>
-          <div style={NOTE}>{actifs.size > 0 ? `${[...actifs].join(", ")} : depuis les ingrédients de la recette.` : "Aucun allergène détecté dans les ingrédients. Ils se règlent sur la fiche de chaque produit."}</div>
+          <BlocAllergenes allergenes={(ALLERGENS as readonly string[]).filter((a) => actifs.has(a)).concat([...actifs].filter((a) => !(ALLERGENS as readonly string[]).includes(a)))} aVerifier={(allerg?.aVerifier ?? []).filter((a) => !actifs.has(a))} complets={allerg?.complet === true}
+            manquants={allerg ? [...allerg.sansInfo, ...allerg.preparationsVides.map((n) => `${n} (préparation sans ingrédient)`)] : undefined} />
+          <div style={NOTE}>Calculés depuis les ingrédients, sous-préparations comprises. Ils se règlent sur la fiche de chaque produit.</div>
         </div>
 
         {/* CAISSE */}
