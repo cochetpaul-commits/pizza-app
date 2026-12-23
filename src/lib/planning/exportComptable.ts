@@ -69,6 +69,7 @@ export function feuillesComptables(lignes: LigneComptable[], rapide = false): { 
     const ligne: Cellule[] = colonnes.map(() => null);
     const poser = (libelle: string, x: Cellule) => { const i = col(libelle); if (i >= 0) ligne[i] = x; };
     [f.nom.toUpperCase(), f.prenom, v.matricule, f.siret, f.forfait ? `${f.contrat} (forfait jour)` : f.contrat, fr(f.entree), fr(f.sortie), f.poste].forEach((x, i) => { ligne[i] = x || null; });
+    if (v.soldeRepos != null) poser("Nouveau solde Repos Compensateur", v.soldeRepos);
     poser("Heures contrat hebdo.", f.forfait ? null : f.heuresHebdo); poser("Heures contrat mensuel", c.mensuel);
     if (rapide) { poser("Dont heures supp. 25.0% (au contrat)", ou(c.s10)); poser("Dont heures supp. 50.0% (au contrat)", ou(c.s50)); }
     else { poser("Dont heures supp. 10.0% (au contrat)", ou(c.s10)); poser("Dont heures supp. 20.0% (au contrat)", ou(c.s20)); poser("Dont heures supp. 50.0% (au contrat)", ou(c.s50)); }

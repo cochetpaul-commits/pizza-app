@@ -5,6 +5,7 @@ import { joursDeConge } from "@/lib/planning/soldesConges";
 import { heuresAbsenceSemaine, joursOuvres, libelleAbsence } from "@/lib/planning/absences";
 import { joursFeries } from "./soldesConges";
 import { detailNuit, dimanchesTravailles, type DetailNuit } from "./nuitDimanche";
+import { borner, creditRepos, totalEnRepos, type CleHs, type EnRepos } from "./reposCompensateur";
 
 /**
  * Variables de paie d'une période, au format du fichier SILAE que produit Combo (18/12/2026).
@@ -55,9 +56,11 @@ export type VariablesPaie = {
   planifiees: number; repasNature: Record<string, number>;
   /** dates des lignes, resserrées sur l'entrée et la sortie */
   du: string; au: string;
-  /** hs10 et hs20 : HCR ; hs25 : restauration rapide */
+  /** hs10 et hs20 : HCR ; hs25 : restauration rapide. Ce sont les heures à payer, une fois retirées celles mises en repos */
   hs10: number; hs20: number; hs25: number; hs50: number; comp10: number; comp25: number; manquantes: number;
   absences: LigneAbsence[];
+  /** heures supplémentaires de la période mises en repos compensateur, repos acquis en échange, et solde à la fin de la période (null : compteur pas ouvert) */
+  enRepos?: EnRepos; creditRepos?: number; soldeRepos?: number | null;
   /** heures passées entre 22 h et 7 h, et dimanches travaillés de la période */
   nuit: number; nuitDetail: DetailNuit[]; dimanches: string[];
   /** jours fériés travaillés de la période (un service qui commence ce jour-là) */
@@ -86,6 +89,8 @@ export function variablesPaie(p: {
   codes: Record<string, string>;
   /** jours de fermeture de l'établissement (0 = dimanche) */
   fermes: ReadonlySet<number>;
+  /** heures supplémentaires à mettre en repos au lieu de les payer, bornées à celles de la période */
+  enRepos?: Partial<Record<CleHs, unknown>> | null;
 }): VariablesPaie {
   const { du, au } = p;
   const dansPeriode = p.shifts.filter((s) => s.date >= du && s.date <= au);
@@ -117,6 +122,10 @@ export function variablesPaie(p: {
     const b = heuresSupSemaine(total, p.contrat);
     hs10 += b.heures_supp_10; hs20 += b.heures_supp_20; hs25 += b.heures_supp_25; hs50 += b.heures_supp_50; comp10 += b.heures_comp_10; comp25 += b.heures_comp_25;
   }
+
+  // Repos compensateur : ce qui est mis en repos n'est plus à payer
+  const enRepos = borner(p.enRepos, { hs10, hs20, hs25, hs50 });
+  hs10 -= enRepos.hs10; hs20 -= enRepos.hs20; hs25 -= enRepos.hs25; hs50 -= enRepos.hs50;
 
   const taux = p.contrat.heures_semaine / (joursContrat && joursContrat > 0 ? joursContrat : 5);
   const absences: LigneAbsence[] = p.absences.filter((a) => a.date_fin >= du && a.date_debut <= au).map((a) => {
@@ -150,6 +159,7 @@ export function variablesPaie(p: {
   const sansCode = [...new Set(absences.filter((a) => !a.code).map((a) => a.libelle))];
   if (sansCode.length) points.push(`Absence sans code SILAE, pas dans le fichier : ${sansCode.join(", ")}.`);
   const mouvement = (p.employe.entree && p.employe.entree > du && p.employe.entree <= au) || (p.employe.sortie && p.employe.sortie >= du && p.employe.sortie < au);
+  if (totalEnRepos(enRepos) > 0) points.push(`${valeurSilae(totalEnRepos(enRepos))} h supplémentaires mises en repos compensateur : elles ne sont pas dans les heures à payer.`);
   if (mouvement) points.push("Entrée ou sortie dans la période : la ligne « Entrée / Sortie » n'est pas calculée, à voir avec le cabinet.");
 
   // Dates des lignes : celles de la période, resserrées sur l'entrée et la sortie (comme Combo)
@@ -166,7 +176,7 @@ export function variablesPaie(p: {
     ajouter(p.contrat.type === "extra" ? "Heures travaillees (extra)" : "Heures travaillees", heures);
     for (const a of absences) if (a.code) lignes.push({ matricule: mat, code: a.code, valeur: valeurSilae(a.valeur), date_debut: fr(a.du), date_fin: fr(a.au) });
   }
-  return { employe_id: p.employe.id, nom: p.employe.nom, matricule, heures, jours, repas, repasEstimes, autresRepas, planifiees, repasNature, nuit, nuitDetail, dimanches, feries, du: duReel, au: auReel, hs10: r2(hs10), hs20: r2(hs20), hs25: r2(hs25), hs50: r2(hs50), comp10: r2(comp10), comp25: r2(comp25), manquantes: r2(manquantes), absences, points, lignes };
+  return { employe_id: p.employe.id, nom: p.employe.nom, matricule, heures, jours, repas, repasEstimes, autresRepas, planifiees, repasNature, nuit, nuitDetail, dimanches, feries, du: duReel, au: auReel, enRepos, creditRepos: creditRepos(enRepos), hs10: r2(hs10), hs20: r2(hs20), hs25: r2(hs25), hs50: r2(hs50), comp10: r2(comp10), comp25: r2(comp25), manquantes: r2(manquantes), absences, points, lignes };
 }
 
 /** Le fichier tel que Combo le produit : en-tête, une ligne par variable, saut de ligne final. */

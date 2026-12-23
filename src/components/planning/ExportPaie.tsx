@@ -12,6 +12,7 @@ import { bornesMois, valeurSilae, type VariablesPaie } from "@/lib/planning/expo
 import { moisEntier } from "@/lib/planning/paiePourboires";
 import type { DonneesPourboires } from "@/components/pourboires/PourboiresMois";
 import Link from "next/link";
+import { ReposCompensateurs } from "@/components/planning/ReposCompensateurs";
 
 /**
  * Paie (18/12/2026) : les variables de la période par personne et le fichier SILAE, au format de celui de Combo.
@@ -21,8 +22,8 @@ type Donnees = { du: string; au: string; semaines: { lundi: string; dimanche: st
 const fr = (j: string) => `${j.slice(8, 10)}/${j.slice(5, 7)}/${j.slice(0, 4)}`;
 const h = (n: number) => (n > 0.004 ? `${valeurSilae(n).replace(".", ",")} h` : "—");
 const eur = (n: number) => n.toLocaleString("fr-FR", { style: "currency", currency: "EUR" });
-type Onglet = "heures" | "absences" | "autres" | "pourboires";
-const ONGLETS: [Onglet, string][] = [["heures", "Heures travaillées"], ["absences", "Absences"], ["autres", "Autres éléments"], ["pourboires", "Pourboires"]];
+type Onglet = "heures" | "absences" | "autres" | "repos" | "pourboires";
+const ONGLETS: [Onglet, string][] = [["heures", "Heures travaillées"], ["absences", "Absences"], ["autres", "Autres éléments"], ["repos", "Repos compensateurs"], ["pourboires", "Pourboires"]];
 const moisDe = (decalage: number) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + decalage); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
 
 export function ExportPaie() {
@@ -146,7 +147,7 @@ export function ExportPaie() {
           {donnees.semaines.length
             ? <>Heures supplémentaires et heures manquantes : calculées sur {donnees.semaines.length > 1 ? `les ${donnees.semaines.length} semaines entières` : "la semaine entière"} qui se {donnees.semaines.length > 1 ? "terminent" : "termine"} dans la période (du lundi {fr(donnees.semaines[0].lundi)} au dimanche {fr(donnees.semaines[donnees.semaines.length - 1].dimanche)}), comme dans Combo.</>
             : <>Aucune semaine ne se termine dans cette période : pas d&apos;heures supplémentaires ni d&apos;heures manquantes calculées.</>}
-          {" "}{dansFichier} personne{dansFichier > 1 ? "s" : ""} sur {v.length} dans le fichier. Le solde de repos compensateur n&apos;est pas calculé.{donnees.horsSynthese?.length ? ` L'export comptable ne range pas dans sa synthèse : ${donnees.horsSynthese.join(", ")}.` : ""}
+          {" "}{dansFichier} personne{dansFichier > 1 ? "s" : ""} sur {v.length} dans le fichier.{donnees.horsSynthese?.length ? ` L'export comptable ne range pas dans sa synthèse : ${donnees.horsSynthese.join(", ")}.` : ""}
         </div>
       )}
 
@@ -268,7 +269,9 @@ export function ExportPaie() {
           ))}
         </div>
       )}
-      {v.length > 0 && onglet === "autres" && <div style={{ color: MUTED, fontSize: 12, marginTop: 8, lineHeight: 1.5 }}>Fériés travaillés : un service qui commence un jour férié. Le solde de repos compensateur n&apos;est pas calculé.</div>}
+      {v.length > 0 && onglet === "autres" && <div style={{ color: MUTED, fontSize: 12, marginTop: 8, lineHeight: 1.5 }}>Fériés travaillés : un service qui commence un jour férié.</div>}
+
+      {donnees && v.length > 0 && onglet === "repos" && <ReposCompensateurs key={`${donnees.du}-${donnees.au}`} variables={v} du={donnees.du} au={donnees.au} rapide={rapide} onChange={charger} />}
 
       {v.length > 0 && onglet === "pourboires" && (!mois
         ? <div style={{ ...CADRE, marginTop: 14, padding: 24, textAlign: "center", color: MUTED }}>Les pourboires se répartissent par mois entier : choisis « Mois en cours » ou « Mois précédent ».</div>
