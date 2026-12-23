@@ -371,7 +371,11 @@ export function validerFicheImport(brut: unknown, maintenant: Date): FicheImport
 }
 
 /** Ce que la route lit d'une fiche déjà en base avant de décider */
-export type FicheEnBase = { id: string; source: string | null; prenom: string | null; civilite: string | null; email: string | null; langue: string | null; etiquettes: string[] | null };
+export type FicheEnBase = {
+  id: string; source: string | null; prenom: string | null; civilite: string | null; email: string | null; langue: string | null; etiquettes: string[] | null;
+  /** La date du dernier import qui a écrit sur cette fiche ; vide : aucun import ne l'a encore touchée */
+  importe_le?: string | null;
+};
 export type ActionImport = "creer" | "mettre_a_jour" | "completer";
 
 /**
@@ -382,6 +386,8 @@ export type ActionImport = "creer" | "mettre_a_jour" | "completer";
  *     (prénom, civilité, e-mail, langue) et on pose venues importées, étiquettes réunies, accords, bloqué, absence.
  *     Une fiche importée que l'équipe a corrigée depuis dans le cahier a perdu sa marque (ecritureCahier) : elle est
  *     traitée ainsi, et ce que l'équipe a écrit ou effacé n'est pas remis par un nouvel import.
+ *     « Client bloqué » et l'accord pour les e-mails ne se posent qu'au premier import qui touche la fiche
+ *     (`importe_le` vide) : ensuite, ce qu'elle porte est le choix de l'équipe (fiche client du cahier), il reste.
  * L'accord pour les e-mails vaut pour une adresse : quand la fiche du cahier garde une autre adresse que celle du
  * fichier, son accord n'est pas touché.
  * Les venues sont posées, jamais ajoutées : relancer l'import ne les compte pas deux fois.
@@ -400,8 +406,11 @@ export function ecritureImport(enBase: FicheEnBase | null, f: FicheImport, maint
   }
   const valeurs: Record<string, unknown> = { ...commun, etiquettes: reunirEtiquettes(enBase.etiquettes, f.etiquettes) };
   for (const cle of ["prenom", "civilite", "email", "langue"] as const) if (!enBase[cle] && f[cle]) valeurs[cle] = f[cle];
+  // Déjà passée par un import : « bloqué » et l'accord ont été posés une fois, l'équipe a pu les changer depuis
+  const dejaImportee = !!enBase.importe_le;
+  if (dejaImportee) delete valeurs.bloque;
   // La fiche garde son adresse si elle en a une : l'accord du fichier ne se pose que s'il vaut pour cette adresse
-  if (!(enBase.email ?? "").trim() || memeAdresse(enBase.email, f.email)) Object.assign(valeurs, accordEmail);
+  else if (!(enBase.email ?? "").trim() || memeAdresse(enBase.email, f.email)) Object.assign(valeurs, accordEmail);
   return { action: "completer", valeurs };
 }
 
