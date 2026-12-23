@@ -1,6 +1,7 @@
 "use client";
 
 import { useVoirMontants } from "@/lib/useVoirMontants";
+import { poidsChampManuel, poidsPourCout } from "@/lib/fiche/poids";
 import { toutesLesPages } from "@/lib/supabaseChunks";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -87,6 +88,8 @@ export default function CuisineFormV2({ recipeId, initialProdMode, initialCatego
   const [category, setCategory] = useState(initialCategory ?? "plat_cuisine");
   const [ficheType, setFicheType] = useState(initialFicheType ?? "recette");
   const [yieldGrams, setYieldGrams] = useState<number | "">("");
+  // Poids déjà enregistré dans la fiche (24/12/2026) : un champ vidé ne l'efface pas
+  const [poidsEnregistre, setPoidsEnregistre] = useState<number | null>(null);
   const [portionsCount, setPortionsCount] = useState<number | "">("");
   const [photoUrl, setPhotoUrl] = useState("");
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
@@ -251,7 +254,7 @@ export default function CuisineFormV2({ recipeId, initialProdMode, initialCatego
     }, 0);
   }, [lines, ingredients]);
 
-  const yieldG = yieldGrams !== "" ? Number(yieldGrams) : null;
+  const yieldG = poidsPourCout(yieldGrams, poidsEnregistre);
   const portions = portionsCount !== "" ? Number(portionsCount) : null;
   const costPerKg = yieldG && yieldG > 0 && totalCost > 0 ? round2((totalCost / yieldG) * 1000) : null;
   const costPerPortion = portions && portions > 0 && totalCost > 0 ? round2(totalCost / portions) : null;
@@ -429,6 +432,7 @@ export default function CuisineFormV2({ recipeId, initialProdMode, initialCatego
             setMeta(m);
           }
           setYieldGrams(r.yield_grams ? Number(r.yield_grams) : "");
+          setPoidsEnregistre(r.yield_grams ? Number(r.yield_grams) : null);
           setPortionsCount(r.portions_count ? Number(r.portions_count) : "");
           // establishments auto-assigned from current etab context
           setPhotoUrl(String(r.photo_url ?? ""));
@@ -529,7 +533,6 @@ export default function CuisineFormV2({ recipeId, initialProdMode, initialCatego
         category,
         fiche_type: ficheType,
         metadata: Object.keys(meta).length > 0 ? meta : {},
-        yield_grams: yieldGrams !== "" ? Math.round(Number(yieldGrams)) : 0,
         portions_count: portionsCount !== "" ? Math.round(Number(portionsCount)) : 0,
         establishments: estabsToPayload(estabs),
         vat_rate: vatRate,
@@ -547,9 +550,13 @@ export default function CuisineFormV2({ recipeId, initialProdMode, initialCatego
       };
 
       let rid = savedIdRef.current ?? recipeId;
+      // Poids : un champ vide n'écrit jamais zéro et n'efface jamais un poids existant
+      const poidsAEcrire = poidsChampManuel({ existante: !!rid, champ: yieldGrams, cru: totalWeightG });
+      if (poidsAEcrire !== undefined) payload.yield_grams = poidsAEcrire;
       if (rid) {
         const { error } = await supabase.from("kitchen_recipes").update(payload).eq("id", rid);
         if (error) throw error;
+        if (poidsAEcrire !== undefined && poidsAEcrire > 0) setPoidsEnregistre(poidsAEcrire);
       } else {
         const { data, error } = await supabase.from("kitchen_recipes")
           .insert({ ...payload, user_id: auth.user.id, ...(etab ? { etablissement_id: etab.id } : {}) })
@@ -557,6 +564,7 @@ export default function CuisineFormV2({ recipeId, initialProdMode, initialCatego
         if (error) throw error;
         rid = data.id;
         savedIdRef.current = rid;
+        if (poidsAEcrire !== undefined && poidsAEcrire > 0) setPoidsEnregistre(poidsAEcrire);
       }
 
       // Save pivot (column added by migration — silent failure if not yet applied)
@@ -1040,7 +1048,7 @@ export default function CuisineFormV2({ recipeId, initialProdMode, initialCatego
                     paddingBottom: 14, marginBottom: 14, borderBottom: "1px solid #f0ebe2",
                   }}>
                     <RecipeStat label="Rendement" value={
-                      <StepperInput value={yieldGrams} onChange={setYieldGrams} step={50} min={0} placeholder="0" />
+                      <StepperInput value={yieldGrams} onChange={setYieldGrams} step={50} min={0} placeholder={poidsEnregistre ? String(Math.round(poidsEnregistre)) : "0"} />
                     } unit="g" extra={totalWeightG > 0 && (
                       <button
                         type="button"
