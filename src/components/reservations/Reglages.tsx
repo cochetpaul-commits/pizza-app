@@ -257,7 +257,7 @@ export function Reglages({ reglages, capacites, fermer, enregistres, ouvrirPlans
           </div>
         </section>
 
-        <section>
+        <section style={{ minWidth: 0 }}>
           <div style={INTERTITRE}>Zones par service</div>
           <div style={{ display: "grid", gap: 10, marginTop: 8 }}>
             {SERVICES.map((sv) => (
@@ -279,7 +279,7 @@ export function Reglages({ reglages, capacites, fermer, enregistres, ouvrirPlans
           </div>
         </section>
 
-        <section>
+        <section style={{ minWidth: 0 }}>
           <div style={INTERTITRE}>Réservation en ligne</div>
           <div style={{ display: "flex", gap: 16, flexWrap: "wrap", marginTop: 8 }}>
             <label style={{ display: "grid", gap: 4, fontSize: 13 }}>Confirmée d&apos;office jusqu&apos;à (couverts)

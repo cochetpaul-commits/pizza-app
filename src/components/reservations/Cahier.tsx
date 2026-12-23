@@ -137,7 +137,11 @@ export function Cahier() {
   const chargement = donnees.cle !== cle;
   // Tant que les réglages ne sont pas lus : les horaires habituels et les jours de fermeture de l'établissement
   const joursFermeture = etab?.jours_fermeture;
-  const reglages = useMemo(() => (!chargement && donnees.reglages) || reglagesDefaut(joursFermeture ?? []), [chargement, donnees.reglages, joursFermeture]);
+  const reglages = useMemo(() => {
+    const defaut = reglagesDefaut(joursFermeture ?? []);
+    // Une réponse d'avant cette version n'a pas les règles en ligne : on garde celles par défaut
+    return !chargement && donnees.reglages ? { ...defaut, ...donnees.reglages, enLigne: donnees.reglages.enLigne ?? defaut.enLigne } : defaut;
+  }, [chargement, donnees.reglages, joursFermeture]);
   const duJour = useMemo(() => (chargement ? [] : trier(donnees.liste.filter((r) => r.jour === jour))), [donnees, jour, chargement]);
   const totaux = useMemo(() => ({ midi: totalService(duJour, "midi"), soir: totalService(duJour, "soir") }), [duJour]);
   const parJour = useMemo(() => {
