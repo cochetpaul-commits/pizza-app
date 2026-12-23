@@ -1,8 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { COLONNES_SYNTHESE, GROUPES_SYNTHESE, absencesHorsSynthese, feuillesComptables, heuresSupAuContrat, type LigneComptable } from "@/lib/planning/exportComptable";
+import { COLONNES_SYNTHESE, GROUPES_SYNTHESE, absencesHorsSynthese, feuillesComptables, heuresSupAuContrat, miseEnPage, type LigneComptable } from "@/lib/planning/exportComptable";
 import type { VariablesPaie } from "@/lib/planning/exportPaie";
 
-const v = (o: Partial<VariablesPaie>): VariablesPaie => ({ employe_id: "e", nom: "", matricule: null, heures: 0, jours: 0, repas: 0, repasEstimes: false, autresRepas: 0, planifiees: 0, repasNature: {}, du: "2026-12-01", au: "2026-12-11", hs10: 0, hs20: 0, hs50: 0, comp10: 0, comp25: 0, manquantes: 0, absences: [], nuit: 0, nuitDetail: [], dimanches: [], feries: [], points: [], lignes: [], ...o });
+const v = (o: Partial<VariablesPaie>): VariablesPaie => ({ employe_id: "e", nom: "", matricule: null, heures: 0, jours: 0, repas: 0, repasEstimes: false, autresRepas: 0, planifiees: 0, repasNature: {}, du: "2026-12-01", au: "2026-12-11", hs10: 0, hs20: 0, hs50: 0, comp10: 0, comp25: 0, manquantes: 0, absences: [], nuit: 0, nuitDetail: [], dimanches: [], feries: [], hs25: 0, points: [], lignes: [], ...o });
 const f = (nom: string, prenom: string, heuresHebdo: number, o = {}) => ({ nom, prenom, siret: "91321738600014", contrat: "CDI", entree: "2026-03-02", sortie: null, poste: "Pizzaïolo", heuresHebdo, forfait: false, ...o });
 const col = (libelle: string) => COLONNES_SYNTHESE.indexOf(libelle as (typeof COLONNES_SYNTHESE)[number]);
 
@@ -48,5 +48,28 @@ describe("export comptable au format de Combo", () => {
     expect(synthese.find((l) => l[0] === "L'AFFEACH")![58]).toBe(5);
     const total = synthese.at(-1)!;
     expect(total[1]).toBe("TOTAL"); expect(total[21]).toBe(251.17); expect(total[65]).toBe(58); expect(total[9]).toBeNull();
+  });
+
+  // Export Combo de Piccola Mia du 01/12 au 11/12/2026 : 70 colonnes, 25 % puis 50 %
+  it("restauration rapide : colonnes de la synthèse Combo de Piccola Mia", () => {
+    const { colonnes, groupes } = miseEnPage(true);
+    expect(colonnes).toHaveLength(70);
+    expect(groupes.at(-1)).toEqual([65, 69, "Autres éléments variables"]);
+    expect(colonnes.filter((c) => /supp\. (10|20)\.0%/.test(c))).toEqual([]);
+    const { evp, synthese } = feuillesComptables([{ v: v({ matricule: "00008", heures: 69.25, planifiees: 69.25, jours: 9, manquantes: 0.5, hs25: 3, hs50: 1, repasNature: { AN: 9 } }), f: f("Ocana", "Adrien", 39) }], true);
+    const c = (libelle: string) => colonnes.indexOf(libelle);
+    const ligne = synthese[2];
+    expect(synthese[1]).toEqual([...colonnes]);
+    expect(ligne[c("Heures contrat mensuel")]).toBe(169);
+    expect(ligne[c("Dont heures supp. 25.0% (au contrat)")]).toBe(17.33);
+    expect(ligne[c("Dont heures supp. 50.0% (au contrat)")]).toBeNull();
+    expect(ligne[c("Heures travaillées")]).toBe(69.25);
+    expect(ligne[c("Heures manquantes au contrat")]).toBe(0.5);
+    expect(ligne[c("Heures supp. 25.0% (hors contrat)")]).toBe(3);
+    expect(ligne[c("Heures supp. 50.0% (hors contrat)")]).toBe(1);
+    expect(ligne[c("Repas: avantage en nature")]).toBe(9);
+    expect(ligne[c("Coupure")]).toBeNull();
+    expect(evp.map((l) => l[3])).toContain("Heures supp. 25.0% (hors contrat)");
+    expect(synthese.at(-1)?.[1]).toBe("TOTAL");
   });
 });

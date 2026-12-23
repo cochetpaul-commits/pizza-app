@@ -37,10 +37,10 @@ export type Alerte = {
 export type BilanSemaine = {
   heures_travaillees: number;
   heures_normales: number;
-  heures_supp_25: number;   // legacy (toujours 0, ni HCR ni RAPIDE n'utilisent 25%)
+  heures_supp_25: number;   // RAPIDE : du contrat (35 h au moins) à 43 h. Toujours 0 en HCR
   heures_supp_50: number;   // >43h (les deux conventions)
-  heures_supp_10: number;   // HCR : contrat→39h / RAPIDE : 35→39h
-  heures_supp_20: number;   // 39h→43h (les deux conventions)
+  heures_supp_10: number;   // HCR : contrat→39h. Toujours 0 en RAPIDE
+  heures_supp_20: number;   // HCR : 39h→43h. Toujours 0 en RAPIDE
   heures_comp_10: number;   // temps partiel <1/10
   heures_comp_25: number;   // temps partiel 1/10-1/3
   delta_contrat: number;    // positif = dépassement, négatif = manque
@@ -63,8 +63,9 @@ const HCR_DUREE_MAX_SEMAINE = 48;
 const HCR_CONTINGENT_ANNUEL = 220; // heures sup avant RC obligatoire
 
 const RAPIDE_SEUIL_LEGAL = 35;
-const RAPIDE_SEUIL_SUP_10 = 39; // de 35h01 à 39h
-const RAPIDE_SEUIL_SUP_20 = 43; // de 39h01 à 43h
+// Restauration rapide (IDCC 1501), 24/12/2026 : régime de droit commun, comme dans Combo pour Piccola Mia.
+// 25 % de la 36e à la 43e heure, 50 % au-delà. Avant : 10 / 20 / 50 % comme en HCR, à tort.
+const RAPIDE_SEUIL_SUP_25 = 43;
 
 // ============================================================
 // Utilitaires
@@ -292,11 +293,11 @@ export function heuresSupSemaine(heuresTotales: number, contrat: ContratInput) {
  * Heures sup lissées sur le mois (03/11/2026, règle de Paul pour Bello Mio et Piccola Mia) : les semaines
  * (lundi → dimanche) rattachées au mois se compensent. Une semaine à 33 h et une à 37 h sur un contrat de 35 h
  * ne donnent aucune heure sup. Une semaine à cheval sur deux mois compte dans le mois de son dimanche.
- * L'excédent net du mois est réparti sur une semaine moyenne pour les tranches de majoration (10, 20, 50 %).
+ * L'excédent net du mois est réparti sur une semaine moyenne pour les tranches de majoration (10, 20, 50 % en HCR ; 25, 50 % en restauration rapide).
  */
 export function heuresSupLissees(heuresParSemaine: number[], contrat: ContratInput) {
   const n = heuresParSemaine.length;
-  const vide = { heures_supp_10: 0, heures_supp_20: 0, heures_supp_50: 0, heures_comp_10: 0, heures_comp_25: 0, excedent_net: 0 };
+  const vide = { heures_supp_10: 0, heures_supp_20: 0, heures_supp_25: 0, heures_supp_50: 0, heures_comp_10: 0, heures_comp_25: 0, excedent_net: 0 };
   if (n === 0) return vide;
   const c = contrat.type === 'extra' && !(contrat.heures_semaine > 0) ? { ...contrat, heures_semaine: HCR_SEUIL_LEGAL } : contrat;
   const total = heuresParSemaine.reduce((t, h) => t + h, 0);
@@ -304,7 +305,7 @@ export function heuresSupLissees(heuresParSemaine: number[], contrat: ContratInp
   if (net <= 0.005) return { ...vide, excedent_net: round2(net) };
   const b = calculerHeuresSup(c.heures_semaine + net / n, c);
   return {
-    heures_supp_10: round2(b.heures_supp_10 * n), heures_supp_20: round2(b.heures_supp_20 * n), heures_supp_50: round2(b.heures_supp_50 * n),
+    heures_supp_10: round2(b.heures_supp_10 * n), heures_supp_20: round2(b.heures_supp_20 * n), heures_supp_25: round2(b.heures_supp_25 * n), heures_supp_50: round2(b.heures_supp_50 * n),
     heures_comp_10: round2(b.heures_comp_10 * n), heures_comp_25: round2(b.heures_comp_25 * n), excedent_net: round2(net),
   };
 }
@@ -416,8 +417,7 @@ function calculerHeuresSupRapide(
   isTempsPartiel: boolean
 ): Omit<BilanSemaine, 'heures_travaillees' | 'delta_contrat' | 'nb_repas' | 'alertes'> {
   let heures_normales = 0;
-  let heures_supp_10 = 0;
-  let heures_supp_20 = 0;
+  let heures_supp_25 = 0;
   let heures_supp_50 = 0;
   let heures_comp_10 = 0;
   let heures_comp_25 = 0;
@@ -438,9 +438,8 @@ function calculerHeuresSupRapide(
         heures_comp_10 = round2(seuilComp10 - contrat.heures_semaine);
         heures_comp_25 = round2(seuilComp25 - seuilComp10);
         if (heures > RAPIDE_SEUIL_LEGAL) {
-          heures_supp_10 = round2(Math.min(heures, RAPIDE_SEUIL_SUP_10) - RAPIDE_SEUIL_LEGAL);
-          heures_supp_20 = round2(Math.min(heures, RAPIDE_SEUIL_SUP_20) - RAPIDE_SEUIL_SUP_10);
-          heures_supp_50 = round2(Math.max(0, heures - RAPIDE_SEUIL_SUP_20));
+          heures_supp_25 = round2(Math.min(heures, RAPIDE_SEUIL_SUP_25) - RAPIDE_SEUIL_LEGAL);
+          heures_supp_50 = round2(Math.max(0, heures - RAPIDE_SEUIL_SUP_25));
         }
       }
     }
@@ -452,22 +451,19 @@ function calculerHeuresSupRapide(
     heures_normales = Math.min(heures, seuil);
 
     if (heures > seuil) {
-      // Sup 10% : de 35h01 à 39h (contrat de moins de 39 h)
-      if (seuil < RAPIDE_SEUIL_SUP_10) heures_supp_10 = round2(Math.min(heures, RAPIDE_SEUIL_SUP_10) - seuil);
-      // Sup 20% : de 39h01 à 43h
-      const seuil20 = Math.max(seuil, RAPIDE_SEUIL_SUP_10);
-      if (heures > seuil20 && seuil20 < RAPIDE_SEUIL_SUP_20) heures_supp_20 = round2(Math.min(heures, RAPIDE_SEUIL_SUP_20) - seuil20);
-      // Sup 50% : au-delà de 43h
-      heures_supp_50 = round2(Math.max(0, heures - Math.max(seuil, RAPIDE_SEUIL_SUP_20)));
+      // Sup 25 % : du contrat (35 h au moins) à 43 h
+      if (seuil < RAPIDE_SEUIL_SUP_25) heures_supp_25 = round2(Math.min(heures, RAPIDE_SEUIL_SUP_25) - seuil);
+      // Sup 50 % : au-delà de 43 h
+      heures_supp_50 = round2(Math.max(0, heures - Math.max(seuil, RAPIDE_SEUIL_SUP_25)));
     }
   }
 
   return {
     heures_normales: round2(heures_normales),
-    heures_supp_25: 0, // IDCC 1501 n'a pas de sup 25%
+    heures_supp_25: round2(heures_supp_25),
     heures_supp_50: round2(heures_supp_50),
-    heures_supp_10: round2(heures_supp_10),
-    heures_supp_20: round2(heures_supp_20),
+    heures_supp_10: 0, // la restauration rapide n'a ni 10 % ni 20 %
+    heures_supp_20: 0,
     heures_comp_10: round2(heures_comp_10),
     heures_comp_25: round2(heures_comp_25),
     rc_acquis: 0,
@@ -767,8 +763,7 @@ export const CONSTANTS = {
   HCR_DUREE_MAX_SEMAINE,
   HCR_CONTINGENT_ANNUEL,
   RAPIDE_SEUIL_LEGAL,
-  RAPIDE_SEUIL_SUP_10,
-  RAPIDE_SEUIL_SUP_20,
+  RAPIDE_SEUIL_SUP_25,
 };
 
 // Export utilities for testing

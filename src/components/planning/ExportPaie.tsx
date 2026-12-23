@@ -17,7 +17,7 @@ import Link from "next/link";
  * Paie (18/12/2026) : les variables de la période par personne et le fichier SILAE, au format de celui de Combo.
  * Combo n'est plus lu tout seul : « Mettre à jour depuis Combo » recopie ses services et ses absences sur la période, pour comparer les exports.
  */
-type Donnees = { du: string; au: string; semaines: { lundi: string; dimanche: string }[]; codes: Record<string, string>; variables: VariablesPaie[]; csv: string; etablissement: string; horsSynthese?: string[] };
+type Donnees = { du: string; au: string; semaines: { lundi: string; dimanche: string }[]; codes: Record<string, string>; variables: VariablesPaie[]; csv: string; etablissement: string; horsSynthese?: string[]; rapide?: boolean };
 const fr = (j: string) => `${j.slice(8, 10)}/${j.slice(5, 7)}/${j.slice(0, 4)}`;
 const h = (n: number) => (n > 0.004 ? `${valeurSilae(n).replace(".", ",")} h` : "—");
 const eur = (n: number) => n.toLocaleString("fr-FR", { style: "currency", currency: "EUR" });
@@ -96,11 +96,12 @@ export function ExportPaie() {
   if (!etab?.id) return <div style={{ padding: 40, textAlign: "center", color: MUTED }}>Choisis un établissement pour préparer la paie.</div>;
   const v = donnees?.variables ?? [];
   const dansFichier = v.filter((x) => x.lignes.length > 0).length;
-  const totalHeures = v.reduce((t, x) => t + x.heures, 0), totalHs = v.reduce((t, x) => t + x.hs10 + x.hs20 + x.hs50, 0), totalManque = v.reduce((t, x) => t + x.manquantes, 0);
+  const totalHeures = v.reduce((t, x) => t + x.heures, 0), totalHs = v.reduce((t, x) => t + x.hs10 + x.hs20 + (x.hs25 ?? 0) + x.hs50, 0), totalManque = v.reduce((t, x) => t + x.manquantes, 0);
   const aVerifier = v.filter((x) => x.points.length > 0).length;
   const raccourci = (libelle: string, mois: string) => { const b = bornesMois(mois); const actif = b.debut === periode.debut && b.fin === periode.fin; return <button key={libelle} type="button" onClick={() => setPeriode(b)} style={{ ...BTN, borderColor: actif ? ACCENT : BORD, background: actif ? "#f5e9e2" : "#fff" }}>{libelle}</button>; };
   const absences = (x: VariablesPaie) => x.absences.map((a) => `${a.libelle} ${valeurSilae(a.valeur).replace(".", ",")} ${a.unite === "jours" ? "j" : "h"}`).join(" · ");
   const points = (x: VariablesPaie) => x.points.length > 0 && <div style={{ fontSize: 12, color: ATTENTION, marginTop: 4, lineHeight: 1.45 }}>{x.points.map((p) => <div key={p}>{p}</div>)}</div>;
+  const rapide = !!donnees?.rapide;
   const lignesAbsences = v.flatMap((x) => x.absences.map((a) => ({ x, a })));
   const nb = (n: number | undefined) => (n ? String(n) : "—");
   const autres = (x: VariablesPaie): [string, string, string][] => [
@@ -161,7 +162,7 @@ export function ExportPaie() {
       {v.length > 0 && onglet === "heures" && bureau && (
         <div style={{ ...CADRE, marginTop: 14, overflowX: "auto" }}>
           <table style={{ width: "100%", minWidth: 640, borderCollapse: "collapse" }}>
-            <thead><tr>{["Personne", "Heures", "Jours", "Repas", "HS 10 %", "HS 20 %", "HS 50 %", "Manquantes", "Nuit", "Dim.", ""].map((t, i) => <th key={i} style={{ ...TH, textAlign: i === 0 || i === 10 ? "left" : "right" }}>{t}</th>)}</tr></thead>
+            <thead><tr>{["Personne", "Heures", "Jours", "Repas", ...(rapide ? ["HS 25 %"] : ["HS 10 %", "HS 20 %"]), "HS 50 %", "Manquantes", "Nuit", "Dim.", ""].map((t, i) => <th key={i} style={{ ...TH, textAlign: i === 0 || t === "" ? "left" : "right" }}>{t}</th>)}</tr></thead>
             <tbody>
               {v.map((x) => (
                 <tr key={x.employe_id}>
@@ -173,8 +174,7 @@ export function ExportPaie() {
                   <td style={{ ...TD, textAlign: "right", fontWeight: 700, whiteSpace: "nowrap" }}>{h(x.heures)}</td>
                   <td style={{ ...TD, textAlign: "right" }}>{x.jours || "—"}</td>
                   <td style={{ ...TD, textAlign: "right" }}>{x.repas || "—"}{x.repasEstimes ? " *" : ""}</td>
-                  <td style={{ ...TD, textAlign: "right" }}>{h(x.hs10)}</td>
-                  <td style={{ ...TD, textAlign: "right" }}>{h(x.hs20)}</td>
+                  {rapide ? <td style={{ ...TD, textAlign: "right" }}>{h(x.hs25 ?? 0)}</td> : <><td style={{ ...TD, textAlign: "right" }}>{h(x.hs10)}</td><td style={{ ...TD, textAlign: "right" }}>{h(x.hs20)}</td></>}
                   <td style={{ ...TD, textAlign: "right" }}>{h(x.hs50)}</td>
                   <td style={{ ...TD, textAlign: "right", color: x.manquantes > 0.004 ? ATTENTION : undefined }}>{h(x.manquantes)}</td>
                   <td style={{ ...TD, textAlign: "right" }}>{h(x.nuit)}</td>
@@ -195,7 +195,7 @@ export function ExportPaie() {
                 {etat(x)}
               </div>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "8px 10px", marginTop: 10, fontSize: 13 }}>
-                {([["Heures", h(x.heures)], ["Jours", x.jours || "—"], ["Repas", `${x.repas || "—"}${x.repasEstimes ? " *" : ""}`], ["HS 10 %", h(x.hs10)], ["HS 20 %", h(x.hs20)], ["HS 50 %", h(x.hs50)], ["Manquantes", h(x.manquantes)], ["Nuit", h(x.nuit)], ["Dimanches", x.dimanches.length || "—"]] as [string, string | number][]).map(([l, val]) => (
+                {([["Heures", h(x.heures)], ["Jours", x.jours || "—"], ["Repas", `${x.repas || "—"}${x.repasEstimes ? " *" : ""}`], ...(rapide ? [["HS 25 %", h(x.hs25 ?? 0)]] : [["HS 10 %", h(x.hs10)], ["HS 20 %", h(x.hs20)]]) as [string, string][], ["HS 50 %", h(x.hs50)], ["Manquantes", h(x.manquantes)], ["Nuit", h(x.nuit)], ["Dimanches", x.dimanches.length || "—"]] as [string, string | number][]).map(([l, val]) => (
                   <div key={l}><div style={{ ...INTERTITRE, fontSize: 10 }}>{l}</div><div style={{ fontWeight: 700, marginTop: 2 }}>{val}</div></div>
                 ))}
               </div>
