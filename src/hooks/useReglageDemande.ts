@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 
 /**
  * Paramètres (23/12/2026) : la page « Paramètres » mène droit à un réglage rangé dans son module, par une adresse
- * du type `/reservations?reglage=reglages`. Ce crochet dit, une seule fois par arrivée, si le réglage `cle` est demandé :
+ * du type `/reservations/reglages?reglage=horaires`. Ce crochet dit, une seule fois par arrivée, si le réglage `cle` est demandé :
  * la page ouvre alors son volet, sa fenêtre ou son onglet, et l'utilisateur peut le refermer sans qu'il se rouvre.
  *
  *   const demande = useReglageDemande("reglages");

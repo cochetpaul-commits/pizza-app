@@ -8,6 +8,7 @@ import { useEtablissement } from "@/lib/EtablissementContext";
 import { useNotifications } from "@/hooks/useNotifications";
 import { useTopBar } from "@/components/layout/TopBarContext";
 import { supabase } from "@/lib/supabaseClient";
+import { peutSortir } from "@/lib/sortieGardee";
 import { MenuLateral } from "./MenuLateral";
 
 /* ── Helpers ────────────────────────────────────── */
@@ -124,7 +125,7 @@ function NotifBell() {
                 <button
                   key={n.id}
                   type="button"
-                  onClick={() => { markAsRead(n.id); if (n.lien) { setOpen(false); router.push(n.lien); } }}
+                  onClick={() => { markAsRead(n.id); if (n.lien) { setOpen(false); if (peutSortir()) router.push(n.lien); } }}
                   style={{
                     display: "flex", gap: 10, alignItems: "flex-start",
                     width: "100%", padding: "10px 14px", border: "none", cursor: "pointer",
@@ -173,9 +174,11 @@ function UserAvatar() {
   const initials = getInitials(displayName);
   const color = current?.couleur ?? "#D4775A";
 
-  const go = (path: string) => { setOpen(false); router.push(path); };
+  const go = (path: string) => { setOpen(false); if (peutSortir()) router.push(path); };
 
   const logout = async () => {
+    // Des changements non enregistrés (réglages du cahier) : on demande avant de fermer la session
+    if (!peutSortir()) return;
     await supabase.auth.signOut();
     window.location.href = "/login";
   };

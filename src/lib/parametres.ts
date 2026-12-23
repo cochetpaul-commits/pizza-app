@@ -71,6 +71,8 @@ const ouvrir = (page: string, cle: string) => `${page}${page.includes("?") ? "&"
 
 /** Un réglage de la fiche d'un établissement : on passe par la liste, qui garde la clé jusqu'à la fiche */
 const ficheEtablissement = (cle: string) => ouvrir("/settings/etablissements", cle);
+/** Un cadre de la page des réglages du cahier de réservations (même forme que lienReglagesCahier, src/lib/reservationsReglages.ts) */
+const reglageCahier = (cadre: string) => ouvrir("/reservations/reglages", cadre);
 /** Un bloc de la configuration du planning */
 const configPlanning = (cle: string) => ouvrir("/rh/planning/configuration", cle);
 
@@ -720,27 +722,75 @@ const CATALOGUE: ModuleParametres[] = [
         parEtablissement: true,
       },
       {
-        intitule: "Horaires, places et règles du cahier",
-        detail: "Horaires du midi et du soir, créneaux, jours d'ouverture, places en salle et au jardin, jardin ouvert, fermé ou selon la saison, fermé quand la pluie est annoncée, réservation en ligne, champs obligatoires, seuils d'alerte et exceptions.",
-        href: ouvrir("/reservations", "reglages"),
+        intitule: "Créneaux et durée d'une table",
+        detail: "L'écart entre deux créneaux, les couverts au plus par créneau, la durée d'une table selon la taille du groupe, et les réglages créneau par créneau.",
+        href: reglageCahier("creneaux"),
         roles: ["group_admin", "manager"],
-        motsCles: ["créneaux", "capacité", "couverts", "jardin", "saison", "été", "hiver", "pluie", "météo", "pergolas", "en ligne", "durée d'une table", "zones", "exceptions"],
+        motsCles: ["créneaux", "quart d'heure", "couverts", "limite", "durée d'une table", "en ligne"],
+        parEtablissement: true,
+      },
+      {
+        intitule: "Exceptions et fermetures",
+        detail: "Un service fermé ou ouvert autrement pour un jour ou une période, et les fermetures exceptionnelles du restaurant.",
+        href: reglageCahier("exceptions"),
+        roles: ["group_admin", "manager"],
+        motsCles: ["exceptions", "congés", "privatisation", "réveillon", "jour férié", "fermeture"],
+        parEtablissement: true,
+      },
+      {
+        intitule: "Horaires et jours d'ouverture",
+        detail: "Premier et dernier créneau du midi et du soir, et les services ouverts chaque jour de la semaine.",
+        href: reglageCahier("horaires"),
+        roles: ["group_admin", "manager"],
+        motsCles: ["horaires", "midi", "soir", "jours", "ouvert", "fermé", "semaine"],
+        parEtablissement: true,
+      },
+      {
+        intitule: "Places et jardin",
+        detail: "Places en salle, sous les pergolas et au jardin ; jardin ouvert, fermé ou selon la saison, fermé quand la pluie est annoncée.",
+        href: reglageCahier("places"),
+        roles: ["group_admin", "manager"],
+        motsCles: ["capacité", "couverts", "jardin", "saison", "été", "hiver", "pluie", "météo", "pergolas", "salle"],
         parEtablissement: true,
       },
       {
         intitule: "Plans de salle",
         detail: "Dessiner les salles, leur taille, les tables (forme, places) et le décor.",
-        href: ouvrir("/reservations", "plans"),
+        href: reglageCahier("plans"),
         roles: ["group_admin", "manager"],
         motsCles: ["plan", "tables", "salle", "atelier", "dessin", "murs", "bar"],
         parEtablissement: true,
       },
       {
-        intitule: "Réservation en ligne : ouverture et lien",
-        detail: "Ouvrir ou fermer la réservation sur le site, l'e-mail de confirmation au client (site et cahier), le rappel la veille avec demande de reconfirmation, le téléphone du restaurant donné aux clients, l'adresse de la page et le code à coller dans le site.",
-        href: ouvrir("/reservations", "en-ligne"),
+        intitule: "Prise de réservation : champs obligatoires, groupes, retard",
+        detail: "Ce qui doit être rempli pour enregistrer une réservation, les couverts au plus par réservation, le seuil de groupe et le délai de retard.",
+        href: reglageCahier("prise"),
         roles: ["group_admin", "manager"],
-        motsCles: ["site internet", "iframe", "public", "e-mail", "confirmation", "rappel", "reconfirmation", "annulation", "veille", "lien", "wordpress", "téléphone", "numéro", "appelez-nous"],
+        motsCles: ["champs obligatoires", "prénom", "téléphone", "e-mail", "groupe", "retard", "alerte", "seuil"],
+        parEtablissement: true,
+      },
+      {
+        intitule: "Réservation en ligne : ouverture et lien",
+        detail: "Ouvrir ou fermer la réservation sur le site, l'e-mail de confirmation au client (site et cahier), le rappel la veille avec demande de reconfirmation, les règles de la page, son adresse et le code à coller dans le site.",
+        href: reglageCahier("en-ligne"),
+        roles: ["group_admin", "manager"],
+        motsCles: ["site internet", "iframe", "public", "e-mail", "confirmation", "rappel", "reconfirmation", "annulation", "veille", "lien", "wordpress"],
+        parEtablissement: true,
+      },
+      {
+        intitule: "Téléphone du restaurant",
+        detail: "Le numéro donné aux clients sur la page de réservation, la page de suivi et dans les e-mails.",
+        href: reglageCahier("telephone"),
+        roles: ["group_admin", "manager"],
+        motsCles: ["téléphone", "numéro", "appelez-nous"],
+        parEtablissement: true,
+      },
+      {
+        intitule: "Zones par service",
+        detail: "Pour le midi et pour le soir, ce que chaque zone accepte : proposée en ligne, placée à la main par l'équipe, ou fermée.",
+        href: reglageCahier("zones"),
+        roles: ["group_admin", "manager"],
+        motsCles: ["zones", "salle", "pergolas", "jardin", "en ligne", "à la main"],
         parEtablissement: true,
       },
     ],

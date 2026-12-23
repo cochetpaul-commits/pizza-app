@@ -70,6 +70,9 @@ export const ROUTE_PERMISSION: Record<string, string> = {
   "/cloture":         "caisse.cloture",
   // Salle : cahier de réservations (Bello Mio, 23/12/2026)
   "/reservations":    "salle.reservations",
+  // Les réglages du cahier (/reservations/reglages) suivent la même permission : pas de règle de rôle plus longue
+  // dans ROUTE_ACCESS, elle ferait ignorer une permission retirée sur la fiche. Managers et direction seulement :
+  // c'est le catalogue des paramètres (`roles`), la page et la route serveur qui le tiennent.
   // Personnel
   "/rh/equipe":       "profil.view_team",
   "/rh/employe":      "profil.view_team",
