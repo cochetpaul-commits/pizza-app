@@ -106,7 +106,6 @@ export type FicheCarte = {
 export type CategorieFiche = { slug: string; nom: string; couleur: string; ordre: number; famille: string };
 export type VinCarte = { id: string; nom: string; domaine: string | null; couleur: string | null; prix: number | null };
 export type EmpatementCarte = { id: string; nom: string; patons: number | null; poids: number | null };
-export type PrepCarte = { id: string; nom: string; poids_g: number | null };
 
 export type ReponseCarte = {
   articles: ArticleCarte[];
@@ -114,7 +113,6 @@ export type ReponseCarte = {
   categories: CategorieFiche[];
   vins: VinCarte[];
   empatements: EmpatementCarte[];
-  preparations_anciennes: PrepCarte[];
   periode_ventes: { from: string; to: string };
 };
 
@@ -162,7 +160,7 @@ export async function GET(req: NextRequest) {
 
   // Un seul aller-retour pour tout ce qui est petit : touches, ventes, fiches (toutes), lignes (toutes), doses.
   // Les deux serveurs sont dans la même région, mais chaque étape enchaînée coûte un aller-retour.
-  const [{ data: touches, error: errTouches }, ventesRes, { data: toutesFiches }, { data: toutesLignes }, { data: doses }, { data: etabRow }, { data: categoriesRows }, { data: vinsRows }, { data: empRows }, { data: prepRows }] = await Promise.all([
+  const [{ data: touches, error: errTouches }, ventesRes, { data: toutesFiches }, { data: toutesLignes }, { data: doses }, { data: etabRow }, { data: categoriesRows }, { data: vinsRows }, { data: empRows }] = await Promise.all([
     supabaseAdmin
       .from("popina_products")
       .select("id, popina_id, name, category, sub_category, price_ttc, tva_rate, kitchen_recipe_id, ingredient_id, linked_type")
@@ -179,7 +177,6 @@ export async function GET(req: NextRequest) {
     supabaseAdmin.from("categories").select("slug, nom, couleur, famille_id, sort_order").order("sort_order").order("nom"),
     supabaseAdmin.from("wines").select("id, name, domaine, color, sell_price, establishments").order("name"),
     supabaseAdmin.from("recipes").select("id, name, balls_count, ball_weight").order("name"),
-    supabaseAdmin.from("prep_recipes").select("id, name, yield_grams, establishments").order("name"),
   ]);
   const slugEtab = (etabRow?.slug as string | undefined) ?? "";
   const pourCetEtab = (liste: unknown) => !Array.isArray(liste) || liste.length === 0 || liste.includes(slugEtab);
@@ -422,9 +419,8 @@ export async function GET(req: NextRequest) {
   const categories: CategorieFiche[] = (categoriesRows ?? []).map((c) => ({ slug: c.slug, nom: c.nom, couleur: c.couleur ?? "#939597", ordre: Number(c.sort_order) || 0, famille: c.famille_id ?? "autre" }));
   const vins: VinCarte[] = (vinsRows ?? []).filter((w) => pourCetEtab(w.establishments)).map((w) => ({ id: w.id, nom: w.name, domaine: w.domaine ?? null, couleur: w.color ?? null, prix: w.sell_price != null ? Number(w.sell_price) : null }));
   const empatements: EmpatementCarte[] = (empRows ?? []).map((e) => ({ id: e.id, nom: e.name, patons: e.balls_count != null ? Number(e.balls_count) : null, poids: e.ball_weight != null ? Number(e.ball_weight) : null }));
-  const preparationsAnciennes: PrepCarte[] = (prepRows ?? []).filter((p) => pourCetEtab(p.establishments)).map((p) => ({ id: p.id, nom: p.name, poids_g: p.yield_grams != null ? Number(p.yield_grams) : null }));
 
-  const reponse: ReponseCarte = { articles, fiches: fichesCarte, categories, vins, empatements, preparations_anciennes: preparationsAnciennes, periode_ventes: periode };
+  const reponse: ReponseCarte = { articles, fiches: fichesCarte, categories, vins, empatements, periode_ventes: periode };
   top("calcul");
   memoire.set(etabId, { quand: Date.now(), reponse });
   console.log("[carte] durées ms", chrono, "articles", articles.length);

@@ -699,7 +699,7 @@ export function Carte({ vueInitiale, ficheInitiale, mode = "carte" }: { vueIniti
     if (!d) return null;
     // Fiches techniques : ce qui se vend et les préparations, sans les vins (09/12/2026)
     const plats = d.fiches.filter((f) => f.statut === "publiee" && f.categorie !== "preparation" && f.categorie !== "sauce").length;
-    return { articles: d.articles.filter((a) => a.categorie !== "MESSAGES").length, fiches: atelier ? d.fiches.length + d.empatements.length + d.preparations_anciennes.length : plats };
+    return { articles: d.articles.filter((a) => a.categorie !== "MESSAGES").length, fiches: atelier ? d.fiches.length + d.empatements.length : plats };
   }, [source.donnees, atelier]);
   const vue: VueCarte = vueChoisie && vues.some((v) => v.cle === vueChoisie) ? vueChoisie : voitArticles ? "articles" : "fiches";
 
