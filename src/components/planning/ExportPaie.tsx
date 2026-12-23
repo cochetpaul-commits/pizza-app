@@ -6,9 +6,12 @@ import { useBureau } from "@/hooks/useBureau";
 import { useReglageNomme } from "@/hooks/useReglageDemande";
 import { useEtablissement } from "@/lib/EtablissementContext";
 import { Tuile } from "@/components/ui/Tuile";
-import { ACCENT, ATTENTION, BON, BORD, BTN, CADRE, CHAMP, INTERTITRE, MAUVAIS, MUTED, SOMBRE, TD, TH, h1, pastille } from "@/components/ui/charte";
+import { ACCENT, ATTENTION, BON, BORD, BTN, CADRE, CHAMP, INTERTITRE, MAUVAIS, MUTED, SOMBRE, TD, TH, filtre, h1, pastille } from "@/components/ui/charte";
 import { TYPES_ABSENCE } from "@/lib/planning/absences";
 import { bornesMois, valeurSilae, type VariablesPaie } from "@/lib/planning/exportPaie";
+import { moisEntier } from "@/lib/planning/paiePourboires";
+import type { DonneesPourboires } from "@/components/pourboires/PourboiresMois";
+import Link from "next/link";
 
 /**
  * Paie (18/12/2026) : les variables de la période par personne et le fichier SILAE, au format de celui de Combo.
@@ -17,6 +20,9 @@ import { bornesMois, valeurSilae, type VariablesPaie } from "@/lib/planning/expo
 type Donnees = { du: string; au: string; semaines: { lundi: string; dimanche: string }[]; codes: Record<string, string>; variables: VariablesPaie[]; csv: string; etablissement: string; horsSynthese?: string[] };
 const fr = (j: string) => `${j.slice(8, 10)}/${j.slice(5, 7)}/${j.slice(0, 4)}`;
 const h = (n: number) => (n > 0.004 ? `${valeurSilae(n).replace(".", ",")} h` : "—");
+const eur = (n: number) => n.toLocaleString("fr-FR", { style: "currency", currency: "EUR" });
+type Onglet = "heures" | "absences" | "autres" | "pourboires";
+const ONGLETS: [Onglet, string][] = [["heures", "Heures travaillées"], ["absences", "Absences"], ["autres", "Autres éléments"], ["pourboires", "Pourboires"]];
 const moisDe = (decalage: number) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + decalage); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
 
 export function ExportPaie() {
@@ -28,6 +34,20 @@ export function ExportPaie() {
   const [info, setInfo] = useState<string | null>(null);
   const [occupe, setOccupe] = useState(false);
   const [codes, setCodes] = useState<Record<string, string> | null>(null);
+  const [onglet, setOnglet] = useState<Onglet>("heures");
+  // Pourboires du mois : les mêmes parts que l'écran Pourboires, seulement quand la période est un mois entier
+  const [pourboires, setPourboires] = useState<{ mois: string; d: DonneesPourboires | null } | null>(null);
+  const mois = moisEntier(periode.debut, periode.fin);
+  useEffect(() => {
+    if (!etab?.id || !mois) return;
+    let actif = true;
+    (async () => {
+      const r = await fetchApi(`/api/pourboires?mois=${mois}`);
+      const j = r.ok ? ((await r.json().catch(() => null)) as DonneesPourboires | null) : null;
+      if (actif) setPourboires({ mois, d: j });
+    })();
+    return () => { actif = false; };
+  }, [etab?.id, mois]);
 
   const charger = useCallback(async () => {
     if (!etab?.id || !periode.debut || !periode.fin) return;
@@ -81,6 +101,14 @@ export function ExportPaie() {
   const raccourci = (libelle: string, mois: string) => { const b = bornesMois(mois); const actif = b.debut === periode.debut && b.fin === periode.fin; return <button key={libelle} type="button" onClick={() => setPeriode(b)} style={{ ...BTN, borderColor: actif ? ACCENT : BORD, background: actif ? "#f5e9e2" : "#fff" }}>{libelle}</button>; };
   const absences = (x: VariablesPaie) => x.absences.map((a) => `${a.libelle} ${valeurSilae(a.valeur).replace(".", ",")} ${a.unite === "jours" ? "j" : "h"}`).join(" · ");
   const points = (x: VariablesPaie) => x.points.length > 0 && <div style={{ fontSize: 12, color: ATTENTION, marginTop: 4, lineHeight: 1.45 }}>{x.points.map((p) => <div key={p}>{p}</div>)}</div>;
+  const lignesAbsences = v.flatMap((x) => x.absences.map((a) => ({ x, a })));
+  const nb = (n: number | undefined) => (n ? String(n) : "—");
+  const autres = (x: VariablesPaie): [string, string, string][] => [
+    ["Repas en nature", `${nb(x.repasNature.AN)}${x.repasEstimes ? " *" : ""}`, ""], ["Indemnité repas", nb(x.repasNature.IR), ""], ["Titres restaurant", nb(x.repasNature.TR), ""], ["Prime panier", nb(x.repasNature.PP), ""],
+    ["Heures de nuit", h(x.nuit), ""], ["Dimanches", nb(x.dimanches.length), x.dimanches.map(fr).join(", ")], ["Fériés travaillés", nb((x.feries ?? []).length), (x.feries ?? []).map(fr).join(", ")],
+  ];
+  const pb = mois && pourboires?.mois === mois ? pourboires.d : null;
+  const partsPb = pb ? [...pb.lignes].sort((a, b) => `${a.prenom} ${a.nom}`.localeCompare(`${b.prenom} ${b.nom}`, "fr")) : [];
   const etat = (x: VariablesPaie) => <span style={pastille(x.lignes.length ? (x.points.length ? ATTENTION : BON) : MUTED)}>{x.lignes.length ? (x.points.length ? "À vérifier" : "Prêt") : "Hors fichier"}</span>;
   const edition = codes ?? donnees?.codes ?? {};
 
@@ -124,9 +152,15 @@ export function ExportPaie() {
       {!donnees && !erreur && <div style={{ padding: 40, textAlign: "center", color: MUTED }}>Calcul en cours…</div>}
       {donnees && v.length === 0 && <div style={{ ...CADRE, marginTop: 14, padding: 28, textAlign: "center", color: MUTED }}>Aucun service ni absence sur cette période. Pour comparer avec Combo, utilise « Mettre à jour depuis Combo ».</div>}
 
-      {v.length > 0 && bureau && (
-        <div style={{ ...CADRE, marginTop: 14, overflow: "hidden" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse" }}>
+      {donnees && v.length > 0 && (
+        <div role="tablist" aria-label="Rubriques de la paie" style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 16 }}>
+          {ONGLETS.map(([cle, libelle]) => <button key={cle} type="button" role="tab" aria-selected={onglet === cle} onClick={() => setOnglet(cle)} style={filtre(onglet === cle)}>{libelle}</button>)}
+        </div>
+      )}
+
+      {v.length > 0 && onglet === "heures" && bureau && (
+        <div style={{ ...CADRE, marginTop: 14, overflowX: "auto" }}>
+          <table style={{ width: "100%", minWidth: 640, borderCollapse: "collapse" }}>
             <thead><tr>{["Personne", "Heures", "Jours", "Repas", "HS 10 %", "HS 20 %", "HS 50 %", "Manquantes", "Nuit", "Dim.", ""].map((t, i) => <th key={i} style={{ ...TH, textAlign: i === 0 || i === 10 ? "left" : "right" }}>{t}</th>)}</tr></thead>
             <tbody>
               {v.map((x) => (
@@ -152,7 +186,7 @@ export function ExportPaie() {
           </table>
         </div>
       )}
-      {v.length > 0 && !bureau && (
+      {v.length > 0 && onglet === "heures" && !bureau && (
         <div style={{ display: "grid", gap: 10, marginTop: 14 }}>
           {v.map((x) => (
             <div key={x.employe_id} style={{ ...CADRE, padding: "12px 14px" }}>
@@ -171,13 +205,133 @@ export function ExportPaie() {
           ))}
         </div>
       )}
-      {v.some((x) => x.repasEstimes) && <div style={{ color: MUTED, fontSize: 12, marginTop: 8 }}>* Aucun repas saisi sur les services : un repas en avantage en nature compté par service, comme dans Combo.</div>}
+      {v.length > 0 && onglet === "absences" && (lignesAbsences.length === 0
+        ? <div style={{ ...CADRE, marginTop: 14, padding: 24, textAlign: "center", color: MUTED }}>Aucune absence validée sur cette période.</div>
+        : bureau ? (
+          <div style={{ ...CADRE, marginTop: 14, overflowX: "auto" }}>
+            <table style={{ width: "100%", minWidth: 640, borderCollapse: "collapse" }}>
+              <thead><tr>{["Personne", "Motif", "Du", "Au", "Valeur", "Code SILAE"].map((t, i) => <th key={t} style={{ ...TH, textAlign: i === 4 ? "right" : "left" }}>{t}</th>)}</tr></thead>
+              <tbody>
+                {lignesAbsences.map(({ x, a }, i) => (
+                  <tr key={i}>
+                    <td style={{ ...TD, fontWeight: 700 }}>{x.nom}</td>
+                    <td style={TD}>{a.libelle}</td>
+                    <td style={TD}>{fr(a.du)}</td>
+                    <td style={TD}>{fr(a.au)}</td>
+                    <td style={{ ...TD, textAlign: "right", whiteSpace: "nowrap" }}>{valeurSilae(a.valeur).replace(".", ",")} {a.unite === "jours" ? "j" : "h"}</td>
+                    <td style={TD}>{a.code ?? <span style={pastille(ATTENTION)}>Pas de code</span>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div style={{ display: "grid", gap: 10, marginTop: 14 }}>
+            {v.filter((x) => x.absences.length > 0).map((x) => (
+              <div key={x.employe_id} style={{ ...CADRE, padding: "12px 14px" }}>
+                <div style={{ fontWeight: 700 }}>{x.nom}</div>
+                {x.absences.map((a, i) => (
+                  <div key={i} style={{ display: "flex", justifyContent: "space-between", gap: 10, fontSize: 13, marginTop: 8 }}>
+                    <div style={{ minWidth: 0 }}><div>{a.libelle}</div><div style={{ color: MUTED, fontSize: 12 }}>{a.du === a.au ? fr(a.du) : `${fr(a.du)} au ${fr(a.au)}`} · {a.code ?? "pas de code SILAE"}</div></div>
+                    <div style={{ fontWeight: 700, whiteSpace: "nowrap" }}>{valeurSilae(a.valeur).replace(".", ",")} {a.unite === "jours" ? "j" : "h"}</div>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        ))}
+
+      {v.length > 0 && onglet === "autres" && bureau && (
+        <div style={{ ...CADRE, marginTop: 14, overflowX: "auto" }}>
+          <table style={{ width: "100%", minWidth: 640, borderCollapse: "collapse" }}>
+            <thead><tr>{["Personne", "Repas en nature", "Indemnité repas", "Titres restaurant", "Prime panier", "Heures de nuit", "Dimanches", "Fériés travaillés"].map((t, i) => <th key={t} style={{ ...TH, textAlign: i === 0 ? "left" : "right" }}>{t}</th>)}</tr></thead>
+            <tbody>
+              {v.map((x) => (
+                <tr key={x.employe_id}>
+                  <td style={{ ...TD, fontWeight: 700 }}>{x.nom}</td>
+                  {autres(x).map(([l, val, titre]) => <td key={l} style={{ ...TD, textAlign: "right" }} title={titre || undefined}>{val}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {v.length > 0 && onglet === "autres" && !bureau && (
+        <div style={{ display: "grid", gap: 10, marginTop: 14 }}>
+          {v.map((x) => (
+            <div key={x.employe_id} style={{ ...CADRE, padding: "12px 14px" }}>
+              <div style={{ fontWeight: 700 }}>{x.nom}</div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: "8px 10px", marginTop: 10, fontSize: 13 }}>
+                {autres(x).map(([l, val]) => <div key={l}><div style={{ ...INTERTITRE, fontSize: 10 }}>{l}</div><div style={{ fontWeight: 700, marginTop: 2 }}>{val}</div></div>)}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      {v.length > 0 && onglet === "autres" && <div style={{ color: MUTED, fontSize: 12, marginTop: 8, lineHeight: 1.5 }}>Fériés travaillés : un service qui commence un jour férié. Le solde de repos compensateur n&apos;est pas calculé.</div>}
+
+      {v.length > 0 && onglet === "pourboires" && (!mois
+        ? <div style={{ ...CADRE, marginTop: 14, padding: 24, textAlign: "center", color: MUTED }}>Les pourboires se répartissent par mois entier : choisis « Mois en cours » ou « Mois précédent ».</div>
+        : !pb ? <div style={{ ...CADRE, marginTop: 14, padding: 24, textAlign: "center", color: MUTED }}>{pourboires?.mois === mois ? "Les pourboires du mois n'ont pas pu être lus." : "Calcul des pourboires…"}</div>
+        : (
+          <>
+            <div style={{ display: "grid", gridTemplateColumns: bureau ? "repeat(4, 1fr)" : "repeat(2, 1fr)", gap: 10, marginTop: 14 }}>
+              <Tuile libelle="Pot du mois" valeur={eur(pb.pot.total)} couleur={SOMBRE} />
+              <Tuile libelle="Carte" valeur={eur(pb.pot.carte)} couleur={SOMBRE} />
+              <Tuile libelle="Espèces" valeur={eur(pb.pot.especes)} couleur={SOMBRE} />
+              <Tuile libelle="Valeur d'un jour" valeur={eur(pb.valeur_jour)} couleur={SOMBRE} />
+            </div>
+            {pb.avertissement && <div role="alert" style={{ ...CADRE, marginTop: 12, padding: "10px 14px", color: ATTENTION, fontSize: 13 }}>{pb.avertissement}</div>}
+            {bureau ? (
+              <div style={{ ...CADRE, marginTop: 14, overflowX: "auto" }}>
+                <table style={{ width: "100%", minWidth: 640, borderCollapse: "collapse" }}>
+                  <thead><tr>{["Personne", "Jours comptés", "Part du pot", "Ajustements", "Net à verser"].map((t, i) => <th key={t} style={{ ...TH, textAlign: i === 0 ? "left" : "right" }}>{t}</th>)}</tr></thead>
+                  <tbody>
+                    {partsPb.map((l) => (
+                      <tr key={l.employe_id}>
+                        <td style={TD}><span style={{ fontWeight: 700 }}>{l.prenom} {l.nom}</span>{l.exclu && <span style={{ ...pastille(MUTED), marginLeft: 8 }}>Non compté</span>}{l.ajustements.length > 0 && <div style={{ fontSize: 12, color: MUTED, marginTop: 2 }}>{l.ajustements.map((a) => a.motif).join(" · ")}</div>}</td>
+                        <td style={{ ...TD, textAlign: "right" }}>{l.jours || "—"}</td>
+                        <td style={{ ...TD, textAlign: "right" }}>{eur(l.part)}</td>
+                        <td style={{ ...TD, textAlign: "right" }}>{l.ajustements.length ? eur(l.ajustements.reduce((t, a) => t + a.montant, 0)) : "—"}</td>
+                        <td style={{ ...TD, textAlign: "right", fontWeight: 700 }}>{eur(l.net)}</td>
+                      </tr>
+                    ))}
+                    <tr>
+                      <td style={{ ...TD, fontWeight: 700 }}>Total</td>
+                      <td style={{ ...TD, textAlign: "right", fontWeight: 700 }}>{pb.total_jours}</td>
+                      <td style={{ ...TD, textAlign: "right", fontWeight: 700 }}>{eur(partsPb.reduce((t, l) => t + l.part, 0))}</td>
+                      <td style={TD} />
+                      <td style={{ ...TD, textAlign: "right", fontWeight: 700 }}>{eur(partsPb.reduce((t, l) => t + l.net, 0))}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div style={{ display: "grid", gap: 10, marginTop: 14 }}>
+                {partsPb.map((l) => (
+                  <div key={l.employe_id} style={{ ...CADRE, padding: "12px 14px", display: "flex", justifyContent: "space-between", gap: 10, alignItems: "center" }}>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 700 }}>{l.prenom} {l.nom}</div>
+                      <div style={{ color: MUTED, fontSize: 12, marginTop: 2 }}>{l.exclu ? "Non compté ce mois" : `${l.jours} jour${l.jours > 1 ? "s" : ""} · part ${eur(l.part)}`}{l.ajustements.length ? ` · ajustements ${eur(l.ajustements.reduce((t, a) => t + a.montant, 0))}` : ""}</div>
+                    </div>
+                    <div style={{ fontWeight: 700, whiteSpace: "nowrap" }}>{eur(l.net)}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div style={{ color: MUTED, fontSize: 12.5, marginTop: 10, lineHeight: 1.5 }}>
+              Mêmes parts que l&apos;écran Pourboires, pot arrêté au {fr(pb.a_jour)}. Elles partent dans la feuille « Pourboires » de l&apos;export comptable, pas dans le fichier SILAE. <Link href="/rh/pourboires" style={{ color: ACCENT, fontWeight: 700 }}>Régler la répartition</Link>
+            </div>
+          </>
+        ))}
+
+      {onglet === "heures" && v.some((x) => x.repasEstimes) && <div style={{ color: MUTED, fontSize: 12, marginTop: 8 }}>* Aucun repas saisi sur les services : un repas en avantage en nature compté par service, comme dans Combo.</div>}
 
       {donnees && (
         <div id="reglage-codes" style={{ ...CADRE, marginTop: 22, padding: bureau ? "16px 18px" : "14px", scrollMarginTop: 16 }}>
           <div style={INTERTITRE}>Codes d&apos;absence SILAE</div>
           <div style={{ color: MUTED, fontSize: 12.5, marginTop: 6, lineHeight: 1.5 }}>Une absence n&apos;entre dans le fichier que si son motif a un code. Seul le congé payé (AB-300) est repris de l&apos;export Combo : les autres codes sont à demander au cabinet.</div>
-          <div style={{ display: "grid", gridTemplateColumns: bureau ? "repeat(3, 1fr)" : "1fr", gap: "8px 16px", marginTop: 12 }}>
+          <div style={{ display: "grid", gridTemplateColumns: bureau ? "repeat(auto-fill, minmax(280px, 1fr))" : "1fr", gap: "8px 16px", marginTop: 12 }}>
             {TYPES_ABSENCE.map((t) => (
               <label key={t.cle} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, fontSize: 13 }}>
                 <span style={{ minWidth: 0 }}>{t.libelle}</span>

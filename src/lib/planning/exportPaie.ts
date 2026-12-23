@@ -3,6 +3,7 @@ import { normaliserRepas } from "@/lib/planning/pauses";
 import { ajouterJours, heuresComptees, heuresNettes, lundiDe, type ShiftPlan } from "@/lib/planning/semaine";
 import { joursDeConge } from "@/lib/planning/soldesConges";
 import { heuresAbsenceSemaine, joursOuvres, libelleAbsence } from "@/lib/planning/absences";
+import { joursFeries } from "./soldesConges";
 import { detailNuit, dimanchesTravailles, type DetailNuit } from "./nuitDimanche";
 
 /**
@@ -58,6 +59,8 @@ export type VariablesPaie = {
   absences: LigneAbsence[];
   /** heures passées entre 22 h et 7 h, et dimanches travaillés de la période */
   nuit: number; nuitDetail: DetailNuit[]; dimanches: string[];
+  /** jours fériés travaillés de la période (un service qui commence ce jour-là) */
+  feries: string[];
   /** ce qu'il faut regarder avant d'envoyer */
   points: string[];
   lignes: LigneSilae[];
@@ -133,6 +136,7 @@ export function variablesPaie(p: {
   const nuitDetail = detailNuit(p.shifts, du, au);
   const nuit = r2(nuitDetail.reduce((t, d) => t + d.heures, 0));
   const dimanches = dimanchesTravailles(p.shifts, du, au);
+  const feries = [...new Set(p.shifts.map((x) => x.date).filter((j) => j >= du && j <= au && joursFeries(Number(j.slice(0, 4))).has(j)))].sort();
 
   const points: string[] = [];
   const matricule = matriculeSilae(p.employe.matricule);
@@ -161,7 +165,7 @@ export function variablesPaie(p: {
     ajouter(p.contrat.type === "extra" ? "Heures travaillees (extra)" : "Heures travaillees", heures);
     for (const a of absences) if (a.code) lignes.push({ matricule: mat, code: a.code, valeur: valeurSilae(a.valeur), date_debut: fr(a.du), date_fin: fr(a.au) });
   }
-  return { employe_id: p.employe.id, nom: p.employe.nom, matricule, heures, jours, repas, repasEstimes, autresRepas, planifiees, repasNature, nuit, nuitDetail, dimanches, du: duReel, au: auReel, hs10: r2(hs10), hs20: r2(hs20), hs50: r2(hs50), comp10: r2(comp10), comp25: r2(comp25), manquantes: r2(manquantes), absences, points, lignes };
+  return { employe_id: p.employe.id, nom: p.employe.nom, matricule, heures, jours, repas, repasEstimes, autresRepas, planifiees, repasNature, nuit, nuitDetail, dimanches, feries, du: duReel, au: auReel, hs10: r2(hs10), hs20: r2(hs20), hs50: r2(hs50), comp10: r2(comp10), comp25: r2(comp25), manquantes: r2(manquantes), absences, points, lignes };
 }
 
 /** Le fichier tel que Combo le produit : en-tête, une ligne par variable, saut de ligne final. */

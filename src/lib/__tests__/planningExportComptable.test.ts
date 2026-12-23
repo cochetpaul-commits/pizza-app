@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { COLONNES_SYNTHESE, GROUPES_SYNTHESE, absencesHorsSynthese, feuillesComptables, heuresSupAuContrat, type LigneComptable } from "@/lib/planning/exportComptable";
 import type { VariablesPaie } from "@/lib/planning/exportPaie";
 
-const v = (o: Partial<VariablesPaie>): VariablesPaie => ({ employe_id: "e", nom: "", matricule: null, heures: 0, jours: 0, repas: 0, repasEstimes: false, autresRepas: 0, planifiees: 0, repasNature: {}, du: "2026-12-01", au: "2026-12-11", hs10: 0, hs20: 0, hs50: 0, comp10: 0, comp25: 0, manquantes: 0, absences: [], nuit: 0, nuitDetail: [], dimanches: [], points: [], lignes: [], ...o });
+const v = (o: Partial<VariablesPaie>): VariablesPaie => ({ employe_id: "e", nom: "", matricule: null, heures: 0, jours: 0, repas: 0, repasEstimes: false, autresRepas: 0, planifiees: 0, repasNature: {}, du: "2026-12-01", au: "2026-12-11", hs10: 0, hs20: 0, hs50: 0, comp10: 0, comp25: 0, manquantes: 0, absences: [], nuit: 0, nuitDetail: [], dimanches: [], feries: [], points: [], lignes: [], ...o });
 const f = (nom: string, prenom: string, heuresHebdo: number, o = {}) => ({ nom, prenom, siret: "91321738600014", contrat: "CDI", entree: "2026-03-02", sortie: null, poste: "Pizzaïolo", heuresHebdo, forfait: false, ...o });
 const col = (libelle: string) => COLONNES_SYNTHESE.indexOf(libelle as (typeof COLONNES_SYNTHESE)[number]);
 
