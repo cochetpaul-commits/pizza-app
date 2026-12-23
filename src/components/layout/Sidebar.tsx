@@ -17,6 +17,7 @@ import {
   IconSwitch, IconBuilding, IconStore,
 } from "./Icons";
 import type { Role } from "@/lib/rbac";
+import { peutSortir } from "@/lib/sortieGardee";
 
 /**
  * Barre latérale bureau, calquée sur ComandR (08/10/2026) : logo, un bouton
@@ -119,6 +120,8 @@ export function SidebarContent({ onNaviguer, garderOuvert }: { onNaviguer?: () =
 
   /* ── Choix de l'établissement ── */
   const choisirEtab = (etab: (typeof etablissements)[number]) => {
+    // Changer d'établissement vide la page ouverte : on demande d'abord s'il y reste des changements non enregistrés
+    if (!peutSortir()) return;
     if (!garderOuvert) onNaviguer?.();
     const depuisGroupe = isGroupView || pathname === "/dashboard" || pathname === "/groupe";
     setGroupView(false);
@@ -131,6 +134,7 @@ export function SidebarContent({ onNaviguer, garderOuvert }: { onNaviguer?: () =
     }
   };
   const choisirGroupe = () => {
+    if (!peutSortir()) return;
     if (garderOuvert) garderOuvert("/dashboard"); else onNaviguer?.();
     setGroupView(true);
     router.push("/dashboard");

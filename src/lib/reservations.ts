@@ -209,7 +209,62 @@ export type ReglagesResa = {
    * Avec lui, la page de réservation, la page de suivi et les e-mails disent « appelez-nous au … ». Aucun numéro n'est écrit dans le code.
    */
   telephoneRestaurant: string;
+  /**
+   * Qui a changé chaque cadre de la page des réglages en dernier, et quand (voir CADRES_REGLAGES). Un cadre absent
+   * n'a jamais été changé depuis que cette trace existe : la page n'écrit alors rien. Tenu par le serveur seulement.
+   */
+  modifs: ModifsReglages;
 };
+/**
+ * Les cadres de la page des réglages du cahier (/reservations/reglages) qui s'enregistrent, chacun seul.
+ * La clé sert d'ancre dans la page, de valeur à `?reglage=` et de clé dans `modifs`.
+ */
+export const CADRES_REGLAGES = ["horaires", "creneaux", "places", "zones", "prise", "exceptions", "en-ligne", "telephone"] as const;
+export type CadreReglages = (typeof CADRES_REGLAGES)[number];
+/** `le` : l'instant de l'enregistrement (ISO) ; `par` : le prénom de la personne, vide s'il n'est pas connu. Jamais d'adresse e-mail. */
+export type ModifCadre = { le: string; par: string };
+export type ModifsReglages = Partial<Record<CadreReglages, ModifCadre>>;
+/** Les traces lues de la base : un cadre inconnu, une date illisible ou un nom qui ressemble à une adresse sont écartés */
+export function lireModifs(brut: unknown): ModifsReglages {
+  const sortie: ModifsReglages = {};
+  if (!brut || typeof brut !== "object") return sortie;
+  const b = brut as Record<string, unknown>;
+  for (const cadre of CADRES_REGLAGES) {
+    const m = b[cadre] as { le?: unknown; par?: unknown } | null | undefined;
+    if (!m || typeof m !== "object" || typeof m.le !== "string" || Number.isNaN(Date.parse(m.le))) continue;
+    const par = typeof m.par === "string" && !m.par.includes("@") ? m.par.trim().slice(0, 60) : "";
+    sortie[cadre] = { le: m.le, par };
+  }
+  return sortie;
+}
+/** Ce que chaque cadre règle, mis à plat pour être comparé. Les services rouverts à la main malgré la pluie n'appartiennent à aucun cadre. */
+const contenuCadre = (r: ReglagesResa, c: Capacites): Record<CadreReglages, unknown> => ({
+  horaires: [r.horaires.midi.debut, r.horaires.midi.fin, r.horaires.soir.debut, r.horaires.soir.fin, r.ouverture.map((o) => [o.midi, o.soir])],
+  creneaux: [r.pas, r.maxParCreneau, r.durees, (["midi", "soir"] as ServiceResa[]).map((s) => Object.keys(r.creneaux[s]).sort().map((h) => { const x = r.creneaux[s][h]; return [h, x.enLigne, x.maxResa, x.maxCouverts, x.durees]; }))],
+  places: [c.salle, c.pergolas, c.jardin, r.placesPergolas, r.jardin.position, r.jardin.saison?.du ?? null, r.jardin.saison?.au ?? null, r.jardin.pluie.actif, r.jardin.pluie.types],
+  zones: (["midi", "soir"] as ServiceResa[]).map((s) => ZONES.map((z) => r.enLigne.zones[s][z])),
+  prise: [r.obligatoires.prenom, r.obligatoires.telephone, r.obligatoires.email, r.obligatoires.prisPar, r.maxParReservation, r.groupeMax, r.retardMinutes],
+  exceptions: [r.exceptions.map((e) => [e.du, e.au, e.service, e.ferme, e.debut, e.fin, e.maxParCreneau, e.motif]), r.fermetures.map((f) => [f.du, f.au, f.motif])],
+  "en-ligne": [r.enLigne.ouvert, r.enLigne.emails, r.enLigne.rappel, r.enLigne.confirmationAuto, r.enLigne.avanceMaxJours, r.enLigne.delaiMinutes],
+  telephone: r.telephoneRestaurant,
+});
+/**
+ * Les cadres dont le contenu n'est plus le même entre deux états des réglages (et des places). C'est le serveur
+ * qui s'en sert pour noter qui a changé quoi : un cadre enregistré sans rien y changer ne prend pas de nouvelle date.
+ * Changer les horaires peut retirer des réglages de créneaux devenus orphelins : le cadre des créneaux est alors changé lui aussi.
+ */
+export function cadresChanges(avant: ReglagesResa, apres: ReglagesResa, placesAvant: Capacites, placesApres: Capacites): CadreReglages[] {
+  const a = contenuCadre(avant, placesAvant), b = contenuCadre(apres, placesApres);
+  return CADRES_REGLAGES.filter((c) => JSON.stringify(a[c]) !== JSON.stringify(b[c]));
+}
+/** « Mise à jour le 23/12/2026, par Camille » ; la date est celle de Paris. Sans prénom connu, la date seule. */
+export function miseAJourEnClair(m: ModifCadre | undefined): string | null {
+  if (!m) return null;
+  const t = Date.parse(m.le);
+  if (Number.isNaN(t)) return null;
+  const jour = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date(t));
+  return `Mise à jour le ${jour}${m.par ? `, par ${m.par}` : ""}`;
+}
 /** en_ligne : proposée au client sur le site ; main : placée par l'équipe seulement ; fermee : pas utilisée sur ce service */
 export type EtatZone = "en_ligne" | "main" | "fermee";
 export const ETATS_ZONE: EtatZone[] = ["en_ligne", "main", "fermee"];
@@ -408,7 +463,7 @@ export function reglagesDefaut(joursFermeture: number[] = []): ReglagesResa {
     horaires: { midi: { ...HORAIRES.midi }, soir: { ...HORAIRES.soir } },
     ouverture: Array.from({ length: 7 }, (_, j) => ({ midi: !joursFermeture.includes(j), soir: !joursFermeture.includes(j) })),
     pas: PAS_MINUTES, maxParCreneau: null, groupeMax: null, fermetures: [], exceptions: [], placesPergolas: null,
-    obligatoires: { ...OBLIGATOIRES_DEFAUT }, jardin: jardinDefaut(), durees: [...DUREES_DEFAUT], maxParReservation: null, retardMinutes: 15, creneaux: { midi: {}, soir: {} }, enLigne: enLigneDefaut(), telephoneRestaurant: "",
+    obligatoires: { ...OBLIGATOIRES_DEFAUT }, jardin: jardinDefaut(), durees: [...DUREES_DEFAUT], maxParReservation: null, retardMinutes: 15, creneaux: { midi: {}, soir: {} }, enLigne: enLigneDefaut(), telephoneRestaurant: "", modifs: {},
   };
 }
 
@@ -529,6 +584,7 @@ export function lireReglages(brut: unknown, joursFermeture: number[] = []): Regl
   }
   // Un numéro illisible ne se garde pas : la page dirait « appelez-nous au » suivi de n'importe quoi
   d.telephoneRestaurant = normaliserTelephone(b.telephoneRestaurant) ?? "";
+  d.modifs = lireModifs(b.modifs);
   const parService = (b.creneaux ?? {}) as Record<string, unknown>;
   for (const s of ["midi", "soir"] as ServiceResa[]) {
     const brutS = parService[s];

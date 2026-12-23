@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabaseClient";
+import { peutSortir } from "@/lib/sortieGardee";
 import { useProfile } from "@/lib/ProfileContext";
 import { useEtablissement } from "@/lib/EtablissementContext";
 import { navEtablissement, NAV_EQUIPIER, NAV_GROUPE, type NavItemV2 } from "./SidebarNav";
@@ -122,6 +123,7 @@ export function GlobalSearch() {
   }, [q, chercher, relance]);
 
   const ouvrir = (r: Resultat) => {
+    if (!peutSortir()) return;
     setOuvert(false);
     setQ("");
     inputRef.current?.blur();

@@ -10,7 +10,7 @@ export const runtime = "nodejs";
  * un manager ou la direction peut le rouvrir à la main pour ce service-là, ou revenir sur ce choix.
  * POST { jour, service, ouvrir } : rend les réglages (avec les prévisions du jour) et l'état du jardin qui en résulte.
  * Rien d'autre dans les réglages n'est touché. Fermé dans les réglages ou hors saison, le jardin ne se rouvre pas
- * d'ici : cela se change dans les réglages (« Places »).
+ * d'ici : cela se change dans les réglages (cadre « Places et jardin »).
  */
 export async function POST(req: NextRequest) {
   const a = await accesReservations(req);
@@ -23,7 +23,7 @@ export async function POST(req: NextRequest) {
   // Les prévisions ne vont pas au-delà de quelques jours : un jour passé ou lointain n'a rien à rouvrir
   if (jour < aujourdhui || jour > decalerJour(aujourdhui, 31)) return NextResponse.json({ error: "Ce jour ne peut pas être changé d'ici." }, { status: 400 });
   // Les réglages sont réécrits en entier : on n'écrit que s'ils n'ont pas changé depuis leur lecture, et si quelqu'un
-  // les a enregistrés entre-temps (le volet des réglages, un autre poste), on relit et on refait, une fois
+  // les a enregistrés entre-temps (la page des réglages, un autre poste), on relit et on refait, une fois
   let reglages: ReglagesResa | null = null;
   for (let essai = 0; essai < 2 && !reglages; essai++) {
     let lu: { reglages: ReglagesResa; version: string | null };

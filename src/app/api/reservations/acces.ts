@@ -74,7 +74,7 @@ export async function lireReglagesVersion(etabId: string): Promise<{ reglages: R
 }
 /**
  * Enregistre les réglages partis de cette version, et seulement si personne ne les a changés entre-temps : deux
- * écritures se croisent (le volet des réglages et « Ouvrir quand même » du cahier, ou deux postes) sans que l'une
+ * écritures se croisent (la page des réglages et « Ouvrir quand même » du cahier, ou deux postes) sans que l'une
  * efface l'autre en silence. « conflit » : rien n'est écrit, il faut relire et refaire.
  */
 export async function ecrireReglages(etabId: string, userId: string, valeur: ReglagesResa, version: string | null): Promise<"ok" | "conflit" | "erreur"> {
