@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect } from "react";
+import React, { Suspense, useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useProfile } from "@/lib/ProfileContext";
 import { canAccess } from "@/lib/rbac";
@@ -67,7 +67,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <div className="app-main">
         <TopBarDesktop />
         <MobileHeader />
-        <main>{allowed ? <><OngletsPilotage />{children}</> : <AccessDenied />}</main>
+        <main>{allowed ? <><OngletsPilotage /><Suspense fallback={null}>{children}</Suspense></> : <AccessDenied />}</main>
       </div>
     </>
   );
