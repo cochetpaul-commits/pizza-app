@@ -1,6 +1,6 @@
 # Branches du dépôt
 
-Relevé du 24/12/2026, fait sur l'historique complet (2 302 commits depuis le 25/12/2025).
+Relevé du 23/12/2026, fait sur l'historique complet (2 302 commits depuis le 25/12/2025).
 52 branches distantes en comptant `main` et `claude/passation`. Rien n'a été supprimé.
 
 Méthode : pour chaque branche, nombre de commits absents de `main` (`git rev-list main..branche`)
@@ -11,14 +11,14 @@ et nombre de commits dont le contenu n'a pas été repris autrement (`git cherry
 
 | Branche | Date | Contenu |
 |---|---|---|
-| `claude/passation` | 24/12/2026 | Cette passation : `CLAUDE.md`, `SUIVI.md`, `docs/`. Aucun code. |
+| `claude/passation` | 23/12/2026 | Cette passation : `CLAUDE.md`, `SUIVI.md`, `docs/`. Aucun code. |
 
 ## Pas fusionnées : une décision à prendre
 
 | Branche | Date | Contenu | Avis |
 |---|---|---|---|
 | `chore/next-16-upgrade` | 23/11/2026 | Montée de Next.js 15 à 16 (5 commits, 22 fichiers) | Jamais fusionnée : l'appli tourne en Next.js 15.5, alors que l'ancien `CLAUDE.md` annonçait 16. À reprendre de zéro le jour venu, la branche a 255 commits de retard. |
-| `fidelite-clients` | 27/11/2026 | Programme de fidélité de Piccola Mia, en lecture seule (6 fichiers) | En attente. Rien de la fidélité n'est dans `main`. Voir `docs/domaines/4-reservations-clients.md`. |
+| `fidelite-clients` | 27/11/2026 | Programme de fidélité de Piccola Mia, en lecture seule (6 fichiers) | La carte de fidélité est un projet à part (site et base séparés, lancement visé le 1er janvier 2027) ; cette branche n'ajoute qu'une page de lecture dans l'appli. Rien de la fidélité n'est dans `main`. Voir `docs/domaines/4-reservations-clients.md`. |
 | `claude/blissful-dirac-4oenie` | 01/12/2026 | Script Drive des factures, version 4.7.0 (17 fichiers) | D'une autre session. À confirmer par son auteur : le script tourne peut-être déjà dans Drive sans être dans le dépôt. |
 | `claude/outils-supabase-playwright` | 21/12/2026 | Outils de travail pour Claude (compétences Supabase, serveur Playwright), 44 fichiers | En attente. Aucun effet sur l'appli. À fusionner seulement si on veut ces outils dans le dépôt. |
 | `claude/petit-bac-letter-emulator-b1u05o` | 17/09/2026 | Jeu « Petit bac » pour l'équipe (page et entrée de menu) | Jamais fusionnée. Abandonnée, sauf avis contraire. |

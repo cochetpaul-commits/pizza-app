@@ -109,6 +109,8 @@ Aucune tâche automatique n'appartient à ce domaine. Il fournit en revanche leu
 
 ## Pièges à éviter
 
+- Sauvegarde avant tout changement de la vraie base : elle se lance sur le Mac de Paul (`bash ~/sauvegarde-supabase/2-sauvegarder.sh`). Les sauvegardes existent et la restauration a été testée le 23/12/2026.
+
 - Les aperçus Vercel et les postes locaux utilisent la base de production (dit en tête de `src/lib/envoiGardeFou.ts`). Un essai sur une branche écrit dans les vraies données.
 - `supabaseAdmin` contourne toutes les règles d'accès : chaque route qui l'utilise doit vérifier elle-même le rôle et l'établissement (`roleDenied`, `etabAccessDenied`, `adminAppelant`). Le filtre global vérifie seulement que la personne est connectée.
 - Un appel serveur fait avec `fetch` au lieu de `fetchApi` part sans jeton et reçoit 401.
@@ -147,7 +149,7 @@ Aucune tâche automatique n'appartient à ce domaine. Il fournit en revanche leu
 - `.claude/worktrees/bold-wu` est enregistré dans le dépôt comme un lien vers un autre commit : reste probable d'une session, utilité à confirmer.
 - Les tâches `pg_cron` côté base (citées dans `AUDIT.md`) ne sont pas décrites dans le dépôt.
 
-## Vérifié dans la vraie base le 24/12/2026 (lecture seule, à la passation)
+## Vérifié dans la vraie base le 23/12/2026 (lecture seule, à la passation)
 
 - Aucune des 136 tables du schéma public n'est sans règles d'accès, et aucune règle de lecture ou d'écriture n'est ouverte à tous.
 - 110 tables gardent un droit de lecture accordé aux visiteurs : elles ne sont protégées que par leurs règles d'accès.

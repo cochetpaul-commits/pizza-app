@@ -108,17 +108,17 @@ Aucune dans ce domaine. La synchronisation Combo du matin (`/api/cron/combo-sync
 - 20/12/2026 : un chef d'équipe peut être limité à certaines équipes (`equipes_gerees` sur sa fiche) ; la base applique la même limite.
 - 22/12/2026 : une absence prévient mais n'empêche plus de planifier. Un échange de services ne change les personnes qu'à la validation du responsable.
 - 23/12/2026 : notifications (cloche, puis téléphone si activé) pour congés, publication, service supprimé, note du jour ; un envoi raté ne fait jamais échouer l'action.
-- 24/12/2026 (code livré le 23) : Piccola Mia en restauration rapide, IDCC 1501 : 25 % de la 36e à la 43e heure, 50 % au-delà, comme dans Combo. Avant, l'appli appliquait à tort 10/20/50. Bello Mio reste en HCR, IDCC 1979 : 10 % jusqu'à 39 h, 20 % jusqu'à 43 h, 50 % au-delà.
-- 24/12/2026 : export comptable aux colonnes de Combo ; la synthèse a 69 colonnes pour Bello Mio et 70 pour Piccola Mia (vérifié par les tests).
-- 24/12/2026 : repos compensateur tenu comme un journal ; une heure mise en repos donne l'heure plus sa majoration (1 h à 25 % = 1 h 15). On ne peut pas mettre en repos plus que les heures de la période, ni saisir deux périodes qui se recouvrent.
-- 24/12/2026 : mêmes parts de pourboires dans l'écran Pourboires et dans la Paie (`pourboiresMois.ts`) ; la feuille « Pourboires » de l'export n'existe que pour un mois entier.
-- 24/12/2026 : dans la frise, changer les horaires d'un service publié le repasse en brouillon ; un service validé ne bouge pas.
-- 24/12/2026 : le conseil d'effectif décrit le rythme habituel de la maison (médiane des services passés), pas une norme du métier.
+- 23/12/2026 (le code porte la date du 24) : Piccola Mia en restauration rapide, IDCC 1501 : 25 % de la 36e à la 43e heure, 50 % au-delà, comme dans Combo. Avant, l'appli appliquait à tort 10/20/50. Bello Mio reste en HCR, IDCC 1979 : 10 % jusqu'à 39 h, 20 % jusqu'à 43 h, 50 % au-delà.
+- 23/12/2026 : export comptable aux colonnes de Combo ; la synthèse a 69 colonnes pour Bello Mio et 70 pour Piccola Mia (vérifié par les tests).
+- 23/12/2026 : repos compensateur tenu comme un journal ; une heure mise en repos donne l'heure plus sa majoration (1 h à 25 % = 1 h 15). On ne peut pas mettre en repos plus que les heures de la période, ni saisir deux périodes qui se recouvrent.
+- 23/12/2026 : mêmes parts de pourboires dans l'écran Pourboires et dans la Paie (`pourboiresMois.ts`) ; la feuille « Pourboires » de l'export n'existe que pour un mois entier.
+- 23/12/2026 : dans la frise, changer les horaires d'un service publié le repasse en brouillon ; un service validé ne bouge pas.
+- 23/12/2026 : le conseil d'effectif décrit le rythme habituel de la maison (médiane des services passés), pas une norme du métier.
 - Décisions du gérant, non visibles dans le code : le coffre-fort des bulletins reste chez SILAE ; pas de serveur dédié pour l'instant.
 
 ## Pièges à éviter
 
-- `CLAUDE.md` dit encore « Piccola Mia … HS 10%/20%/50% » : c'est périmé depuis le 24/12/2026 (25 % puis 50 %).
+- `CLAUDE.md` dit encore « Piccola Mia … HS 10%/20%/50% » : c'est périmé depuis le 23/12/2026 (25 % puis 50 %).
 - Ne jamais lire `employes` ou `contrats` avec `select("*")` à l'écran : passer par `EMPLOYE_COLONNES`. Le salaire ne sort que par `contrats_admin()`. Le code PIN (`code_pin`, `code_pin_hash`) n'est lu que par le serveur.
 - Le planning écrit `shifts` depuis le navigateur : toute nouvelle règle doit aussi exister dans la base (règles d'accès), pas seulement à l'écran.
 - La recopie Combo sur une semaine déjà saisie dans l'appli ajoute les services Combo à côté : les heures sont alors comptées deux fois (l'écran prévient). Elle ne touche jamais un service `source = 'app'`.
@@ -155,7 +155,7 @@ Aucune dans ce domaine. La synchronisation Combo du matin (`/api/cron/combo-sync
 - `/api/rh/compteurs`, `/api/rh/productivite`, les tables `compteurs_employe` et `signatures`, `/rh/emargement` et trois fichiers de `src/lib/combo/` semblent des restes de l'ancien module : à confirmer avant tout nettoyage.
 - Branches du domaine : `claude/repos-compensateur`, `claude/planning-cases-combo`, `claude/planning-cartes-combo`, `claude/planning-frise-jour`, `claude/paie-onglets-pourboires`, `claude/conges-vue-annuelle` sont déjà contenues dans la branche courante. `origin/claude/hr-module-planning-JWYSf` (mars 2026) et `origin/wip/combo-ca-popina` (septembre 2026) ne le sont pas et paraissent abandonnées.
 
-## Vérifié dans la vraie base le 24/12/2026 (lecture seule, à la passation)
+## Vérifié dans la vraie base le 23/12/2026 (lecture seule, à la passation)
 
 - `repos_compensateurs` existe et est vide. `shifts_a_pourvoir`, `echanges_shifts`, `indisponibilites`, `journal_activite`, `absences_archives` existent.
 - `compteurs_employe` et `signatures` (ancien module) existent encore.

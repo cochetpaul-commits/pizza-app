@@ -157,7 +157,7 @@ Les commentaires du code datent pesée, allergènes et anciens écrans du 24/12/
 - La règle « seul le gérant enregistre des allergènes » n'est pas contrôlée par le code : la Base produits (autre domaine) permet la saisie selon les droits.
 - Les deux fiches « Crème parmesan » : connu par la demande du gérant et par le test, non vérifié en base.
 
-## Vérifié dans la vraie base le 24/12/2026 (lecture seule, à la passation)
+## Vérifié dans la vraie base le 23/12/2026 (lecture seule, à la passation)
 
 - Les quatre colonnes `pesee_*` existent ; aucune pesée n'est saisie.
 - `kitchen_recipes_corbeille` existe et les visiteurs n'y ont aucun droit : le rangement des droits (`20261223220000`) est bien appliqué.

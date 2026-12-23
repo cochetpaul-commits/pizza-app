@@ -1,6 +1,6 @@
 # Idées et demandes jamais terminées
 
-Relevé fait le 24/12/2026, en lecture seule, à partir de la transcription de la discussion, des documents du dépôt et de l'historique git.
+Relevé fait le 23/12/2026, en lecture seule, à partir de la transcription de la discussion, des documents du dépôt et de l'historique git.
 
 **Sources et limites.** La transcription disponible ne couvre en détail que la période du 25/11 au 23/12/2026 (392 messages). Tout ce qui précède n'y figure que sous forme d'un résumé. Pour la période d'avant, je me suis appuyé sur `AUDIT.md`, `docs/module-pate.md`, l'historique git (2 302 commits depuis décembre 2025) et les branches. Les réservations, la fidélité et l'événementiel ont été travaillés dans d'autres discussions : ce relevé y est donc incomplet (voir « Incertain »).
 
@@ -181,7 +181,7 @@ Rien d'autre sur l'événementiel dans cette transcription : voir « Incertain �
 7. **16 pages sans message d'erreur quand le serveur répond vide** — 22/12. *Jamais commencé*.
 8. **Sessions d'équipe valables près de 3 ans** et sessions expirées à purger — 21/12. *Proposé, jamais tranché*.
 9. **Aperçus avec le compte tablette** (menu réduit) à chaque changement — 13/12. *Promis, jamais fait* : rappelé dans chaque bilan depuis.
-10. **Vérifier qu'une sauvegarde récente de la base existe** — 22/12. *Jamais vérifié* : la liste des sauvegardes n'était pas lisible ; la migration a été appliquée en s'appuyant sur le script de retour arrière.
+10. **Vérifier qu'une sauvegarde récente de la base existe** — 22/12. *Réglé* (précision de Paul à la passation) : les sauvegardes existent et la restauration a été testée le 23/12/2026. Commande sur le Mac de Paul : `bash ~/sauvegarde-supabase/2-sauvegarder.sh`.
 11. **Découper les très grosses pages** (fiche employé, congés, onglet catalogue) — audit d'août et de septembre. *Jamais commencé*.
 12. **Règles d'accès redondantes et vues à repasser en mode « appelant »** — audit de septembre. *Fait en partie* le 22 et 23/12 ; le reste n'a pas été recompté.
 13. **Deux migrations présentes en base sans fichier dans le dépôt** (destination des produits) — audit du 29/09. *Incertain*, non revérifié.
@@ -232,7 +232,7 @@ Presque tout ce qui a été mis en ligne depuis le 25/11 l'a été avec la menti
 - **Avant le 25/11/2026** : la transcription ne contient qu'un résumé. Des demandes plus anciennes restées sans suite peuvent manquer ici. Seuls `AUDIT.md`, les branches et l'historique git en témoignent.
 - **Réservations, fidélité, événementiel** : construits dans d'autres discussions (des envois sur les réservations sont arrivés sur la branche principale le 23/12 par une autre session). Je n'ai pas leurs listes de « reste à faire ». À compléter par ces discussions.
 - **Réservation en ligne** : je ne sais pas si elle est ouverte au public, ni si l'adresse du site est configurée chez l'hébergeur.
-- **Ventes Kezia** : vérifié dans la base le 24/12, en lecture seule : le dernier jour de ventes de Piccola Mia est toujours le 21/11/2026. L'import n'a pas repris.
+- **Ventes Kezia** : vérifié dans la base le 23/12, en lecture seule : le dernier jour de ventes de Piccola Mia est toujours le 21/11/2026. L'import n'a pas repris.
 - **Simulateur** : les trois scénarios demandés existent-ils vraiment ? Non vérifié écran par écran.
 - **Forfait jour**, **création d'un service pour plusieurs personnes**, **« prévenir la personne »** : état exact non confirmé dans le code.
 - **Factures du grossiste manquantes de septembre**, **89 fiches « à contrôler »**, **migrations sans fichier** : constats de l'audit du 29/09, non recomptés (il aurait fallu lire la base).

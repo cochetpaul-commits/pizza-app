@@ -98,10 +98,10 @@ Tout le cahier a été écrit le 23/12/2026 (27 commits ce jour-là, par des ses
 - 23/12/2026 : au téléphone le cahier prévient mais ne refuse pas ; seul le moteur en ligne refuse.
 - 23/12/2026 : places à l'abri et au jardin gardées dans Objectifs, pour une seule valeur partagée avec le taux de remplissage.
 - 23/12/2026 : une seule règle pour le jardin (`jardinDu`) : ouvert, fermé ou selon la saison, plus fermeture sur pluie annoncée. Une prévision absente ou vieille de plus de 36 heures est ignorée, pour qu'une tâche météo en panne ne ferme pas le jardin.
-- 24/12/2026 (date des fichiers) : réservation en ligne **fermée par défaut** (`enLigneDefaut` : `ouvert`, `emails` et `rappel` à faux ; 31 jours d'avance, 30 minutes de délai, confirmation automatique jusqu'à 6 couverts, au-delà la demande reste en attente).
-- 24/12/2026 : aucune fiche client n'est créée depuis le site ; un habitué est seulement reconnu par son numéro.
-- 24/12/2026 : import Zenchef rejouable sans doublon ; une fiche créée ou corrigée dans le cahier garde son nom et sa note.
-- 24/12/2026 : réglages en page de cadres avec un bouton par cadre, plutôt qu'un long volet.
+- 23/12/2026 (les fichiers portent la date du 24) : réservation en ligne **fermée par défaut** (`enLigneDefaut` : `ouvert`, `emails` et `rappel` à faux ; 31 jours d'avance, 30 minutes de délai, confirmation automatique jusqu'à 6 couverts, au-delà la demande reste en attente).
+- 23/12/2026 : aucune fiche client n'est créée depuis le site ; un habitué est seulement reconnu par son numéro.
+- 23/12/2026 : import Zenchef rejouable sans doublon ; une fiche créée ou corrigée dans le cahier garde son nom et sa note.
+- 23/12/2026 : réglages en page de cadres avec un bouton par cadre, plutôt qu'un long volet.
 - 25/12/2026 : message libre et proposition d'horaire ; l'échec d'un e-mail ne défait jamais une réservation.
 - Aucun numéro de téléphone du restaurant n'est écrit dans le code : il se saisit dans les réglages.
 
@@ -144,7 +144,7 @@ Tout le cahier a été écrit le 23/12/2026 (27 commits ce jour-là, par des ses
 - **`menuFlottant.ts`** annonce un test `menuFlottant.test.ts` qui n'existe pas ; le placement est testé dans `reservationsMenu.test.ts`.
 - **Branche `origin/fidelite-clients`** (un commit du 27/11/2026, non fusionné) : page `/fidelite` « Programme de fidélité » de Piccola Mia, en lecture seule, pour managers et admins ; elle lit une base extérieure par `/api/fidelite/[fn]` sans rien copier, et attend trois variables (`FIDELITE_SUPABASE_URL`, `FIDELITE_SUPABASE_ANON_KEY`, `FIDELITE_JETON`). Six fichiers, 288 lignes. Abandonnée ou en attente : inconnu.
 
-## Vérifié dans la vraie base le 24/12/2026 (lecture seule, à la passation)
+## Vérifié dans la vraie base le 23/12/2026 (lecture seule, à la passation)
 
 - Les tables `reservations`, `reservation_clients`, `reservation_journal`, `reservation_verrous` existent, ainsi que les trois colonnes de proposition d'horaire : les migrations sont appliquées.
 - 2 réservations et 1 fiche client en base : le cahier n'est pas encore en service réel.

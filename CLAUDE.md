@@ -12,6 +12,7 @@ Où trouver le reste :
 
 - `SUIVI.md` : ce qui marche, ce qui est en cours, les bugs connus, ce qui reste à faire.
 - `docs/domaines/` : un fichier par domaine (pages, tables, décisions, pièges). **À lire avant de toucher à un domaine.**
+- La carte de fidélité de Piccola Mia est un projet à part (site et base séparés) : elle n'est pas dans ce dépôt.
 - `docs/BRANCHES.md` : état des branches. `docs/DEMANDES-EN-ATTENTE.md` : demandes jamais terminées.
 - `DECISIONS.md` : calcul des prix des recettes. `AUDIT.md` : audits d'août et septembre 2026.
 - `docs/archives/CLAUDE-avant-passation.md` : l'ancien `CLAUDE.md`, très détaillé, gardé pour mémoire.
@@ -20,8 +21,10 @@ Où trouver le reste :
 
 1. **Rien en production ni dans la vraie base sans l'accord explicite de Paul**, donné pour cette action précise.
    Un « oui » sur une maquette n'est pas un accord de mise en ligne.
-2. **Sauvegarde avant** : avant tout changement de la vraie base, vérifier qu'une sauvegarde récente existe
-   et préparer le script de retour arrière (`supabase/retour-arriere/`).
+2. **Sauvegarde avant** : avant tout changement de la vraie base, faire une sauvegarde et préparer le script de
+   retour arrière (`supabase/retour-arriere/`). Les sauvegardes existent et la restauration a été testée le 23/12/2026.
+   La sauvegarde se lance sur le Mac de Paul : `bash ~/sauvegarde-supabase/2-sauvegarder.sh`. Une session Claude ne
+   peut pas la lancer elle-même : elle demande à Paul de le faire et attend sa confirmation.
 3. **Tester d'abord hors production** : base locale pour les migrations, aperçus avec des données d'essai pour les écrans.
 4. **Une branche par sujet**, montrée à Paul avant fusion. `main` part seule en production (Vercel).
 5. **Jamais `supabase db push`, jamais de réparation de l'historique des migrations** : l'historique de la base
@@ -34,7 +37,10 @@ Où trouver le reste :
    commencer, ne jamais forcer un envoi, refusionner `main` si l'envoi est refusé.
 9. **Répondre à Paul en français simple** : le résultat d'abord, sans jargon ni emoji, en disant ce qui a été
    vérifié et ce qui ne l'a pas été, puis une seule question courte s'il faut une décision.
-10. **Sécurité** : toute nouvelle table a ses règles d'accès (rien pour les visiteurs, un salarié ne voit que ses
+10. **Tout changement d'accès ou de base est coordonné par la discussion Sécurité** (domaine 9), même s'il naît
+    dans un autre domaine : nouvelle table, colonne, règle d'accès, fonction, dossier de fichiers, rôle, route ouverte.
+    La discussion du domaine prépare et teste ; la discussion Sécurité relit, puis Paul donne son accord.
+    Toute nouvelle table a ses règles d'accès (rien pour les visiteurs, un salarié ne voit que ses
     données, un responsable seulement son établissement). Ne jamais rouvrir un accès sans connexion.
     Aucun mot de passe, clé ni donnée personnelle dans le code, les commits ou les documents.
 11. **Argent et vie privée** : les montants ne se montrent qu'aux responsables, jamais en mode tablette.

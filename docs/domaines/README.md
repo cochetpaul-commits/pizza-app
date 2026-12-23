@@ -1,6 +1,6 @@
 # Fiches par domaine
 
-Une fiche par domaine, écrite à la passation du 24/12/2026. Chacune suit le même plan : pages, routes, tables,
+Une fiche par domaine, écrite à la passation du 23/12/2026. Chacune suit le même plan : pages, routes, tables,
 tâches automatiques, fichiers clés, décisions et leur raison, pièges, liens avec les autres domaines, points à vérifier.
 
 | Fiche | Domaine |
@@ -18,5 +18,9 @@ tâches automatiques, fichiers clés, décisions et leur raison, pièges, liens 
 Comment elles ont été faites : une relecture du code et de l'historique par domaine, sans accès à la base ;
 puis un contrôle en lecture seule de la base pour les points restés ouverts (dernière rubrique des fiches concernées).
 Aucun écran n'a été essayé depuis un vrai compte. La rubrique « À vérifier » de chaque fiche dit ce qui reste incertain.
+
+Tout changement d'accès ou de base est coordonné par la discussion Sécurité (fiche 9), quel que soit le domaine d'où il vient.
+
+La carte de fidélité de Piccola Mia est un projet à part (site et base séparés) : elle n'a pas de fiche ici, voir `SUIVI.md`.
 
 À tenir à jour : quand une discussion change une règle ou ajoute une table, elle corrige la fiche dans la même branche.

@@ -219,7 +219,7 @@ Horaires de `vercel.json`, en heure UTC (Paris : +1 h l'hiver, +2 h l'été). To
 - Le widget iPhone (`/api/widget/ca`) : je n'ai pas vérifié s'il sert encore.
 - Paramètres cite « Objectifs de l'équipe (ancien écran) » : doublon possible avec Objectifs › Réglages.
 
-## Vérifié dans la vraie base le 24/12/2026 (lecture seule, à la passation)
+## Vérifié dans la vraie base le 23/12/2026 (lecture seule, à la passation)
 
 - Le dernier jour de ventes de Piccola Mia dans `v_ca_journalier` est le 21/11/2026 ; Bello Mio est à jour (22/12). L'arrivée des ventes Kezia est donc arrêtée depuis un mois.
 - La tâche horaire de synchronisation de Popina existe côté base et est active (son contenu n'a pas été lu).

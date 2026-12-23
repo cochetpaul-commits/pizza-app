@@ -1,4 +1,4 @@
-# SUIVI — état de l'appli au 24/12/2026
+# SUIVI — état de l'appli au 23/12/2026
 
 Écrit à la clôture de la longue discussion de départ, pour repartir avec une discussion par domaine.
 Le détail de chaque domaine est dans `docs/domaines/`. Les demandes jamais terminées sont dans
@@ -8,7 +8,7 @@ Le détail de chaque domaine est dans `docs/domaines/`. Les demandes jamais term
 
 - **Dans le code et l'historique** (2 302 commits) : pages, routes, tables, tâches planifiées, tests.
   Une relecture séparée par domaine.
-- **Dans la vraie base, en lecture seule, le 24/12** : présence des tables et colonnes, dossiers de fichiers, tâches de la base.
+- **Dans la vraie base, en lecture seule, le 23/12** : présence des tables et colonnes, dossiers de fichiers, tâches de la base.
 - **Pas vérifié** : aucun écran n'a été ouvert depuis un vrai compte pour cette passation. « Marche » veut donc dire :
   le code est en production et ses tests passent, pas « essayé par quelqu'un ».
 - Un point marqué **(à vérifier)** vient de la lecture du code, sans essai.
@@ -26,7 +26,7 @@ Le détail de chaque domaine est dans `docs/domaines/`. Les demandes jamais term
 
 | # | Sujet | Risque concret | Domaine |
 |---|---|---|---|
-| 0 | **Les ventes de Piccola Mia n'arrivent plus depuis le 21/11/2026** (vérifié en base le 24/12). Il reste deux réglages à contrôler chez l'hébergeur, que seul Paul peut voir | Chiffre d'affaires de Piccola Mia vide sur la vue d'ensemble, marges et objectifs faux depuis un mois | Pilotage |
+| 0 | **Les ventes de Piccola Mia n'arrivent plus depuis le 21/11/2026** (vérifié en base le 23/12). Il reste deux réglages à contrôler chez l'hébergeur, que seul Paul peut voir | Chiffre d'affaires de Piccola Mia vide sur la vue d'ensemble, marges et objectifs faux depuis un mois | Pilotage |
 | 1 | Deux routes de l'assistant (`/api/claude`, `/api/claude/insights`) sans contrôle de rôle ni d'établissement **(à vérifier)** | Tout compte connecté, même équipier, peut lire les ventes d'un établissement | Socle |
 | 2 | PDF de devis et de factures clients sans contrôle de rôle **(à vérifier)** | Tout compte connecté peut sortir un document avec les coordonnées d'un client | Événementiel |
 | 3 | À la création d'un produit, des allergènes devinés d'après le nom semblent être enregistrés **(à vérifier)** | Contraire à la règle « seul Paul enregistre des allergènes » | Produits |
@@ -144,7 +144,7 @@ complète en double avant.
 **Reste à faire**
 1. Avant d'ouvrir au public : mention d'information, durée de conservation, contrôle de la suppression.
 2. Vérifier les réglages dans Vercel, puis un essai complet de bout en bout.
-3. Décider du sort de la branche du programme de fidélité de Piccola Mia.
+3. Carte de fidélité : voir le domaine 10, projet à part.
 
 ### 5. Planning, équipe et paie
 
@@ -171,7 +171,7 @@ complète en double avant.
 - Congés : la page accepte les équipiers, la liste des accès la réserve aux responsables.
 - Une route du registre du personnel lit toutes les colonnes des salariés côté serveur : à relire.
 - Restes de l'ancien module et de Combo dans le code.
-- Rien de ce qui a été livré le 23 et le 24/12 n'a été essayé depuis un vrai compte.
+- Rien de ce qui a été livré le 23/12 n'a été essayé depuis un vrai compte.
 
 **Reste à faire, par priorité**
 1. Caler le fichier SILAE de Piccola Mia avec le cabinet.
@@ -265,6 +265,26 @@ complète en double avant.
 4. Montée en Next.js 16.
 5. Ménage des 42 branches fusionnées (accord nécessaire).
 
+### 10. Carte de fidélité de Piccola Mia (projet à part)
+
+Ce n'est pas un morceau de cette appli : la carte de fidélité a son propre site et sa propre base.
+**Lancement visé : le 1er janvier 2027.** Elle a sa propre discussion.
+
+**Ce que je sais, et d'où**
+- Précision de Paul à la passation : projet séparé, lancement visé le 1er janvier.
+- Dans ce dépôt : rien dans la branche principale. La branche `fidelite-clients` (27/11/2026, non fusionnée)
+  ajoute seulement une page de lecture pour Piccola Mia, qui lit la base de la fidélité et attend trois réglages chez l'hébergeur.
+- Dans les demandes en attente : un durcissement proposé le 22/12 (durée de session, limite des inscriptions), jamais tranché.
+
+**Ce que je n'ai pas vérifié**
+- Le code, la base et l'état du site de la fidélité : je n'y ai pas eu accès pour cette passation.
+- Si le contrôle de sécurité demandé le 22/12 sur sa base a été mené jusqu'au bout.
+
+**Reste à faire, par priorité**
+1. Avant le lancement : contrôle des accès de sa base, avec la discussion Sécurité.
+2. Trancher le durcissement proposé le 22/12.
+3. Décider si l'appli doit afficher la fidélité (branche `fidelite-clients`) ou si elle reste entièrement à part.
+
 ## Ce que Paul devait vérifier et dont je n'ai pas le retour
 
 La liste complète (25 points) est à la fin de `docs/DEMANDES-EN-ATTENTE.md`. Les plus récents :
@@ -288,7 +308,10 @@ La liste complète (25 points) est à la fin de `docs/DEMANDES-EN-ATTENTE.md`. L
 | 6. Pilotage et finances | `6-pilotage-finances.md` | Lecture de Popina, Kezia, Pennylane |
 | 7. Cave et quiz | `7-cave-quiz-salle.md` | Petit, saisonnier |
 | 8. Événementiel | `8-evenementiel-devis.md` | Petit, Piccola Mia |
-| 9. Socle et sécurité | `9-socle-acces-securite.md` | Tout ce qui touche aux accès et à la base |
+| 9. Sécurité et socle | `9-socle-acces-securite.md` | Coordonne tout changement d'accès ou de base |
+| 10. Carte de fidélité | pas de fiche ici | Projet à part : site et base séparés, lancement visé le 1er janvier 2027 |
 
-Les discussions 7 et 8 peuvent être réunies avec la 1 et la 6 si neuf, c'est trop : on tombe alors à sept.
-Une règle simple : tout changement d'accès ou de base passe par la discussion 9, même s'il naît ailleurs.
+Les discussions 7 et 8 peuvent être réunies avec la 1 et la 6 si c'est trop : on tombe alors à huit.
+**Règle : tout changement d'accès ou de base est coordonné par la discussion Sécurité (9), même s'il naît ailleurs.**
+La discussion du domaine prépare et teste, la discussion Sécurité relit, Paul donne son accord.
+La carte de fidélité (10) est un projet à part, avec son site et sa base : elle a sa propre discussion.
