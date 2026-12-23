@@ -65,7 +65,15 @@ export async function PUT(req: NextRequest) {
   if (lues.jardin != null) places.push(["capacite_jardin", lues.jardin]);
 
   const { data: etab } = await supabaseAdmin.from("etablissements").select("jours_fermeture").eq("id", a.etabId).maybeSingle();
-  const reglages = lireReglages({ exceptions: avant.exceptions, obligatoires: avant.obligatoires, jardinOuvert: avant.jardinOuvert, durees: avant.durees, maxParReservation: avant.maxParReservation, retardMinutes: avant.retardMinutes, creneaux: avant.creneaux, ...corps.reglages, placesPergolas: pergolas }, (etab?.jours_fermeture as number[] | null) ?? []);
+  // Les règles en ligne se fusionnent champ par champ : ce que l'écran n'envoie pas, ou envoie de travers, garde sa valeur
+  const recu = (corps.reglages as { enLigne?: unknown }).enLigne;
+  const e = (recu && typeof recu === "object" ? recu : {}) as Record<string, unknown>;
+  const z = (e.zones && typeof e.zones === "object" ? e.zones : {}) as Record<string, Record<string, unknown> | undefined>;
+  const enLigne = lireReglages({ enLigne: avant.enLigne }).enLigne;
+  const fusion = lireReglages({ enLigne: { ...e, zones: { midi: { ...enLigne.zones.midi, ...z.midi }, soir: { ...enLigne.zones.soir, ...z.soir } } } }).enLigne;
+  for (const cle of ["confirmationAuto", "avanceMaxJours", "delaiMinutes"] as const) if (!(cle in e)) (fusion[cle] as number | null) = enLigne[cle];
+  for (const sv of ["midi", "soir"] as const) for (const zone of ["salle", "pergolas", "jardin"] as const) if (!["en_ligne", "main", "fermee"].includes(z[sv]?.[zone] as string)) fusion.zones[sv][zone] = enLigne.zones[sv][zone];
+  const reglages = lireReglages({ exceptions: avant.exceptions, obligatoires: avant.obligatoires, jardinOuvert: avant.jardinOuvert, durees: avant.durees, maxParReservation: avant.maxParReservation, retardMinutes: avant.retardMinutes, creneaux: avant.creneaux, ...corps.reglages, enLigne: fusion, placesPergolas: pergolas }, (etab?.jours_fermeture as number[] | null) ?? []);
   // Les places d'abord : si elles échouent, rien n'est enregistré, et la part des pergolas ne se retrouve pas
   // appliquée à un ancien total.
   for (const [cle, n] of places) {

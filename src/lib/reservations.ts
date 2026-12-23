@@ -117,7 +117,24 @@ export type ReglagesResa = {
   retardMinutes: number | null;
   /** Réglages propres à un créneau, par service puis par heure ; ce qui manque suit le service */
   creneaux: Record<ServiceResa, Record<string, ReglageCreneau>>;
+  /** Ce que chaque zone accepte sur chaque service, et les règles de la réservation en ligne */
+  enLigne: ReglagesEnLigne;
 };
+/** en_ligne : proposée au client sur le site ; main : placée par l'équipe seulement ; fermee : pas utilisée sur ce service */
+export type EtatZone = "en_ligne" | "main" | "fermee";
+export const ETATS_ZONE: EtatZone[] = ["en_ligne", "main", "fermee"];
+export const LIBELLE_ETAT_ZONE: Record<EtatZone, string> = { en_ligne: "En ligne", main: "À la main", fermee: "Fermée" };
+export type ReglagesEnLigne = {
+  zones: Record<ServiceResa, Record<ZoneResa, EtatZone>>;
+  /** Jusqu'à ce nombre de couverts, une demande en ligne est confirmée d'office ; au-delà elle attend une réponse. null = toujours confirmée */
+  confirmationAuto: number | null;
+  /** On ne réserve pas en ligne plus de tant de jours à l'avance */
+  avanceMaxJours: number;
+  /** La réservation en ligne s'arrête tant de minutes avant le début du service */
+  delaiMinutes: number;
+};
+const zonesDefaut = (): Record<ZoneResa, EtatZone> => ({ salle: "en_ligne", pergolas: "en_ligne", jardin: "main" });
+export const enLigneDefaut = (): ReglagesEnLigne => ({ zones: { midi: zonesDefaut(), soir: zonesDefaut() }, confirmationAuto: 6, avanceMaxJours: 31, delaiMinutes: 30 });
 /** Tailles de groupe pour la durée d'une table */
 export const TRANCHES: { min: number; libelle: string }[] = [
   { min: 1, libelle: "1 à 2" }, { min: 3, libelle: "3 à 4" }, { min: 5, libelle: "5 à 6" }, { min: 7, libelle: "7 à 8" }, { min: 9, libelle: "9 à 10" }, { min: 11, libelle: "11 et plus" },
@@ -146,7 +163,7 @@ export function reglagesDefaut(joursFermeture: number[] = []): ReglagesResa {
     horaires: { midi: { ...HORAIRES.midi }, soir: { ...HORAIRES.soir } },
     ouverture: Array.from({ length: 7 }, (_, j) => ({ midi: !joursFermeture.includes(j), soir: !joursFermeture.includes(j) })),
     pas: PAS_MINUTES, maxParCreneau: null, groupeMax: null, fermetures: [], exceptions: [], placesPergolas: null,
-    obligatoires: { ...OBLIGATOIRES_DEFAUT }, jardinOuvert: true, durees: [...DUREES_DEFAUT], maxParReservation: null, retardMinutes: 15, creneaux: { midi: {}, soir: {} },
+    obligatoires: { ...OBLIGATOIRES_DEFAUT }, jardinOuvert: true, durees: [...DUREES_DEFAUT], maxParReservation: null, retardMinutes: 15, creneaux: { midi: {}, soir: {} }, enLigne: enLigneDefaut(),
   };
 }
 
@@ -254,6 +271,13 @@ export function lireReglages(brut: unknown, joursFermeture: number[] = []): Regl
   d.maxParReservation = entierOuNul(b.maxParReservation, 1, 200);
   // Absent = le quart d'heure habituel ; null ou 0 = pas de signal de retard
   if (b.retardMinutes !== undefined) d.retardMinutes = entierOuNul(b.retardMinutes, 1, 180);
+  if (b.enLigne && typeof b.enLigne === "object") {
+    const e = b.enLigne as Record<string, unknown>, z = (e.zones ?? {}) as Record<string, Record<string, unknown> | undefined>;
+    for (const s of ["midi", "soir"] as ServiceResa[]) for (const zone of ZONES) { const v = z[s]?.[zone]; if (ETATS_ZONE.includes(v as EtatZone)) d.enLigne.zones[s][zone] = v as EtatZone; }
+    if (e.confirmationAuto !== undefined) d.enLigne.confirmationAuto = entierOuNul(e.confirmationAuto, 1, PLAFOND.groupeMax);
+    if (e.avanceMaxJours !== undefined) d.enLigne.avanceMaxJours = entierOuNul(e.avanceMaxJours, 1, 365) ?? d.enLigne.avanceMaxJours;
+    if (e.delaiMinutes !== undefined) d.enLigne.delaiMinutes = e.delaiMinutes === 0 ? 0 : entierOuNul(e.delaiMinutes, 0, 1440) ?? d.enLigne.delaiMinutes;
+  }
   const parService = (b.creneaux ?? {}) as Record<string, unknown>;
   for (const s of ["midi", "soir"] as ServiceResa[]) {
     const brutS = parService[s];

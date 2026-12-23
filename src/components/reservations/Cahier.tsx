@@ -137,7 +137,11 @@ export function Cahier() {
   const chargement = donnees.cle !== cle;
   // Tant que les réglages ne sont pas lus : les horaires habituels et les jours de fermeture de l'établissement
   const joursFermeture = etab?.jours_fermeture;
-  const reglages = useMemo(() => (!chargement && donnees.reglages) || reglagesDefaut(joursFermeture ?? []), [chargement, donnees.reglages, joursFermeture]);
+  const reglages = useMemo(() => {
+    const defaut = reglagesDefaut(joursFermeture ?? []);
+    // Une réponse d'avant cette version n'a pas les règles en ligne : on garde celles par défaut
+    return !chargement && donnees.reglages ? { ...defaut, ...donnees.reglages, enLigne: donnees.reglages.enLigne ?? defaut.enLigne } : defaut;
+  }, [chargement, donnees.reglages, joursFermeture]);
   const duJour = useMemo(() => (chargement ? [] : trier(donnees.liste.filter((r) => r.jour === jour))), [donnees, jour, chargement]);
   const totaux = useMemo(() => ({ midi: totalService(duJour, "midi"), soir: totalService(duJour, "soir") }), [duJour]);
   const parJour = useMemo(() => {
@@ -531,6 +535,7 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
     if (!regles.ouvert) liste.push(`Le restaurant n'est pas ouvert à ce moment-là : ${regles.motif}.`);
     else if (!passage && heureLue && (heureLue < regles.debut || heureLue > regles.fin)) liste.push(`${heureLue} est en dehors des horaires de réservation ce jour-là (${regles.debut} à ${regles.fin}).`);
     if (zone === "jardin" && !reglages.jardinOuvert) liste.push("Le jardin est fermé en ce moment (réglage « Jardin ouvert »).");
+    if (zone && svc && reglages.enLigne.zones[svc][zone] === "fermee") liste.push(`${LIBELLE_ZONE[zone]} : zone fermée sur le ${LIBELLE_SERVICE[svc].toLowerCase()} (réglage « Zones par service »).`);
     if (typeof couverts !== "number") return liste;
     if (reglages.groupeMax != null && couverts > reglages.groupeMax) liste.push(`Groupe de ${couverts} : au-delà de ${reglages.groupeMax} couverts, à valider avec un responsable.`);
     const creneau = heureLue ? reglesCreneau(date, svc, heureLue, reglages) : null;
