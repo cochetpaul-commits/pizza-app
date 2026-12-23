@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { VENUS, type StatutResa, champManquant, estPassage, decalerJour, estJour, normaliserTelephone, validerSaisie, type SaisieResa } from "@/lib/reservations";
 import { accesReservations as acces, lireCapacites, lirePlanEtab, lireReglagesEtab } from "./acces";
+import { clientConnu, rattacherClient } from "./clients";
 
 export const runtime = "nodejs";
 
@@ -36,28 +37,6 @@ async function lireEquipe(etabId: string): Promise<string[]> {
 }
 
 const heureCourte = <T extends { heure: string }>(r: T): T => ({ ...r, heure: String(r.heure).slice(0, 5) });
-
-/**
- * Le client de ce numéro : créé s'il est nouveau, complété sinon (e-mail, note). Le nom d'une fiche existante
- * n'est pas touché : une réservation prise pour quelqu'un d'autre avec le même numéro ne renomme pas l'habitué.
- * Renvoie son identifiant, ou null si la base n'a pas répondu (la réservation garde alors son rattachement).
- */
-async function rattacherClient(etabId: string, telephone: string, nom: string, email: string | null, noteClient: string | null | undefined): Promise<string | null> {
-  const { data: connu } = await supabaseAdmin.from("reservation_clients").select("id, email").eq("etablissement_id", etabId).eq("telephone", telephone).maybeSingle();
-  if (connu) {
-    const maj: Record<string, unknown> = { updated_at: new Date().toISOString() };
-    if (email) maj.email = email;
-    if (noteClient !== undefined) maj.notes = noteClient;
-    await supabaseAdmin.from("reservation_clients").update(maj).eq("id", connu.id);
-    return connu.id as string;
-  }
-  const { data: cree } = await supabaseAdmin.from("reservation_clients")
-    .insert({ etablissement_id: etabId, nom, telephone, email, notes: noteClient ?? null }).select("id").maybeSingle();
-  if (cree?.id) return cree.id as string;
-  // Deux postes ont créé le même numéro en même temps : la fiche existe, on la reprend
-  const { data: relu } = await supabaseAdmin.from("reservation_clients").select("id").eq("etablissement_id", etabId).eq("telephone", telephone).maybeSingle();
-  return (relu?.id as string | undefined) ?? null;
-}
 
 const noteClientDe = (corps: Record<string, unknown>): string | null | undefined => {
   if (!("note_client" in corps)) return undefined;
@@ -136,7 +115,7 @@ export async function PATCH(req: NextRequest) {
   if (!corps || !UUID.test(id)) return NextResponse.json({ error: "Réservation introuvable." }, { status: 400 });
   const v = validerSaisie(corps, false);
   if ("erreur" in v) return NextResponse.json({ error: v.erreur }, { status: 400 });
-  const { data: avant } = await supabaseAdmin.from("reservations").select("id, nom, prenom, pris_par, telephone, email, origine, statut").eq("id", id).eq("etablissement_id", a.etabId).maybeSingle();
+  const { data: avant } = await supabaseAdmin.from("reservations").select("id, nom, prenom, pris_par, telephone, email, origine, statut, client_id").eq("id", id).eq("etablissement_id", a.etabId).maybeSingle();
   if (!avant) return NextResponse.json({ error: "Réservation introuvable." }, { status: 404 });
   // Un champ obligatoire ne se vide pas par une modification ; ce qui n'est pas touché n'est pas contrôlé
   // Un client de passage qui devient une réservation (origine changée) doit alors fournir tout ce qui est exigé
@@ -153,6 +132,9 @@ export async function PATCH(req: NextRequest) {
   const maj: Record<string, unknown> = { ...v.valeurs, updated_by: a.userId, updated_at: new Date().toISOString() };
   // Numéro, nom ou note du client touchés : la fiche client suit (ou se détache si le numéro est retiré)
   const note = noteClientDe(corps);
+  // Une demande venue du site n'a pas de fiche tant que l'équipe ne l'a pas reprise : elle la reçoit quand un employé
+  // change son état (confirmation, arrivée), pas quand il l'annule. Une fiche qui existerait déjà n'est pas modifiée.
+  const reprise = avant.origine === "en_ligne" && !avant.client_id && !!avant.telephone && typeof maj.statut === "string" && !["annulee", "no_show"].includes(maj.statut);
   if ("telephone" in maj || "nom" in maj || "email" in maj || note !== undefined) {
     const telephone = ("telephone" in maj ? maj.telephone : avant.telephone) as string | null;
     const nom = ((maj.nom as string | undefined) ?? avant.nom) as string;
@@ -162,6 +144,10 @@ export async function PATCH(req: NextRequest) {
       const clientId = await rattacherClient(a.etabId, telephone, nom, email, note);
       if (clientId) maj.client_id = clientId;
     }
+  }
+  else if (reprise) {
+    const clientId = (await clientConnu(a.etabId, avant.telephone as string)) ?? (await rattacherClient(a.etabId, avant.telephone as string, avant.nom as string, (avant.email as string | null) ?? null, undefined));
+    if (clientId) maj.client_id = clientId;
   }
   const { data, error } = await supabaseAdmin.from("reservations").update(maj).eq("id", id).eq("etablissement_id", a.etabId).select(COLONNES).single();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });

@@ -44,6 +44,15 @@ const fetchSigne: typeof fetch = (input, init) => {
   return fetch(input, { ...init, headers });
 };
 
+/**
+ * Le stockage de la session. Dans un cadre posé sur un autre site (page publique /reserver), le navigateur peut
+ * refuser le stockage : la simple lecture de window.localStorage lève alors une erreur, d'où la garde.
+ */
+function stockageSession(): Storage | undefined {
+  if (typeof window === "undefined") return undefined;
+  try { return window.localStorage ?? undefined; } catch { return undefined; }
+}
+
 export const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
@@ -54,8 +63,7 @@ export const supabase = createClient(
       autoRefreshToken: true,
       detectSessionInUrl: true,
       lock: safeLock,
-      storage:
-        typeof window !== "undefined" && window?.localStorage ? window.localStorage : undefined,
+      storage: stockageSession(),
     },
   }
 );
