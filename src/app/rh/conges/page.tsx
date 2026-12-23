@@ -6,6 +6,7 @@ import { RequireRole } from "@/components/RequireRole";
 import { useEtablissement } from "@/lib/EtablissementContext";
 import { useProfile } from "@/lib/ProfileContext";
 import { fetchApi } from "@/lib/fetchApi";
+import CongesAnnee from "@/components/conges/CongesAnnee";
 import { libelleAbsence } from "@/lib/planning/absences";
 import { SoldesConges, type LigneSolde } from "@/components/planning/SoldesConges";
 
@@ -849,6 +850,13 @@ export default function CongesPage() {
           </p>
         ) : (
           <>
+            {/* ── Vue de l'année (24/12/2026) : une ligne par personne, douze mois ── */}
+            {!isEquipier && (
+              <CongesAnnee employes={employes} absences={absences} anneeInitiale={now.getFullYear()}
+                onMois={(a, m) => { setCalYear(a); setCalMonth(m); document.getElementById("calendrier-conges")?.scrollIntoView({ behavior: "smooth", block: "start" }); }} />
+            )}
+
+            <div id="calendrier-conges" />
             {/* ── Calendar ────────────────────────────────────── */}
             <div
               ref={calendarRef}
