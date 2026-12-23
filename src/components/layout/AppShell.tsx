@@ -52,7 +52,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [loading, role, excluded, pathname, router]);
 
   if (excluded || loading || !role) {
-    return <>{children}</>;
+    // La même limite que plus bas : une page qui lit l'adresse (useSearchParams) en a besoin dès le rendu statique
+    return <Suspense fallback={null}>{children}</Suspense>;
   }
 
   // Global route guard — enforce RBAC on every page
