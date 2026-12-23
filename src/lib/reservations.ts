@@ -159,7 +159,8 @@ export function lireReglages(brut: unknown, joursFermeture: number[] = []): Regl
       .filter((f) => estJour(f.du) && estJour(f.au) && (f.du as string) <= (f.au as string))
       .map((f) => ({ du: f.du as string, au: f.au as string, motif: typeof f.motif === "string" ? f.motif.trim().slice(0, 80) : "" }))
       .sort((x, y) => x.du.localeCompare(y.du))
-      .slice(0, 60);
+      // Au-delà de la limite, ce sont les plus anciennes qui tombent
+      .slice(-60);
   }
   if (Array.isArray(b.exceptions)) {
     d.exceptions = b.exceptions
@@ -175,7 +176,7 @@ export function lireReglages(brut: unknown, joursFermeture: number[] = []): Regl
         };
       })
       .sort((x, y) => x.du.localeCompare(y.du) || x.service.localeCompare(y.service))
-      .slice(0, 100);
+      .slice(-100);
   }
   d.placesPergolas = entierOuNul(b.placesPergolas, 1, PLAFOND.places);
   return d;

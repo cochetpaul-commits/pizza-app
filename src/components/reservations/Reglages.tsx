@@ -223,7 +223,7 @@ export function Reglages({ reglages, capacites, fermer, enregistres }: {
                   <button type="button" style={{ ...BTN, border: "none", background: "transparent", color: MAUVAIS, padding: "6px 4px" }} onClick={() => setExceptions((x) => x.filter((_, k) => k !== i))}>Retirer</button>
                 </div>
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                  {SERVICES.map((s) => <button key={s} type="button" style={filtre(e.service === s)} onClick={() => changerException(i, { service: s, debut: "", fin: "" })}>{LIBELLE[s]}</button>)}
+                  {SERVICES.map((s) => <button key={s} type="button" style={filtre(e.service === s)} onClick={() => { if (e.service !== s) changerException(i, { service: s, debut: "", fin: "" }); }}>{LIBELLE[s]}</button>)}
                   <span style={{ width: 8 }} />
                   <button type="button" style={filtre(e.ferme)} onClick={() => changerException(i, { ferme: true })}>Fermé</button>
                   <button type="button" style={filtre(!e.ferme)} onClick={() => changerException(i, { ferme: false })}>Ouvert autrement</button>

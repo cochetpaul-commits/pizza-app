@@ -48,26 +48,35 @@ export async function PUT(req: NextRequest) {
     if (!Number.isInteger(n) || n < 1 || n > PLAFOND.places) return NextResponse.json({ error: `Le nombre de places doit être un entier entre 1 et ${PLAFOND.places}.` }, { status: 400 });
     lues[zone] = n;
   }
+  // Ce que le corps ne dit pas garde sa valeur en base : une page restée ouverte sur une version d'avant les
+  // exceptions ou les pergolas ne doit pas les effacer en enregistrant.
+  let avant;
+  try { avant = await lireReglagesEtab(a.etabId); } catch {
+    return NextResponse.json({ error: "Les réglages du cahier n'ont pas pu être lus. Rien n'est enregistré." }, { status: 500 });
+  }
+  const pergolas = corps.capacites && "pergolas" in corps.capacites ? lues.pergolas : avant.placesPergolas;
   // Objectifs garde l'abri entier (salle et pergolas ensemble) : le taux de remplissage des analyses ne change pas
   const places: [string, number][] = [];
   if (lues.salle != null) {
-    const abri = lues.salle + (lues.pergolas ?? 0);
+    const abri = lues.salle + (pergolas ?? 0);
     if (abri > PLAFOND.places) return NextResponse.json({ error: `Salle et pergolas ensemble : ${PLAFOND.places} places au plus.` }, { status: 400 });
     places.push(["capacite_salle", abri]);
   }
   if (lues.jardin != null) places.push(["capacite_jardin", lues.jardin]);
 
   const { data: etab } = await supabaseAdmin.from("etablissements").select("jours_fermeture").eq("id", a.etabId).maybeSingle();
-  const reglages = lireReglages({ ...corps.reglages, ...(corps.capacites ? { placesPergolas: lues.pergolas } : {}) }, (etab?.jours_fermeture as number[] | null) ?? []);
+  const reglages = lireReglages({ exceptions: avant.exceptions, ...corps.reglages, placesPergolas: pergolas }, (etab?.jours_fermeture as number[] | null) ?? []);
+  // Les places d'abord : si elles échouent, rien n'est enregistré, et la part des pergolas ne se retrouve pas
+  // appliquée à un ancien total.
+  for (const [cle, n] of places) {
+    const echec = await ecrireCapacite(a.etabId, cle, n);
+    if (echec) return NextResponse.json({ error: "Les réglages n'ont pas pu être enregistrés. Réessayez." }, { status: 500 });
+  }
   const { error } = await supabaseAdmin.from("etablissement_params").upsert(
     { etablissement_id: a.etabId, cle: CLE_REGLAGES, valeur: reglages, updated_at: new Date().toISOString(), updated_by: a.userId },
     { onConflict: "etablissement_id,cle" },
   );
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  for (const [cle, n] of places) {
-    const echec = await ecrireCapacite(a.etabId, cle, n);
-    if (echec) return NextResponse.json({ error: "Les horaires et les alertes sont enregistrés, mais pas les places. Réessayez." }, { status: 500 });
-  }
+  if (error) return NextResponse.json({ error: "Les places sont enregistrées, mais pas les horaires, les alertes ni les exceptions. Réessayez." }, { status: 500 });
   const capacites = await lireCapacites(a.etabId, reglages).catch(() => null);
   if (!capacites) return NextResponse.json({ error: "Réglages enregistrés, mais leur relecture a échoué. Rechargez la page." }, { status: 500 });
   return NextResponse.json({ reglages, capacites, modifiable: true });

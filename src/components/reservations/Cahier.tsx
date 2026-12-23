@@ -40,7 +40,13 @@ const OU_ZONE: Record<ZoneResa, string> = { salle: "en salle", pergolas: "sous l
 /** Gros boutons de la prise de réservation : faits pour le doigt, au téléphone en plein service */
 const GROS: CSSProperties = { padding: "10px 6px", fontSize: 14.5, borderRadius: 12, minHeight: 44, whiteSpace: "normal" };
 /** Heure qu'il est à Paris, HH:MM */
-const maintenant = () => new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date()).replace("h", ":").slice(0, 5);
+const PASSAGE = "Client de passage";
+/** Le créneau en cours à Paris, HH:MM : un client de passage compte dans le créneau où il arrive */
+const maintenant = (pas: number) => {
+  const p = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date());
+  const h = Number(p.find((x) => x.type === "hour")?.value ?? 0), m = Number(p.find((x) => x.type === "minute")?.value ?? 0);
+  return `${String(h).padStart(2, "0")}:${String(m - (m % pas)).padStart(2, "0")}`;
+};
 const ETIQUETTE: CSSProperties = { ...INTERTITRE, display: "block", marginBottom: 6 };
 
 const jourLong = (jour: string) => new Date(`${jour}T12:00:00`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
@@ -150,6 +156,7 @@ export function Cahier() {
     const regles = reglesDu(jour, s, reglages), e = regles.exception;
     if (!regles.ouvert) return ` · fermé${e?.motif ? ` (${e.motif})` : ""}`;
     if (!e) return "";
+    if (e.debut == null && e.maxParCreneau == null && reglages.ouverture[new Date(`${jour}T12:00:00Z`).getUTCDay()]?.[s]) return e.motif ? ` · ${e.motif}` : "";
     const partout = e.debut == null && e.maxParCreneau == null ? "ouverture exceptionnelle" : [e.debut != null ? `de ${regles.debut} à ${regles.fin}` : null, e.maxParCreneau != null ? `${e.maxParCreneau} couverts par créneau` : null].filter(Boolean).join(", ");
     return ` · ce jour-là : ${partout}${e.motif ? ` (${e.motif})` : ""}`;
   };
@@ -163,7 +170,7 @@ export function Cahier() {
     const placesAbri = abri.every((z) => z.places != null) ? abri.reduce((n, z) => n + (z.places ?? 0), 0) : null;
     const detail = cap.pergolas != null
       ? zones.filter((z) => z.zone !== "jardin" || z.pris > 0).map((z) => `${LIBELLE_ZONE[z.zone]} ${z.pris}${z.places != null ? ` / ${z.places}` : ""}`)
-      : [`${t.reservations} réservation${t.reservations > 1 ? "s" : ""}`, ...(t.jardin > 0 ? [`plus ${t.jardin} au jardin`] : [])];
+      : [`${t.reservations} réservation${t.reservations > 1 ? "s" : ""}`, ...(t.jardin > 0 ? [`plus ${t.jardin}${cap.jardin != null ? ` / ${cap.jardin}` : ""} au jardin`] : [])];
     const plein = zones.some((z) => z.places != null && z.pris > z.places);
     return { valeur: placesAbri != null ? `${aLAbri} / ${placesAbri}` : String(t.couverts), sous: detail.join(" · "), couleur: plein ? MAUVAIS : SOMBRE };
   };
@@ -181,7 +188,7 @@ export function Cahier() {
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {donnees.modifiable && !chargement && <button type="button" style={BTN} onClick={() => setReglagesOuverts(true)}>Réglages</button>}
-          <button type="button" style={BTN} onClick={() => setFiche({ resa: null, passage: true })}>Client de passage</button>
+          <button type="button" style={BTN} onClick={() => { setJour(aujourdhui); setFiche({ resa: null, passage: true }); }}>Client de passage</button>
           <button type="button" style={PRINCIPAL} onClick={() => setFiche({ resa: null, service: service ?? undefined })}>Nouvelle réservation</button>
         </div>
       </div>
@@ -306,7 +313,7 @@ function Creneau({ g, max }: { g: GroupeCreneau; max: number | null }) {
   return (
     <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
       <span style={{ fontFamily: OSWALD, fontWeight: 700, fontSize: 15, color: SOMBRE }}>{g.heure}</span>
-      <span style={{ fontSize: 12, color: MUTED }}>{g.lignes.length} réservation{g.lignes.length > 1 ? "s" : ""}</span>
+      <span style={{ fontSize: 12, color: MUTED }}>{g.lignes.filter(compte).length} réservation{g.lignes.filter(compte).length > 1 ? "s" : ""}</span>
       <span style={{ marginLeft: "auto", fontSize: 12.5, fontWeight: 700, color: plein ? (g.couverts > max! ? MAUVAIS : ATTENTION) : MUTED, fontVariantNumeric: "tabular-nums" }}>
         {max != null ? `${g.couverts} / ${max} couverts` : couvertsTexte(g.couverts)}
       </span>
@@ -381,12 +388,12 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
   enregistree: (r: Reservation | null, retiree?: string) => void;
 }) {
   const [date, setDate] = useState(resa?.jour ?? jour);
-  const [heure, setHeure] = useState(resa?.heure ?? (passage ? maintenant() : ""));
+  const [heure, setHeure] = useState(resa?.heure ?? (passage ? maintenant(reglages.pas) : ""));
   const [svcChoisi, setSvcChoisi] = useState<ServiceResa | null>(service ?? null);
   const [autreDate, setAutreDate] = useState(false);
   const [autreNombre, setAutreNombre] = useState((resa?.couverts ?? 2) > 9);
   const [couverts, setCouverts] = useState<number | "">(resa?.couverts ?? 2);
-  const [nom, setNom] = useState(resa?.nom ?? (passage ? "Client de passage" : ""));
+  const [nom, setNom] = useState(resa?.nom ?? (passage ? PASSAGE : ""));
   const [telephone, setTelephone] = useState(afficherTelephone(resa?.telephone));
   const [email, setEmail] = useState(resa?.email ?? "");
   const [zone, setZone] = useState<ZoneResa | null>(resa?.zone ?? null);
@@ -402,17 +409,17 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
   const cherche = useRef("");
 
   /** Un numéro connu ramène le client : son nom si le champ est vide, ses venues, sa note */
-  const rempli = useRef({ nom: "", email: "" });
+  const rempli = useRef({ nom: passage ? PASSAGE : "", email: "" });
   const montrer = useCallback((c: ClientConnu | null) => {
     setClient(c);
     setNoteClient(c?.notes ?? null);
     // Ce que la fiche a rempli seule suit le client ; ce que l'équipe a tapé ne bouge pas. Sans cela, un numéro
     // corrigé garderait le nom du client précédent.
-    const avant = rempli.current, apres = { nom: c?.nom ?? "", email: c?.email ?? "" };
+    const avant = rempli.current, apres = { nom: c?.nom ?? (passage ? PASSAGE : ""), email: c?.email ?? "" };
     setNom((n) => (!n.trim() || n === avant.nom ? apres.nom : n));
     setEmail((m) => (!m.trim() || m === avant.email ? apres.email : m));
     rempli.current = apres;
-  }, []);
+  }, [passage]);
   const chercher = async (brut: string) => {
     const tel = normaliserTelephone(brut);
     if (!tel) { cherche.current = ""; montrer(null); return; }
@@ -447,7 +454,7 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
     if (!svc || statut === "annulee" || statut === "no_show") return liste;
     const regles = reglesDu(date, svc, reglages);
     if (!regles.ouvert) liste.push(`Le restaurant n'est pas ouvert à ce moment-là : ${regles.motif}.`);
-    else if (heureLue && (heureLue < regles.debut || heureLue > regles.fin)) liste.push(`${heureLue} est en dehors des horaires de réservation ce jour-là (${regles.debut} à ${regles.fin}).`);
+    else if (!passage && heureLue && (heureLue < regles.debut || heureLue > regles.fin)) liste.push(`${heureLue} est en dehors des horaires de réservation ce jour-là (${regles.debut} à ${regles.fin}).`);
     if (typeof couverts !== "number") return liste;
     if (reglages.groupeMax != null && couverts > reglages.groupeMax) liste.push(`Groupe de ${couverts} : au-delà de ${reglages.groupeMax} couverts, à valider avec un responsable.`);
     if (!connu) return liste;
@@ -461,13 +468,15 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
     const total = z.pris + couverts;
     if (z.places != null && total > z.places) liste.push(`Avec cette réservation, le ${LIBELLE_SERVICE[svc].toLowerCase()} passe à ${total} couverts ${OU_ZONE[ou]} pour ${z.places} places.`);
     return liste;
-  }, [svc, couverts, statut, duJour, date, resa, zone, capacites, reglages, heureLue, pris, connu]);
+  }, [svc, couverts, statut, duJour, date, resa, zone, capacites, reglages, heureLue, pris, connu, passage]);
 
   const enregistrer = async () => {
     if (!heureLue) { setErreur("Choisissez une heure."); return; }
     if (typeof couverts !== "number" || couverts < 1) { setErreur("Indiquez le nombre de couverts."); return; }
     if (!nom.trim()) { setErreur("Le nom est obligatoire."); return; }
     if (telephone.trim() && !telValide) { setErreur("Le numéro de téléphone n'est pas reconnu."); return; }
+    // Un numéro crée ou retrouve une fiche client : elle ne doit pas s'appeler « Client de passage »
+    if (telValide && nom.trim() === PASSAGE) { setErreur("Avec un numéro, indiquez le nom du client : il sera gardé dans le fichier clients."); return; }
     setEnvoi(true); setErreur(null);
     const corps: Record<string, unknown> = { jour: date, heure: heureLue, couverts, nom, telephone, email, zone, table_label: table, notes, origine, statut };
     if (telValide && noteClient !== null && noteClient !== (client?.notes ?? "")) corps.note_client = noteClient;
