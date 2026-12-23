@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { MODULES_PARAMETRES, chercherReglages, modulesVisibles, type ModuleParametres } from "@/lib/parametres";
+import { MODULES_PARAMETRES, chercherReglages, modulesVisibles, parSection, sectionDe, SECTIONS_PARAMETRES, type ModuleParametres } from "@/lib/parametres";
 
 /** Même clé que le catalogue : sans accents, sans casse, sans ponctuation */
 const cle = (texte: string) => texte.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -147,5 +147,16 @@ describe("modulesVisibles", () => {
     expect(voit("group_admin", tout, true)).toContain("Ordre des personnes dans la grille");
     expect(voit("group_admin", tout, false)).not.toContain("Ordre des personnes dans la grille");
     expect(voit("group_admin", tout, false)).toContain("Affichage du planning du jour");
+  });
+
+  it("chaque module a sa section du menu, et les sections suivent l'ordre du menu", () => {
+    const groupes = parSection(MODULES_PARAMETRES);
+    expect(groupes.map((g) => g.section)).toEqual([...SECTIONS_PARAMETRES]);
+    expect(groupes.flatMap((g) => g.modules).length).toBe(MODULES_PARAMETRES.length);
+    const de = (section: string) => groupes.find((g) => g.section === section)!.modules.map((m) => m.id);
+    expect(de("Service")[0]).toBe("reservations");
+    expect(de("Équipe")).toEqual(["equipe", "planning", "conges", "paie"]);
+    // Un module ajouté sans rangement tomberait en Configuration sans qu'on le voie
+    for (const m of MODULES_PARAMETRES) expect(["mon-compte", "notifications", "tablette", "etablissements"].includes(m.id) || sectionDe(m) !== "Configuration", m.id).toBe(true);
   });
 });

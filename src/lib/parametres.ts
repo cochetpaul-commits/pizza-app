@@ -33,6 +33,31 @@ export type ReglageCatalogue = {
 
 export type ModuleParametres = { id: string; nom: string; detail: string; reglages: ReglageCatalogue[] };
 
+/**
+ * Les sections du menu, dans son ordre : Paramètres range ses modules de la même façon, pour qu'on retrouve
+ * un réglage là où l'on trouve déjà son écran (24/12/2026).
+ */
+export const SECTIONS_PARAMETRES = ["Service", "Cuisine", "Achats et stock", "Équipe", "Pilotage", "Configuration"] as const;
+export type SectionParametres = (typeof SECTIONS_PARAMETRES)[number];
+/** La section de chaque module, et sa place dans la section (l'ordre du menu) */
+const RANGEMENT: Record<string, [SectionParametres, number]> = {
+  reservations: ["Service", 1], carte: ["Service", 2], cave: ["Service", 3], evenementiel: ["Service", 4],
+  empatements: ["Cuisine", 1], haccp: ["Cuisine", 2],
+  commandes: ["Achats et stock", 1], "base-produits": ["Achats et stock", 2], inventaire: ["Achats et stock", 3], fournisseurs: ["Achats et stock", 4], achats: ["Achats et stock", 5], epicerie: ["Achats et stock", 6],
+  equipe: ["Équipe", 1], planning: ["Équipe", 2], conges: ["Équipe", 3], paie: ["Équipe", 4],
+  objectifs: ["Pilotage", 1], finance: ["Pilotage", 2],
+  etablissements: ["Configuration", 1], notifications: ["Configuration", 2], tablette: ["Configuration", 3], "mon-compte": ["Configuration", 4],
+};
+export const sectionDe = (m: Pick<ModuleParametres, "id">): SectionParametres => RANGEMENT[m.id]?.[0] ?? "Configuration";
+/** Les modules rangés par section du menu, sections vides retirées */
+export function parSection(modules: ModuleParametres[]): { section: SectionParametres; modules: ModuleParametres[] }[] {
+  return SECTIONS_PARAMETRES
+    .map((section) => ({ section, modules: modules.filter((m) => sectionDe(m) === section).sort((a, b) => (RANGEMENT[a.id]?.[1] ?? 99) - (RANGEMENT[b.id]?.[1] ?? 99)) }))
+    .filter((g) => g.modules.length > 0);
+}
+/** L'adresse de la page des réglages d'un module */
+export const lienModule = (id: string) => `/settings/module/${id}`;
+
 /* ── Adresses ──────────────────────────────────────────── */
 
 /** Même forme que lienReglage (src/hooks/useReglageDemande.ts), recopiée ici pour rester sans React */

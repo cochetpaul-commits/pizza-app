@@ -60,7 +60,7 @@ OPENWEATHER_API_KEY
 | `/rh/rapports` | Bilans mensuels, export SILAE |
 | `/plannings` | Planning hebdo drag & drop |
 | `/admin` | Utilisateurs, roles |
-| `/settings` | Paramètres : accueil de TOUS les réglages, un cadre par module (ordre alphabétique), une ligne par réglage. Catalogue dans `src/lib/parametres.ts` (tout nouveau réglage s'y ajoute). Un réglage ouvert à l'intérieur d'une page (volet, fenêtre, onglet) s'ouvre seul avec `?reglage=<cle>` (`src/hooks/useReglageDemande.ts`). Chacun n'y voit que ce que `canAccess` lui permet |
+| `/settings` | Paramètres : une tuile par module, rangées comme le menu (sections de `RANGEMENT`) ; `/settings/module/[id]` liste les réglages du module, et pour Équipe une tuile par personne (`src/components/parametres/Parametres.tsx`). Catalogue dans `src/lib/parametres.ts` (tout nouveau réglage s'y ajoute). Un réglage ouvert à l'intérieur d'une page (volet, fenêtre, onglet) s'ouvre seul avec `?reglage=<cle>` (`src/hooks/useReglageDemande.ts`). Chacun n'y voit que ce que `canAccess` lui permet |
 
 ### Composants v2 vs legacy
 
