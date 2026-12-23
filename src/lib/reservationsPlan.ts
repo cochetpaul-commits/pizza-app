@@ -269,12 +269,15 @@ const ecartEntre = (a: TablePlan, b: TablePlan) => Math.hypot(Math.max(0, Math.a
  * Rend les noms des tables, ou null si rien ne convient.
  */
 export function proposerTables(plan: PlanSalle, liste: Reservation[], pour: Pick<Reservation, "jour" | "service" | "heure" | "couverts">, reglages: ReglagesResa,
-  options: { zone?: ZoneResa | null; sauf?: string | null; maintenant?: Maintenant } = {}): { tables: string[]; zone: ZoneResa } | null {
+  options: { zone?: ZoneResa | null; sauf?: string | null; maintenant?: Maintenant; filtre?: (t: TablePlan, s: SallePlan) => boolean } = {}): { tables: string[]; zone: ZoneResa } | null {
   const prises = tablesPrises(liste, pour, reglages, options.sauf, options.maintenant);
-  if (options.zone) return chercher(plan.salles.filter((s) => s.zone === options.zone), prises, pour.couverts);
-  // Sans zone demandée : à l'abri d'abord ; le jardin seulement s'il est ouvert et qu'il ne reste rien d'autre
-  return chercher(plan.salles.filter((s) => s.zone !== "jardin"), prises, pour.couverts)
-    ?? (reglages.jardinOuvert ? chercher(plan.salles.filter((s) => s.zone === "jardin"), prises, pour.couverts) : null);
+  const f = options.filtre;
+  const garder = (salles: SallePlan[]) => (f ? salles.map((s) => ({ ...s, tables: s.tables.filter((t) => f(t, s)) })) : salles);
+  if (options.zone) return chercher(garder(plan.salles.filter((s) => s.zone === options.zone)), prises, pour.couverts);
+  // Sans zone demandée : jamais une zone fermée sur ce service ; à l'abri d'abord, le jardin seulement s'il est ouvert et qu'il ne reste rien d'autre
+  const ouvertes = garder(plan.salles.filter((s) => reglages.enLigne.zones[pour.service][s.zone] !== "fermee"));
+  return chercher(ouvertes.filter((s) => s.zone !== "jardin"), prises, pour.couverts)
+    ?? (reglages.jardinOuvert ? chercher(ouvertes.filter((s) => s.zone === "jardin"), prises, pour.couverts) : null);
 }
 function chercher(salles: SallePlan[], prises: Map<string, Reservation[]>, n: number): { tables: string[]; zone: ZoneResa } | null {
   const libres = salles.map((s) => ({ salle: s, tables: s.tables.filter((t) => !prises.has(cleNom(t.nom))) }));

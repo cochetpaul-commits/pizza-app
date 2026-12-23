@@ -65,7 +65,7 @@ export async function PUT(req: NextRequest) {
   if (lues.jardin != null) places.push(["capacite_jardin", lues.jardin]);
 
   const { data: etab } = await supabaseAdmin.from("etablissements").select("jours_fermeture").eq("id", a.etabId).maybeSingle();
-  const reglages = lireReglages({ exceptions: avant.exceptions, obligatoires: avant.obligatoires, jardinOuvert: avant.jardinOuvert, durees: avant.durees, maxParReservation: avant.maxParReservation, retardMinutes: avant.retardMinutes, creneaux: avant.creneaux, ...corps.reglages, placesPergolas: pergolas }, (etab?.jours_fermeture as number[] | null) ?? []);
+  const reglages = lireReglages({ exceptions: avant.exceptions, obligatoires: avant.obligatoires, jardinOuvert: avant.jardinOuvert, enLigne: avant.enLigne, durees: avant.durees, maxParReservation: avant.maxParReservation, retardMinutes: avant.retardMinutes, creneaux: avant.creneaux, ...corps.reglages, placesPergolas: pergolas }, (etab?.jours_fermeture as number[] | null) ?? []);
   // Les places d'abord : si elles échouent, rien n'est enregistré, et la part des pergolas ne se retrouve pas
   // appliquée à un ancien total.
   for (const [cle, n] of places) {

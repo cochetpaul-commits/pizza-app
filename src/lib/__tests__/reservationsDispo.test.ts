@@ -1,0 +1,124 @@
+import { describe, expect, it } from "vitest";
+import { lireReglages, type Reservation } from "@/lib/reservations";
+import { PLAN_BELLO_MIO, proposerTables, toutesTables } from "@/lib/reservationsPlan";
+import { creneauxLibres, repondre, type ContexteDispo } from "@/lib/reservationsDispo";
+
+/** Les réglages relevés dans l'ancien outil de réservation (audit du 23/12/2026) */
+const ouvert = (midi: boolean, soir: boolean) => ({ midi, soir });
+const REGLAGES = lireReglages({
+  horaires: { midi: { debut: "12:00", fin: "13:30" }, soir: { debut: "19:00", fin: "21:30" } },
+  // dimanche, lundi, mardi … samedi : midi du mardi au vendredi, soir du lundi au vendredi
+  ouverture: [ouvert(false, false), ouvert(false, true), ouvert(true, true), ouvert(true, true), ouvert(true, true), ouvert(true, true), ouvert(false, false)],
+  pas: 15, maxParCreneau: 12,
+  durees: [135, 135, 150, 180, 180, 180],
+  fermetures: [{ du: "2026-12-25", au: "2027-01-04", motif: "Congés de Noël" }],
+  creneaux: { midi: {}, soir: {
+    "20:00": { enLigne: true, maxResa: 6, maxCouverts: null, durees: [] },
+    "20:45": { enLigne: false, maxResa: null, maxCouverts: null, durees: [] },
+    "21:00": { enLigne: false, maxResa: null, maxCouverts: null, durees: [] },
+    "21:15": { enLigne: true, maxResa: 2, maxCouverts: null, durees: [] },
+  } },
+  jardinOuvert: true,
+  enLigne: { confirmationAuto: 6 },
+});
+const MERCREDI = "2026-12-16";
+const resa = (p: Partial<Reservation>): Reservation => ({
+  id: "x", jour: MERCREDI, heure: "19:30", service: "soir", couverts: 2, nom: "Martin", prenom: null, civilite: null, pris_par: null, telephone: null, email: null,
+  zone: null, table_label: null, statut: "confirmee", origine: "en_ligne", notes: null, client_id: null, ...p,
+});
+const ctx = (liste: Reservation[] = [], maintenant = { jour: "2026-12-10", heure: "10:00" }): ContexteDispo => ({ reglages: REGLAGES, plan: PLAN_BELLO_MIO, liste, maintenant });
+
+describe("moteur de disponibilité : les dix cas de l'audit", () => {
+  it("les réglages de l'audit sont bien lus", () => {
+    expect(REGLAGES.horaires.soir).toEqual({ debut: "19:00", fin: "21:30" });
+    expect(REGLAGES.creneaux.soir["21:15"].maxResa).toBe(2);
+    expect(REGLAGES.enLigne.zones.soir).toEqual({ salle: "en_ligne", pergolas: "en_ligne", jardin: "main" });
+  });
+
+  it("1. deux personnes à 19:00 : acceptées, table rendue à 21:15", () => {
+    expect(repondre({ jour: MERCREDI, heure: "19:00", couverts: 2 }, ctx())).toMatchObject({ ok: true, statut: "confirmee", fin: "21:15" });
+  });
+
+  it("2. sept personnes à 20:00 : refusées, six au plus à cet horaire", () => {
+    expect(repondre({ jour: MERCREDI, heure: "20:00", couverts: 7 }, ctx())).toMatchObject({ ok: false, refus: "trop_nombreux" });
+    expect(repondre({ jour: MERCREDI, heure: "20:00", couverts: 6 }, ctx())).toMatchObject({ ok: true });
+  });
+
+  it("3. trois personnes à 21:15 : refusées, deux au plus", () => {
+    expect(repondre({ jour: MERCREDI, heure: "21:15", couverts: 3 }, ctx())).toMatchObject({ ok: false, refus: "trop_nombreux" });
+    expect(repondre({ jour: MERCREDI, heure: "21:15", couverts: 2 }, ctx())).toMatchObject({ ok: true });
+  });
+
+  it("4. 20:45 et 21:00 ne sont pas proposés en ligne", () => {
+    const heures = creneauxLibres(MERCREDI, 2, ctx()).filter((c) => c.service === "soir").map((c) => c.heure);
+    expect(heures).toEqual(["19:00", "19:15", "19:30", "19:45", "20:00", "20:15", "20:30", "21:15", "21:30"]);
+    expect(repondre({ jour: MERCREDI, heure: "20:45", couverts: 2 }, ctx())).toMatchObject({ ok: false, refus: "pas_en_ligne" });
+  });
+
+  it("5. huit personnes à 19:00 : acceptées, en attente d'une réponse", () => {
+    const r = repondre({ jour: MERCREDI, heure: "19:00", couverts: 8 }, ctx());
+    expect(r).toMatchObject({ ok: true, statut: "en_attente" });
+    expect(repondre({ jour: MERCREDI, heure: "19:00", couverts: 6 }, ctx())).toMatchObject({ statut: "confirmee" });
+  });
+
+  it("6. dix couverts déjà à 19:30, trois de plus : refusés, douze au plus par horaire", () => {
+    const deja = [resa({ id: "a", couverts: 6, table_label: "20 + 60" }), resa({ id: "b", couverts: 4, table_label: "3" })];
+    expect(repondre({ jour: MERCREDI, heure: "19:30", couverts: 3 }, ctx(deja))).toMatchObject({ ok: false, refus: "creneau_plein" });
+    expect(repondre({ jour: MERCREDI, heure: "19:30", couverts: 2 }, ctx(deja))).toMatchObject({ ok: true });
+    // Une réservation annulée ne compte plus
+    expect(repondre({ jour: MERCREDI, heure: "19:30", couverts: 3 }, ctx([deja[0], { ...deja[1], statut: "annulee" }]))).toMatchObject({ ok: true });
+  });
+
+  it("7. une table du jardin n'est jamais proposée en ligne, mais l'équipe peut y placer", () => {
+    const abri = toutesTables(PLAN_BELLO_MIO).filter((t) => t.zone !== "jardin");
+    // Tout l'abri pris à 19:00 par des tables de un, pour rester sous la limite de douze couverts par horaire
+    const plein = abri.map((t, i) => resa({ id: `p${i}`, heure: i % 2 ? "19:15" : "19:00", couverts: 1, table_label: t.nom }));
+    const sousLimite = plein.filter((r) => r.heure === "19:00").length;
+    expect(sousLimite).toBeGreaterThan(12);
+    const leger = { ...ctx(plein), reglages: { ...REGLAGES, maxParCreneau: null } };
+    expect(repondre({ jour: MERCREDI, heure: "19:30", couverts: 2 }, leger)).toMatchObject({ ok: false, refus: "complet" });
+    expect(proposerTables(PLAN_BELLO_MIO, plein, { jour: MERCREDI, service: "soir", heure: "19:30", couverts: 2 }, REGLAGES)!.zone).toBe("jardin");
+    // Les tables hors ligne de l'abri (1, 101, 102, 110, 160, 170) ne sont pas proposées non plus
+    const horsLigne = abri.filter((t) => t.enLigne).map((t, i) => resa({ id: `h${i}`, heure: "19:00", couverts: 1, table_label: t.nom }));
+    expect(repondre({ jour: MERCREDI, heure: "19:30", couverts: 1 }, { ...ctx(horsLigne), reglages: { ...REGLAGES, maxParCreneau: null } })).toMatchObject({ ok: false, refus: "complet" });
+  });
+
+  it("8. du 25 décembre au 4 janvier : aucun horaire", () => {
+    for (const jour of ["2026-12-25", "2026-12-29", "2027-01-04"]) {
+      expect(creneauxLibres(jour, 2, ctx())).toEqual([]);
+      expect(repondre({ jour, heure: "19:30", couverts: 2 }, ctx())).toMatchObject({ ok: false, refus: "ferme" });
+    }
+    expect(creneauxLibres("2027-01-05", 2, ctx()).length).toBeGreaterThan(0);
+  });
+
+  it("9. samedi, dimanche et lundi midi : aucun horaire", () => {
+    expect(creneauxLibres("2026-12-12", 2, ctx())).toEqual([]);
+    expect(creneauxLibres("2026-12-13", 2, ctx())).toEqual([]);
+    const lundi = creneauxLibres("2026-12-14", 2, ctx());
+    expect(lundi.some((c) => c.service === "midi")).toBe(false);
+    expect(lundi.some((c) => c.service === "soir")).toBe(true);
+    expect(creneauxLibres("2026-12-15", 2, ctx()).filter((c) => c.service === "midi").map((c) => c.heure)).toEqual(["12:00", "12:15", "12:30", "12:45", "13:00", "13:15", "13:30"]);
+  });
+
+  it("10. deux demandes pour la dernière table : la seconde, traitée après la première, est refusée", () => {
+    const enLigne = toutesTables(PLAN_BELLO_MIO).filter((t) => t.zone !== "jardin" && t.enLigne);
+    const derniere = enLigne.find((t) => t.max >= 2)!;
+    const prises = enLigne.filter((t) => t !== derniere).map((t, i) => resa({ id: `d${i}`, heure: "19:00", couverts: 1, table_label: t.nom }));
+    const c = { ...ctx(prises), reglages: { ...REGLAGES, maxParCreneau: null } };
+    const premiere = repondre({ jour: MERCREDI, heure: "19:30", couverts: 2 }, c);
+    expect(premiere).toMatchObject({ ok: true, tables: [derniere.nom] });
+    const apres = [...prises, resa({ id: "gagnante", heure: "19:30", table_label: derniere.nom })];
+    expect(repondre({ jour: MERCREDI, heure: "19:30", couverts: 2 }, { ...c, liste: apres })).toMatchObject({ ok: false, refus: "complet" });
+  });
+
+  it("délais : ni dans le passé, ni plus d'un mois à l'avance, ni moins de trente minutes avant le service", () => {
+    expect(repondre({ jour: "2026-12-09", heure: "19:30", couverts: 2 }, ctx())).toMatchObject({ ok: false, refus: "passe" });
+    expect(repondre({ jour: "2027-01-12", heure: "19:30", couverts: 2 }, ctx())).toMatchObject({ ok: false, refus: "trop_tot" });
+    expect(repondre({ jour: MERCREDI, heure: "19:30", couverts: 2 }, ctx([], { jour: MERCREDI, heure: "18:30" }))).toMatchObject({ ok: true });
+    expect(repondre({ jour: MERCREDI, heure: "19:30", couverts: 2 }, ctx([], { jour: MERCREDI, heure: "18:31" }))).toMatchObject({ ok: false, refus: "trop_tard" });
+    expect(repondre({ jour: MERCREDI, heure: "19:10", couverts: 2 }, ctx())).toMatchObject({ ok: false, refus: "hors_creneau" });
+    // Une zone fermée sur le service n'est proposée ni en ligne ni par la proposition de l'équipe
+    const sansPergolas = { ...REGLAGES, enLigne: { ...REGLAGES.enLigne, zones: { ...REGLAGES.enLigne.zones, soir: { salle: "fermee" as const, pergolas: "en_ligne" as const, jardin: "main" as const } } } };
+    expect(repondre({ jour: MERCREDI, heure: "19:30", couverts: 2 }, { ...ctx(), reglages: sansPergolas })).toMatchObject({ ok: true, zone: "pergolas" });
+  });
+});

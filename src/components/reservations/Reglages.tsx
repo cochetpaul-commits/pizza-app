@@ -4,7 +4,7 @@ import React, { useState, type CSSProperties } from "react";
 import { ACCENT, BORD, BTN, CHAMP, INTERTITRE, MAUVAIS, MUTED, TD, TH, filtre } from "@/components/ui/charte";
 import { VoletDroit } from "@/components/produits/BaseProduits";
 import { fetchApi } from "@/lib/fetchApi";
-import { LIBELLE_OBLIGATOIRE, type Obligatoires, DUREES_DEFAUT, PAS_POSSIBLES, PLAFOND, TRANCHES, creneaux, dureeTexte, lireHeure, type Capacites, type ReglageCreneau, type ExceptionResa, type Fermeture, type ReglagesResa, type ServiceResa } from "@/lib/reservations";
+import { ETATS_ZONE, LIBELLE_ETAT_ZONE, LIBELLE_ZONE, ZONES, type EtatZone, LIBELLE_OBLIGATOIRE, type Obligatoires, DUREES_DEFAUT, PAS_POSSIBLES, PLAFOND, TRANCHES, creneaux, dureeTexte, lireHeure, type Capacites, type ReglageCreneau, type ExceptionResa, type Fermeture, type ReglagesResa, type ServiceResa } from "@/lib/reservations";
 
 /**
  * Réglages du cahier de réservations (23/12/2026), managers et direction : horaires de chaque service, jours
@@ -56,6 +56,11 @@ export function Reglages({ reglages, capacites, fermer, enregistres, ouvrirPlans
   const [obligatoires, setObligatoires] = useState(reglages.obligatoires);
   const [maxParReservation, setMaxParReservation] = useState(nombre(reglages.maxParReservation));
   const [retard, setRetard] = useState(nombre(reglages.retardMinutes));
+  const [zonesService, setZonesService] = useState(reglages.enLigne.zones);
+  const [confirmationAuto, setConfirmationAuto] = useState(nombre(reglages.enLigne.confirmationAuto));
+  const [avanceMax, setAvanceMax] = useState(String(reglages.enLigne.avanceMaxJours));
+  const [delai, setDelai] = useState(String(reglages.enLigne.delaiMinutes));
+  const changerZone = (sv: ServiceResa, z: (typeof ZONES)[number], e: EtatZone) => setZonesService((p) => ({ ...p, [sv]: { ...p[sv], [z]: e } }));
   const [parCreneau, setParCreneau] = useState<Record<ServiceResa, Record<string, SaisieCreneau>>>(() => ({ midi: saisieDesCreneaux(reglages.creneaux.midi), soir: saisieDesCreneaux(reglages.creneaux.soir) }));
   const [serviceVu, setServiceVu] = useState<ServiceResa>("soir");
   const changerCreneau = (s: ServiceResa, h: string, maj: Partial<SaisieCreneau>) => setParCreneau((p) => ({ ...p, [s]: { ...p[s], [h]: { ...(p[s][h] ?? CRENEAU_VIDE), ...maj } } }));
@@ -70,6 +75,9 @@ export function Reglages({ reglages, capacites, fermer, enregistres, ouvrirPlans
 
   /** Ce qui ne tient pas debout est dit ici, avant l'envoi : le serveur, lui, remettrait la valeur de départ sans prévenir */
   const controler = (): string | null => {
+    if (!/^\d+$/.test(avanceMax.trim()) || Number(avanceMax) < 1 || Number(avanceMax) > 365) return "Réservation en ligne : indiquez entre 1 et 365 jours à l'avance.";
+    if (!/^\d+$/.test(delai.trim()) || Number(delai) > 1440) return "Réservation en ligne : indiquez le délai avant le service, en minutes.";
+    if (confirmationAuto.trim() && (!/^\d+$/.test(confirmationAuto.trim()) || Number(confirmationAuto) < 1)) return "Réservation en ligne : le nombre de couverts confirmés d'office n'est pas valide.";
     for (const s of SERVICES) {
       const debut = lireHeure(horaires[s].debut), fin = lireHeure(horaires[s].fin);
       if (!debut || !fin) return `Les horaires du ${LIBELLE[s].toLowerCase()} ne sont pas complets.`;
@@ -122,7 +130,8 @@ export function Reglages({ reglages, capacites, fermer, enregistres, ouvrirPlans
     setEnvoi(true); setErreur(null);
     const corps = {
       reglages: { horaires, ouverture, pas, maxParCreneau: maxParCreneau.trim() ? Number(maxParCreneau) : null, groupeMax: groupeMax.trim() ? Number(groupeMax) : null, fermetures,
-        obligatoires, jardinOuvert, durees, maxParReservation: maxParReservation.trim() ? Number(maxParReservation) : null, retardMinutes: retard.trim() ? Number(retard) : null,
+        obligatoires, jardinOuvert, durees,
+        enLigne: { zones: zonesService, confirmationAuto: confirmationAuto.trim() ? Number(confirmationAuto) : null, avanceMaxJours: Number(avanceMax), delaiMinutes: Number(delai) }, maxParReservation: maxParReservation.trim() ? Number(maxParReservation) : null, retardMinutes: retard.trim() ? Number(retard) : null,
         // Seuls les créneaux encore proposés partent : changer les horaires ou l'écart ne laisse pas de réglage orphelin
         creneaux: Object.fromEntries(SERVICES.map((s) => [s, Object.fromEntries(listeCreneaux(s).filter((h) => parCreneau[s][h]).map((h) => {
           const c = parCreneau[s][h];
@@ -245,6 +254,46 @@ export function Reglages({ reglages, capacites, fermer, enregistres, ouvrirPlans
           <div style={AIDE}>
             {/^\d+$/.test(salle.trim()) && /^\d+$/.test(pergolas.trim()) ? `${Number(salle) + Number(pergolas)} places à l'abri, salle et pergolas ensemble. ` : "Pour compter les pergolas à part, indiquez leurs places et retirez-les de la salle. "}
             Jardin fermé (l&apos;hiver) : une réservation placée au jardin est signalée. Les places à l&apos;abri et celles du jardin sont les mêmes que dans Objectifs : les changer ici change aussi le taux de remplissage des analyses.
+          </div>
+        </section>
+
+        <section>
+          <div style={INTERTITRE}>Zones par service</div>
+          <div style={{ display: "grid", gap: 10, marginTop: 8 }}>
+            {SERVICES.map((sv) => (
+              <div key={sv} style={{ display: "grid", gap: 6 }}>
+                <div style={{ fontSize: 13, fontWeight: 600 }}>{LIBELLE[sv]}</div>
+                {ZONES.map((z) => (
+                  <div key={z} style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    <span style={{ fontSize: 13, width: 70 }}>{LIBELLE_ZONE[z]}</span>
+                    {ETATS_ZONE.map((e) => (
+                      <button key={e} type="button" style={filtre(zonesService[sv][z] === e)} onClick={() => changerZone(sv, z, e)}>{LIBELLE_ETAT_ZONE[e]}</button>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+          <div style={AIDE}>
+            En ligne : proposée au client sur le site. À la main : placée par l&apos;équipe seulement. Fermée : jamais proposée sur ce service.
+          </div>
+        </section>
+
+        <section>
+          <div style={INTERTITRE}>Réservation en ligne</div>
+          <div style={{ display: "flex", gap: 16, flexWrap: "wrap", marginTop: 8 }}>
+            <label style={{ display: "grid", gap: 4, fontSize: 13 }}>Confirmée d&apos;office jusqu&apos;à (couverts)
+              <input inputMode="numeric" value={confirmationAuto} onChange={(e) => setConfirmationAuto(e.target.value)} placeholder="Toujours" style={court} />
+            </label>
+            <label style={{ display: "grid", gap: 4, fontSize: 13 }}>Au plus tôt (jours avant)
+              <input inputMode="numeric" value={avanceMax} onChange={(e) => setAvanceMax(e.target.value)} style={court} />
+            </label>
+            <label style={{ display: "grid", gap: 4, fontSize: 13 }}>Au plus tard (minutes avant le service)
+              <input inputMode="numeric" value={delai} onChange={(e) => setDelai(e.target.value)} style={court} />
+            </label>
+          </div>
+          <div style={AIDE}>
+            Ces règles serviront au module de réservation du site, pas encore ouvert. Au-delà du nombre de couverts indiqué, une demande en ligne attend votre réponse.
           </div>
         </section>
 

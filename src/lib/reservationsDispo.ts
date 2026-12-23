@@ -1,0 +1,71 @@
+import {
+  couvertsParCreneau, creneaux, decalerJour, finPrevue, minutes, ouverture, reglesCreneau, reglesDu, serviceDe, trancheDe,
+  type ReglagesResa, type Reservation, type ServiceResa, type ZoneResa,
+} from "@/lib/reservations";
+import { proposerTables, type PlanSalle } from "@/lib/reservationsPlan";
+
+/**
+ * Moteur de disponibilité de la réservation en ligne (23/12/2026). Règles pures : ce module dit si une demande
+ * venue du site peut être acceptée, sur quelle table, et dans quel état. Il ne sert qu'aux demandes en ligne ;
+ * au téléphone, l'équipe reste libre (le cahier prévient, il ne refuse pas).
+ * Il ne garantit pas à lui seul que deux demandes arrivées au même instant ne prennent pas la même table :
+ * cela se joue à l'enregistrement, qui doit relire et écrire d'un seul tenant.
+ */
+export type Demande = { jour: string; heure: string; couverts: number };
+export type ContexteDispo = {
+  reglages: ReglagesResa;
+  plan: PlanSalle;
+  /** Les réservations du jour demandé */
+  liste: Reservation[];
+  /** L'instant de la demande, à l'heure de Paris */
+  maintenant: { jour: string; heure: string };
+};
+export type Refus = "passe" | "trop_tot" | "ferme" | "hors_creneau" | "pas_en_ligne" | "trop_tard" | "trop_nombreux" | "creneau_plein" | "complet";
+export type Reponse =
+  | { ok: true; service: ServiceResa; statut: "confirmee" | "en_attente"; tables: string[]; zone: ZoneResa; fin: string }
+  | { ok: false; refus: Refus; message: string };
+
+const non = (refus: Refus, message: string): Reponse => ({ ok: false, refus, message });
+
+/** Une table que le site peut proposer : dans une zone ouverte en ligne sur ce service, elle-même en ligne, et pas au jardin quand il est fermé */
+export const tableEnLigne = (service: ServiceResa, reglages: ReglagesResa) => (t: { enLigne: boolean }, s: { zone: ZoneResa }) =>
+  t.enLigne && reglages.enLigne.zones[service][s.zone] === "en_ligne" && (s.zone !== "jardin" || reglages.jardinOuvert);
+
+/** La réponse à une demande en ligne : acceptée (confirmée ou en attente d'une réponse du restaurant) ou refusée, avec la raison */
+export function repondre(d: Demande, c: ContexteDispo): Reponse {
+  const { reglages: r, maintenant } = c;
+  if (!Number.isInteger(d.couverts) || d.couverts < 1) return non("trop_nombreux", "Indiquez le nombre de personnes.");
+  if (d.jour < maintenant.jour || (d.jour === maintenant.jour && d.heure <= maintenant.heure)) return non("passe", "Cet horaire est passé.");
+  if (d.jour > decalerJour(maintenant.jour, r.enLigne.avanceMaxJours)) return non("trop_tot", "Les réservations ne sont pas encore ouvertes pour cette date.");
+  const service = serviceDe(d.heure), o = ouverture(d.jour, service, r);
+  if (!o.ouvert) return non("ferme", "Le restaurant est fermé à cette date.");
+  if (!creneaux(service, r, d.jour).includes(d.heure)) return non("hors_creneau", "Cet horaire n'est pas proposé.");
+  const regles = reglesCreneau(d.jour, service, d.heure, r);
+  if (!regles.enLigne) return non("pas_en_ligne", "Cet horaire se réserve par téléphone.");
+  // Le jour même, la réservation en ligne s'arrête avant le début du service
+  if (d.jour === maintenant.jour && minutes(maintenant.heure) > minutes(reglesDu(d.jour, service, r).debut) - r.enLigne.delaiMinutes) return non("trop_tard", "Il est trop tard pour réserver ce service en ligne. Appelez-nous.");
+  if (regles.maxResa != null && d.couverts > regles.maxResa) return non("trop_nombreux", "Pour un groupe de cette taille à cet horaire, appelez-nous.");
+  const deja = couvertsParCreneau(c.liste, d.jour).get(d.heure) ?? 0;
+  if (regles.maxCouverts != null && deja + d.couverts > regles.maxCouverts) return non("creneau_plein", "Cet horaire est complet.");
+  const pour = { jour: d.jour, service, heure: d.heure, couverts: d.couverts };
+  const place = proposerTables(c.plan, c.liste, pour, r, { filtre: tableEnLigne(service, r) });
+  if (!place) return non("complet", "Il ne reste plus de table à cet horaire.");
+  const auto = r.enLigne.confirmationAuto;
+  return {
+    ok: true, service, tables: place.tables, zone: place.zone, statut: auto == null || d.couverts <= auto ? "confirmee" : "en_attente",
+    fin: finPrevue(d.heure, regles.durees[trancheDe(d.couverts)]),
+  };
+}
+
+/** Les horaires qu'on peut proposer en ligne pour un jour et un nombre de personnes, et rien d'autre */
+export function creneauxLibres(jour: string, couverts: number, c: ContexteDispo): { service: ServiceResa; heure: string; statut: "confirmee" | "en_attente" }[] {
+  const libres: { service: ServiceResa; heure: string; statut: "confirmee" | "en_attente" }[] = [];
+  for (const service of ["midi", "soir"] as ServiceResa[]) {
+    if (!ouverture(jour, service, c.reglages).ouvert) continue;
+    for (const heure of creneaux(service, c.reglages, jour)) {
+      const rep = repondre({ jour, heure, couverts }, c);
+      if (rep.ok) libres.push({ service, heure, statut: rep.statut });
+    }
+  }
+  return libres;
+}
