@@ -10,7 +10,7 @@ import { StepperInput } from "@/components/StepperInput";
 import { Reglages } from "@/components/reservations/Reglages";
 import { PlanSalle } from "@/components/reservations/PlanSalle";
 import { AtelierPlan } from "@/components/reservations/AtelierPlan";
-import { PLAN_BELLO_MIO, cleNom, ecrireTables, lirePlan, occupationTables, tablesDe, tablesInconnues, toutesTables, type PlanSalle as Plan, type TableSituee } from "@/lib/reservationsPlan";
+import { PLAN_BELLO_MIO, cleNom, ecrireTables, lirePlan, occupationTables, placesDes, proposerTables, tablesDe, tablesInconnues, tablesPrises as tablesPrisesA, toutesTables, type PlanSalle as Plan, type TableSituee } from "@/lib/reservationsPlan";
 import { useBureau } from "@/hooks/useBureau";
 import { useEtablissement } from "@/lib/EtablissementContext";
 import { fetchApi } from "@/lib/fetchApi";
@@ -339,7 +339,7 @@ export function Cahier() {
 }
 
 function place(r: Reservation): string {
-  return [r.zone ? LIBELLE_ZONE[r.zone] : null, r.table_label ? `table ${r.table_label}` : null].filter(Boolean).join(" · ");
+  return [r.zone ? LIBELLE_ZONE[r.zone] : null, r.jardin_souhaite && r.zone !== "jardin" ? "jardin si beau" : null, r.table_label ? `table ${r.table_label}` : null].filter(Boolean).join(" · ");
 }
 
 /** La journée se lit créneau par créneau : l'heure, le nombre de réservations, les couverts face à la limite du créneau */
@@ -381,6 +381,15 @@ function ActionRapide({ r, changerStatut, annuler }: { r: Reservation; changerSt
   return null;
 }
 
+/** « prise le 22/12 par Léa » : la date à laquelle la réservation a été notée, à l'heure de Paris */
+function priseLe(r: Reservation): string | null {
+  if (!r.created_at) return null;
+  const d = new Date(r.created_at);
+  if (Number.isNaN(d.getTime())) return null;
+  const date = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", day: "2-digit", month: "2-digit" }).format(d);
+  return `prise le ${date}${r.pris_par ? ` par ${r.pris_par}` : ""}`;
+}
+
 function LigneBureau({ r, retard, ouvrir, changerStatut, annuler, allumee, surSurvol }: { r: Reservation; retard: boolean; ouvrir: () => void; changerStatut: (r: Reservation, s: StatutResa) => void; annuler?: () => void; allumee: boolean; surSurvol: (id: string | null) => void }) {
   const survol = allumee;
   const setSurvol = (v: boolean) => surSurvol(v ? r.id : null);
@@ -390,10 +399,10 @@ function LigneBureau({ r, retard, ouvrir, changerStatut, annuler, allumee, surSu
       <td style={liseret(COULEUR_STATUT[r.statut])} />
       <td style={{ ...TD, opacity: efface ? 0.5 : 1 }}>
         <div style={{ fontWeight: 600, fontSize: 14, textDecoration: r.statut === "annulee" ? "line-through" : "none" }}>{nomComplet(r)}</div>
-        {(r.telephone || r.notes) && <div style={{ color: MUTED, fontSize: 12.5, marginTop: 1 }}>{[afficherTelephone(r.telephone), r.notes].filter(Boolean).join(" · ")}</div>}
+        {(r.telephone || r.notes || r.created_at) && <div style={{ color: MUTED, fontSize: 12.5, marginTop: 1 }}>{[afficherTelephone(r.telephone), r.notes, priseLe(r)].filter(Boolean).join(" · ")}</div>}
       </td>
       <td style={{ ...TD, textAlign: "right", fontFamily: OSWALD, fontWeight: 700, fontSize: 16, opacity: efface ? 0.5 : 1 }}>{r.couverts}</td>
-      <td style={{ ...TD, color: MUTED }}>{r.zone ? LIBELLE_ZONE[r.zone] : ""}</td>
+      <td style={{ ...TD, color: MUTED }}>{r.zone ? LIBELLE_ZONE[r.zone] : ""}{r.jardin_souhaite && r.zone !== "jardin" && <div style={{ fontSize: 11.5, color: BON }}>jardin si beau</div>}</td>
       <td style={{ ...TD, textAlign: "center", fontFamily: OSWALD, fontWeight: 700, fontSize: 16 }}>{r.table_label ?? ""}</td>
       <td style={TD}>{retard ? <span className="resa-retard" style={pastille(ATTENTION)}>En retard</span> : <span style={pastille(COULEUR_STATUT[r.statut])}>{LIBELLE_STATUT[r.statut]}</span>}</td>
       <td style={{ ...TD, textAlign: "right" }}><ActionRapide r={r} changerStatut={changerStatut} annuler={annuler} /></td>
@@ -452,6 +461,7 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
   const [prenom, setPrenom] = useState(resa?.prenom ?? "");
   const [civilite, setCivilite] = useState<CiviliteResa | null>(resa?.civilite ?? null);
   const [prisPar, setPrisPar] = useState(resa?.pris_par ?? "");
+  const [jardin, setJardin] = useState(resa?.jardin_souhaite ?? false);
   const [autreNom, setAutreNom] = useState(false);
   const [telephone, setTelephone] = useState(afficherTelephone(resa?.telephone));
   const [email, setEmail] = useState(resa?.email ?? "");
@@ -541,7 +551,18 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
   // Les tables du plan pour la zone choisie (toutes si aucune), et celles déjà prises sur ce service par d'autres
   const tablesPlan = useMemo(() => toutesTables(plan), [plan]);
   const tablesZone = useMemo(() => tablesPlan.filter((t) => !zone || t.zone === zone).sort((a, b) => a.nom.localeCompare(b.nom, "fr", { numeric: true })), [tablesPlan, zone]);
-  const tablesPrises = useMemo(() => (svc ? occupationTables(duJour.filter((r) => r.id !== resa?.id), date, svc) : new Map<string, Reservation[]>()), [duJour, resa, date, svc]);
+  // Avec une heure et des couverts, une table est prise si une autre réservation l'occupe pendant ce temps de table ;
+  // sinon on ne sait dire que « déjà réservée sur ce service »
+  const pour = useMemo(() => (svc && heureLue && typeof couverts === "number" && couverts > 0 ? { jour: date, service: svc, heure: heureLue, couverts } : null), [svc, heureLue, couverts, date]);
+  // Une réservation annulée, pas venue, en liste d'attente ou terminée n'occupe pas de table : ni proposition ni alerte
+  const occupe = compte({ statut }) && statut !== "terminee";
+  const tablesPrises = useMemo(() => {
+    // Jour pas encore chargé : on ne sait rien de ses tables
+    if (!connu || !occupe) return new Map<string, Reservation[]>();
+    if (pour) return tablesPrisesA(duJour, pour, reglages, resa?.id, { jour: aujourdhui, heure: maintenant() });
+    return svc ? occupationTables(duJour.filter((r) => r.id !== resa?.id), date, svc) : new Map<string, Reservation[]>();
+  }, [connu, occupe, pour, duJour, resa, date, svc, reglages, aujourdhui]);
+  const proposition = useMemo(() => (connu && occupe && pour ? proposerTables(plan, duJour, pour, reglages, { zone, sauf: resa?.id, maintenant: { jour: aujourdhui, heure: maintenant() } }) : null), [connu, occupe, pour, plan, duJour, reglages, zone, resa, aujourdhui]);
   const choisies = tablesDe(table).map(cleNom);
   const inconnues = tablesInconnues(table, plan);
   const basculerTable = (nom: string) => {
@@ -569,11 +590,11 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
     const manque = resa ? null : champManquant(saisis, reglages.obligatoires, sansExigence);
     if (manque) { setErreur(manque); return; }
     setEnvoi(true); setErreur(null);
-    const corps: Record<string, unknown> = { jour: date, heure: heureLue, couverts, nom, prenom, civilite, pris_par: prisPar, telephone, email, zone, table_label: table, notes, origine, statut };
+    const corps: Record<string, unknown> = { jour: date, heure: heureLue, couverts, nom, prenom, civilite, pris_par: prisPar, jardin_souhaite: jardin, telephone, email, zone, table_label: table, notes, origine, statut };
     if (telValide && noteClient !== null && noteClient !== (client?.notes ?? "")) corps.note_client = noteClient;
     if (resa) {
       // Seulement ce qui a changé : la fiche a pu rester ouverte pendant qu'un autre poste notait l'arrivée
-      const depart: Record<string, unknown> = { jour: resa.jour, heure: resa.heure, couverts: resa.couverts, nom: resa.nom, prenom: resa.prenom ?? "", civilite: resa.civilite, pris_par: resa.pris_par ?? "", telephone: afficherTelephone(resa.telephone), email: resa.email ?? "", zone: resa.zone, table_label: resa.table_label ?? "", notes: resa.notes ?? "", origine: resa.origine, statut: resa.statut };
+      const depart: Record<string, unknown> = { jour: resa.jour, heure: resa.heure, couverts: resa.couverts, nom: resa.nom, prenom: resa.prenom ?? "", civilite: resa.civilite, pris_par: resa.pris_par ?? "", jardin_souhaite: resa.jardin_souhaite ?? false, telephone: afficherTelephone(resa.telephone), email: resa.email ?? "", zone: resa.zone, table_label: resa.table_label ?? "", notes: resa.notes ?? "", origine: resa.origine, statut: resa.statut };
       for (const cle of Object.keys(depart)) {
         const v = corps[cle];
         if ((typeof v === "string" ? v.trim() : v) === depart[cle]) delete corps[cle];
@@ -719,6 +740,14 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
 
         <label><span style={ETIQUETTE}>E-mail{exige.email ? " *" : ""}</span><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" style={large} /></label>
 
+        <div>
+          <span style={ETIQUETTE}>Installation au jardin si la météo le permet ?</span>
+          <div style={rangee}>
+            <button type="button" style={filtre(jardin)} onClick={() => setJardin(true)}>Oui</button>
+            <button type="button" style={filtre(!jardin)} onClick={() => setJardin(false)}>Non</button>
+          </div>
+        </div>
+
         <div style={deuxColonnes}>
           <div>
             <span style={ETIQUETTE}>Zone</span>
@@ -726,6 +755,19 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
           </div>
           <label><span style={ETIQUETTE}>Table</span><input value={table} onChange={(e) => setTable(e.target.value)} placeholder="Numéro" maxLength={200} style={large} /></label>
         </div>
+        {table.trim() === "" && proposition && (
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 13 }}>
+            <span style={{ color: MUTED }}>Table libre à cette heure :</span>
+            <button type="button" style={filtre(false)} onClick={() => { setTable(ecrireTables(proposition.tables)); if (!zone) setZone(proposition.zone); }}>
+              <b>{ecrireTables(proposition.tables)}</b> <span style={{ color: MUTED, fontWeight: 400 }}>{LIBELLE_ZONE[proposition.zone]} · placer</span>
+            </button>
+          </div>
+        )}
+        {connu && occupe && table.trim() === "" && pour && !proposition && tablesPlan.length > 0 && <div style={{ color: ATTENTION, fontSize: 12.5 }}>Aucune table libre{zone ? ` ${LIBELLE_ZONE[zone].toLowerCase()}` : ""} pour {pour.couverts} à cette heure.</div>}
+        {pour && tablesDe(table).filter((n) => tablesPrises.has(cleNom(n))).map((n) => (
+          <div key={n} style={{ color: ATTENTION, fontSize: 12.5 }}>La table {n} est déjà prise à {tablesPrises.get(cleNom(n))!.map((r) => `${r.heure} (${r.nom})`).join(", ")}.</div>
+        ))}
+        {pour && (placesDes(tablesDe(table), plan) ?? Infinity) < pour.couverts && <div style={{ color: ATTENTION, fontSize: 12.5 }}>{placesDes(tablesDe(table), plan)} places pour {pour.couverts} couverts.</div>}
         {inconnues.length > 0 && <div style={{ color: ATTENTION, fontSize: 12.5 }}>{inconnues.join(", ")} : pas dans le plan de salle. Pour réunir des tables, séparez-les par +.</div>}
 
         {tablesZone.length > 0 && (
@@ -742,7 +784,7 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
                 );
               })}
             </div>
-            <div style={{ color: MUTED, fontSize: 12.5, marginTop: 4 }}>Plusieurs tables peuvent être réunies. Une table grisée a déjà une réservation sur ce service, à l&apos;heure indiquée.</div>
+            <div style={{ color: MUTED, fontSize: 12.5, marginTop: 4 }}>Plusieurs tables peuvent être réunies. Une table grisée est prise pendant le temps de table de cette réservation.</div>
           </div>
         )}
 

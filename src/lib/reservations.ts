@@ -25,6 +25,8 @@ export type Reservation = {
   civilite: CiviliteResa | null;
   /** Le membre du personnel qui a pris la réservation */
   pris_par: string | null;
+  /** Le client souhaite le jardin si la météo le permet */
+  jardin_souhaite?: boolean;
   telephone: string | null;
   email: string | null;
   zone: ZoneResa | null;
@@ -33,6 +35,8 @@ export type Reservation = {
   origine: OrigineResa;
   notes: string | null;
   client_id: string | null;
+  /** Quand la réservation a été prise (horodatage de la base) */
+  created_at?: string | null;
 };
 
 export type CiviliteResa = "mme" | "m";
@@ -167,7 +171,7 @@ export function lireHeure(brut: unknown): string | null {
 /** Avant 16 h c'est le midi, après c'est le soir */
 export const serviceDe = (heure: string): ServiceResa => (Number(heure.slice(0, 2)) < 16 ? "midi" : "soir");
 
-const minutes = (heure: string) => Number(heure.slice(0, 2)) * 60 + Number(heure.slice(3, 5));
+export const minutes = (heure: string) => Number(heure.slice(0, 2)) * 60 + Number(heure.slice(3, 5));
 const enHeure = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 
 /** Les créneaux proposés pour un service : 12:00, 12:15, … 14:00. Avec un jour, les horaires d'une exception s'appliquent. */
@@ -451,7 +455,7 @@ export function decalerJour(jour: string, n: number): string {
 export type SaisieResa = {
   jour?: unknown; heure?: unknown; couverts?: unknown; nom?: unknown; telephone?: unknown; email?: unknown;
   zone?: unknown; table_label?: unknown; statut?: unknown; origine?: unknown; notes?: unknown;
-  prenom?: unknown; civilite?: unknown; pris_par?: unknown;
+  prenom?: unknown; civilite?: unknown; pris_par?: unknown; jardin_souhaite?: unknown;
 };
 
 /** Un client de passage : pris sur place et déjà là (arrivé, assis…). Lui seul échappe aux champs obligatoires. */
@@ -526,6 +530,7 @@ export function validerSaisie(s: SaisieResa, complet: boolean): { valeurs: Recor
   }
   if (s.prenom !== undefined) v.prenom = texte(s.prenom, 80);
   if (s.pris_par !== undefined) v.pris_par = texte(s.pris_par, 80);
+  if (s.jardin_souhaite !== undefined) v.jardin_souhaite = s.jardin_souhaite === true;
   if (s.civilite !== undefined) {
     if (s.civilite !== null && s.civilite !== "" && !CIVILITES.includes(s.civilite as CiviliteResa)) return { erreur: "La civilité n'est pas reconnue." };
     v.civilite = s.civilite || null;
