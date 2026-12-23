@@ -9,8 +9,8 @@ import { useEtablissement } from "@/lib/EtablissementContext";
 import { useTablette } from "@/lib/tablette/store";
 import { supabase } from "@/lib/supabaseClient";
 import { EtatVide } from "@/components/ui/EtatVide";
-import { BORD_LIGNE, BTN, CADRE, CHAMP, FAIBLE, FOND_SURVOL, INTERTITRE, MUTED, OSWALD, SOMBRE, h1 } from "@/components/ui/charte";
-import { MODULES_PARAMETRES, chercherReglages, lienModule, modulesVisibles, parSection, type ModuleParametres, type ReglageCatalogue } from "@/lib/parametres";
+import { BORD_LIGNE, BTN, CADRE, CHAMP, FAIBLE, FOND_SURVOL, INTERTITRE, MUTED, OSWALD, SOMBRE, filtre, h1 } from "@/components/ui/charte";
+import { MODULES_PARAMETRES, chercherReglages, lienModule, lienSection, modulesVisibles, parSection, sectionDeCle, type ModuleParametres, type ReglageCatalogue } from "@/lib/parametres";
 
 /**
  * Paramètres (24/12/2026) : l'accueil montre une tuile par module, rangées comme le menu (Service, Cuisine,
@@ -68,7 +68,7 @@ export function AccueilParametres() {
         <div style={{ ...CADRE, marginTop: 12 }}><EtatVide titre="Aucun réglage" texte="Aucun réglage n&apos;est ouvert à votre compte." /></div>
       ) : parSection(permis).map((g) => (
         <section key={g.section} style={{ marginTop: 18 }}>
-          <div style={{ ...INTERTITRE, marginBottom: 8 }}>{g.section}</div>
+          <Link href={lienSection(g.section)} style={{ ...INTERTITRE, display: "inline-block", marginBottom: 8, textDecoration: "none" }}>{g.section} ›</Link>
           <div style={grille(bureau, 4)}>
             {g.modules.map((m) => <TuileLien key={m.id} href={lienModule(m.id)} titre={m.nom} sous={`${m.reglages.length} réglage${m.reglages.length > 1 ? "s" : ""}`} />)}
           </div>
@@ -79,14 +79,56 @@ export function AccueilParametres() {
 }
 
 /** Une tuile qui mène quelque part : cadre blanc, titre Oswald, une ligne discrète dessous */
-function TuileLien({ href, titre, sous }: { href: string; titre: string; sous?: string }) {
+function TuileLien({ href, titre, sous, texte }: { href: string; titre: string; sous?: string; texte?: boolean }) {
   const [survol, setSurvol] = useState(false);
   return (
     <Link href={href} onMouseEnter={() => setSurvol(true)} onMouseLeave={() => setSurvol(false)}
-      style={{ ...CADRE, display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 10, minHeight: 78, padding: "12px 14px", textDecoration: "none", color: SOMBRE, background: survol ? FOND_SURVOL : "#fff" }}>
-      <span style={{ fontFamily: OSWALD, fontWeight: 700, fontSize: 15, textTransform: "uppercase", letterSpacing: ".03em", lineHeight: 1.25 }}>{titre}</span>
-      {sous && <span style={{ fontSize: 12.5, color: MUTED }}>{sous}</span>}
+      style={{ ...CADRE, display: "flex", flexDirection: "column", justifyContent: texte ? "flex-start" : "space-between", gap: texte ? 6 : 10, minHeight: 78, padding: "12px 14px", textDecoration: "none", color: SOMBRE, background: survol ? FOND_SURVOL : "#fff" }}>
+      {/* Un réglage se lit comme une phrase ; un module ou une personne, comme un titre */}
+      {texte ? <span style={{ fontSize: 14, fontWeight: 700, lineHeight: 1.3 }}>{titre}</span>
+        : <span style={{ fontFamily: OSWALD, fontWeight: 700, fontSize: 15, textTransform: "uppercase", letterSpacing: ".03em", lineHeight: 1.25 }}>{titre}</span>}
+      {sous && <span style={{ fontSize: 12.5, color: MUTED, lineHeight: 1.4 }}>{sous}</span>}
     </Link>
+  );
+}
+
+/* ── La page d'une section du menu : tous ses réglages, en tuiles ─────────────────────────────── */
+
+export function SectionParametresPage({ cle }: { cle: string }) {
+  const bureau = useBureau();
+  const permis = useModulesPermis();
+  const section = sectionDeCle(cle);
+  const modules = section && permis ? (parSection(permis).find((g) => g.section === section)?.modules ?? []) : [];
+  const retour = <Link href="/settings" style={{ fontSize: 13, color: MUTED, textDecoration: "none" }}>‹ Paramètres</Link>;
+
+  if (!permis) return <div style={page(bureau)}>{CHARGEMENT}</div>;
+  if (!section || modules.length === 0) return (
+    <div style={page(bureau)}>
+      {retour}
+      <div style={{ ...CADRE, marginTop: 12 }}>
+        <EtatVide titre="Aucun réglage ici" texte="Cette partie n&apos;a pas de réglage ouvert à votre compte." action={<Link href="/settings" style={{ ...BTN, textDecoration: "none" }}>Revenir aux paramètres</Link>} />
+      </div>
+    </div>
+  );
+  return (
+    <div style={page(bureau)}>
+      {retour}
+      <h1 style={{ ...h1(bureau), marginTop: 6 }}>Réglages · {section}</h1>
+      {/* Les autres sections, pour passer de l'une à l'autre sans revenir au menu */}
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 10 }}>
+        {parSection(permis).map((g) => <Link key={g.section} href={lienSection(g.section)} style={{ ...filtre(g.section === section), textDecoration: "none" }}>{g.section}</Link>)}
+      </div>
+      {modules.map((m) => (
+        <section key={m.id} style={{ marginTop: 20 }}>
+          <div style={INTERTITRE}>{m.nom}</div>
+          <div style={{ fontSize: 13, color: MUTED, margin: "3px 0 8px" }}>{m.detail}</div>
+          <div style={grille(bureau, 3)}>
+            {m.reglages.map((r) => <TuileLien key={`${r.intitule}|${r.href}`} href={r.href} titre={r.intitule} sous={r.detail} texte />)}
+          </div>
+          {m.id === "equipe" && <PersonnesEquipe bureau={bureau} />}
+        </section>
+      ))}
+    </div>
   );
 }
 

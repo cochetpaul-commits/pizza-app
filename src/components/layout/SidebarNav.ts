@@ -86,11 +86,14 @@ export const EVENEMENTIEL_ITEMS: NavItemV2[] = [
 export const PARAMETRES_ITEMS: NavItemV2[] = [
   // L'accueil des paramètres (23/12/2026) : tous les réglages rangés par module, chacun n'y voit que les siens
   { label: "Tous les réglages", href: "/settings", icon: "settings" },
-  { label: "Établissements", href: "/settings/etablissements", icon: "building", roles: ["group_admin"] },
-  { label: "Catégories", href: "/settings/categories", icon: "tag", roles: ["group_admin"] },
-  { label: "Accès de l'équipe", href: "/settings/acces", icon: "users", roles: ["group_admin"] },
-  { label: "Prix de vente", href: "/epicerie", icon: "tag", roles: ["group_admin"] },
-  { label: "Stock et doses", href: "/settings/stock", icon: "box", roles: MANAGERS },
+  // Les mêmes sections que le menu (24/12/2026) : chacune ouvre les réglages de ses modules, en tuiles.
+  // Établissements, catégories, accès, prix de vente, stock et doses s'y trouvent, dans leur module.
+  { label: "Service", href: "/settings/section/service", icon: "calendarEvent" },
+  { label: "Cuisine", href: "/settings/section/cuisine", icon: "chefHat" },
+  { label: "Achats et stock", href: "/settings/section/achats-et-stock", icon: "shoppingBag" },
+  { label: "Équipe", href: "/settings/section/equipe", icon: "users" },
+  { label: "Pilotage", href: "/settings/section/pilotage", icon: "barChart" },
+  { label: "Configuration", href: "/settings/section/configuration", icon: "building" },
   { label: "Mon planning", href: "/mon-planning", icon: "calendar" },
   { label: "Mes congés", href: "/mes-conges", icon: "beach" },
   { label: "Mon compte", href: "/settings/account", icon: "settings" },

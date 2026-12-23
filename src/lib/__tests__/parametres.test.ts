@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { MODULES_PARAMETRES, chercherReglages, modulesVisibles, parSection, sectionDe, SECTIONS_PARAMETRES, type ModuleParametres } from "@/lib/parametres";
+import { MODULES_PARAMETRES, chercherReglages, modulesVisibles, parSection, sectionDe, sectionDeCle, lienSection, SECTIONS_PARAMETRES, type ModuleParametres } from "@/lib/parametres";
 
 /** Même clé que le catalogue : sans accents, sans casse, sans ponctuation */
 const cle = (texte: string) => texte.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -158,5 +158,12 @@ describe("modulesVisibles", () => {
     expect(de("Équipe")).toEqual(["equipe", "planning", "conges", "paie"]);
     // Un module ajouté sans rangement tomberait en Configuration sans qu'on le voie
     for (const m of MODULES_PARAMETRES) expect(["mon-compte", "notifications", "tablette", "etablissements"].includes(m.id) || sectionDe(m) !== "Configuration", m.id).toBe(true);
+  });
+
+  it("chaque section a son sous-menu, et la Carte est séparée des fiches techniques", () => {
+    for (const section of SECTIONS_PARAMETRES) expect(sectionDeCle(lienSection(section).split("/").pop()!)).toBe(section);
+    expect(sectionDeCle("inconnue")).toBeNull();
+    const de = (id: string) => sectionDe(MODULES_PARAMETRES.find((m) => m.id === id)!);
+    expect([de("carte"), de("fiches-techniques")]).toEqual(["Service", "Cuisine"]);
   });
 });
