@@ -112,21 +112,23 @@ describe("cahier de réservations", () => {
 
   it("un créneau peut avoir ses propres limites et ses propres durées", () => {
     const r = lireReglages({
-      pas: 5, maxParCreneau: 12, maxParReservation: 10, durees: [135, 150, 150, 180], retardMinutes: 20,
+      pas: 5, maxParCreneau: 12, maxParReservation: 10, durees: [135, 150, 150, 180, 180, 180], retardMinutes: 20,
       creneaux: { soir: {
         "20:00": { maxResa: 6, maxCouverts: 6 },
         "20:45": { enLigne: false },
-        "21:15": { maxResa: 2, durees: [75, 90, 105, 120] },
+        "21:15": { maxResa: 2, durees: [75, 90, 105, 120, 120, 120] },
         "19:00": {}, "12:00": { maxResa: 4 }, "n'importe": { maxResa: 4 },
       } },
       exceptions: [{ du: "2026-12-24", au: "2026-12-24", service: "soir", ferme: false, maxParCreneau: 30 }],
     });
     expect(r.pas).toBe(5);
     expect(Object.keys(r.creneaux.soir).sort()).toEqual(["20:00", "20:45", "21:15"]);
-    expect(reglesCreneau("2026-12-22", "soir", "19:00", r)).toEqual({ enLigne: true, maxResa: 10, maxCouverts: 12, durees: [135, 150, 150, 180] });
+    expect(reglesCreneau("2026-12-22", "soir", "19:00", r)).toEqual({ enLigne: true, maxResa: 10, maxCouverts: 12, durees: [135, 150, 150, 180, 180, 180] });
     expect(reglesCreneau("2026-12-22", "soir", "20:00", r)).toMatchObject({ maxResa: 6, maxCouverts: 6 });
     expect(reglesCreneau("2026-12-22", "soir", "20:45", r).enLigne).toBe(false);
-    expect(reglesCreneau("2026-12-22", "soir", "21:15", r).durees).toEqual([75, 90, 105, 120]);
+    expect(reglesCreneau("2026-12-22", "soir", "21:15", r).durees).toEqual([75, 90, 105, 120, 120, 120]);
+    // Des durées enregistrées avec les quatre anciennes tranches : les deux nouvelles prennent la valeur d'usine
+    expect(lireReglages({ durees: [90, 90, 135, 150] }).durees).toEqual([90, 90, 135, 150, 180, 180]);
     // L'exception datée remplace la limite du service ; face à celle d'un créneau, la plus stricte vaut
     expect(reglesCreneau("2026-12-24", "soir", "19:00", r).maxCouverts).toBe(30);
     expect(reglesCreneau("2026-12-24", "soir", "20:00", r)).toMatchObject({ maxResa: 6, maxCouverts: 6 });
@@ -134,7 +136,7 @@ describe("cahier de réservations", () => {
     expect(Object.keys(lireReglages({ ...r, pas: 20 }).creneaux.soir)).toEqual(["20:00"]);
     // 2 personnes à 19:00 : fin prévue à 21:15
     expect(finPrevue("19:00", reglesCreneau("2026-12-22", "soir", "19:00", r).durees[trancheDe(2)])).toBe("21:15");
-    expect([1, 2, 3, 4, 5, 6, 7, 12].map(trancheDe)).toEqual([0, 0, 1, 1, 2, 2, 3, 3]);
+    expect([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 25].map(trancheDe)).toEqual([0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5]);
     expect(finPrevue("22:30", 180)).toBe("01:30");
     expect(dureeTexte(135)).toBe("2h15");
     // Réglages anciens : durées et retard par défaut

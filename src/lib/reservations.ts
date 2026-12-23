@@ -96,9 +96,11 @@ export type ReglagesResa = {
   creneaux: Record<ServiceResa, Record<string, ReglageCreneau>>;
 };
 /** Tailles de groupe pour la durée d'une table */
-export const TRANCHES: { min: number; libelle: string }[] = [{ min: 1, libelle: "1 à 2" }, { min: 3, libelle: "3 à 4" }, { min: 5, libelle: "5 à 6" }, { min: 7, libelle: "7 et plus" }];
-export const DUREES_DEFAUT = [105, 120, 150, 180];
-export const trancheDe = (couverts: number): number => (couverts >= 7 ? 3 : couverts >= 5 ? 2 : couverts >= 3 ? 1 : 0);
+export const TRANCHES: { min: number; libelle: string }[] = [
+  { min: 1, libelle: "1 à 2" }, { min: 3, libelle: "3 à 4" }, { min: 5, libelle: "5 à 6" }, { min: 7, libelle: "7 à 8" }, { min: 9, libelle: "9 à 10" }, { min: 11, libelle: "11 et plus" },
+];
+export const DUREES_DEFAUT = [105, 120, 150, 180, 180, 180];
+export const trancheDe = (couverts: number): number => Math.max(0, TRANCHES.findLastIndex((t) => couverts >= t.min));
 /**
  * Un créneau peut sortir de la règle du service : fermé à la réservation en ligne, moins de couverts par
  * réservation, moins de couverts au total, d'autres durées de table. null = comme le service.

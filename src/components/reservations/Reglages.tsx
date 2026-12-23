@@ -162,7 +162,7 @@ export function Reglages({ reglages, capacites, fermer, enregistres }: {
         </>
       )}>
       <div style={{ display: "grid", gap: 22 }}>
-        <section>
+        <section style={{ minWidth: 0 }}>
           <span style={ETIQUETTE}>Horaires de réservation</span>
           <div style={{ display: "grid", gap: 10 }}>
             {SERVICES.map((s) => (
@@ -178,14 +178,14 @@ export function Reglages({ reglages, capacites, fermer, enregistres }: {
           <div style={AIDE}>Premier et dernier créneau proposés à la réservation, pas les heures d&apos;ouverture de la porte.</div>
         </section>
 
-        <section>
+        <section style={{ minWidth: 0 }}>
           <span style={ETIQUETTE}>Un créneau toutes les</span>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
             {PAS_POSSIBLES.map((p) => <button key={p} type="button" style={filtre(pas === p)} onClick={() => setPas(p)}>{p} min</button>)}
           </div>
         </section>
 
-        <section>
+        <section style={{ minWidth: 0 }}>
           <span style={ETIQUETTE}>Jours d&apos;ouverture</span>
           <div style={{ border: `1px solid ${BORD}`, borderRadius: 14, overflow: "hidden" }}>
             <table style={{ borderCollapse: "collapse", width: "100%" }}>
@@ -211,7 +211,7 @@ export function Reglages({ reglages, capacites, fermer, enregistres }: {
           </div>
         </section>
 
-        <section>
+        <section style={{ minWidth: 0 }}>
           <span style={ETIQUETTE}>Places</span>
           <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
             <label style={{ display: "grid", gap: 4, fontSize: 13 }}>{pergolas.trim() ? "Salle" : "Salle, pergolas comprises"}
@@ -236,7 +236,7 @@ export function Reglages({ reglages, capacites, fermer, enregistres }: {
           </div>
         </section>
 
-        <section>
+        <section style={{ minWidth: 0 }}>
           <span style={ETIQUETTE}>Alertes</span>
           <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
             <label style={{ display: "grid", gap: 4, fontSize: 13 }}>Couverts au plus par créneau
@@ -255,7 +255,7 @@ export function Reglages({ reglages, capacites, fermer, enregistres }: {
           <div style={AIDE}>La limite par créneau étale les arrivées pour la cuisine. Au-delà du seuil de groupe, la réservation est signalée à valider par un responsable. Passé le délai de retard, une réservation encore attendue clignote dans la liste du jour.</div>
         </section>
 
-        <section>
+        <section style={{ minWidth: 0 }}>
           <span style={ETIQUETTE}>Durée d&apos;une table</span>
           <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
             {TRANCHES.map((t, i) => (
@@ -269,13 +269,13 @@ export function Reglages({ reglages, capacites, fermer, enregistres }: {
           <div style={AIDE}>Le temps prévu à table selon la taille du groupe. Il sert à dire quand la table se libère ; un créneau peut avoir ses propres durées, ci-dessous.</div>
         </section>
 
-        <section>
+        <section style={{ minWidth: 0 }}>
           <span style={ETIQUETTE}>Créneau par créneau</span>
           <div style={{ display: "flex", gap: 6, marginBottom: 8 }}>
             {SERVICES.map((s) => <button key={s} type="button" style={filtre(serviceVu === s)} onClick={() => setServiceVu(s)}>{LIBELLE[s]}</button>)}
           </div>
           <div style={{ border: `1px solid ${BORD}`, borderRadius: 14, overflowX: "auto" }}>
-            <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 560 }}>
+            <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 720 }}>
               <thead>
                 <tr>
                   <th style={TH}>Créneau</th>
@@ -313,7 +313,7 @@ export function Reglages({ reglages, capacites, fermer, enregistres }: {
           <div style={AIDE}>Ce qui est laissé vide ou en gris suit la règle du service. « En ligne : non » fermera le créneau au futur module de réservation du site ; l&apos;équipe peut toujours y prendre une réservation.</div>
         </section>
 
-        <section>
+        <section style={{ minWidth: 0 }}>
           <span style={ETIQUETTE}>Exceptions sur un service</span>
           <div style={{ display: "grid", gap: 10 }}>
             {exceptions.length === 0 && <span style={{ fontSize: 13, color: MUTED }}>Aucune exception prévue.</span>}
@@ -350,7 +350,7 @@ export function Reglages({ reglages, capacites, fermer, enregistres }: {
           <div style={AIDE}>Pour un jour ou une période : un service fermé, ou ouvert avec d&apos;autres horaires ou une autre limite par créneau. Ce qui est laissé vide garde le réglage habituel. Une exception « ouvert » ouvre aussi un jour habituellement fermé. Si un créneau a sa propre limite de couverts, la plus stricte des deux s&apos;applique.</div>
         </section>
 
-        <section>
+        <section style={{ minWidth: 0 }}>
           <span style={ETIQUETTE}>Fermetures exceptionnelles</span>
           <div style={{ display: "grid", gap: 8 }}>
             {fermetures.length === 0 && <span style={{ fontSize: 13, color: MUTED }}>Aucune fermeture prévue.</span>}
