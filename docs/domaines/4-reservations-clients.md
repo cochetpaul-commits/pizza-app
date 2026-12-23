@@ -11,6 +11,7 @@ Le cahier de réservations de Bello Mio (prises au téléphone, sur place ou en 
 | `/reservations` | Le cahier : journée midi/soir lue par créneau, prise de réservation, onze états, plan de salle à côté de la liste, fiche client, message et proposition d'horaire. Se relit seul toutes les 30 secondes. | Autorisation « Cahier de réservations » (`salle.reservations`). Accordée par défaut à toute l'équipe, retirable sur la fiche employé. Le menu ne montre pas l'entrée pour Piccola Mia. |
 | `/reservations?reglage=atelier` | Atelier de dessin des plans de salle, ouvert dans le cahier. | Managers et direction. |
 | `/reservations/reglages` | Réglages du cahier en sous-menus par sujet (horaires, créneaux, places et jardin, zones, prise, exceptions, en ligne, téléphone, plans, fichier clients) : liste à gauche dès 1000 px, pilules en dessous ; à droite les cadres du sujet choisi, chacun avec son bouton « Enregistrer ». `?reglage=<clé>` ouvre le sous-menu (la clé d'un cadre mène à son sous-menu). Les saisies en attente sont gardées d'un sous-menu à l'autre. | Autorisation du cahier ET rôle manager ou direction (page et serveur). |
+| `/reservations/clients` | Fichier clients (23/12/2026) : nombre de fiches, recherche (nom, prénom, numéro, e-mail), filtres Tous, Habitués, Bloqués, Accord e-mails, liste par pages de 50, ouverture de la fiche, bouton « Nouveau client ». Tableau sur grand écran, cartes sur tablette et téléphone. Lien depuis le cahier, Paramètres et le sous-menu « Fichier clients » des réglages. | Autorisation du cahier ET rôle manager ou direction (page et serveur). Un équipier garde seulement la fiche ouverte depuis une réservation. |
 | `/reservations/import-clients` | Reprise du fichier clients de Zenchef (CSV lu dans le navigateur, envoyé par lots). Ouvert depuis Paramètres. | Direction seulement (`group_admin`), page et serveur. |
 | `/reserver?etab=<slug>` | Page publique de réservation, sans menu ni connexion, prévue pour une iframe du site. Non indexée par les moteurs de recherche. | Tout le monde, mais fermée tant que le réglage « ouvert » n'est pas activé. |
 | `/reserver/suivi?r=<jeton>` | Le client voit sa réservation, l'annule, la reconfirme, accepte ou refuse un nouvel horaire. | Qui tient le lien secret reçu par e-mail. |
@@ -28,7 +29,8 @@ Toutes les routes `/api/reservations/**` exigent une connexion et l'autorisation
 | `/api/reservations/reglages` (GET, PUT) | Réglages. Écriture réservée aux managers et à la direction, cadre par cadre, avec refus (409) si un autre poste a changé le même cadre. Note qui a changé quoi (prénom seulement). |
 | `/api/reservations/plan` (PUT) | Remplace les plans de salle (managers, direction). Suit les renommages de tables dans les réservations à venir ; refuse de retirer une table encore réservée. |
 | `/api/reservations/jardin` (POST) | Rouvrir le jardin malgré la pluie pour un service, ou revenir dessus (managers, direction). |
-| `/api/reservations/clients` (GET, PATCH) | Fiche client du cahier. Bloquer et étiquettes : managers et direction seulement. |
+| `/api/reservations/clients` (GET, PATCH, POST) | Fiche client du cahier. Bloquer et étiquettes : managers et direction seulement. POST : créer une fiche hors réservation (managers et direction) ; un numéro déjà connu répond 409 avec la fiche existante, sans rien écrire. |
+| `/api/reservations/clients/liste` (POST) | Liste du fichier clients, managers et direction seulement : 50 fiches au plus par réponse, recherche et filtre faits dans la base. Une lecture en POST, pour que ce qui est cherché ne soit pas dans l'adresse de la page ni de la route de l'appli (il figure en revanche dans l'adresse de la requête envoyée à Supabase, voir « Pièges »). |
 | `/api/reservations/clients/import` (POST) | Import Zenchef, direction seulement, 500 fiches au plus par appel, chaque fiche revalidée. |
 | `/api/reservations/message` (POST) | Message libre de l'équipe au client, par e-mail (500 caractères). |
 | `/api/reservations/proposition` (POST, DELETE) | Proposer un nouvel horaire par e-mail, ou retirer la proposition. |
@@ -53,7 +55,7 @@ Aucune de ces tables n'est lisible depuis le navigateur : sécurité par ligne a
 | Nom | Rôle | Lue / écrite par |
 |---|---|---|
 | `reservations` | Une ligne par réservation : jour, heure, service, couverts, zone, table, état, origine, notes, jeton de suivi, nouvel horaire proposé. | `/api/reservations/**`, routes publiques, tâche du rappel |
-| `reservation_clients` | Fichier clients du cahier, une fiche par numéro et par établissement. | `/api/reservations`, `/clients`, `/clients/import` ; la route publique ne fait qu'y retrouver un identifiant |
+| `reservation_clients` | Fichier clients du cahier, une fiche par numéro et par établissement. | `/api/reservations`, `/clients`, `/clients/liste`, `/clients/import` ; la route publique ne fait qu'y retrouver un identifiant |
 | `reservation_journal` | Trace des e-mails partis et des gestes du client. Son index unique empêche un double envoi (demande, confirmation, rappel). | `courriel.ts`, `journal.ts`, suivi public, rappel |
 | `reservation_verrous` | Bail court de la réservation en ligne. | `verrou.ts` |
 | `reservation_essais` | Empreintes des essais des visiteurs. | `essais.ts` |
@@ -72,7 +74,8 @@ Migrations : `supabase/migrations/20261223100000_reservations.sql`, `…150000_r
 - Dans `reservations` : nom, prénom, civilité, téléphone, e-mail, notes libres.
 - Dans `reservation_clients` : nom, prénom, civilité, téléphone, e-mail, note, étiquettes, langue, « bloqué », « déjà pas venu », nombre de venues, accords pour les e-mails et les SMS d'information avec leur date.
 - Volontairement non repris de Zenchef : date de naissance, allergies, coordonnées professionnelles, société.
-- Qui lit : toute personne qui a l'autorisation du cahier, pour son établissement seulement. Le public ne lit jamais une fiche. Les comptes rendus et journaux d'erreur sont écrits sans nom ni adresse.
+- Qui lit : toute personne qui a l'autorisation du cahier, pour son établissement seulement, une fiche à la fois depuis une réservation. La liste et la recherche dans tout le fichier sont réservées aux managers et à la direction. Aucun export, aucune sélection en masse, aucune suppression.
+- La recherche du fichier clients (nom, numéro, adresse) part dans le corps de la demande, pas dans l'adresse de la page ni de la route de l'appli ; les filtres figurent en revanche dans l'adresse de la requête que le serveur envoie à Supabase (comme toute lecture par numéro du cahier) ; la fiche ouverte depuis la liste est lue par son identifiant, pas par son numéro. Le public ne lit jamais une fiche. Les comptes rendus et journaux d'erreur sont écrits sans nom ni adresse.
 - Aucune purge automatique des réservations ni des fiches n'existe dans le code (seuls les essais et les verrous s'effacent).
 
 ## Tâches automatiques
@@ -82,10 +85,10 @@ Migrations : `supabase/migrations/20261223100000_reservations.sql`, `…150000_r
 
 ## Fichiers clés
 
-- Règles pures (sans base ni écran) : `src/lib/reservations.ts` (états, réglages et leurs valeurs de départ, ouverture, jardin `jardinDu`, alertes), `reservationsDispo.ts` (moteur de disponibilité en ligne), `reservationsPlan.ts` (plans, `proposerTables`, plan de départ `PLAN_BELLO_MIO`), `reservationsPublic.ts` (contrôle des demandes, textes des e-mails, lien de suivi), `reservationsEchanges.ts` (message, proposition, fiche client), `reservationsImport.ts` (import Zenchef), `reservationsReglages.ts` (brouillons des cadres).
-- Composants : `src/components/reservations/Cahier.tsx` (écran principal), `Reglages.tsx` et `CadreReglage.tsx`, `AtelierPlan.tsx`, `PlanSalle.tsx`, `FicheClientCahier.tsx`, `FenetresEchanges.tsx`, `ImportClients.tsx`, `ReserverEnLigne.tsx`, `SuiviReservation.tsx`, `commun.tsx`.
+- Règles pures (sans base ni écran) : `src/lib/reservations.ts` (états, réglages et leurs valeurs de départ, ouverture, jardin `jardinDu`, alertes), `reservationsDispo.ts` (moteur de disponibilité en ligne), `reservationsPlan.ts` (plans, `proposerTables`, plan de départ `PLAN_BELLO_MIO`), `reservationsPublic.ts` (contrôle des demandes, textes des e-mails, lien de suivi), `reservationsEchanges.ts` (message, proposition, fiche client), `reservationsImport.ts` (import Zenchef), `reservationsFichier.ts` (fichier clients : analyse de la recherche, échappement du filtre, pages, habitués, contrôle d'une fiche à créer), `reservationsReglages.ts` (brouillons des cadres).
+- Composants : `src/components/reservations/Cahier.tsx` (écran principal), `Reglages.tsx` et `CadreReglage.tsx`, `AtelierPlan.tsx`, `PlanSalle.tsx`, `FicheClientCahier.tsx`, `FichierClients.tsx` (liste et fenêtre « Nouveau client »), `FenetresEchanges.tsx`, `ImportClients.tsx`, `ReserverEnLigne.tsx`, `SuiviReservation.tsx`, `commun.tsx`.
 - Communs : `src/components/ui/MenuFlottant.tsx` et `src/lib/menuFlottant.ts` (menu de la pastille d'état), `src/lib/sortieGardee.ts` (question « Quitter sans enregistrer ? »).
-- Tests (`src/lib/__tests__`) : `reservations`, `reservationsDispo`, `reservationsEchanges`, `reservationsImport`, `reservationsJardin`, `reservationsMenu`, `reservationsPublic`, `reservationsReglagesCadres`, `reservationsSuivi`, `sortieGardee`.
+- Tests (`src/lib/__tests__`) : `reservations`, `reservationsDispo`, `reservationsEchanges`, `reservationsFichier`, `reservationsImport`, `reservationsJardin`, `reservationsMenu`, `reservationsPublic`, `reservationsReglagesCadres`, `reservationsSuivi`, `sortieGardee`.
 
 ## Décisions prises et pourquoi
 
@@ -104,6 +107,14 @@ Tout le cahier a été écrit le 23/12/2026 (27 commits ce jour-là, par des ses
 - 23/12/2026 : réglages en page de cadres avec un bouton par cadre, plutôt qu'un long volet.
 - 23/12/2026 : à la demande de Paul, la page de réglages passe en sous-menus par sujet (14 cadres, `SUJETS_REGLAGES` et `CADRES_REGLAGES`) ; les traces des cinq anciens cadres (`ANCIENS_CADRES`) restent lues, et un onglet resté sur l'ancienne version est refusé (409) avec la consigne de recharger.
 - 25/12/2026 : message libre et proposition d'horaire ; l'échec d'un e-mail ne défait jamais une réservation.
+- 23/12/2026 : fichier clients (liste, recherche, création) **sans aucun changement de base**. Réservé aux managers et à la direction, parce que c'est l'accès à tout le fichier (près de 24 000 fiches) ; l'équipier garde la fiche d'une réservation.
+- 23/12/2026 : la recherche se fait dans la base par expressions régulières (`match`, `imatch` de PostgREST), ce qui permet d'ignorer accents et casse sans extension ni colonne. Chaque caractère tapé est neutralisé puis la valeur est mise entre guillemets : une virgule ou une parenthèse tapée ne peut pas ajouter de condition. Vérifié le 23/12/2026 sur une base d'essai jetable avec PostgREST 12 (données fictives), pas sur la vraie base.
+- 23/12/2026 : recherche d'un numéro : français et entier, il est comparé à l'identique sous son écriture +33… ; à partir de 4 chiffres, il est cherché comme début de numéro (06…, +33…) ou n'importe où dans le numéro. Un numéro étranger, même long, est toujours cherché comme un début (on ne sait pas s'il est fini). Une saisie en « 00… » est cherchée à la fois comme indicatif et comme chiffres du milieu d'un numéro.
+- 23/12/2026 : « Habitués » = 5 venues et plus, cahier et avant le cahier ensemble. Les venues d'avant le cahier sont filtrées dans la base ; celles du cahier sont recomptées à chaque demande, avec des bornes (10 000 venues relues, 120 clients ajoutés) et un avertissement à l'écran si elles sont atteintes.
+- 23/12/2026 : création d'une fiche : nom et téléphone obligatoires (le numéro désigne la fiche), accords e-mail et SMS notés avec leur date, pas de blocage à la création (il se règle sur la fiche, avec sa question). Refusée pour Piccola Mia, comme l'import.
+- 23/12/2026 : l'accord SMS se lit et se change sur la fiche client, comme l'accord e-mails (Oui note la date, Non l'efface), pour qu'un accord noté puisse être retiré sans passer par la base.
+- 23/12/2026 : l'import ne retire rien de ce que l'équipe a posé sur une fiche du cahier : un client bloqué le reste, un accord (e-mails ou SMS) déjà à Oui garde sa valeur et sa date, et l'accord SMS, comme « bloqué » et l'accord e-mails, ne se pose qu'au premier import qui touche la fiche.
+- 23/12/2026 : le tableau du fichier clients ne s'affiche qu'à partir de 1 300 px de large ; en dessous (iPad couché compris) la liste est en cartes, faute de place à côté de la barre latérale.
 - Aucun numéro de téléphone du restaurant n'est écrit dans le code : il se saisit dans les réglages.
 
 ## Pièges à éviter
@@ -119,6 +130,12 @@ Tout le cahier a été écrit le 23/12/2026 (27 commits ce jour-là, par des ses
 - Supprimer une réservation est permis à toute personne qui a le cahier (pas de contrôle manager dans le DELETE).
 - `src/lib/origineSite.ts` n'est pas utilisé par les réservations (il sert aux invitations d'accès) ; les réservations utilisent `origineLiens`, plus strict, sans repli.
 - Une adresse de contact est écrite en dur dans `reservationsPublic.ts` (réponse aux e-mails, messages de refus) : la changer demande une modification du code.
+- Fichier clients : ne jamais poser dans un filtre `.or()` un texte tapé sans passer par `filtresRecherche` (`reservationsFichier.ts`). Ne pas remplacer `imatch` par `ilike` : `%`, `_` et `*` y redeviendraient des jokers.
+- Fichier clients : la recherche lit toute la table à chaque frappe validée (pas d'index dédié). Correct pour 24 000 fiches ; si le fichier grossit beaucoup, un index de recherche serait un changement de base à faire passer par la discussion Sécurité.
+- Fichier clients : la « dernière visite » ne vient que du cahier (l'ancien outil n'a pas transmis cette date) ; le tri est par dernière mise à jour de la fiche, et un import relancé remet à jour les fiches qu'il réécrit.
+- Fichier clients : venues et « Déjà pas venu » de la liste sont lus par tranches de 1 000 réservations (la base n'en rend jamais plus par lecture), 5 000 au plus par page, avec un avertissement à l'écran au-delà. Ne pas revenir à un simple `.limit()`.
+- Entre le serveur et Supabase, les filtres d'une lecture (mot cherché, numéro) sont dans l'adresse de la requête : c'est le fonctionnement de l'API de la base. Ce que les journaux du projet Supabase en gardent n'a pas été vérifié. L'éviter demanderait une fonction en base appelée en POST : un changement de base, à faire passer par la discussion Sécurité.
+- La lecture d'une fiche par son numéro (`GET /api/reservations/clients?telephone=…`, depuis une réservation) pose encore le numéro dans l'adresse de la route ; depuis le fichier clients elle passe par l'identifiant.
 - `reservation_clients` (cahier) et `clients` (événementiel) sont deux fichiers séparés, sans lien entre eux.
 
 ## Liens avec les autres domaines
@@ -126,7 +143,7 @@ Tout le cahier a été écrit le 23/12/2026 (27 commits ce jour-là, par des ses
 - **Pilotage / Objectifs** : places partagées (table `objectifs`).
 - **Météo** : `meteo_daily` pour le jardin.
 - **Équipe et accès** : autorisation `salle.reservations`, rôles, prénoms des employés.
-- **Paramètres** : catalogue `src/lib/parametres.ts` (cadres des réglages, import clients).
+- **Paramètres** : catalogue `src/lib/parametres.ts` (cadres des réglages, fichier clients, import clients).
 - **Événementiel** : `/clients` et la table `clients` servent aux devis, factures clients et événements.
 - **Site internet** : `/reserver` est prévue pour être posée en iframe sur le site du restaurant.
 - **Communs** : garde de sortie (`sortieGardee.ts`) appelée par les menus, la recherche, le changement d'établissement.
@@ -140,7 +157,10 @@ Tout le cahier a été écrit le 23/12/2026 (27 commits ce jour-là, par des ses
 - **Import Zenchef fait ?** Inconnu. Zenchef est-il encore en service en parallèle ? Inconnu.
 - **Piccola Mia** : le menu cache le cahier, et le plan de départ est celui de Bello Mio ; rien dans les routes n'interdit pourtant un autre établissement. Usage voulu à confirmer.
 - **Durée de conservation** des réservations et des fiches clients : aucune règle dans le code ; à décider (obligation de protection des données). Aucune mention d'information du client n'a été trouvée sur la page publique.
-- **Accords SMS** : repris à l'import, mais aucun envoi de SMS n'existe dans le code.
+- **Accords SMS** : repris à l'import, notés à la création d'une fiche et modifiables sur la fiche, mais aucun envoi de SMS n'existe dans le code.
+- **Import et refus noté dans le cahier** : un refus (Non, sans date) ne se distingue pas de « jamais demandé ». Au premier import, une fiche du cahier restée à Non reçoit donc l'accord du fichier Zenchef s'il y en a un. À trancher par Paul : faut-il ne poser aucun accord du fichier sur une fiche créée dans le cahier ?
+- **Fichier clients (23/12/2026)** : écrans non regardés dans un navigateur (ni téléphone, ni tablette, ni ordinateur) et routes jamais appelées sur la vraie base ; à faire en aperçu avant fusion. Les deux nouvelles routes sont à faire relire par la discussion Sécurité.
+- **Sous-menu « Fichier clients » des réglages** : toujours réservé à la direction (il porte l'import) ; un manager arrive au fichier par le cahier ou par Paramètres. À ouvrir aux managers si Paul le souhaite.
 - **`/clients`** : la page n'ouvre qu'à la direction, alors que `src/lib/rbac.ts` l'annonce aux managers ; la table `clients` est lisible par tout compte connecté (règle de la migration de mars 2026). À trancher.
 - **`menuFlottant.ts`** annonce un test `menuFlottant.test.ts` qui n'existe pas ; le placement est testé dans `reservationsMenu.test.ts`.
 - **Branche `origin/fidelite-clients`** (un commit du 27/11/2026, non fusionné) : page `/fidelite` « Programme de fidélité » de Piccola Mia, en lecture seule, pour managers et admins ; elle lit une base extérieure par `/api/fidelite/[fn]` sans rien copier, et attend trois variables (`FIDELITE_SUPABASE_URL`, `FIDELITE_SUPABASE_ANON_KEY`, `FIDELITE_JETON`). Six fichiers, 288 lignes. Abandonnée ou en attente : inconnu.

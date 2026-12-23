@@ -328,8 +328,13 @@ function Cadres({ donnees, slug, direction, sujet, nomme, relire, enregistres }:
       );
       case "clients": return (
         <CadreReglage id="clients" titre="Fichier clients"
-          sous="Reprendre dans le cahier les clients enregistrés dans Zenchef : une fiche par numéro de téléphone, avec ses étiquettes, ses notes et ses venues passées."
-          action={<Link href="/reservations/import-clients" style={{ ...BTN, textDecoration: "none" }}>Importer depuis Zenchef</Link>} />
+          sous="Voir, chercher et créer les fiches des clients. L'import reprend dans le cahier les clients enregistrés dans Zenchef : une fiche par numéro de téléphone, avec ses étiquettes, ses notes et ses venues passées."
+          action={
+            <span style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <Link href="/reservations/clients" style={{ ...BTN, textDecoration: "none" }}>Fichier clients</Link>
+              <Link href="/reservations/import-clients" style={{ ...BTN, textDecoration: "none" }}>Importer depuis Zenchef</Link>
+            </span>
+          } />
       );
     }
   };

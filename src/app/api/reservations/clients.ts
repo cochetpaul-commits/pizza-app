@@ -5,13 +5,13 @@ import { absentEnBase } from "./courriel";
 
 /** Ce que l'import du fichier clients a ajouté à la fiche, lu pour le cahier seulement (jamais pour la page publique) */
 export const COLONNES_FICHE = "id, nom, telephone, email, notes";
-export const COLONNES_IMPORT = "prenom, civilite, visites_importees, absence_importee, bloque, etiquettes, langue, optin_email, optin_email_le";
+export const COLONNES_IMPORT = "prenom, civilite, visites_importees, absence_importee, bloque, etiquettes, langue, optin_email, optin_email_le, optin_sms, optin_sms_le";
 /** Les dernières réservations montrées sur la fiche d'un client */
 export const DERNIERES_RESERVATIONS = 10;
 type Brute = {
   id: string; nom: string; telephone: string; email: string | null; notes: string | null;
   prenom?: string | null; civilite?: string | null; visites_importees?: number | null; absence_importee?: boolean | null; bloque?: boolean | null;
-  etiquettes?: string[] | null; langue?: string | null; optin_email?: boolean | null; optin_email_le?: string | null;
+  etiquettes?: string[] | null; langue?: string | null; optin_email?: boolean | null; optin_email_le?: string | null; optin_sms?: boolean | null; optin_sms_le?: string | null;
 };
 export type FicheClientLue = {
   id: string; nom: string; telephone: string; email: string | null; notes: string | null;
@@ -19,6 +19,8 @@ export type FicheClientLue = {
   visites: number; visites_importees: number; derniere: string | null; absences: number;
   prenom: string | null; civilite: string | null; absence_importee: boolean; bloque: boolean; etiquettes: string[]; langue: string | null;
   optin_email: boolean; optin_email_le: string | null;
+  /** L'accord pour les SMS d'information et sa date : noté sur la fiche, aucun envoi de SMS ne s'appuie dessus aujourd'hui */
+  optin_sms: boolean; optin_sms_le: string | null;
   /** Faux tant que la base ne porte pas les colonnes de l'import : prénom, étiquettes, « bloqué » et accord ne s'y écrivent pas encore */
   complete: boolean;
   /** Les dernières réservations du client, de la plus récente à la plus ancienne (10 au plus) */
@@ -52,7 +54,8 @@ export async function lireFicheClient(etabId: string, par: { telephone: string }
     absences: toutes.filter((r) => r.statut === "no_show").length,
     prenom: client.prenom ?? null, civilite: client.civilite ?? null, absence_importee: client.absence_importee === true, bloque: client.bloque === true,
     etiquettes: Array.isArray(client.etiquettes) ? client.etiquettes : [], langue: client.langue ?? null,
-    optin_email: client.optin_email === true, optin_email_le: client.optin_email_le ?? null, complete,
+    optin_email: client.optin_email === true, optin_email_le: client.optin_email_le ?? null,
+    optin_sms: client.optin_sms === true, optin_sms_le: client.optin_sms_le ?? null, complete,
     reservations: toutes.slice(0, DERNIERES_RESERVATIONS).map((r) => ({ jour: r.jour, heure: String(r.heure).slice(0, 5), couverts: Number(r.couverts) || 0, statut: r.statut })),
   };
 }

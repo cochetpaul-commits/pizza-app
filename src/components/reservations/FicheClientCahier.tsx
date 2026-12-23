@@ -11,21 +11,28 @@ import { ETIQUETTE, Fenetre, PRINCIPAL, ResumeClient, jourCourt, lireErreur, mes
 /**
  * La fiche d'un client, ouverte depuis le menu de la pastille d'état (« Voir la fiche client ») sans ouvrir la
  * réservation, et modifiable ici (25/12/2026) : nom, prénom, civilité, e-mail, note, étiquettes, « Client bloqué »,
- * accord pour les e-mails d'information. Le numéro ne se change pas : c'est lui qui désigne la fiche.
+ * accords pour les e-mails et les SMS d'information. Le numéro ne se change pas : c'est lui qui désigne la fiche.
  * Bloquer, débloquer et changer les étiquettes sont réservés aux managers et à la direction (`reserve`, donné par le
  * serveur, qui le revérifie). En lecture seule : venues, dernière visite, « déjà pas venu », dernières réservations.
  * Tout passe par /api/reservations/clients.
  */
 type Lecture = { client: ClientConnu | null; etiquettes: string[]; reserve: boolean };
-type Saisie = { nom: string; prenom: string; civilite: CiviliteResa | null; email: string; notes: string; etiquettes: string[]; /** null : l'équipe n'y a pas touché */ accord: boolean | null };
+type Saisie = { nom: string; prenom: string; civilite: CiviliteResa | null; email: string; notes: string; etiquettes: string[]; /** null : l'équipe n'y a pas touché */ accord: boolean | null; /** Accord pour les SMS ; null : pas touché */ sms: boolean | null };
 const saisieDe = (c: ClientConnu): Saisie => ({
   nom: c.nom ?? "", prenom: c.prenom ?? "", civilite: (CIVILITES as string[]).includes(c.civilite ?? "") ? (c.civilite as CiviliteResa) : null,
-  email: c.email ?? "", notes: c.notes ?? "", etiquettes: c.etiquettes ?? [], accord: null,
+  email: c.email ?? "", notes: c.notes ?? "", etiquettes: c.etiquettes ?? [], accord: null, sms: null,
 });
 const COULEUR_ETAT: Partial<Record<StatutResa, string>> = { annulee: FAIBLE, no_show: MAUVAIS, terminee: MUTED, arrivee: BON, assise: BON, addition: BON, en_attente: ATTENTION, a_reconfirmer: ATTENTION, liste_attente: ATTENTION };
 const SUGGESTIONS_MAX = 12;
 
-export function FicheClientCahier({ nom, telephone, fermer }: { nom: string; telephone: string; fermer: () => void }) {
+export function FicheClientCahier({ nom, telephone, id, fermer, surEnregistrement }: {
+  nom: string; telephone: string;
+  /** L'identifiant de la fiche quand on le connaît (fichier clients) : la lecture ne pose alors pas le numéro dans l'adresse */
+  id?: string;
+  fermer: () => void;
+  /** Appelé après chaque enregistrement réussi (la liste du fichier clients se relit) */
+  surEnregistrement?: () => void;
+}) {
   const [lue, setLue] = useState<Lecture | "panne" | undefined>(undefined);
   const [s, setS] = useState<Saisie | null>(null);
   const [nouvelle, setNouvelle] = useState("");
@@ -38,7 +45,7 @@ export function FicheClientCahier({ nom, telephone, fermer }: { nom: string; tel
   useEffect(() => {
     let annule = false;
     (async () => {
-      const res = await fetchApi(`/api/reservations/clients?telephone=${encodeURIComponent(telephone)}`).catch(() => null);
+      const res = await fetchApi(`/api/reservations/clients?${id ? `id=${encodeURIComponent(id)}` : `telephone=${encodeURIComponent(telephone)}`}`).catch(() => null);
       const j = res && res.ok ? ((await res.json().catch(() => null)) as { client: ClientConnu | null; etiquettes?: string[]; droits?: { reserve?: boolean } } | null) : null;
       if (annule) return;
       if (!j) { setLue("panne"); return; }
@@ -46,7 +53,7 @@ export function FicheClientCahier({ nom, telephone, fermer }: { nom: string; tel
       setS(j.client ? saisieDe(j.client) : null);
     })();
     return () => { annule = true; };
-  }, [telephone]);
+  }, [telephone, id]);
 
   const client = lue && lue !== "panne" ? lue.client : null;
   const reserve = !!lue && lue !== "panne" && lue.reserve;
@@ -61,6 +68,7 @@ export function FicheClientCahier({ nom, telephone, fermer }: { nom: string; tel
     if (s.notes.trim() !== (client.notes ?? "")) c.notes = s.notes;
     if (reserve && JSON.stringify(s.etiquettes) !== JSON.stringify(client.etiquettes ?? [])) c.etiquettes = s.etiquettes;
     if (s.accord !== null && s.accord !== accordAffiche(client, { ...s, accord: null })) c.optin_email = s.accord;
+    if (s.sms !== null && s.sms !== (client.optin_sms === true)) c.optin_sms = s.sms;
     return c;
   };
   const aEnregistrer = Object.keys(changements()).length > 0;
@@ -79,6 +87,7 @@ export function FicheClientCahier({ nom, telephone, fermer }: { nom: string; tel
     const relu = ((await res.json().catch(() => null)) as { client?: ClientConnu } | null)?.client;
     if (!relu) { setErreur("La fiche est enregistrée, mais n'a pas pu être relue. Fermez et rouvrez-la."); return null; }
     setLue({ ...lue, client: relu, etiquettes: [...new Set([...lue.etiquettes, ...(relu.etiquettes ?? [])])].sort((x, y) => x.localeCompare(y, "fr")) });
+    surEnregistrement?.();
     return relu;
   };
   const enregistrer = async () => {
@@ -111,6 +120,7 @@ export function FicheClientCahier({ nom, telephone, fermer }: { nom: string; tel
     ? lue.etiquettes.filter((e) => !s.etiquettes.some((x) => cleEtiquette(x) === cleEtiquette(e)) && (!nouvelle.trim() || cleEtiquette(e).includes(cleEtiquette(nouvelle)))).slice(0, SUGGESTIONS_MAX)
     : [];
   const accord = client && s ? accordAffiche(client, s) : false;
+  const sms = s?.sms ?? client?.optin_sms === true;
   // Base sans les colonnes de la fiche : le serveur refuse toute écriture, l'écran ne laisse donc rien saisir
   const fige = client?.complete === false;
   const adresseChangee = !!client && !!s && !memeAdresse(s.email, client.email);
@@ -186,6 +196,19 @@ export function FicheClientCahier({ nom, telephone, fermer }: { nom: string; tel
                 : accord && s.accord === true ? "L'accord sera noté à la date d'aujourd'hui."
                 : accord ? accordEnClair(client.optin_email, client.optin_email_le)
                 : "Le client n'a pas donné son accord : aucun e-mail d'information pour lui."}
+            </div>
+          </div>
+
+          <div role="group" aria-label="Accord pour les SMS d'information">
+            <span style={ETIQUETTE}>Accord pour les SMS d&apos;information</span>
+            <div style={rangee}>
+              <button type="button" aria-pressed={sms} style={filtre(sms)} onClick={() => setS({ ...s, sms: true })}>Oui</button>
+              <button type="button" aria-pressed={!sms} style={filtre(!sms)} onClick={() => setS({ ...s, sms: false })}>Non</button>
+            </div>
+            <div style={aide}>
+              {sms && client.optin_sms !== true ? "L'accord sera noté à la date d'aujourd'hui."
+                : sms ? accordEnClair(true, client.optin_sms_le)
+                : "Le client n'a pas donné son accord : aucun SMS d'information pour lui."}
             </div>
           </div>
 

@@ -714,6 +714,14 @@ const CATALOGUE: ModuleParametres[] = [
     detail: "Le cahier de réservations, les plans de salle et le fichier clients.",
     reglages: [
       {
+        intitule: "Fichier clients",
+        detail: "La liste des clients du cahier : chercher une fiche par nom, numéro ou e-mail, l'ouvrir, la corriger, et créer une fiche hors réservation.",
+        href: "/reservations/clients",
+        roles: ["group_admin", "manager"],
+        motsCles: ["clients", "fiche client", "habitués", "bloqué", "étiquettes", "recherche", "nouveau client", "téléphone"],
+        parEtablissement: true,
+      },
+      {
         intitule: "Fichier clients : import depuis Zenchef",
         detail: "Reprendre dans le cahier les clients enregistrés dans Zenchef : une fiche par numéro de téléphone, avec ses étiquettes, ses notes et ses venues passées.",
         href: "/reservations/import-clients",

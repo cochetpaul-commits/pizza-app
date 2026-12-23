@@ -503,6 +503,19 @@ describe("fiche client : ce qui s'écrit", () => {
     expect(maj(accorde, { email: "nouvelle@exemple.fr", optin_email: true })).toEqual({ maj: { email: "nouvelle@exemple.fr", optin_email: true, optin_email_le: LE, updated_at: LE } });
     expect(maj(accorde, { optin_email: false })).toEqual({ maj: { optin_email: false, optin_email_le: null, updated_at: LE } });
   });
+  it("l'accord pour les SMS : Oui note la date, Non l'efface, un accord déjà donné garde sa date", () => {
+    expect(validerFicheClient({ optin_sms: true }, { manager: false })).toEqual({ valeurs: { optin_sms: true } });
+    expect(validerFicheClient({ optin_sms: "oui" }, { manager: true })).toEqual({ erreur: "L'accord pour les SMS se répond par Oui ou Non." });
+    expect(maj(enBase(), { optin_sms: true })).toEqual({ maj: { optin_sms: true, optin_sms_le: LE, updated_at: LE } });
+    expect(maj(enBase(), { optin_sms: false })).toEqual({ maj: {} });
+    const accorde = enBase({ optin_sms: true, optin_sms_le: "2024-03-03T09:00:00Z" });
+    expect(maj(accorde, { optin_sms: true })).toEqual({ maj: {} });
+    expect(maj(accorde, { optin_sms: false })).toEqual({ maj: { optin_sms: false, optin_sms_le: null, updated_at: LE } });
+    // Changer l'adresse e-mail ne touche pas l'accord pour les SMS : il suit le numéro
+    expect(maj(accorde, { email: "nouvelle@exemple.fr" })).toEqual({ maj: { email: "nouvelle@exemple.fr", updated_at: LE } });
+    // Une fiche importée dont on retire l'accord perd sa marque : un nouvel import ne le remettra pas
+    expect(maj({ ...accorde, source: "zenchef" }, { optin_sms: false })).toEqual({ maj: { optin_sms: false, optin_sms_le: null, source: null, updated_at: LE } });
+  });
   it("une fiche importée que le cahier change perd sa marque d'import ; inchangée, elle la garde", () => {
     expect(maj(enBase({ source: "zenchef" }), { bloque: true })).toEqual({ maj: { bloque: true, source: null, updated_at: LE } });
     expect(maj(enBase({ source: "zenchef" }), { nom: "Martin" })).toEqual({ maj: {} });

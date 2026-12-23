@@ -375,6 +375,8 @@ export type FicheEnBase = {
   id: string; source: string | null; prenom: string | null; civilite: string | null; email: string | null; langue: string | null; etiquettes: string[] | null;
   /** La date du dernier import qui a écrit sur cette fiche ; vide : aucun import ne l'a encore touchée */
   importe_le?: string | null;
+  /** Ce que l'équipe a pu poser dans le cahier avant tout import : un import ne le retire pas */
+  bloque?: boolean | null; optin_email?: boolean | null; optin_email_le?: string | null; optin_sms?: boolean | null; optin_sms_le?: string | null;
 };
 export type ActionImport = "creer" | "mettre_a_jour" | "completer";
 
@@ -386,8 +388,10 @@ export type ActionImport = "creer" | "mettre_a_jour" | "completer";
  *     (prénom, civilité, e-mail, langue) et on pose venues importées, étiquettes réunies, accords, bloqué, absence.
  *     Une fiche importée que l'équipe a corrigée depuis dans le cahier a perdu sa marque (ecritureCahier) : elle est
  *     traitée ainsi, et ce que l'équipe a écrit ou effacé n'est pas remis par un nouvel import.
- *     « Client bloqué » et l'accord pour les e-mails ne se posent qu'au premier import qui touche la fiche
+ *     « Client bloqué » et les accords (e-mails, SMS) ne se posent qu'au premier import qui touche la fiche
  *     (`importe_le` vide) : ensuite, ce qu'elle porte est le choix de l'équipe (fiche client du cahier), il reste.
+ *     Même à ce premier import, rien de ce que l'équipe a posé n'est retiré : un client bloqué dans le cahier le
+ *     reste, et un accord déjà noté sur la fiche (e-mails ou SMS) garde sa valeur et sa date.
  * L'accord pour les e-mails vaut pour une adresse : quand la fiche du cahier garde une autre adresse que celle du
  * fichier, son accord n'est pas touché.
  * Les venues sont posées, jamais ajoutées : relancer l'import ne les compte pas deux fois.
@@ -406,11 +410,14 @@ export function ecritureImport(enBase: FicheEnBase | null, f: FicheImport, maint
   }
   const valeurs: Record<string, unknown> = { ...commun, etiquettes: reunirEtiquettes(enBase.etiquettes, f.etiquettes) };
   for (const cle of ["prenom", "civilite", "email", "langue"] as const) if (!enBase[cle] && f[cle]) valeurs[cle] = f[cle];
-  // Déjà passée par un import : « bloqué » et l'accord ont été posés une fois, l'équipe a pu les changer depuis
-  const dejaImportee = !!enBase.importe_le;
-  if (dejaImportee) delete valeurs.bloque;
+  const sansSms = () => { delete valeurs.optin_sms; delete valeurs.optin_sms_le; };
+  // Déjà passée par un import : « bloqué » et les accords ont été posés une fois, l'équipe a pu les changer depuis
+  if (enBase.importe_le) { delete valeurs.bloque; sansSms(); return { action: "completer", valeurs }; }
+  // Premier import sur une fiche du cahier : on ne retire rien de ce que l'équipe y a posé
+  valeurs.bloque = enBase.bloque === true || f.bloque;
+  if (enBase.optin_sms === true) sansSms();
   // La fiche garde son adresse si elle en a une : l'accord du fichier ne se pose que s'il vaut pour cette adresse
-  else if (!(enBase.email ?? "").trim() || memeAdresse(enBase.email, f.email)) Object.assign(valeurs, accordEmail);
+  if (enBase.optin_email !== true && (!(enBase.email ?? "").trim() || memeAdresse(enBase.email, f.email))) Object.assign(valeurs, accordEmail);
   return { action: "completer", valeurs };
 }
 

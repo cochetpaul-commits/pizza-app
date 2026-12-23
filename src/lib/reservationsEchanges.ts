@@ -306,7 +306,7 @@ export function textePropositionHoraire(c: PropositionHoraire): Courriel {
 const EMAIL = /^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']{2,}$/;
 export type SaisieFicheClient = {
   nom?: string; prenom?: string | null; civilite?: CiviliteResa | null; email?: string | null; notes?: string | null;
-  etiquettes?: string[]; bloque?: boolean; optin_email?: boolean;
+  etiquettes?: string[]; bloque?: boolean; optin_email?: boolean; optin_sms?: boolean;
 };
 /** Ce que seuls un manager ou la direction changent sur une fiche client */
 export const RESERVE_MANAGER = ["bloque", "etiquettes"] as const;
@@ -364,9 +364,9 @@ export function validerFicheClient(corps: unknown, droits: { manager: boolean })
     if (uniques.length > BORNES.etiquettes) return { erreur: `Une fiche porte ${BORNES.etiquettes} étiquettes au plus.` };
     v.etiquettes = reunirEtiquettes(uniques);
   }
-  for (const cle of ["bloque", "optin_email"] as const) {
+  for (const cle of ["bloque", "optin_email", "optin_sms"] as const) {
     if (c[cle] === undefined) continue;
-    if (typeof c[cle] !== "boolean") return { erreur: cle === "bloque" ? "« Client bloqué » se répond par Oui ou Non." : "L'accord pour les e-mails se répond par Oui ou Non." };
+    if (typeof c[cle] !== "boolean") return { erreur: cle === "bloque" ? "« Client bloqué » se répond par Oui ou Non." : cle === "optin_sms" ? "L'accord pour les SMS se répond par Oui ou Non." : "L'accord pour les e-mails se répond par Oui ou Non." };
     v[cle] = c[cle] as boolean;
   }
   if (Object.keys(v).length === 0) return { erreur: "Rien à enregistrer." };
@@ -378,13 +378,15 @@ export const cleEtiquette = (e: string): string => e.trim().normalize("NFD").rep
 /** Ce que la base porte d'une fiche avant l'écriture */
 export type FicheClientEnBase = {
   nom: string | null; prenom?: string | null; civilite?: string | null; email: string | null; notes: string | null;
-  etiquettes?: string[] | null; bloque?: boolean | null; optin_email?: boolean | null; optin_email_le?: string | null; source?: string | null;
+  etiquettes?: string[] | null; bloque?: boolean | null; optin_email?: boolean | null; optin_email_le?: string | null; optin_sms?: boolean | null; optin_sms_le?: string | null; source?: string | null;
 };
 /**
  * Ce qui s'écrit sur la fiche, face à ce qu'elle porte déjà :
  *   l'accord pour les e-mails d'information posé à Oui exige une adresse sur la fiche, et note la date (gardée si
  *   l'accord valait déjà pour la même adresse) ; posé à Non, sa date s'efface ;
  *   l'adresse change sans que l'accord soit redonné → l'accord tombe (il valait pour l'ancienne adresse) ;
+ *   l'accord pour les SMS d'information suit le numéro, qui ne change pas : posé à Oui, il note la date (gardée s'il
+ *   valait déjà) ; posé à Non, sa date s'efface ;
  *   une fiche reprise de l'ancien outil que le cahier change perd sa marque d'import, comme dans ecritureCahier.
  * `maj` vide : la saisie ne change rien, rien n'est à écrire.
  */
@@ -403,6 +405,9 @@ export function ecritureFicheClient(enBase: FicheClientEnBase, v: SaisieFicheCli
     if (!adresseApres.trim()) return { erreur: "Pour noter l'accord du client, il faut d'abord son adresse e-mail sur la fiche." };
     if (!accordAvant || adresseChange || !enBase.optin_email_le) { maj.optin_email = true; maj.optin_email_le = maintenant; }
   } else if (accordAvant && (v.optin_email === false || adresseChange)) { maj.optin_email = false; maj.optin_email_le = null; }
+  if (v.optin_sms === true) {
+    if (enBase.optin_sms !== true || !enBase.optin_sms_le) { maj.optin_sms = true; maj.optin_sms_le = maintenant; }
+  } else if (v.optin_sms === false && (enBase.optin_sms === true || enBase.optin_sms_le)) { maj.optin_sms = false; maj.optin_sms_le = null; }
   if (Object.keys(maj).length === 0) return { maj };
   if (enBase.source === SOURCE_IMPORT) maj.source = null;
   maj.updated_at = maintenant;

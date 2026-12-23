@@ -374,6 +374,7 @@ export function Cahier() {
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {donnees.modifiable && !chargement && <Link href={lienReglagesCahier()} style={{ ...BTN, textDecoration: "none" }}>Réglages</Link>}
+          {donnees.modifiable && !chargement && <Link href="/reservations/clients" style={{ ...BTN, textDecoration: "none" }}>Fichier clients</Link>}
           <button type="button" style={BTN} onClick={() => { setJour(aujourdhui); setFiche({ resa: null, passage: true }); }}>Client de passage</button>
           <button type="button" style={PRINCIPAL} onClick={() => setFiche({ resa: null, service: service ?? undefined })}>Nouvelle réservation</button>
         </div>

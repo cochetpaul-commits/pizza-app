@@ -81,6 +81,7 @@ export type ClientConnu = {
   visites: number; derniere: string | null; absences: number;
   /** Ce que l'import du fichier clients a repris (absent tant que la base ne le porte pas) */
   prenom?: string | null; civilite?: string | null; visites_importees?: number; absence_importee?: boolean; bloque?: boolean; etiquettes?: string[]; langue?: string | null; optin_email?: boolean; optin_email_le?: string | null;
+  optin_sms?: boolean; optin_sms_le?: string | null;
   /** Faux tant que la base ne porte pas les colonnes de l'import */
   complete?: boolean;
   /** Ses dernières réservations, de la plus récente à la plus ancienne (10 au plus) */
