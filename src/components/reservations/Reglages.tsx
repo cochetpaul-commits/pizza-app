@@ -77,7 +77,7 @@ export function Reglages({ reglages, capacites, fermer, enregistres, ouvrirPlans
   const controler = (): string | null => {
     if (!/^\d+$/.test(avanceMax.trim()) || Number(avanceMax) < 1 || Number(avanceMax) > 365) return "Réservation en ligne : indiquez entre 1 et 365 jours à l'avance.";
     if (!/^\d+$/.test(delai.trim()) || Number(delai) > 1440) return "Réservation en ligne : indiquez le délai avant le service, en minutes.";
-    if (confirmationAuto.trim() && (!/^\d+$/.test(confirmationAuto.trim()) || Number(confirmationAuto) < 1)) return "Réservation en ligne : le nombre de couverts confirmés d'office n'est pas valide.";
+    if (confirmationAuto.trim() && (!/^\d+$/.test(confirmationAuto.trim()) || Number(confirmationAuto) < 1 || Number(confirmationAuto) > PLAFOND.groupeMax)) return `Réservation en ligne : le nombre de couverts confirmés d'office doit être entre 1 et ${PLAFOND.groupeMax} (vide pour toujours confirmer).`;
     for (const s of SERVICES) {
       const debut = lireHeure(horaires[s].debut), fin = lireHeure(horaires[s].fin);
       if (!debut || !fin) return `Les horaires du ${LIBELLE[s].toLowerCase()} ne sont pas complets.`;
@@ -275,7 +275,7 @@ export function Reglages({ reglages, capacites, fermer, enregistres, ouvrirPlans
             ))}
           </div>
           <div style={AIDE}>
-            En ligne : proposée au client sur le site. À la main : placée par l&apos;équipe seulement. Fermée : jamais proposée sur ce service.
+            En ligne : proposée au client sur le site. À la main : placée par l&apos;équipe seulement. Fermée : jamais proposée sur ce service ; la fiche prévient si l&apos;équipe y place quand même une réservation.
           </div>
         </section>
 

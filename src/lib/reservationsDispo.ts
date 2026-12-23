@@ -1,8 +1,8 @@
 import {
-  couvertsParCreneau, creneaux, decalerJour, finPrevue, minutes, ouverture, reglesCreneau, reglesDu, serviceDe, trancheDe,
+  compte, couvertsParCreneau, creneaux, decalerJour, finPrevue, minutes, ouverture, reglesCreneau, reglesDu, serviceDe, trancheDe,
   type ReglagesResa, type Reservation, type ServiceResa, type ZoneResa,
 } from "@/lib/reservations";
-import { proposerTables, type PlanSalle } from "@/lib/reservationsPlan";
+import { proposerTables, tablesDe, type PlanSalle } from "@/lib/reservationsPlan";
 
 /**
  * Moteur de disponibilité de la réservation en ligne (23/12/2026). Règles pures : ce module dit si une demande
@@ -31,6 +31,20 @@ const non = (refus: Refus, message: string): Reponse => ({ ok: false, refus, mes
 export const tableEnLigne = (service: ServiceResa, reglages: ReglagesResa) => (t: { enLigne: boolean }, s: { zone: ZoneResa }) =>
   t.enLigne && reglages.enLigne.zones[service][s.zone] === "en_ligne" && (s.zone !== "jardin" || reglages.jardinOuvert);
 
+/**
+ * Les réservations du jour, celles qui n'ont pas encore de table étant placées là où l'équipe les mettrait : sans cela,
+ * une salle pleine de réservations non placées paraîtrait vide au site. Celles qui ne tiennent nulle part restent sans table.
+ */
+export function avecPlacees(c: ContexteDispo): Reservation[] {
+  const liste = c.liste.filter((x) => tablesDe(x.table_label).length > 0);
+  const aPlacer = c.liste.filter((x) => tablesDe(x.table_label).length === 0 && compte(x) && x.statut !== "terminee").sort((a, b) => a.heure.localeCompare(b.heure));
+  for (const x of aPlacer) {
+    const p = proposerTables(c.plan, liste, x, c.reglages, { zone: x.zone }) ?? (x.zone ? proposerTables(c.plan, liste, x, c.reglages) : null);
+    if (p) liste.push({ ...x, table_label: p.tables.join(" + ") });
+  }
+  return liste;
+}
+
 /** La réponse à une demande en ligne : acceptée (confirmée ou en attente d'une réponse du restaurant) ou refusée, avec la raison */
 export function repondre(d: Demande, c: ContexteDispo): Reponse {
   const { reglages: r, maintenant } = c;
@@ -42,13 +56,14 @@ export function repondre(d: Demande, c: ContexteDispo): Reponse {
   if (!creneaux(service, r, d.jour).includes(d.heure)) return non("hors_creneau", "Cet horaire n'est pas proposé.");
   const regles = reglesCreneau(d.jour, service, d.heure, r);
   if (!regles.enLigne) return non("pas_en_ligne", "Cet horaire se réserve par téléphone.");
-  // Le jour même, la réservation en ligne s'arrête avant le début du service
-  if (d.jour === maintenant.jour && minutes(maintenant.heure) > minutes(reglesDu(d.jour, service, r).debut) - r.enLigne.delaiMinutes) return non("trop_tard", "Il est trop tard pour réserver ce service en ligne. Appelez-nous.");
+  // La réservation en ligne s'arrête tant de minutes avant le début du service, la veille comprise si le délai est long
+  const joursEcart = Math.round((Date.parse(`${d.jour}T12:00:00Z`) - Date.parse(`${maintenant.jour}T12:00:00Z`)) / 86400000);
+  if (joursEcart * 1440 + minutes(reglesDu(d.jour, service, r).debut) - minutes(maintenant.heure) < r.enLigne.delaiMinutes) return non("trop_tard", "Il est trop tard pour réserver ce service en ligne. Appelez-nous.");
   if (regles.maxResa != null && d.couverts > regles.maxResa) return non("trop_nombreux", "Pour un groupe de cette taille à cet horaire, appelez-nous.");
   const deja = couvertsParCreneau(c.liste, d.jour).get(d.heure) ?? 0;
   if (regles.maxCouverts != null && deja + d.couverts > regles.maxCouverts) return non("creneau_plein", "Cet horaire est complet.");
   const pour = { jour: d.jour, service, heure: d.heure, couverts: d.couverts };
-  const place = proposerTables(c.plan, c.liste, pour, r, { filtre: tableEnLigne(service, r) });
+  const place = proposerTables(c.plan, avecPlacees(c), pour, r, { filtre: tableEnLigne(service, r), maintenant });
   if (!place) return non("complet", "Il ne reste plus de table à cet horaire.");
   const auto = r.enLigne.confirmationAuto;
   return {

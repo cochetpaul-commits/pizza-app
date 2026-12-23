@@ -535,6 +535,7 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
     if (!regles.ouvert) liste.push(`Le restaurant n'est pas ouvert à ce moment-là : ${regles.motif}.`);
     else if (!passage && heureLue && (heureLue < regles.debut || heureLue > regles.fin)) liste.push(`${heureLue} est en dehors des horaires de réservation ce jour-là (${regles.debut} à ${regles.fin}).`);
     if (zone === "jardin" && !reglages.jardinOuvert) liste.push("Le jardin est fermé en ce moment (réglage « Jardin ouvert »).");
+    if (zone && svc && reglages.enLigne.zones[svc][zone] === "fermee") liste.push(`${LIBELLE_ZONE[zone]} : zone fermée sur le ${LIBELLE_SERVICE[svc].toLowerCase()} (réglage « Zones par service »).`);
     if (typeof couverts !== "number") return liste;
     if (reglages.groupeMax != null && couverts > reglages.groupeMax) liste.push(`Groupe de ${couverts} : au-delà de ${reglages.groupeMax} couverts, à valider avec un responsable.`);
     const creneau = heureLue ? reglesCreneau(date, svc, heureLue, reglages) : null;

@@ -130,7 +130,7 @@ export type ReglagesEnLigne = {
   confirmationAuto: number | null;
   /** On ne réserve pas en ligne plus de tant de jours à l'avance */
   avanceMaxJours: number;
-  /** Le jour même, la réservation en ligne s'arrête tant de minutes avant le début du service */
+  /** La réservation en ligne s'arrête tant de minutes avant le début du service */
   delaiMinutes: number;
 };
 const zonesDefaut = (): Record<ZoneResa, EtatZone> => ({ salle: "en_ligne", pergolas: "en_ligne", jardin: "main" });
