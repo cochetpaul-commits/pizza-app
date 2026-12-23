@@ -1,15 +1,15 @@
-import { createHmac } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { compte, estJour, type ReglagesResa, type Reservation, type ServiceResa, type StatutResa, type ZoneResa } from "@/lib/reservations";
 import { creneauxLibres, repondre, type ContexteDispo } from "@/lib/reservationsDispo";
 import {
-  ADRESSE_CONTACT, FENETRE_ESSAIS_SECONDES, adresseVisiteur, couvertsMaxEnLigne, doitConfirmer, joursProposables, maintenantParis, tropDEssais, validerDemandePublique,
+  ADRESSE_CONTACT, adresseVisiteur, couvertsMaxEnLigne, doitConfirmer, joursProposables, lienSuivi, maintenantParis, tropDEssais, validerDemandePublique,
   type CleEssai, type DemandePublique,
 } from "@/lib/reservationsPublic";
 import { lirePlanEtab, lireReglagesEtab } from "../../reservations/acces";
 import { clientConnu } from "../../reservations/clients";
-import { envoyerConfirmation } from "../../reservations/courriel";
+import { absentEnBase, envoyerConfirmation, nouveauJeton, origineSuivi, type Suivi } from "../../reservations/courriel";
+import { compterEssais } from "./essais";
 import { avecVerrou, BAIL_JOURNEE, VerrouOccupe } from "./verrou";
 
 export const runtime = "nodejs";
@@ -92,7 +92,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-type Issue = { status: number; corps: Record<string, unknown>; mail?: { etabNom: string; demande: DemandePublique; statut: "confirmee" | "en_attente" } };
+type Issue = { status: number; corps: Record<string, unknown>; mail?: { etabNom: string; demande: DemandePublique; statut: "confirmee" | "en_attente"; suivi: Suivi; jeton: string | null } };
 
 /**
  * Compte cet essai pour l'adresse de connexion, le numéro et l'e-mail du visiteur, et dit si l'un d'eux en a trop fait
@@ -100,20 +100,7 @@ type Issue = { status: number; corps: Record<string, unknown>; mail?: { etabNom:
  * le cahier ni le remplir à la chaîne. La base ne garde que des empreintes, effacées au bout d'un jour.
  */
 async function essaisDepasses(etabId: string, req: NextRequest, d: DemandePublique): Promise<boolean> {
-  const secret = process.env.SUPABASE_SERVICE_ROLE_KEY ?? "";
-  const valeurs: Partial<Record<CleEssai, string | null>> = { adresse: adresseVisiteur((nom) => req.headers.get(nom)), telephone: d.telephone, email: d.email };
-  const cles = new Map<string, CleEssai>();
-  for (const [type, valeur] of Object.entries(valeurs) as [CleEssai, string | null][]) {
-    if (valeur) cles.set(`${type}:${createHmac("sha256", secret).update(`${type}:${valeur}`).digest("hex").slice(0, 40)}`, type);
-  }
-  const { data, error } = await supabaseAdmin.rpc("noter_essais_reservation", { p_etab: etabId, p_cles: [...cles.keys()], p_secondes: FENETRE_ESSAIS_SECONDES });
-  if (error) throw new Error(error.message);
-  const compteurs: Partial<Record<CleEssai, number>> = {};
-  for (const l of (data ?? []) as { cle: string; essais: number }[]) {
-    const type = cles.get(l.cle);
-    if (type) compteurs[type] = Number(l.essais) || 0;
-  }
-  return tropDEssais(compteurs);
+  return tropDEssais(await compterEssais<CleEssai>(etabId, { adresse: adresseVisiteur((nom) => req.headers.get(nom)), telephone: d.telephone, email: d.email }));
 }
 
 /**
@@ -146,17 +133,25 @@ async function enregistrer(etabSlug: unknown, d: DemandePublique, bailTenu: () =
   // et aucune fiche n'est créée depuis le site (voir clientConnu)
   const clientId = await clientConnu(o.etabId, d.telephone);
   if (!(await bailTenu())) throw new VerrouOccupe();
-  const { error } = await supabaseAdmin.from("reservations").insert({
+  const ligne = {
     etablissement_id: o.etabId, jour: d.jour, heure: d.heure, service: rep.service, couverts: d.couverts,
     nom: d.nom, prenom: d.prenom, civilite: d.civilite, telephone: d.telephone, email: d.email, jardin_souhaite: d.jardin_souhaite, notes: d.notes,
     zone: rep.zone, table_label: rep.tables.join(" + "), statut: rep.statut, origine: "en_ligne", pris_par: "Site internet",
     created_by: null, updated_by: null, ...(clientId ? { client_id: clientId } : {}),
-  });
-  if (error) throw new Error(error.message);
+  };
+  // Le jeton du lien de suivi, tiré ici et jamais rendu dans la réponse : il ne part que dans l'e-mail du client.
+  // Tant que la colonne n'existe pas en base (migration « reservations_suivi » non appliquée), la demande s'enregistre sans lui.
+  let jeton: string | null = nouveauJeton();
+  let { data: cree, error } = await supabaseAdmin.from("reservations").insert({ ...ligne, jeton }).select("id").single();
+  if (error && absentEnBase(error)) {
+    jeton = null;
+    ({ data: cree, error } = await supabaseAdmin.from("reservations").insert(ligne).select("id").single());
+  }
+  if (error || !cree) throw new Error(error?.message ?? "insertion sans ligne");
   return {
     status: 200, corps: { ok: true, statut: rep.statut, jour: d.jour, heure: d.heure, couverts: d.couverts },
     mail: doitConfirmer({ emailsActifs: o.reglages.enLigne.emails, email: d.email, origine: "en_ligne", statutApres: rep.statut, jour: d.jour, heure: d.heure, maintenant })
-      ? { etabNom: o.nom, demande: d, statut: rep.statut } : undefined,
+      ? { etabNom: o.nom, demande: d, statut: rep.statut, suivi: { reservationId: cree.id as string, etabId: o.etabId }, jeton } : undefined,
   };
 }
 
@@ -177,7 +172,7 @@ export async function POST(req: NextRequest) {
       const m = issue.mail;
       await envoyerConfirmation({
         etabNom: m.etabNom, email: m.demande.email, prenom: m.demande.prenom, jour: m.demande.jour, heure: m.demande.heure, couverts: m.demande.couverts,
-        statut: m.statut, jardinSouhaite: m.demande.jardin_souhaite,
+        statut: m.statut, jardinSouhaite: m.demande.jardin_souhaite, lien: lienSuivi(origineSuivi(), m.jeton), suivi: m.suivi,
       });
     }
     return json(issue.corps, issue.status);

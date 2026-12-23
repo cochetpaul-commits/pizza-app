@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { adresseSansJeton } from "@/lib/reservationsPublic";
 
 export const runtime = "nodejs";
 
@@ -18,7 +19,8 @@ export async function POST(req: NextRequest) {
       source: String(b.source ?? "").slice(0, 500),
       stack: String(b.stack ?? "").slice(0, 8000),
       user_agent: String(b.ua ?? "").slice(0, 500),
-      url: String(b.url ?? "").slice(0, 500),
+      // Sous /reserver, la chaîne de requête porte le jeton du lien de suivi : elle n'est pas gardée
+      url: adresseSansJeton(String(b.url ?? "")).slice(0, 500),
     });
   } catch { /* ne jamais faire échouer le client */ }
   return NextResponse.json({ ok: true });

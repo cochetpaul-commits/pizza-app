@@ -729,10 +729,10 @@ const CATALOGUE: ModuleParametres[] = [
       },
       {
         intitule: "Réservation en ligne : ouverture et lien",
-        detail: "Ouvrir ou fermer la réservation sur le site, l'e-mail de confirmation au client (site et cahier), l'adresse de la page et le code à coller dans le site.",
+        detail: "Ouvrir ou fermer la réservation sur le site, l'e-mail de confirmation au client (site et cahier), le rappel la veille avec demande de reconfirmation, l'adresse de la page et le code à coller dans le site.",
         href: ouvrir("/reservations", "en-ligne"),
         roles: ["group_admin", "manager"],
-        motsCles: ["site internet", "iframe", "public", "e-mail", "confirmation", "lien", "wordpress"],
+        motsCles: ["site internet", "iframe", "public", "e-mail", "confirmation", "rappel", "reconfirmation", "annulation", "veille", "lien", "wordpress"],
         parEtablissement: true,
       },
     ],

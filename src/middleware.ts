@@ -13,6 +13,10 @@ import { NextRequest, NextResponse } from "next/server";
  *  - GET et POST /api/public/reservations (ce chemin exact, rien d'autre sous /api/public) : la réservation en
  *    ligne du site, sans connexion. La route se garde seule : fermée tant que le réglage « ouvert » du cahier
  *    n'est pas activé, elle ne rend que des horaires libres et n'accepte qu'une demande contrôlée.
+ *  - GET et POST /api/public/reservations/suivi (ce chemin exact) : le suivi d'une réservation par le client,
+ *    sans connexion. La route se garde seule : elle ne répond qu'à qui tient le jeton secret reçu par e-mail,
+ *    ne rend que sa réservation (prénom, date, heure, personnes, état) et ne permet que de l'annuler ou de la
+ *    reconfirmer ; les essais sont comptés par adresse de connexion.
  */
 const PUBLIC_EXACT = new Set(["/api/version", "/api/client-error"]);
 
@@ -24,6 +28,8 @@ function isPublic(req: NextRequest): boolean {
   if (req.method === "GET" && pathname === "/api/widget/ca") return true;
   // Réservation en ligne du site : fermée par défaut, voir la route
   if ((req.method === "GET" || req.method === "POST") && pathname === "/api/public/reservations") return true;
+  // Suivi d'une réservation par le client : jeton secret vérifié dans la route
+  if ((req.method === "GET" || req.method === "POST") && pathname === "/api/public/reservations/suivi") return true;
   if (req.method === "GET" && pathname === "/api/pennylane/sync") return true;
   if (req.method === "GET" && pathname === "/api/meteo" && searchParams.get("action") === "fetch") return true;
   return false;

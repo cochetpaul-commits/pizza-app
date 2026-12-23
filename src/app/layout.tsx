@@ -73,7 +73,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 var corps = JSON.stringify({
                   message: String(msg || ""), source: String(src || ""),
                   stack: String(stack || ""), ua: navigator.userAgent,
-                  url: location.href
+                  url: location.pathname.indexOf("/reserver") === 0 ? location.origin + location.pathname : location.href
                 });
                 if (navigator.sendBeacon) { navigator.sendBeacon("/api/client-error", corps); }
                 else {

@@ -1,6 +1,6 @@
 import {
-  CIVILITES, decalerJour, estJour, lireHeure, normaliserTelephone, ouverture, serviceDe,
-  type CiviliteResa, type ReglagesResa, type ServiceResa,
+  ATTENDUS, VENUS, CIVILITES, decalerJour, estJour, lireHeure, normaliserTelephone, ouverture, serviceDe,
+  type CiviliteResa, type ReglagesResa, type ServiceResa, type StatutResa,
 } from "@/lib/reservations";
 
 /**
@@ -152,7 +152,11 @@ export const jourEnClair = (jour: string): string => DATE_LONGUE.format(new Date
 export const heureEnClair = (heure: string): string => (heure.slice(3, 5) === "00" ? `${Number(heure.slice(0, 2))} h` : `${Number(heure.slice(0, 2))} h ${heure.slice(3, 5)}`);
 
 export const ADRESSE_CONTACT = "contact@bellomio.fr";
-export type Confirmation = { etabNom: string; prenom?: string | null; jour: string; heure: string; couverts: number; statut: "confirmee" | "en_attente"; jardinSouhaite: boolean };
+export type Confirmation = {
+  etabNom: string; prenom?: string | null; jour: string; heure: string; couverts: number; statut: "confirmee" | "en_attente"; jardinSouhaite: boolean;
+  /** L'adresse de suivi (voir lienSuivi) ; sans elle, l'e-mail part sans lien, avec l'adresse de contact */
+  lien?: string | null;
+};
 
 /**
  * Le prénom tel qu'il peut ouvrir un e-mail : des lettres seulement (voir NOM_PROPRE), sinon rien. Dans le cahier, le prénom
@@ -186,27 +190,176 @@ export function doitConfirmer(c: {
   return c.statutAvant === "en_attente" && c.statutApres === "confirmee";
 }
 
+/** Une ligne d'e-mail : du texte, ou une adresse à suivre (écrite en clair dans le texte, en lien dans le html) */
+type LigneCourriel = string | { lien: string };
+export type Courriel = { objet: string; texte: string; html: string };
+const SIGNATURE: LigneCourriel[] = ["A presto,", "Pierre & Paul, et toute la squadra di Bello Mio"];
+const salut = (prenom: string | null | undefined): LigneCourriel[] => { const p = (prenom ?? "").trim(); return [p ? `Bonjour ${p},` : "Bonjour,"]; };
+const rendezVous = (c: { jour: string; heure: string; couverts: number }): LigneCourriel[] => [`Date : ${jourEnClair(c.jour)}`, `Heure : ${heureEnClair(c.heure)}`, `Personnes : ${c.couverts}`];
+/** Met en page des blocs de lignes : texte brut et html, où tout est échappé (le prénom vient d'un inconnu) */
+function composer(objet: string, blocs: LigneCourriel[][]): Courriel {
+  const enTexte = (l: LigneCourriel) => (typeof l === "string" ? l : l.lien);
+  const enHtml = (l: LigneCourriel) => (typeof l === "string" ? echapperHtml(l) : `<a href="${echapperHtml(l.lien)}">${echapperHtml(l.lien)}</a>`);
+  return {
+    objet,
+    texte: blocs.map((b) => b.map(enTexte).join("\n")).join("\n\n"),
+    html: `<div style="font-family: Arial, Helvetica, sans-serif; font-size: 15px; line-height: 1.5; color: #1a1a1a;">${blocs.map((b) => `<p>${b.map(enHtml).join("<br>")}</p>`).join("")}</div>`,
+  };
+}
+
 /**
  * L'e-mail envoyé au client : après sa demande sur le site, après une réservation prise dans le cahier, ou quand une
  * demande en attente est confirmée. Voix de la maison : on vouvoie, on répond dès la première phrase, des phrases courtes,
  * pas de tiret de ponctuation. Sans prénom, « Bonjour, ». Le html est échappé : le prénom vient d'un inconnu.
+ * Avec un lien de suivi, le client annule d'un appui ; sans lien, il écrit à l'adresse de contact.
  */
-export function texteConfirmation(c: Confirmation): { objet: string; texte: string; html: string } {
+export function texteConfirmation(c: Confirmation): Courriel {
   const attente = c.statut === "en_attente";
-  const prenom = (c.prenom ?? "").trim();
-  const blocs: string[][] = [
-    [prenom ? `Bonjour ${prenom},` : "Bonjour,"],
+  const blocs: LigneCourriel[][] = [
+    salut(c.prenom),
     attente
       ? [`Votre demande de réservation chez ${c.etabNom} est bien reçue.`, "Elle attend la réponse du restaurant. Nous revenons vers vous pour la confirmer."]
       : [`Votre réservation chez ${c.etabNom} est confirmée.`],
-    [`Date : ${jourEnClair(c.jour)}`, `Heure : ${heureEnClair(c.heure)}`, `Personnes : ${c.couverts}`],
+    rendezVous(c),
   ];
   if (c.jardinSouhaite) blocs.push(["Vous souhaitez le jardin. Nous vous y installons si la météo le permet.", "Au jardin, il n'y a pas de repli en salle en cas de mauvais temps."]);
-  blocs.push([`Pour modifier ou annuler, répondez à ce mail ou écrivez à ${ADRESSE_CONTACT}.`]);
-  blocs.push(["A presto,", "Pierre & Paul, et toute la squadra di Bello Mio"]);
-  return {
-    objet: attente ? `Votre demande de réservation chez ${c.etabNom}` : `Votre réservation chez ${c.etabNom}`,
-    texte: blocs.map((b) => b.join("\n")).join("\n\n"),
-    html: `<div style="font-family: Arial, Helvetica, sans-serif; font-size: 15px; line-height: 1.5; color: #1a1a1a;">${blocs.map((b) => `<p>${b.map(echapperHtml).join("<br>")}</p>`).join("")}</div>`,
-  };
+  if (c.lien) {
+    blocs.push([attente ? "Pour suivre ou annuler votre demande, ouvrez ce lien :" : "Pour annuler votre réservation, ouvrez ce lien :", { lien: c.lien }]);
+    blocs.push([`Pour la modifier, répondez à ce mail ou écrivez à ${ADRESSE_CONTACT}.`]);
+  } else blocs.push([`Pour modifier ou annuler, répondez à ce mail ou écrivez à ${ADRESSE_CONTACT}.`]);
+  blocs.push(SIGNATURE);
+  return composer(attente ? `Votre demande de réservation chez ${c.etabNom}` : `Votre réservation chez ${c.etabNom}`, blocs);
 }
+
+/**
+ * Suivi par le client (24/12/2026) : le lien secret de l'e-mail mène à /reserver/suivi, où il annule ou reconfirme.
+ */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Un jeton de suivi bien formé (un uuid) ; rien d'autre n'est cherché en base */
+export const estJeton = (v: unknown): v is string => typeof v === "string" && UUID.test(v);
+
+/**
+ * L'origine des liens envoyés par e-mail, lue dans la variable d'environnement de l'adresse publique de l'appli :
+ * « https://exemple.fr », sans chemin ni barre finale. null si elle manque ou n'est pas une adresse https : l'e-mail
+ * part alors sans lien. Aucun nom de domaine n'est écrit dans le code.
+ */
+export function origineLiens(brut: string | null | undefined): string | null {
+  const s = (brut ?? "").trim();
+  if (!s) return null;
+  try {
+    const u = new URL(s);
+    if (u.protocol !== "https:" || !u.hostname.includes(".") || u.username || u.password) return null;
+    return u.origin;
+  } catch { return null; }
+}
+/** L'adresse de suivi d'une réservation ; null sans origine connue ou sans jeton */
+export const lienSuivi = (origine: string | null | undefined, jeton: string | null | undefined): string | null =>
+  origine && estJeton(jeton) ? `${origine}/reserver/suivi?r=${jeton.toLowerCase()}` : null;
+
+/** L'heure du repas est-elle encore à venir, à Paris ? (le jour d'abord, puis l'heure le jour même) */
+const repasAVenir = (jour: string, heure: string, maintenant: { jour: string; heure: string }): boolean =>
+  estJour(jour) && (jour > maintenant.jour || (jour === maintenant.jour && String(heure).slice(0, 5) > maintenant.heure));
+
+/**
+ * Ce que le client peut faire depuis son lien. Annuler : tant que la réservation est attendue (en attente, confirmée,
+ * à reconfirmer, reconfirmée) et que l'heure du repas n'est pas passée à Paris. Reconfirmer : seulement quand le rappel
+ * de la veille l'a demandé (à reconfirmer), même condition d'heure.
+ */
+export function actionsSuivi(c: { statut: string | null | undefined; jour: string; heure: string; maintenant: { jour: string; heure: string } }): { annulable: boolean; reconfirmable: boolean } {
+  const aVenir = repasAVenir(c.jour, c.heure, c.maintenant);
+  return { annulable: aVenir && ATTENDUS.includes(c.statut as StatutResa), reconfirmable: aVenir && c.statut === "a_reconfirmer" };
+}
+
+/** Combien de jours après le repas le lien de suivi répond encore ; passé ce délai, il se lit comme un lien inconnu */
+export const JOURS_LIEN_SUIVI = 30;
+/** Le lien de suivi est-il périmé ? Vrai quand le repas date de plus de JOURS_LIEN_SUIVI jours, à Paris (ou jour illisible) */
+export const lienPerime = (jour: string, aujourdhui: string): boolean =>
+  !estJour(jour) || !estJour(aujourdhui) || jour < decalerJour(aujourdhui, -JOURS_LIEN_SUIVI);
+
+/**
+ * L'adresse d'une page telle qu'on peut la garder dans un journal technique : sous /reserver, tout ce qui suit le
+ * chemin est coupé (le jeton du lien de suivi est dans la chaîne de requête). Les autres adresses restent entières.
+ */
+export function adresseSansJeton(adresse: string): string {
+  try {
+    const u = new URL(adresse);
+    return u.pathname === "/reserver" || u.pathname.startsWith("/reserver/") ? u.origin + u.pathname : adresse;
+  } catch {
+    // Adresse illisible : dans le doute, rien après le « ? » ni le « # »
+    return adresse.split(/[?#]/)[0];
+  }
+}
+
+export type EtatClient = "en attente de confirmation" | "confirmée" | "annulée" | "passée";
+/**
+ * L'état dit au client, en mots simples : il n'apprend ni « à reconfirmer », ni « absent », ni l'avancée de sa table.
+ * Un état inconnu se lit « en attente de confirmation » : on ne promet pas une table qu'on ne connaît pas.
+ */
+export function etatPourClient(statut: string | null | undefined): EtatClient {
+  if (statut === "annulee") return "annulée";
+  if (statut === "confirmee" || statut === "a_reconfirmer" || statut === "reconfirmee") return "confirmée";
+  if (statut === "no_show" || VENUS.includes(statut as StatutResa)) return "passée";
+  return "en attente de confirmation";
+}
+
+/**
+ * L'état montré sur la page de suivi : celui d'etatPourClient, sauf quand l'heure du repas est passée à Paris. Une
+ * réservation d'hier restée « confirmée » se lit alors « passée » (plus aucun geste n'est proposé) ; une annulée reste annulée.
+ */
+export function etatSuivi(c: { statut: string | null | undefined; jour: string; heure: string; maintenant: { jour: string; heure: string } }): EtatClient {
+  const etat = etatPourClient(c.statut);
+  return etat !== "annulée" && estJour(c.jour) && !repasAVenir(c.jour, c.heure, c.maintenant) ? "passée" : etat;
+}
+
+/** Une réservation prise depuis moins longtemps que cela ne reçoit pas le rappel : sa confirmation vient de partir */
+export const HEURES_AVANT_RAPPEL = 12;
+
+/**
+ * Faut-il envoyer le rappel de la veille ? Vrai seulement si le réglage est actif, qu'une adresse est notée, que ce
+ * n'est pas un client de passage, que la réservation est confirmée (ni en attente, ni déjà à reconfirmer, ni annulée)
+ * et qu'elle est pour demain, à Paris. Le rappel part une seule fois : c'est le journal qui le garantit.
+ * Avec `creeLe` (horodatage ISO de la prise) et `instant` (l'heure qu'il est, en millisecondes) : pas de rappel pour
+ * une réservation prise depuis moins de HEURES_AVANT_RAPPEL heures, qui vient de recevoir sa confirmation.
+ */
+export function doitRappeler(c: {
+  rappelActif: boolean; email: string | null | undefined; origine: string | null | undefined; statut: string | null | undefined; jour: string; maintenant: { jour: string };
+  creeLe?: string | null; instant?: number;
+}): boolean {
+  if (c.rappelActif !== true) return false;
+  if (typeof c.email !== "string" || !c.email.trim()) return false;
+  if (c.origine === "sur_place") return false;
+  if (c.statut !== "confirmee") return false;
+  if (typeof c.creeLe === "string" && typeof c.instant === "number") {
+    const prise = new Date(c.creeLe).getTime();
+    if (!Number.isNaN(prise) && c.instant - prise < HEURES_AVANT_RAPPEL * 3600 * 1000) return false;
+  }
+  return estJour(c.jour) && estJour(c.maintenant.jour) && c.jour === decalerJour(c.maintenant.jour, 1);
+}
+
+export type Rappel = { etabNom: string; prenom?: string | null; jour: string; heure: string; couverts: number; lien: string };
+/** Le rappel de la veille : on demande au client de confirmer sa venue ou d'annuler, d'un appui sur le lien */
+export function texteRappel(c: Rappel): Courriel {
+  return composer(`Votre réservation de demain chez ${c.etabNom}`, [
+    salut(c.prenom),
+    [`Votre table chez ${c.etabNom} est réservée pour demain.`, "Merci de nous confirmer votre venue."],
+    rendezVous(c),
+    ["Pour confirmer ou annuler, ouvrez ce lien :", { lien: c.lien }],
+    [`Pour modifier la réservation, répondez à ce mail ou écrivez à ${ADRESSE_CONTACT}.`],
+    SIGNATURE,
+  ]);
+}
+
+export type Annulation = { etabNom: string; prenom?: string | null; jour: string; heure: string; couverts: number };
+/** L'e-mail qui confirme au client l'annulation qu'il vient de faire depuis son lien */
+export function texteAnnulation(c: Annulation): Courriel {
+  return composer(`Votre réservation chez ${c.etabNom} est annulée`, [
+    salut(c.prenom),
+    [`Votre réservation chez ${c.etabNom} est annulée.`],
+    rendezVous(c),
+    [`Pour réserver à nouveau, répondez à ce mail ou écrivez à ${ADRESSE_CONTACT}.`],
+    SIGNATURE,
+  ]);
+}
+
+/** Essais par adresse de connexion sur la page de suivi (lecture et geste comptent), sur la même fenêtre de dix minutes */
+export const MAX_ESSAIS_SUIVI = 30;

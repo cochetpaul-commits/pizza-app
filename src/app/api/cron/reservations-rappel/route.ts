@@ -1,0 +1,89 @@
+import { NextRequest, NextResponse } from "next/server";
+import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { cronUnauthorized } from "@/lib/cronAuth";
+import { decalerJour } from "@/lib/reservations";
+import { doitRappeler, lienSuivi, maintenantParis, prenomPourCourriel, texteRappel } from "@/lib/reservationsPublic";
+import { lireReglagesEtab } from "../../reservations/acces";
+import { envoyerSuivi, jetonDe, origineSuivi, rappelParti } from "../../reservations/courriel";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const maxDuration = 120;
+/** Le temps que la tâche se donne avant de s'arrêter d'elle-même, pour rendre son compte rendu (80 % du temps permis) */
+const BUDGET_MS = maxDuration * 800;
+
+/**
+ * Rappel de la veille (24/12/2026), une fois par jour en fin de matinée (cron Vercel, 09:00 UTC). Pour chaque
+ * établissement dont le réglage « rappel » est actif, les réservations confirmées du lendemain (à Paris) qui ont une
+ * adresse reçoivent un e-mail avec le lien de suivi, puis passent « à reconfirmer » : le client confirme ou annule
+ * d'un appui. Un seul rappel par réservation : l'envoi se réserve au journal (index unique), et sans journal rien ne part.
+ * Sans adresse publique de l'appli, le lien ne peut pas être fabriqué : aucun rappel ne part, et le compte rendu le dit.
+ * Une réservation prise depuis moins de douze heures vient de recevoir sa confirmation : elle n'a pas de rappel.
+ * Les envois se font un par un : si le temps manque, la tâche s'arrête avant d'être coupée et compte ce qui reste
+ * (`restants`) ; relancée, elle reprend sans doublon. Un rappel parti dont l'état n'a pas pu être changé est réparé au
+ * passage suivant. Le compte rendu ne porte que des nombres : ni nom, ni adresse.
+ */
+type Ligne = { id: string; prenom: string | null; email: string | null; origine: string | null; statut: string; jour: string; heure: string; couverts: number; created_at: string | null };
+
+/** Passe la réservation « à reconfirmer », seulement si elle est encore « confirmée » : un geste de l'équipe entre-temps n'est pas écrasé. Un second essai si la base ne répond pas. */
+async function demanderReconfirmation(id: string): Promise<boolean> {
+  for (let essai = 0; essai < 2; essai++) {
+    const { error } = await supabaseAdmin.from("reservations").update({ statut: "a_reconfirmer", updated_at: new Date().toISOString() }).eq("id", id).eq("statut", "confirmee");
+    if (!error) return true;
+  }
+  return false;
+}
+
+export async function GET(req: NextRequest) {
+  const refus = cronUnauthorized(req);
+  if (refus) return refus;
+  const depart = Date.now();
+  const maintenant = maintenantParis(new Date(depart));
+  const demain = decalerJour(maintenant.jour, 1);
+  const origine = origineSuivi();
+  const compte = { jour: demain, etablissements: 0, envoyes: 0, ignores: 0, echecs: 0, restants: 0, motif: null as string | null };
+  const ETAT_NON_CHANGE = "Un rappel au moins est parti sans que l'état de la réservation ait pu être changé.";
+
+  const { data: etabs, error } = await supabaseAdmin.from("etablissements").select("id, nom").eq("actif", true);
+  if (error) return NextResponse.json({ ...compte, motif: "Les établissements n'ont pas pu être lus." }, { status: 500 });
+
+  for (const etab of etabs ?? []) {
+    const etabId = etab.id as string, etabNom = String(etab.nom ?? "");
+    let rappelActif: boolean;
+    try { rappelActif = (await lireReglagesEtab(etabId)).enLigne.rappel === true; } catch { compte.echecs++; continue; }
+    if (!rappelActif) continue;
+    compte.etablissements++;
+    if (!origine) { compte.motif = "L'adresse publique de l'application n'est pas réglée : le lien de suivi ne peut pas être fabriqué, aucun rappel n'est parti."; continue; }
+
+    const { data, error: e2 } = await supabaseAdmin.from("reservations").select("id, prenom, email, origine, statut, jour, heure, couverts, created_at")
+      .eq("etablissement_id", etabId).eq("jour", demain).eq("statut", "confirmee").order("heure").limit(1000);
+    if (e2) { compte.echecs++; continue; }
+    const lignes = (data ?? []) as Ligne[];
+    for (const [i, r] of lignes.entries()) {
+      // Le temps manque : on s'arrête ici plutôt que d'être coupé en plein envoi, et le compte rendu le dit
+      if (Date.now() - depart > BUDGET_MS) {
+        compte.restants += lignes.length - i;
+        compte.motif = "Le temps a manqué : des réservations n'ont pas été traitées. Relancez la tâche, elle reprend sans doublon.";
+        break;
+      }
+      if (!doitRappeler({ rappelActif, email: r.email, origine: r.origine, statut: r.statut, jour: r.jour, maintenant, creeLe: r.created_at, instant: depart })) { compte.ignores++; continue; }
+      // Sans lien, le rappel n'aurait pas de bouton : il ne part pas
+      const lien = lienSuivi(origine, await jetonDe(r.id));
+      if (!lien) { compte.echecs++; compte.motif ??= "Le lien de suivi n'a pas pu être fabriqué pour une réservation au moins (migration « reservations_suivi » à appliquer ?)."; continue; }
+      const issue = await envoyerSuivi({
+        type: "rappel", journalExige: true, suivi: { reservationId: r.id, etabId }, etabNom, email: (r.email as string).trim(),
+        courriel: texteRappel({ etabNom, prenom: prenomPourCourriel(r.prenom), jour: r.jour, heure: String(r.heure).slice(0, 5), couverts: r.couverts, lien }),
+      });
+      if (issue === "aucun") {
+        // Le rappel est déjà parti à un passage précédent et la réservation est restée « confirmée » (état non écrit,
+        // tâche coupée) : l'état se répare ici, pour que le lien propose bien la reconfirmation
+        if ((await rappelParti(r.id)) && !(await demanderReconfirmation(r.id))) compte.motif ??= ETAT_NON_CHANGE;
+        compte.ignores++; continue;
+      }
+      if (issue === "non_envoye") { compte.echecs++; continue; }
+      compte.envoyes++;
+      if (!(await demanderReconfirmation(r.id))) compte.motif ??= ETAT_NON_CHANGE;
+    }
+  }
+  return NextResponse.json(compte, { headers: { "Cache-Control": "no-store" } });
+}
