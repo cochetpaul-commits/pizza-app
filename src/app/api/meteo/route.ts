@@ -86,10 +86,17 @@ async function fetchAndStore() {
       if (soir) rows.push({ date_service: dateStr, service: "soir", icon: soir.weather[0].icon, emoji: iconToEmoji(soir.weather[0].icon), description: soir.weather[0].description, temp: Math.round(soir.main.temp * 10) / 10 });
     }
 
-    const { error: upsertErr } = await supabase.from("meteo_daily").upsert(rows, { onConflict: "date_service,service" });
-    const inserted = upsertErr ? 0 : rows.length;
+    // `maj` : la date de cette prise. Le cahier de réservations s'en sert pour ne pas fermer le jardin sur une vieille
+    // prévision (voir previsionFraiche). Tant que la colonne manque en base (migration « meteo_maj »), on écrit sans
+    // elle : l'affichage de la météo continue, et le jardin suit son réglage.
+    const maj = new Date().toISOString();
+    let { error: upsertErr } = await supabase.from("meteo_daily").upsert(rows.map((r) => ({ ...r, maj })), { onConflict: "date_service,service" });
+    const dateDePrise = !upsertErr;
+    if (upsertErr) ({ error: upsertErr } = await supabase.from("meteo_daily").upsert(rows, { onConflict: "date_service,service" }));
+    // Une prise qui n'a rien écrit est un échec : la tâche du matin doit le montrer dans son suivi
+    if (upsertErr) return NextResponse.json({ error: "Prévisions non enregistrées", detail: upsertErr.message }, { status: 500 });
 
-    return NextResponse.json({ ok: true, inserted, dates: [...dayMap.keys()] });
+    return NextResponse.json({ ok: true, inserted: rows.length, dateDePrise, dates: [...dayMap.keys()] });
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 500 });
   }

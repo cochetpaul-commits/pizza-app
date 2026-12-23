@@ -88,11 +88,18 @@ describe("moteur de disponibilité : les dix cas de l'audit", () => {
     expect(proposerTables(PLAN_BELLO_MIO, plein, { jour: MERCREDI, service: "soir", heure: "19:30", couverts: 2 }, REGLAGES)!.zone).toBe("jardin");
     // La zone décide aussi, pas seulement la table : jardin en ligne sur le plan, mais zone « à la main » ou jardin fermé
     const planJardin = { ...PLAN_BELLO_MIO, salles: PLAN_BELLO_MIO.salles.map((sl) => (sl.zone === "jardin" ? { ...sl, tables: sl.tables.map((t) => ({ ...t, enLigne: true })) } : sl)) };
-    const soir = (jardin: "en_ligne" | "main", jardinOuvert = true) => ({ ...REGLAGES, maxParCreneau: null, jardinOuvert, enLigne: { ...REGLAGES.enLigne, zones: { ...REGLAGES.enLigne.zones, soir: { salle: "en_ligne" as const, pergolas: "en_ligne" as const, jardin } } } });
+    const soir = (jardin: "en_ligne" | "main", jardinOuvert = true) => ({ ...REGLAGES, maxParCreneau: null, jardin: { ...REGLAGES.jardin, position: jardinOuvert ? "ouvert" as const : "ferme" as const }, enLigne: { ...REGLAGES.enLigne, zones: { ...REGLAGES.enLigne.zones, soir: { salle: "en_ligne" as const, pergolas: "en_ligne" as const, jardin } } } });
     const auJardin = (reglages: typeof REGLAGES) => repondre({ jour: MERCREDI, heure: "19:30", couverts: 2 }, { ...ctx(plein), plan: planJardin, reglages });
     expect(auJardin(soir("main"))).toMatchObject({ ok: false, refus: "complet" });
     expect(auJardin(soir("en_ligne", false))).toMatchObject({ ok: false, refus: "complet" });
     expect(auJardin(soir("en_ligne"))).toMatchObject({ ok: true, zone: "jardin" });
+    // Pluie annoncée ce soir-là, option allumée : le site ne propose plus le jardin ; le midi (sans pluie) n'y change rien
+    const pluie = (services: Record<string, { icone: string; description: string }>) => ({ ...soir("en_ligne"), jardin: { ...REGLAGES.jardin, pluie: { actif: true, types: ["pluie" as const] } }, previsions: { du: MERCREDI, au: MERCREDI, lue: true, services } });
+    expect(auJardin(pluie({ [`${MERCREDI}|soir`]: { icone: "10n", description: "pluie modérée" } }))).toMatchObject({ ok: false, refus: "complet" });
+    expect(auJardin(pluie({ [`${MERCREDI}|midi`]: { icone: "10d", description: "pluie modérée" } }))).toMatchObject({ ok: true, zone: "jardin" });
+    // Rouvert à la main malgré la pluie : proposé de nouveau
+    const force = pluie({ [`${MERCREDI}|soir`]: { icone: "10n", description: "pluie modérée" } });
+    expect(auJardin({ ...force, jardin: { ...force.jardin, malgrePluie: [{ jour: MERCREDI, service: "soir" as const }] } })).toMatchObject({ ok: true, zone: "jardin" });
     // Les tables hors ligne de l'abri (1, 101, 102, 110, 160, 170) ne sont pas proposées non plus
     const horsLigne = abri.filter((t) => t.enLigne).map((t, i) => resa({ id: `h${i}`, heure: "19:00", couverts: 1, table_label: t.nom }));
     expect(repondre({ jour: MERCREDI, heure: "19:30", couverts: 1 }, { ...ctx(horsLigne), reglages: { ...REGLAGES, maxParCreneau: null } })).toMatchObject({ ok: false, refus: "complet" });
@@ -138,6 +145,30 @@ describe("moteur de disponibilité : les dix cas de l'audit", () => {
     expect(huit[0].table_label!.split(" + ").length).toBeGreaterThanOrEqual(2);
   });
 
+  it("une réservation sans table notée « jardin » compte à l'abri quand le jardin est fermé", () => {
+    // Tout l'abri pris sauf une table, et une réservation de deux notée « jardin », sans table
+    const deux = { jour: MERCREDI, heure: "19:30", couverts: 2 };
+    const vide = repondre(deux, ctx());
+    const libre = vide.ok ? vide.tables : [];
+    expect(libre).toHaveLength(1);
+    const abri = toutesTables(PLAN_BELLO_MIO).filter((t) => t.zone !== "jardin");
+    const prises = abri.filter((t) => t.nom !== libre[0]).map((t, i) => resa({ id: `p${i}`, heure: "19:00", couverts: 1, table_label: t.nom }));
+    const auJardin = resa({ id: "j", heure: "19:00", couverts: 2, zone: "jardin" });
+    const avecJardin = (position: "ouvert" | "ferme", extra: Partial<typeof REGLAGES> = {}) => ({ ...ctx([...prises, auJardin]), reglages: { ...REGLAGES, maxParCreneau: null, ...extra, jardin: { ...REGLAGES.jardin, ...extra.jardin, position } } });
+    const zoneDe = (c: ContexteDispo) => toutesTables(c.plan).find((t) => t.nom === avecPlacees(c).find((x) => x.id === "j")?.table_label)?.zone;
+    // Jardin ouvert : elle est gardée au jardin, la dernière table à l'abri reste au site
+    expect(zoneDe(avecJardin("ouvert"))).toBe("jardin");
+    expect(repondre(deux, avecJardin("ouvert"))).toMatchObject({ ok: true });
+    // Jardin fermé : l'équipe la mettra à l'abri, il ne reste donc rien à proposer
+    expect(zoneDe(avecJardin("ferme"))).not.toBe("jardin");
+    expect(zoneDe(avecJardin("ferme"))).toBeDefined();
+    expect(repondre(deux, avecJardin("ferme"))).toMatchObject({ ok: false, refus: "complet" });
+    // Pareil quand c'est la pluie annoncée qui le ferme ce soir-là
+    const pluie = avecJardin("ouvert", { jardin: { ...REGLAGES.jardin, pluie: { actif: true, types: ["pluie"] } }, previsions: { du: MERCREDI, au: MERCREDI, lue: true, services: { [`${MERCREDI}|soir`]: { icone: "10n", description: "pluie modérée" } } } });
+    expect(zoneDe(pluie)).not.toBe("jardin");
+    expect(repondre(deux, pluie)).toMatchObject({ ok: false, refus: "complet" });
+  });
+
   it("groupes de tables en ligne : le groupe et toutes ses tables doivent être en ligne", () => {
     const six = { jour: MERCREDI, heure: "19:30", couverts: 6 };
     const avec = (plan: PlanSalle) => repondre(six, { ...ctx(), plan });
@@ -148,7 +179,7 @@ describe("moteur de disponibilité : les dix cas de l'audit", () => {
     expect(avec(horsLigne)).toMatchObject({ ok: false, refus: "complet" });
     const pour = { jour: MERCREDI, service: "soir" as const, heure: "19:30", couverts: 6 };
     expect(proposerTables(horsLigne, [], pour, REGLAGES)!.tables).toEqual(["50", "60"]);
-    expect(proposerTables(horsLigne, [], pour, REGLAGES, { filtre: filtreEnLigne("soir", REGLAGES) })).toBeNull();
+    expect(proposerTables(horsLigne, [], pour, REGLAGES, { filtre: filtreEnLigne(MERCREDI, "soir", REGLAGES) })).toBeNull();
     // Le groupe en ligne, mais une de ses tables au téléphone seulement, ou bloquée : refusé aussi
     const table = (nom: string, plus: { enLigne?: boolean; bloquee?: boolean }) => ({ ...PLAN_BELLO_MIO, salles: PLAN_BELLO_MIO.salles.map((s) => ({ ...s, tables: s.tables.map((t) => (t.nom === nom ? { ...t, ...plus } : t)) })) });
     expect(avec(table("60", { enLigne: false }))).toMatchObject({ ok: false, refus: "complet" });

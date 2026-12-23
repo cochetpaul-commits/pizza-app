@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { compte, estJour, type ReglagesResa, type Reservation, type ServiceResa, type StatutResa, type ZoneResa } from "@/lib/reservations";
+import { compte, estJour, jardinDu, ouverture, type ReglagesResa, type Reservation, type ServiceResa, type StatutResa, type ZoneResa } from "@/lib/reservations";
 import { creneauxLibres, repondre, type ContexteDispo } from "@/lib/reservationsDispo";
 import {
   ADRESSE_CONTACT, adresseVisiteur, couvertsMaxEnLigne, doitConfirmer, joursProposables, lienSuivi, maintenantParis, tropDEssais, validerDemandePublique,
   type CleEssai, type DemandePublique,
 } from "@/lib/reservationsPublic";
-import { lirePlanEtab, lireReglagesEtab } from "../../reservations/acces";
+import { lirePlanEtab, lirePrevisions, lireReglagesEtab } from "../../reservations/acces";
 import { clientConnu } from "../../reservations/clients";
 import { absentEnBase, envoyerConfirmation, nouveauJeton, origineSuivi, type Suivi } from "../../reservations/courriel";
 import { compterEssais } from "./essais";
@@ -76,15 +76,25 @@ export async function GET(req: NextRequest) {
     const jour = q.get("jour"), brut = q.get("couverts") ?? "";
     const couverts = /^\d{1,3}$/.test(brut) ? Number(brut) : NaN;
     let creneaux: { service: ServiceResa; heure: string; statut: "confirmee" | "en_attente" }[] = [];
-    if (estJour(jour) && Number.isInteger(couverts) && couverts >= 1 && couverts <= couvertsMax) {
-      const [{ plan }, liste] = await Promise.all([lirePlanEtab(o.etabId), reservationsDuJour(o.etabId, jour, false)]);
-      const contexte: ContexteDispo = { reglages: o.reglages, plan, liste, maintenant };
+    // Le jardin de ce jour-là (aujourd'hui tant qu'aucun jour n'est choisi), prévisions comprises : une lecture de la
+    // météo en échec ne casse rien, le jardin suit alors sa position réglée
+    const jourJardin = estJour(jour) ? jour : maintenant.jour;
+    // (lirePrevisions ne lève jamais d'erreur : la lancer sans l'attendre est sans risque). Lue en même temps que le plan et les réservations.
+    const previsionsP = lirePrevisions(jourJardin, jourJardin);
+    const chercher = estJour(jour) && Number.isInteger(couverts) && couverts >= 1 && couverts <= couvertsMax;
+    const [previsions, planEtListe] = await Promise.all([previsionsP, chercher ? Promise.all([lirePlanEtab(o.etabId), reservationsDuJour(o.etabId, jour, false)]) : null]);
+    const reglages: ReglagesResa = { ...o.reglages, previsions };
+    const jardinParService = { midi: jardinDu(jourJardin, "midi", reglages).ouvert, soir: jardinDu(jourJardin, "soir", reglages).ouvert };
+    if (planEtListe && estJour(jour)) {
+      const [{ plan }, liste] = planEtListe;
+      const contexte: ContexteDispo = { reglages, plan, liste, maintenant };
       creneaux = creneauxLibres(jour, couverts, contexte).map((c) => ({ service: c.service, heure: c.heure, statut: c.statut }));
     }
     return json({
       ouvert: true, etablissement: { nom: o.nom }, couvertsMax, jours: joursProposables(o.reglages, maintenant), creneaux,
-      // Le jardin sert-il en ce moment ? La page ne pose la question du jardin que dans ce cas
-      jardinPropose: o.reglages.jardinOuvert,
+      // Le jardin sert-il ce jour-là ? La page ne pose la question du jardin que pour un service où il est ouvert
+      // (`jardinPropose` : sur un service ouvert au moins, pour une page restée sur une version d'avant)
+      jardinPropose: (["midi", "soir"] as ServiceResa[]).some((s) => jardinParService[s] && ouverture(jourJardin, s, reglages).ouvert), jardinParService,
     });
   } catch (e) {
     console.error("[reservation en ligne] lecture :", e);
@@ -112,16 +122,17 @@ async function enregistrer(etabSlug: unknown, d: DemandePublique, bailTenu: () =
   if (!o) return { status: 403, corps: { error: FERME } };
   // La page ne propose pas plus : une demande envoyée à la main ne passe pas non plus, même sur un créneau qui accepte un groupe
   if (d.couverts > couvertsMaxEnLigne(o.reglages)) return { status: 409, corps: { error: "Pour un groupe de cette taille, appelez-nous." } };
-  const [{ plan }, liste, recentes] = await Promise.all([
+  const [{ plan }, liste, previsions, recentes] = await Promise.all([
     lirePlanEtab(o.etabId),
     reservationsDuJour(o.etabId, d.jour, true),
+    lirePrevisions(d.jour, d.jour),
     supabaseAdmin.from("reservations").select("id", { count: "exact", head: true }).eq("etablissement_id", o.etabId).eq("origine", "en_ligne")
       .gte("created_at", new Date(Date.now() - FENETRE_MS).toISOString()),
   ]);
   if (recentes.error) throw new Error(recentes.error.message);
   if ((recentes.count ?? 0) >= MAX_DEMANDES) return { status: 429, corps: { error: TROP } };
   const maintenant = maintenantParis(new Date());
-  const rep = repondre({ jour: d.jour, heure: d.heure, couverts: d.couverts }, { reglages: o.reglages, plan, liste, maintenant });
+  const rep = repondre({ jour: d.jour, heure: d.heure, couverts: d.couverts }, { reglages: { ...o.reglages, previsions }, plan, liste, maintenant });
   if (!rep.ok) return { status: 409, corps: { error: rep.message } };
   // Le doublon ne se dit qu'après la décision du moteur, donc pour un horaire à venir et encore réservable : sur un jour
   // passé ou fermé, la réponse est la même que le numéro ait eu une table ou non, et on ne peut pas sonder les venues de quelqu'un

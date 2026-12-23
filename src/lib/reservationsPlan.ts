@@ -1,4 +1,4 @@
-import { ZONES, compte, minutes, reglesCreneau, trancheDe, type ReglagesResa, type Reservation, type ServiceResa, type ZoneResa } from "@/lib/reservations";
+import { ZONES, compte, jardinDu, minutes, reglesCreneau, trancheDe, type ReglagesResa, type Reservation, type ServiceResa, type ZoneResa } from "@/lib/reservations";
 
 /**
  * Plans de salle du cahier de réservations (23/12/2026). Un établissement a une ou plusieurs salles ; chacune a
@@ -446,7 +446,7 @@ export type FiltrePlan = { table: (t: TablePlan, s: SallePlan) => boolean; group
  * un groupe du plan est défini pour ce nombre de couverts : alors seules les compositions définies réunissent des
  * tables (`voisines` lève cette réserve : sert à situer les réservations sans table, que l'équipe placera à la main).
  * Un nombre de couverts qu'aucun groupe ne couvre se réunit donc encore par voisinage, même dans un plan qui a des groupes.
- * Avec une zone demandée, on ne cherche que là ; sinon partout, sauf au jardin quand il est fermé.
+ * Avec une zone demandée, on ne cherche que là ; sinon partout, sauf au jardin quand il est fermé ce jour-là sur ce service (voir jardinDu).
  * Rend les noms des tables, ou null si rien ne convient.
  */
 export function proposerTables(plan: PlanSalle, liste: Reservation[], pour: Pick<Reservation, "jour" | "service" | "heure" | "couverts">, reglages: ReglagesResa,
@@ -458,7 +458,7 @@ export function proposerTables(plan: PlanSalle, liste: Reservation[], pour: Pick
   if (options.zone) return dans(plan.salles.filter((s) => s.zone === options.zone));
   // Sans zone demandée : jamais une zone fermée sur ce service ; à l'abri d'abord, le jardin seulement s'il est ouvert et qu'il ne reste rien d'autre
   const ouvertes = plan.salles.filter((s) => reglages.enLigne.zones[pour.service][s.zone] !== "fermee");
-  return dans(ouvertes.filter((s) => s.zone !== "jardin")) ?? (reglages.jardinOuvert ? dans(ouvertes.filter((s) => s.zone === "jardin")) : null);
+  return dans(ouvertes.filter((s) => s.zone !== "jardin")) ?? (jardinDu(pour.jour, pour.service, reglages).ouvert ? dans(ouvertes.filter((s) => s.zone === "jardin")) : null);
 }
 function chercher(plan: PlanSalle, salles: SallePlan[], libre: (t: TablePlan, s: SallePlan) => boolean, groupeOk: FiltrePlan["groupe"], n: number, voisines: boolean): { tables: string[]; zone: ZoneResa } | null {
   const libres = salles.map((s) => ({ salle: s, tables: s.tables.filter((t) => libre(t, s)) }));

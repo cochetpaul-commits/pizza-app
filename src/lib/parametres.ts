@@ -713,10 +713,10 @@ const CATALOGUE: ModuleParametres[] = [
     reglages: [
       {
         intitule: "Horaires, places et règles du cahier",
-        detail: "Horaires du midi et du soir, créneaux, jours d'ouverture, places en salle et au jardin, réservation en ligne, champs obligatoires, seuils d'alerte et exceptions.",
+        detail: "Horaires du midi et du soir, créneaux, jours d'ouverture, places en salle et au jardin, jardin ouvert, fermé ou selon la saison, fermé quand la pluie est annoncée, réservation en ligne, champs obligatoires, seuils d'alerte et exceptions.",
         href: ouvrir("/reservations", "reglages"),
         roles: ["group_admin", "manager"],
-        motsCles: ["créneaux", "capacité", "couverts", "jardin", "pergolas", "en ligne", "durée d'une table", "zones", "exceptions"],
+        motsCles: ["créneaux", "capacité", "couverts", "jardin", "saison", "été", "hiver", "pluie", "météo", "pergolas", "en ligne", "durée d'une table", "zones", "exceptions"],
         parEtablissement: true,
       },
       {

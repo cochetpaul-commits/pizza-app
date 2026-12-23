@@ -5,7 +5,7 @@ import { getEtablissement, EtabError } from "@/lib/getEtablissement";
 import { hasPermission } from "@/lib/permissions";
 import { permissionsEmploye } from "@/lib/commandeEnvoi";
 import { normalizeRole } from "@/lib/rbac";
-import { lireReglages, repartirPlaces, type Capacites, type ReglagesResa } from "@/lib/reservations";
+import { clePrevision, estJour, lireReglages, previsionFraiche, repartirPlaces, type Capacites, type PrevisionsJardin, type ReglagesResa } from "@/lib/reservations";
 
 export type AccesResa = { etabId: string; userId: string; manager: boolean };
 export const CLE_REGLAGES = "reservations";
@@ -60,10 +60,67 @@ export async function lirePlanEtab(etabId: string): Promise<{ plan: PlanSalle; e
 }
 
 export async function lireReglagesEtab(etabId: string): Promise<ReglagesResa> {
+  return (await lireReglagesVersion(etabId)).reglages;
+}
+/** Les réglages et leur version (la date de leur dernier enregistrement ; null tant que rien n'est enregistré) */
+export async function lireReglagesVersion(etabId: string): Promise<{ reglages: ReglagesResa; version: string | null }> {
   const [{ data: param, error: e1 }, { data: etab, error: e2 }] = await Promise.all([
-    supabaseAdmin.from("etablissement_params").select("valeur").eq("etablissement_id", etabId).eq("cle", CLE_REGLAGES).maybeSingle(),
+    supabaseAdmin.from("etablissement_params").select("valeur, updated_at").eq("etablissement_id", etabId).eq("cle", CLE_REGLAGES).maybeSingle(),
     supabaseAdmin.from("etablissements").select("jours_fermeture").eq("id", etabId).maybeSingle(),
   ]);
   if (e1 || e2) throw new Error((e1 ?? e2)!.message);
-  return lireReglages(param?.valeur ?? null, (etab?.jours_fermeture as number[] | null) ?? []);
+  return { reglages: lireReglages(param?.valeur ?? null, (etab?.jours_fermeture as number[] | null) ?? []), version: (param?.updated_at as string | null | undefined) ?? null };
+}
+/**
+ * Enregistre les réglages partis de cette version, et seulement si personne ne les a changés entre-temps : deux
+ * écritures se croisent (le volet des réglages et « Ouvrir quand même » du cahier, ou deux postes) sans que l'une
+ * efface l'autre en silence. « conflit » : rien n'est écrit, il faut relire et refaire.
+ */
+export async function ecrireReglages(etabId: string, userId: string, valeur: ReglagesResa, version: string | null): Promise<"ok" | "conflit" | "erreur"> {
+  const ligne = { valeur, updated_at: new Date().toISOString(), updated_by: userId };
+  if (version == null) {
+    // Aucun réglage enregistré : une création, que la clé unique refuse si un autre poste vient de la faire
+    const { error } = await supabaseAdmin.from("etablissement_params").insert({ etablissement_id: etabId, cle: CLE_REGLAGES, ...ligne });
+    if (!error) return "ok";
+    if (error.code !== "23505") return "erreur";
+    // La ligne existe : soit un autre poste vient de la créer (conflit), soit elle n'a jamais porté de date (on l'écrit)
+    const { data: sansDate, error: e2 } = await supabaseAdmin.from("etablissement_params").update(ligne).eq("etablissement_id", etabId).eq("cle", CLE_REGLAGES).is("updated_at", null).select("cle");
+    return e2 ? "erreur" : (sansDate ?? []).length > 0 ? "ok" : "conflit";
+  }
+  const { data, error } = await supabaseAdmin.from("etablissement_params").update(ligne).eq("etablissement_id", etabId).eq("cle", CLE_REGLAGES).eq("updated_at", version).select("cle");
+  if (error) return "erreur";
+  return (data ?? []).length > 0 ? "ok" : "conflit";
+}
+
+/**
+ * Les prévisions enregistrées pour une période (table meteo_daily, remplie une fois par jour par /api/meteo pour les
+ * cinq jours à venir, une ligne par jour et par service). Lues ici, côté serveur seulement, et rendues avec la période lue.
+ * Ne lève jamais d'erreur : une lecture en échec rend une période sans prévision (`lue` à faux), et le jardin suit
+ * alors sa position réglée.
+ * Une prévision trop vieille (voir previsionFraiche), ou dont la date de prise n'est pas connue, est écartée : si la
+ * tâche du matin s'arrête, de vieilles lignes ne ferment pas le jardin. La date de prise est la colonne `maj`
+ * (migration « meteo_maj ») ; tant qu'elle manque en base, la lecture échoue et le jardin suit sa position.
+ */
+export async function lirePrevisions(du: string, au: string): Promise<PrevisionsJardin> {
+  const vide: PrevisionsJardin = { du, au, lue: false, services: {} };
+  try {
+    const { data, error } = await supabaseAdmin.from("meteo_daily").select("date_service, service, icon, description, maj").gte("date_service", du).lte("date_service", au).limit(200);
+    if (error) return vide;
+    const services: PrevisionsJardin["services"] = {};
+    const maintenant = new Date();
+    for (const l of (data ?? []) as { date_service?: unknown; service?: unknown; icon?: unknown; description?: unknown; maj?: unknown }[]) {
+      const jour = typeof l.date_service === "string" ? l.date_service.slice(0, 10) : "";
+      if (!previsionFraiche(l.maj, maintenant)) continue;
+      if (!estJour(jour) || (l.service !== "midi" && l.service !== "soir") || typeof l.icon !== "string") continue;
+      services[clePrevision(jour, l.service)] = { icone: l.icon.slice(0, 8), description: typeof l.description === "string" ? l.description.slice(0, 80) : "" };
+    }
+    return { du, au, lue: true, services };
+  } catch {
+    return vide;
+  }
+}
+/** Les réglages du cahier avec les prévisions de la période : ce qu'il faut à la règle du jardin (jardinDu) */
+export async function lireReglagesAvecMeteo(etabId: string, du: string, au: string): Promise<ReglagesResa> {
+  const [reglages, previsions] = await Promise.all([lireReglagesEtab(etabId), lirePrevisions(du, au)]);
+  return { ...reglages, previsions };
 }
