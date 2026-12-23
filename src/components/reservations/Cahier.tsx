@@ -140,6 +140,9 @@ export function Cahier() {
   // aux mêmes conditions que leurs boutons (droit de modifier, données chargées, plan lisible pour l'atelier)
   const demandeReglages = useReglageDemande("reglages");
   const demandePlans = useReglageDemande("plans");
+  const demandeEnLigne = useReglageDemande("en-ligne");
+  const [versEnLigne, setVersEnLigne] = useState(false);
+  if (demandeEnLigne.aOuvrir && donnees.modifiable && !chargement) { demandeEnLigne.vu(); setVersEnLigne(true); setReglagesOuverts(true); }
   if (demandeReglages.aOuvrir && donnees.modifiable && !chargement) { demandeReglages.vu(); setReglagesOuverts(true); }
   if (demandePlans.aOuvrir && donnees.modifiable && !chargement && !donnees.planIllisible) { demandePlans.vu(); setAtelier(true); }
   // Tant que les réglages ne sont pas lus : les horaires habituels et les jours de fermeture de l'établissement
@@ -328,9 +331,9 @@ export function Cahier() {
           fermer={() => setFiche(null)} enregistree={(r, retiree) => { setFiche(null); appliquer(r, retiree); if (r && r.jour !== jour) setJour(r.jour); }} />
       )}
       {reglagesOuverts && (
-        <Reglages reglages={reglages} capacites={donnees.capacites} fermer={() => setReglagesOuverts(false)}
+        <Reglages reglages={reglages} capacites={donnees.capacites} section={versEnLigne ? "en-ligne" : undefined} fermer={() => { setReglagesOuverts(false); setVersEnLigne(false); }}
           ouvrirPlans={donnees.planIllisible ? undefined : () => { setReglagesOuverts(false); setAtelier(true); }}
-          enregistres={(r, c) => { setReglagesOuverts(false); setDonnees((d) => ({ ...d, reglages: r, capacites: c })); charger(); }} />
+          enregistres={(r, c) => { setReglagesOuverts(false); setVersEnLigne(false); setDonnees((d) => ({ ...d, reglages: r, capacites: c })); charger(); }} />
       )}
     </div>
     {!chargement && (
@@ -409,7 +412,7 @@ function LigneBureau({ r, retard, ouvrir, changerStatut, annuler, allumee, surSu
     <tr onClick={ouvrir} onPointerEnter={(e) => { if (e.pointerType === "mouse") setSurvol(true); }} onPointerLeave={() => setSurvol(false)} style={{ cursor: "pointer", background: survol ? "#f5e9e2" : "#fff" }}>
       <td style={liseret(COULEUR_STATUT[r.statut])} />
       <td style={{ ...TD, opacity: efface ? 0.5 : 1 }}>
-        <div style={{ fontWeight: 600, fontSize: 14, textDecoration: r.statut === "annulee" ? "line-through" : "none" }}>{nomComplet(r)}</div>
+        <div style={{ fontWeight: 600, fontSize: 14, textDecoration: r.statut === "annulee" ? "line-through" : "none" }}>{nomComplet(r)}{r.origine === "en_ligne" && <span style={{ ...pastille(MUTED), marginLeft: 8, textDecoration: "none" }}>En ligne</span>}</div>
         {(r.telephone || r.notes || r.created_at) && <div style={{ color: MUTED, fontSize: 12.5, marginTop: 1 }}>{[afficherTelephone(r.telephone), r.notes, priseLe(r)].filter(Boolean).join(" · ")}</div>}
       </td>
       <td style={{ ...TD, textAlign: "right", fontFamily: OSWALD, fontWeight: 700, fontSize: 16, opacity: efface ? 0.5 : 1 }}>{r.couverts}</td>
@@ -433,6 +436,7 @@ function LigneMobile({ r, retard, ouvrir, changerStatut, annuler }: { r: Reserva
         <div style={{ color: MUTED, fontSize: 12, lineHeight: 1.35 }}>
           {retard && <span className="resa-retard" style={{ ...pastille(ATTENTION), marginRight: 6 }}>En retard</span>}
           {r.statut !== "confirmee" && !retard && <span style={{ ...pastille(COULEUR_STATUT[r.statut]), marginRight: 6 }}>{LIBELLE_STATUT[r.statut]}</span>}
+          {r.origine === "en_ligne" && <span style={{ ...pastille(MUTED), marginRight: 6 }}>En ligne</span>}
           {[place(r), r.notes].filter(Boolean).join(" · ")}
         </div>
       </CelluleProduit>

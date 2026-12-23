@@ -72,6 +72,17 @@ export async function PUT(req: NextRequest) {
   const enLigne = lireReglages({ enLigne: avant.enLigne }).enLigne;
   const fusion = lireReglages({ enLigne: { ...e, zones: { midi: { ...enLigne.zones.midi, ...z.midi }, soir: { ...enLigne.zones.soir, ...z.soir } } } }).enLigne;
   for (const cle of ["confirmationAuto", "avanceMaxJours", "delaiMinutes"] as const) if (!(cle in e)) (fusion[cle] as number | null) = enLigne[cle];
+  // L'ouverture au public et les e-mails ne changent que sur un oui ou un non explicite : une page restée ouverte
+  // sur une version d'avant ne referme pas (et n'ouvre pas) la réservation en ligne en enregistrant
+  for (const cle of ["ouvert", "emails"] as const) fusion[cle] = typeof e[cle] === "boolean" ? (e[cle] as boolean) : enLigne[cle];
+  // Ouvrir au public sans le verrou ni le compteur d'essais en base, c'est une page qui propose des horaires et refuse
+  // toutes les demandes : on le dit ici plutôt qu'au premier client
+  if (fusion.ouvert && !enLigne.ouvert) {
+    const sondes = await Promise.all((["reservation_verrous", "reservation_essais"] as const).map((table) => supabaseAdmin.from(table).select("*", { count: "exact", head: true })));
+    if (sondes.some((r) => r.error)) {
+      return NextResponse.json({ error: "La réservation en ligne ne peut pas encore être ouverte : la base n'est pas prête (migration « reservations_en_ligne » à appliquer). Rien n'est enregistré." }, { status: 409 });
+    }
+  }
   for (const sv of ["midi", "soir"] as const) for (const zone of ["salle", "pergolas", "jardin"] as const) if (!["en_ligne", "main", "fermee"].includes(z[sv]?.[zone] as string)) fusion.zones[sv][zone] = enLigne.zones[sv][zone];
   const reglages = lireReglages({ exceptions: avant.exceptions, obligatoires: avant.obligatoires, jardinOuvert: avant.jardinOuvert, durees: avant.durees, maxParReservation: avant.maxParReservation, retardMinutes: avant.retardMinutes, creneaux: avant.creneaux, ...corps.reglages, enLigne: fusion, placesPergolas: pergolas }, (etab?.jours_fermeture as number[] | null) ?? []);
   // Les places d'abord : si elles échouent, rien n'est enregistré, et la part des pergolas ne se retrouve pas

@@ -132,9 +132,13 @@ export type ReglagesEnLigne = {
   avanceMaxJours: number;
   /** La réservation en ligne s'arrête tant de minutes avant le début du service */
   delaiMinutes: number;
+  /** La réservation en ligne est-elle ouverte au public ? Fermée tant que le restaurateur ne l'a pas ouverte. */
+  ouvert: boolean;
+  /** Envoyer un e-mail de confirmation au client après une demande en ligne */
+  emails: boolean;
 };
 const zonesDefaut = (): Record<ZoneResa, EtatZone> => ({ salle: "en_ligne", pergolas: "en_ligne", jardin: "main" });
-export const enLigneDefaut = (): ReglagesEnLigne => ({ zones: { midi: zonesDefaut(), soir: zonesDefaut() }, confirmationAuto: 6, avanceMaxJours: 31, delaiMinutes: 30 });
+export const enLigneDefaut = (): ReglagesEnLigne => ({ zones: { midi: zonesDefaut(), soir: zonesDefaut() }, confirmationAuto: 6, avanceMaxJours: 31, delaiMinutes: 30, ouvert: false, emails: false });
 /** Tailles de groupe pour la durée d'une table */
 export const TRANCHES: { min: number; libelle: string }[] = [
   { min: 1, libelle: "1 à 2" }, { min: 3, libelle: "3 à 4" }, { min: 5, libelle: "5 à 6" }, { min: 7, libelle: "7 à 8" }, { min: 9, libelle: "9 à 10" }, { min: 11, libelle: "11 et plus" },
@@ -277,6 +281,9 @@ export function lireReglages(brut: unknown, joursFermeture: number[] = []): Regl
     if (e.confirmationAuto !== undefined) d.enLigne.confirmationAuto = entierOuNul(e.confirmationAuto, 1, PLAFOND.groupeMax);
     if (e.avanceMaxJours !== undefined) d.enLigne.avanceMaxJours = entierOuNul(e.avanceMaxJours, 1, 365) ?? d.enLigne.avanceMaxJours;
     if (e.delaiMinutes !== undefined) d.enLigne.delaiMinutes = e.delaiMinutes === 0 ? 0 : entierOuNul(e.delaiMinutes, 0, 1440) ?? d.enLigne.delaiMinutes;
+    // Seul un « vrai » franc ouvre au public ou envoie des e-mails : toute autre valeur laisse fermé
+    d.enLigne.ouvert = e.ouvert === true;
+    d.enLigne.emails = e.emails === true;
   }
   const parService = (b.creneaux ?? {}) as Record<string, unknown>;
   for (const s of ["midi", "soir"] as ServiceResa[]) {

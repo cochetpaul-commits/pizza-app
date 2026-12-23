@@ -23,8 +23,11 @@ export function useTheme() {
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [mode, setModeState] = useState<ThemeMode>(() => {
     if (typeof window === "undefined") return "auto";
-    const saved = localStorage.getItem("theme-mode") as ThemeMode | null;
-    return saved && ["auto", "light", "dark"].includes(saved) ? saved : "auto";
+    // Dans un cadre posé sur un autre site (page /reserver), le navigateur peut refuser le stockage : lire lève alors une erreur
+    try {
+      const saved = localStorage.getItem("theme-mode") as ThemeMode | null;
+      return saved && ["auto", "light", "dark"].includes(saved) ? saved : "auto";
+    } catch { return "auto"; }
   });
   const [systemDark, setSystemDark] = useState(() => {
     if (typeof window === "undefined") return false;
@@ -51,7 +54,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   const setMode = useCallback((m: ThemeMode) => {
     setModeState(m);
-    localStorage.setItem("theme-mode", m);
+    try { localStorage.setItem("theme-mode", m); } catch { /* stockage refusé : le choix vaut pour cette visite */ }
   }, []);
 
   const isDark = mode === "dark" || (mode === "auto" && systemDark);
