@@ -376,7 +376,7 @@ describe('calculerBilanSemaine HCR', () => {
 describe('calculerBilanSemaine IDCC 1501', () => {
   const contrat39h: ContratInput = { type: 'CDI', heures_semaine: 39, convention: 'RAPIDE_1501' };
 
-  it('contrat 39h, 40h travaillées → sup 20% = 1h (structurelles dans le salaire)', () => {
+  it('contrat 39h, 40h travaillées → sup 25% = 1h (structurelles dans le salaire)', () => {
     // 5 jours * 8h = 40h
     const shifts: ShiftInput[] = [];
     for (let i = 9; i <= 13; i++) {
@@ -393,13 +393,13 @@ describe('calculerBilanSemaine IDCC 1501', () => {
     expect(bilan.heures_travaillees).toBe(40);
     // 35 → 39 h : structurelles, dans le salaire de base (03/11/2026)
     expect(bilan.heures_supp_10).toBe(0);
-    // Sup 20% = 40 - 39 = 1h
-    expect(bilan.heures_supp_20).toBe(1);
+    // Restauration rapide : 25 % jusqu'à 43 h, ni 10 % ni 20 % (24/12/2026)
+    expect(bilan.heures_supp_20).toBe(0);
     expect(bilan.heures_supp_50).toBe(0);
-    expect(bilan.heures_supp_25).toBe(0); // HS25 n'existe dans aucune convention
+    expect(bilan.heures_supp_25).toBe(1);
   });
 
-  it('contrat 39h, 44h travaillées → sup 20% = 4h, sup 50% = 1h', () => {
+  it('contrat 39h, 44h travaillées → sup 25% = 4h, sup 50% = 1h', () => {
     const shifts: ShiftInput[] = [
       { date: '2026-03-09', heure_debut: '08:00', heure_fin: '17:30', pause_minutes: 30 }, // 9h
       { date: '2026-03-10', heure_debut: '08:00', heure_fin: '17:30', pause_minutes: 30 }, // 9h
@@ -412,7 +412,8 @@ describe('calculerBilanSemaine IDCC 1501', () => {
 
     expect(bilan.heures_travaillees).toBe(44);
     expect(bilan.heures_supp_10).toBe(0);  // 35→39 : structurelles
-    expect(bilan.heures_supp_20).toBe(4);  // 39→43
+    expect(bilan.heures_supp_20).toBe(0);
+    expect(bilan.heures_supp_25).toBe(4);  // 39→43
     expect(bilan.heures_supp_50).toBe(1);  // 43→44
   });
 });
@@ -695,11 +696,18 @@ describe('exportSilaeToCSV', () => {
 import { heuresSupLissees } from '../useConventionLegale';
 
 describe('IDCC 1501, contrat 35h', () => {
-  it('38h → HS10 = 3h', () => {
+  it('38h → HS25 = 3h, et 45h → 8h à 25 % puis 2h à 50 %', () => {
     const shifts: ShiftInput[] = [];
     for (let i = 9; i <= 13; i++) shifts.push({ date: `2026-03-${String(i).padStart(2, '0')}`, heure_debut: '09:00', heure_fin: '17:06', pause_minutes: 30 });
     const bilan = calculerBilanSemaine(shifts, { type: 'CDI', heures_semaine: 35, convention: 'RAPIDE_1501' }, 'test-1501-35');
-    expect(bilan.heures_supp_10).toBe(3);
+    expect(bilan.heures_supp_10).toBe(0);
+    expect(bilan.heures_supp_25).toBe(3);
+    const long: ShiftInput[] = [];
+    for (let i = 9; i <= 13; i++) long.push({ date: `2026-03-${String(i).padStart(2, '0')}`, heure_debut: '09:00', heure_fin: '18:30', pause_minutes: 30 });
+    const b45 = calculerBilanSemaine(long, { type: 'CDI', heures_semaine: 35, convention: 'RAPIDE_1501' }, 'test-1501-45');
+    expect(b45.heures_travaillees).toBe(45);
+    expect(b45.heures_supp_25).toBe(8);
+    expect(b45.heures_supp_50).toBe(2);
   });
 });
 

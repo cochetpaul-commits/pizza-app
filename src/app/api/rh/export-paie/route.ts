@@ -96,7 +96,7 @@ export async function GET(req: NextRequest) {
       return new NextResponse(new Uint8Array(octets), { headers: { "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": `attachment; filename="nuit-et-dimanches.xlsx"; filename*=UTF-8''${encodeURIComponent(nom)}` } });
     }
     if (req.nextUrl.searchParams.get("format") === "xlsx") {
-      const { evp, absences, synthese } = feuillesComptables(comptable);
+      const { evp, absences, synthese } = feuillesComptables(comptable, convention === "RAPIDE_1501");
       const feuille = (lignes: Cellule[][], largeurs: number[]) => { const ws = XLSX.utils.aoa_to_sheet(lignes); ws["!cols"] = largeurs.map((wch) => ({ wch })); return ws; };
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, feuille(evp, [22, 16, 12, 40, 10, 14, 14]), "Éléments Variables de Paie");
@@ -122,7 +122,7 @@ export async function GET(req: NextRequest) {
       const octets = XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer;
       return new NextResponse(new Uint8Array(octets), { headers: { "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": `attachment; filename="export-comptable.xlsx"; filename*=UTF-8''${encodeURIComponent(nom)}` } });
     }
-    return NextResponse.json({ ...vide, horsSynthese: absencesHorsSynthese(comptable), variables, csv: fichierSilae([...variables].sort((a, b) => (a.matricule ?? "").localeCompare(b.matricule ?? ""))) });
+    return NextResponse.json({ ...vide, rapide: convention === "RAPIDE_1501", horsSynthese: absencesHorsSynthese(comptable), variables, csv: fichierSilae([...variables].sort((a, b) => (a.matricule ?? "").localeCompare(b.matricule ?? ""))) });
   } catch (e) { return refus(e); }
 }
 

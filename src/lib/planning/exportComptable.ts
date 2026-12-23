@@ -27,24 +27,27 @@ const ABSENCES: Record<string, [number, string]> = {
 const REPAS: [string, number, string][] = [["AN", 65, "Repas: avantage en nature"], ["IR", 66, "Repas: indemnité"], ["TR", 67, "Repas: titre restaurant"], ["PP", 68, "Repas: prime panier"]];
 
 /** Heures supplémentaires déjà comprises dans un contrat de plus de 35 h, par mois (39 h → 17,33 h à 10 %). */
-export function heuresSupAuContrat(hebdo: number | null): { mensuel: number | null; s10: number; s20: number; s50: number } {
+export function heuresSupAuContrat(hebdo: number | null, rapide = false): { mensuel: number | null; s10: number; s20: number; s50: number } {
   if (!hebdo) return { mensuel: null, s10: 0, s20: 0, s50: 0 };
+  // Restauration rapide : 25 % de 35 à 43 h (porté par la première colonne), puis 50 %
+  if (rapide) { const mr = (h: number) => r2((Math.max(0, h) * 52) / 12); return { mensuel: mr(hebdo), s10: mr(Math.min(hebdo, 43) - 35), s20: 0, s50: mr(hebdo - 43) }; }
   const m = (h: number) => r2((Math.max(0, h) * 52) / 12);
   return { mensuel: m(hebdo), s10: m(Math.min(hebdo, 39) - 35), s20: m(Math.min(hebdo, 43) - 39), s50: m(hebdo - 43) };
 }
 
-export function feuillesComptables(lignes: LigneComptable[]): { evp: Cellule[][]; absences: Cellule[][]; synthese: Cellule[][] } {
+/** `rapide` : restauration rapide (25 % puis 50 %). Les colonnes « 10.0% » de la synthèse deviennent « 25.0% », les colonnes « 20.0% » restent vides. */
+export function feuillesComptables(lignes: LigneComptable[], rapide = false): { evp: Cellule[][]; absences: Cellule[][]; synthese: Cellule[][] } {
   const tri = [...lignes].sort((a, b) => a.f.nom.localeCompare(b.f.nom, "fr") || a.f.prenom.localeCompare(b.f.prenom, "fr"));
   const evp: Cellule[][] = [["Nom", "Prénom", "Matricule", "Code", "Valeur", "Date début", "Date fin"]];
   const absences: Cellule[][] = [["Nom", "Prénom", "Matricule", "Code", "Rang", "Date début", "Date fin", "Valeur", "Unité"]];
-  const synthese: Cellule[][] = [COLONNES_SYNTHESE.map((_, i) => GROUPES_SYNTHESE.find((g) => g[0] === i)?.[2] ?? null), [...COLONNES_SYNTHESE]];
+  const synthese: Cellule[][] = [COLONNES_SYNTHESE.map((_, i) => GROUPES_SYNTHESE.find((g) => g[0] === i)?.[2] ?? null), COLONNES_SYNTHESE.map((c) => (rapide ? c.replace("supp. 10.0%", "supp. 25.0%") : c))];
 
   for (const { v, f } of tri) {
     const qui: Cellule[] = [f.nom.toUpperCase(), f.prenom, v.matricule];
     const variable = (code: string, n: number) => { if (n > 0.004) evp.push([...qui, code, r2(n), fr(v.du), fr(v.au)]); };
     for (const [cle, , libelle] of REPAS) variable(libelle, v.repasNature[cle] ?? 0);
     variable("Heures complém. 10.0%", v.comp10); variable("Heures complém. 25.0%", v.comp25);
-    variable("Heures supp. 10.0% (hors contrat)", v.hs10); variable("Heures supp. 20.0% (hors contrat)", v.hs20); variable("Heures supp. 50.0% (hors contrat)", v.hs50);
+    variable("Heures supp. 10.0% (hors contrat)", v.hs10); variable("Heures supp. 20.0% (hors contrat)", v.hs20); variable("Heures supp. 25.0% (hors contrat)", v.hs25); variable("Heures supp. 50.0% (hors contrat)", v.hs50);
 
     const rangs = new Map<string, number>();
     for (const a of v.absences) {
@@ -53,13 +56,13 @@ export function feuillesComptables(lignes: LigneComptable[]): { evp: Cellule[][]
       absences.push([...qui, libelle, rang, fr(a.du), fr(a.au), a.valeur, a.unite]);
     }
 
-    const c = heuresSupAuContrat(f.forfait ? null : f.heuresHebdo);
+    const c = heuresSupAuContrat(f.forfait ? null : f.heuresHebdo, rapide);
     const ligne: Cellule[] = COLONNES_SYNTHESE.map(() => null);
     const poser = (i: number, x: Cellule) => { ligne[i] = x; };
     [f.nom.toUpperCase(), f.prenom, v.matricule, f.siret, f.forfait ? `${f.contrat} (forfait jour)` : f.contrat, fr(f.entree), fr(f.sortie), f.poste].forEach((x, i) => poser(i, x || null));
     poser(9, f.forfait ? null : f.heuresHebdo); poser(10, c.mensuel); poser(11, ou(c.s10)); poser(12, ou(c.s20)); poser(13, ou(c.s50));
     poser(20, ou(v.planifiees)); poser(21, ou(v.heures)); poser(22, v.jours || null); poser(23, ou(v.manquantes));
-    poser(25, ou(v.comp10)); poser(26, ou(v.comp25)); poser(27, ou(v.hs10)); poser(28, ou(v.hs20)); poser(29, ou(v.hs50));
+    poser(25, ou(v.comp10)); poser(26, ou(v.comp25)); poser(27, ou(rapide ? v.hs25 : v.hs10)); poser(28, ou(rapide ? 0 : v.hs20)); poser(29, ou(v.hs50));
     for (const a of v.absences) { const col = ABSENCES[a.type]?.[0]; if (col != null) poser(col, r2(Number(ligne[col] ?? 0) + a.valeur)); }
     for (const [cle, col] of REPAS) poser(col, v.repasNature[cle] || null);
     synthese.push(ligne);

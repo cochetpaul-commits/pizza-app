@@ -55,7 +55,8 @@ export type VariablesPaie = {
   planifiees: number; repasNature: Record<string, number>;
   /** dates des lignes, resserrées sur l'entrée et la sortie */
   du: string; au: string;
-  hs10: number; hs20: number; hs50: number; comp10: number; comp25: number; manquantes: number;
+  /** hs10 et hs20 : HCR ; hs25 : restauration rapide */
+  hs10: number; hs20: number; hs25: number; hs50: number; comp10: number; comp25: number; manquantes: number;
   absences: LigneAbsence[];
   /** heures passées entre 22 h et 7 h, et dimanches travaillés de la période */
   nuit: number; nuitDetail: DetailNuit[]; dimanches: string[];
@@ -99,7 +100,7 @@ export function variablesPaie(p: {
   const planifiees = r2(dansPeriode.reduce((t, s) => t + heuresNettes(s), 0));
   const joursContrat = p.contrat.jours_semaine ?? null;
 
-  let hs10 = 0, hs20 = 0, hs50 = 0, comp10 = 0, comp25 = 0, manquantes = 0;
+  let hs10 = 0, hs20 = 0, hs25 = 0, hs50 = 0, comp10 = 0, comp25 = 0, manquantes = 0;
   // Forfait jour : pas d'heures supplémentaires ni d'heures manquantes
   for (const sem of p.contrat.forfait ? [] : semainesCloses(du, au)) {
     // Une semaine d'avant l'entrée ou d'après la sortie ne doit rien
@@ -114,7 +115,7 @@ export function variablesPaie(p: {
       continue;
     }
     const b = heuresSupSemaine(total, p.contrat);
-    hs10 += b.heures_supp_10; hs20 += b.heures_supp_20; hs50 += b.heures_supp_50; comp10 += b.heures_comp_10; comp25 += b.heures_comp_25;
+    hs10 += b.heures_supp_10; hs20 += b.heures_supp_20; hs25 += b.heures_supp_25; hs50 += b.heures_supp_50; comp10 += b.heures_comp_10; comp25 += b.heures_comp_25;
   }
 
   const taux = p.contrat.heures_semaine / (joursContrat && joursContrat > 0 ? joursContrat : 5);
@@ -159,13 +160,13 @@ export function variablesPaie(p: {
     const mat = matricule;
     const ajouter = (code: string, v: number) => { if (v > 0.004) lignes.push({ matricule: mat, code, valeur: valeurSilae(v), date_debut: dd, date_fin: df }); };
     ajouter("EV-A01", repas);
-    ajouter("HS-HS10", hs10); ajouter("HS-HS20", hs20); ajouter("HS-HS50", hs50);
+    ajouter("HS-HS10", hs10); ajouter("HS-HS20", hs20); ajouter("HS-HS25", hs25); ajouter("HS-HS50", hs50);
     ajouter("Heures manquantes au contrat", manquantes);
     ajouter("Nombre total de jours travailles", jours);
     ajouter(p.contrat.type === "extra" ? "Heures travaillees (extra)" : "Heures travaillees", heures);
     for (const a of absences) if (a.code) lignes.push({ matricule: mat, code: a.code, valeur: valeurSilae(a.valeur), date_debut: fr(a.du), date_fin: fr(a.au) });
   }
-  return { employe_id: p.employe.id, nom: p.employe.nom, matricule, heures, jours, repas, repasEstimes, autresRepas, planifiees, repasNature, nuit, nuitDetail, dimanches, feries, du: duReel, au: auReel, hs10: r2(hs10), hs20: r2(hs20), hs50: r2(hs50), comp10: r2(comp10), comp25: r2(comp25), manquantes: r2(manquantes), absences, points, lignes };
+  return { employe_id: p.employe.id, nom: p.employe.nom, matricule, heures, jours, repas, repasEstimes, autresRepas, planifiees, repasNature, nuit, nuitDetail, dimanches, feries, du: duReel, au: auReel, hs10: r2(hs10), hs20: r2(hs20), hs25: r2(hs25), hs50: r2(hs50), comp10: r2(comp10), comp25: r2(comp25), manquantes: r2(manquantes), absences, points, lignes };
 }
 
 /** Le fichier tel que Combo le produit : en-tête, une ligne par variable, saut de ligne final. */

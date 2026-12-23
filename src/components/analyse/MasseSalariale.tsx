@@ -108,11 +108,11 @@ export function MasseSalariale() {
       x.heures.push(p.heures_travaillees);
       semainesParNom.set(p.combo_nom, x);
     }
-    const hsParNom = new Map<string, { hs10: number; hs20: number; hs50: number }>();
+    const hsParNom = new Map<string, { hs10: number; hs20: number; hs25: number; hs50: number }>();
     for (const [nom, x] of semainesParNom) {
       if (!(x.contrat > 0) && x.type !== "extra") continue;
       const b = heuresSupLissees(x.heures, { type: x.type, heures_semaine: x.contrat, convention });
-      hsParNom.set(nom, { hs10: b.heures_supp_10 + b.heures_comp_10, hs20: b.heures_supp_20 + b.heures_comp_25, hs50: b.heures_supp_50 });
+      hsParNom.set(nom, { hs10: b.heures_supp_10 + b.heures_comp_10, hs20: b.heures_supp_20 + b.heures_comp_25, hs25: b.heures_supp_25, hs50: b.heures_supp_50 });
     }
     const parNom = new Map<string, Presence & { n: number }>();
     for (const p of etat.presences) {
@@ -126,10 +126,10 @@ export function MasseSalariale() {
       const hContrat = contrat?.heures_semaine ?? p.heures_contrat ?? 0;
       const brut = contrat?.remuneration ?? 0, type = contrat?.type ?? "?";
       const equipe = p.equipe ?? contrat?.equipes_access?.[0] ?? "Autre";
-      const bandes = type === "TNS" ? { hs10: 0, hs20: 0, hs50: 0 } : hsParNom.get(nom) ?? { hs10: 0, hs20: 0, hs50: 0 };
-      const hs = Math.round((bandes.hs10 + bandes.hs20 + bandes.hs50) * 100) / 100;
+      const bandes = type === "TNS" ? { hs10: 0, hs20: 0, hs25: 0, hs50: 0 } : hsParNom.get(nom) ?? { hs10: 0, hs20: 0, hs25: 0, hs50: 0 };
+      const hs = Math.round((bandes.hs10 + bandes.hs20 + bandes.hs25 + bandes.hs50) * 100) / 100;
       const tauxH = hContrat > 0 && brut > 0 ? brut / (hContrat * 52 / 12) : 0;
-      const coutHS = (bandes.hs10 * 1.1 + bandes.hs20 * 1.2 + bandes.hs50 * 1.5) * tauxH * (1 + CHARGES);
+      const coutHS = (bandes.hs10 * 1.1 + bandes.hs20 * 1.2 + bandes.hs25 * 1.25 + bandes.hs50 * 1.5) * tauxH * (1 + CHARGES);
       const heuresNormales = Math.max(0, p.heures_travaillees - hs);
       const brutPeriode = type === "TNS" || tauxH <= 0 ? brut * prorata : heuresNormales * tauxH;
       return { nom, equipe, type, emploi: contrat?.emploi ?? "", hContrat, hTrav: p.heures_travaillees, hs, hs10: bandes.hs10, hs20: bandes.hs20, hs50: bandes.hs50, brut: brutPeriode, coutCharge: brutPeriode * (1 + CHARGES), coutHS, repas: p.nb_repas, jours: p.nb_jours_travailles, sansContrat: !contrat };
