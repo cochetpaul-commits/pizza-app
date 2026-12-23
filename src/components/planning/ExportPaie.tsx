@@ -331,7 +331,7 @@ export function ExportPaie() {
         <div id="reglage-codes" style={{ ...CADRE, marginTop: 22, padding: bureau ? "16px 18px" : "14px", scrollMarginTop: 16 }}>
           <div style={INTERTITRE}>Codes d&apos;absence SILAE</div>
           <div style={{ color: MUTED, fontSize: 12.5, marginTop: 6, lineHeight: 1.5 }}>Une absence n&apos;entre dans le fichier que si son motif a un code. Seul le congé payé (AB-300) est repris de l&apos;export Combo : les autres codes sont à demander au cabinet.</div>
-          <div style={{ display: "grid", gridTemplateColumns: bureau ? "repeat(3, 1fr)" : "1fr", gap: "8px 16px", marginTop: 12 }}>
+          <div style={{ display: "grid", gridTemplateColumns: bureau ? "repeat(auto-fill, minmax(280px, 1fr))" : "1fr", gap: "8px 16px", marginTop: 12 }}>
             {TYPES_ABSENCE.map((t) => (
               <label key={t.cle} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, fontSize: 13 }}>
                 <span style={{ minWidth: 0 }}>{t.libelle}</span>
