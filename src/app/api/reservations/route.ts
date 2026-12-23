@@ -95,15 +95,16 @@ export async function GET(req: NextRequest) {
       supabaseAdmin.from("reservations").select(COLONNES).eq("etablissement_id", a.etabId).gte("jour", du).lte("jour", au).order("jour").order("heure").limit(5000),
       lireReglagesEtab(a.etabId).then(async (reglages) => ({ reglages, places: await lireCapacites(a.etabId, reglages) })),
       lireEquipe(a.etabId).catch(() => [] as string[]),
-      lirePlanEtab(a.etabId),
+      // Le plan est accessoire : illisible, le cahier s'ouvre quand même, sans permettre de le réenregistrer
+      lirePlanEtab(a.etabId).catch(() => null),
     ]);
   } catch {
     // Réglages ou places illisibles : mieux vaut une erreur que des valeurs de départ prises pour les vraies
     return NextResponse.json({ error: "Les réglages du cahier n'ont pas pu être lus. Réessayez." }, { status: 500 });
   }
-  const [{ data, error }, { places, reglages }, equipe, { plan, enregistre: planDispose }] = lu;
+  const [{ data, error }, { places, reglages }, equipe, planLu] = lu;
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ reservations: (data ?? []).map(heureCourte), capacites: places, reglages, equipe, plan, planDispose, modifiable: a.manager });
+  return NextResponse.json({ reservations: (data ?? []).map(heureCourte), capacites: places, reglages, equipe, plan: planLu?.plan ?? null, planDispose: !!planLu?.enregistre, planIllisible: !planLu, modifiable: a.manager });
 }
 
 export async function POST(req: NextRequest) {

@@ -1,84 +1,169 @@
 import { ZONES, compte, type Reservation, type ServiceResa, type ZoneResa } from "@/lib/reservations";
 
 /**
- * Plan de salle du cahier de réservations (23/12/2026). Les tables d'un établissement, leur zone, leur taille
- * et leur place sur le plan. Rangé avec les réglages (`etablissement_params`, clé « reservations_plan ») ;
- * une réservation désigne sa ou ses tables par leur nom dans `table_label` (« 50 + 60 » pour deux tables réunies).
+ * Plans de salle du cahier de réservations (23/12/2026). Un établissement a une ou plusieurs salles ; chacune a
+ * ses dimensions en mètres, ses tables (rondes, carrées, rectangles, à leur taille réelle en centimètres) et son
+ * décor (mur, bar, comptoir). Rangé avec les réglages (`etablissement_params`, clé « reservations_plan »).
+ * Une réservation désigne sa ou ses tables par leur nom dans `table_label` (« 50 + 60 » pour deux tables réunies) ;
+ * chaque table garde un identifiant stable, pour qu'un renommage suive dans les réservations à venir.
  */
-export type FormeTable = "carre" | "rond";
+export type FormeTable = "carre" | "rond" | "rectangle";
 export type TablePlan = {
-  /** Le numéro ou le nom porté par la table, unique dans le plan */
+  id: string;
+  /** Le numéro ou le nom porté par la table, unique dans tout l'établissement */
   nom: string;
-  zone: ZoneResa;
   min: number;
   max: number;
   forme: FormeTable;
-  /** Position du centre sur le plan de sa zone, en pourcentage (0 à 100) */
+  /** Largeur et profondeur en centimètres (le diamètre pour une table ronde) */
+  l: number;
+  p: number;
+  /** Centre de la table dans la salle, en mètres depuis le coin en haut à gauche */
   x: number;
   y: number;
   /** Proposée à la réservation en ligne (sert au futur module public) */
   enLigne: boolean;
 };
-export type PlanSalle = { tables: TablePlan[] };
+/** Un élément fixe, sans réservation : mur, bar, comptoir, porte */
+export type DecorPlan = { id: string; nom: string; l: number; p: number; x: number; y: number };
+export type SallePlan = {
+  id: string;
+  nom: string;
+  /** La zone du cahier à laquelle ses places sont comptées */
+  zone: ZoneResa;
+  /** Dimensions en mètres */
+  largeur: number;
+  profondeur: number;
+  tables: TablePlan[];
+  decors: DecorPlan[];
+};
+export type PlanSalle = { salles: SallePlan[] };
+export type TableSituee = TablePlan & { salle: string; zone: ZoneResa };
 
-const MAX_TABLES = 150;
+export const BORNES = { salle: { min: 2, max: 60 }, table: { min: 30, max: 600 }, salles: 12, tables: 200, decors: 60, nom: 12, label: 200 };
 const entre = (n: number, a: number, b: number) => Math.min(b, Math.max(a, n));
+const nb = (v: unknown, defaut: number) => (v !== null && v !== "" && Number.isFinite(Number(v)) ? Number(v) : defaut);
+const dixieme = (n: number) => Math.round(n * 10) / 10;
+/** Un nom de table ne contient pas de séparateur de tables réunies */
+export const nomPropre = (v: unknown) => (typeof v === "string" ? v.replace(/[+,;/&]/g, "").slice(0, BORNES.nom) : "");
+export const cleNom = (nom: string) => nom.trim().toLowerCase();
 
-/** Les tables rangées en grille, pour un plan qui n'a pas encore été disposé à la main */
-export function disposerEnGrille(tables: Omit<TablePlan, "x" | "y">[]): TablePlan[] {
-  const parZone = new Map<ZoneResa, number>();
-  return tables.map((t) => {
-    const i = parZone.get(t.zone) ?? 0;
-    parZone.set(t.zone, i + 1);
-    return { ...t, x: 12 + (i % 5) * 19, y: 13 + Math.floor(i / 5) * 23 };
-  });
+/** La taille habituelle d'une table selon ses places : point de départ, à ajuster dans l'atelier */
+export function tailleHabituelle(max: number, forme: FormeTable): { l: number; p: number } {
+  if (forme === "rond") { const d = max <= 2 ? 70 : max <= 4 ? 100 : max <= 6 ? 130 : 160; return { l: d, p: d }; }
+  if (forme === "carre") { const c = max <= 2 ? 70 : max <= 4 ? 90 : 120; return { l: c, p: c }; }
+  return { l: max <= 2 ? 100 : max <= 4 ? 120 : max <= 6 ? 180 : 240, p: max <= 2 ? 60 : 80 };
 }
 
-const serie = (zone: ZoneResa, min: number, max: number, noms: (number | string)[], horsLigne: (number | string)[] = []): Omit<TablePlan, "x" | "y">[] =>
-  noms.map((n) => ({ nom: String(n), zone, min, max, forme: "carre", enLigne: zone !== "jardin" && !horsLigne.includes(n) }));
+/** Garde un élément entier dans la salle, au décimètre */
+export function dansSalle(x: number, y: number, l: number, p: number, salle: Pick<SallePlan, "largeur" | "profondeur">): { x: number; y: number } {
+  const dx = Math.min(l / 200, salle.largeur / 2), dy = Math.min(p / 200, salle.profondeur / 2);
+  return { x: dixieme(entre(x, dx, salle.largeur - dx)), y: dixieme(entre(y, dy, salle.profondeur - dy)) };
+}
+
+type Graine = { nom: string; min: number; max: number; enLigne: boolean };
+const serie = (min: number, max: number, noms: number[], horsLigne: number[] = [], enLigne = true): Graine[] =>
+  noms.map((n) => ({ nom: String(n), min, max, enLigne: enLigne && !horsLigne.includes(n) }));
+/** Range des tables en lignes dans une salle, pour un plan qui n'a pas encore été disposé */
+function ranger(id: string, nom: string, zone: ZoneResa, largeur: number, profondeur: number, graines: Graine[]): SallePlan {
+  const parLigne = Math.max(1, Math.floor((largeur - 1) / 1.8));
+  const tables = graines.map((g, i): TablePlan => {
+    const forme: FormeTable = g.max >= 3 ? "rectangle" : "carre", t = tailleHabituelle(g.max, forme);
+    return { id: `${id}-${g.nom}`, ...g, forme, ...t, ...dansSalle(1.2 + (i % parLigne) * 1.8, 1.1 + Math.floor(i / parLigne) * 1.7, t.l, t.p, { largeur, profondeur }) };
+  });
+  return { id, nom, zone, largeur, profondeur, tables, decors: [] };
+}
 
 /**
- * Les 42 tables de Bello Mio, relevées dans l'ancien outil de réservation (noms, tailles, tables hors ligne).
- * Leur place sur le plan n'a pas été relevée : elles partent en grille et se disposent à la main.
+ * Les 42 tables de Bello Mio, relevées dans l'ancien outil de réservation (noms, places, tables hors ligne).
+ * Ni la taille des salles ni la place des tables n'ont été relevées : les salles partent à 12 m sur 9, les tables
+ * en lignes à une taille habituelle. Tout se règle dans l'atelier « Plans de salle ».
  */
-export const TABLES_BELLO_MIO: TablePlan[] = disposerEnGrille([
-  ...serie("salle", 1, 1, [101, 102], [101, 102]),
-  ...serie("salle", 1, 2, [1, 2, 4, 6, 8, 50, 70, 80], [1]),
-  ...serie("salle", 3, 4, [3, 7, 10, 30, 40, 60]),
-  ...serie("salle", 4, 5, [20]),
-  ...serie("pergolas", 1, 2, [110, 120, 130, 140, 170, 180], [110, 170]),
-  ...serie("pergolas", 3, 4, [150, 160], [160]),
-  ...serie("jardin", 1, 2, [201, 202, 203, 204, 205, 206, 301, 302, 303, 304, 305, 306]),
-  ...serie("jardin", 3, 5, [401, 402, 403, 404]),
-  ...serie("jardin", 5, 6, [500]),
-]);
+export const PLAN_BELLO_MIO: PlanSalle = {
+  salles: [
+    ranger("salle", "Salle", "salle", 12, 9, [...serie(1, 1, [101, 102], [101, 102]), ...serie(1, 2, [1, 2, 4, 6, 8, 50, 70, 80], [1]), ...serie(3, 4, [3, 7, 10, 30, 40, 60]), ...serie(4, 5, [20])]),
+    ranger("pergolas", "Pergolas", "pergolas", 12, 9, [...serie(1, 2, [110, 120, 130, 140, 170, 180], [110, 170]), ...serie(3, 4, [150, 160], [160])]),
+    ranger("jardin", "Jardin", "jardin", 12, 9, [...serie(1, 2, [201, 202, 203, 204, 205, 206, 301, 302, 303, 304, 305, 306], [], false), ...serie(3, 5, [401, 402, 403, 404], [], false), ...serie(5, 6, [500], [], false)]),
+  ],
+};
 
-/** Remet d'aplomb un plan lu en base ou reçu de l'écran : noms uniques, tailles et positions bornées */
+export const toutesTables = (plan: PlanSalle): TableSituee[] => plan.salles.flatMap((s) => s.tables.map((t) => ({ ...t, salle: s.nom, zone: s.zone })));
+
+/**
+ * Remet d'aplomb un plan lu en base ou reçu de l'écran : identifiants et noms de table uniques dans tout
+ * l'établissement, tailles bornées, éléments gardés dans leur salle. Ce qui est illisible est écarté.
+ */
 export function lirePlan(brut: unknown): PlanSalle {
-  const liste = brut && typeof brut === "object" && Array.isArray((brut as { tables?: unknown }).tables) ? (brut as { tables: unknown[] }).tables : [];
-  const vus = new Set<string>(), tables: TablePlan[] = [];
-  for (const b of liste.slice(0, MAX_TABLES)) {
+  const liste = brut && typeof brut === "object" && Array.isArray((brut as { salles?: unknown }).salles) ? (brut as { salles: unknown[] }).salles : [];
+  const ids = new Set<string>(), noms = new Set<string>(), salles: SallePlan[] = [];
+  const idDe = (v: unknown, defaut: string) => {
+    let id = typeof v === "string" && /^[\w-]{1,40}$/.test(v) ? v : defaut;
+    while (ids.has(id)) id = `${id}-b`;
+    ids.add(id);
+    return id;
+  };
+  for (const [i, b] of liste.slice(0, BORNES.salles).entries()) {
     if (!b || typeof b !== "object") continue;
-    const t = b as Record<string, unknown>;
-    const nom = typeof t.nom === "string" ? t.nom.trim().replace(/[+,;/]/g, "").slice(0, 12) : "";
-    if (!nom || vus.has(nom.toLowerCase()) || !ZONES.includes(t.zone as ZoneResa)) continue;
-    vus.add(nom.toLowerCase());
-    const nb = (v: unknown, defaut: number) => (Number.isFinite(Number(v)) && v !== null && v !== "" ? Number(v) : defaut);
-    const min = entre(Math.round(nb(t.min, 1)), 1, 50), max = entre(Math.round(nb(t.max, min)), min, 50);
-    tables.push({
-      nom, zone: t.zone as ZoneResa, min, max, forme: t.forme === "rond" ? "rond" : "carre",
-      x: entre(Math.round(nb(t.x, 50) * 10) / 10, 3, 97), y: entre(Math.round(nb(t.y, 50) * 10) / 10, 4, 96), enLigne: t.enLigne !== false,
-    });
+    const s = b as Record<string, unknown>;
+    if (!ZONES.includes(s.zone as ZoneResa)) continue;
+    const salle: SallePlan = {
+      id: idDe(s.id, `s${i + 1}`), nom: (typeof s.nom === "string" ? s.nom.trim().slice(0, 30) : "") || `Salle ${i + 1}`, zone: s.zone as ZoneResa,
+      largeur: dixieme(entre(nb(s.largeur, 10), BORNES.salle.min, BORNES.salle.max)), profondeur: dixieme(entre(nb(s.profondeur, 8), BORNES.salle.min, BORNES.salle.max)),
+      tables: [], decors: [],
+    };
+    const cote = (v: unknown, defaut: number) => Math.round(entre(nb(v, defaut), BORNES.table.min, BORNES.table.max));
+    for (const [k, bt] of (Array.isArray(s.tables) ? s.tables : []).slice(0, BORNES.tables).entries()) {
+      if (!bt || typeof bt !== "object") continue;
+      const t = bt as Record<string, unknown>, nom = nomPropre(t.nom).trim();
+      if (!nom || noms.has(cleNom(nom))) continue;
+      noms.add(cleNom(nom));
+      const min = entre(Math.round(nb(t.min, 1)), 1, 60), max = entre(Math.round(nb(t.max, min)), min, 60);
+      const forme: FormeTable = t.forme === "rond" || t.forme === "rectangle" ? t.forme : "carre";
+      const l = cote(t.l, 70), p = forme === "rectangle" ? cote(t.p, 70) : l;
+      salle.tables.push({ id: idDe(t.id, `${salle.id}-t${k + 1}`), nom, min, max, forme, l, p, ...dansSalle(nb(t.x, 1), nb(t.y, 1), l, p, salle), enLigne: t.enLigne !== false });
+    }
+    for (const [k, bd] of (Array.isArray(s.decors) ? s.decors : []).slice(0, BORNES.decors).entries()) {
+      if (!bd || typeof bd !== "object") continue;
+      const d = bd as Record<string, unknown>;
+      const l = Math.round(entre(nb(d.l, 200), 10, 6000)), p = Math.round(entre(nb(d.p, 20), 10, 6000));
+      salle.decors.push({ id: idDe(d.id, `${salle.id}-d${k + 1}`), nom: typeof d.nom === "string" ? d.nom.trim().slice(0, 20) : "", l, p, ...dansSalle(nb(d.x, 1), nb(d.y, 1), l, p, salle) });
+    }
+    salles.push(salle);
   }
-  return { tables };
+  return { salles };
 }
 
-/** Les noms de table portés par une réservation : « 50 + 60 », « 50, 60 » ou « 50 et 60 » désignent deux tables */
+/** Le nombre de tables qu'un plan brut annonce : sert à refuser un enregistrement qui en perdrait en route */
+export const compterTables = (brut: unknown): number => {
+  const salles = (brut as { salles?: unknown } | null)?.salles;
+  return Array.isArray(salles) ? salles.reduce((n: number, s) => n + (Array.isArray((s as { tables?: unknown })?.tables) ? (s as { tables: unknown[] }).tables.length : 0), 0) : 0;
+};
+
+/** Les noms de table portés par une réservation : « 50 + 60 » ou « 50, 60 » désignent deux tables */
 export function tablesDe(label: string | null | undefined): string[] {
   if (!label) return [];
-  return label.split(/\s*(?:[+,;/]|\bet\b)\s*/i).map((s) => s.trim()).filter(Boolean);
+  return label.split(/\s*[+,;/&]\s*/).map((s) => s.trim()).filter(Boolean);
 }
 export const ecrireTables = (noms: string[]) => noms.join(" + ");
+
+/** Les tables renommées entre deux plans (même identifiant, autre nom) : ancien nom en minuscules → nouveau nom */
+export function renommages(avant: PlanSalle, apres: PlanSalle): Map<string, string> {
+  const nouveau = new Map(toutesTables(apres).map((t) => [t.id, t.nom]));
+  const m = new Map<string, string>();
+  for (const t of toutesTables(avant)) { const n = nouveau.get(t.id); if (n !== undefined && cleNom(n) !== cleNom(t.nom)) m.set(cleNom(t.nom), n); }
+  return m;
+}
+/** Les noms de table de l'ancien plan qui n'existent plus dans le nouveau, renommages mis à part */
+export function tablesRetirees(avant: PlanSalle, apres: PlanSalle): string[] {
+  const restants = new Set(toutesTables(apres).map((t) => t.id));
+  return toutesTables(avant).filter((t) => !restants.has(t.id)).map((t) => t.nom);
+}
+/** Le libellé d'une réservation après renommage de tables ; null s'il ne change pas */
+export function relibeller(label: string | null, changes: Map<string, string>): string | null {
+  const noms = tablesDe(label);
+  if (!noms.some((n) => changes.has(cleNom(n)))) return null;
+  return ecrireTables(noms.map((n) => changes.get(cleNom(n)) ?? n));
+}
 
 /**
  * Qui occupe chaque table sur un service : les réservations qui comptent, dans l'ordre de leur heure.
@@ -87,18 +172,28 @@ export const ecrireTables = (noms: string[]) => noms.join(" + ");
 export function occupationTables(liste: Reservation[], jour: string, service: ServiceResa): Map<string, Reservation[]> {
   const m = new Map<string, Reservation[]>();
   const duService = liste.filter((r) => r.jour === jour && r.service === service && compte(r)).sort((a, b) => a.heure.localeCompare(b.heure));
-  for (const r of duService) for (const nom of tablesDe(r.table_label)) {
-    const cle = nom.toLowerCase();
-    m.set(cle, [...(m.get(cle) ?? []), r]);
-  }
+  for (const r of duService) for (const nom of tablesDe(r.table_label)) m.set(cleNom(nom), [...(m.get(cleNom(nom)) ?? []), r]);
   return m;
 }
 
-/** Celle à montrer sur la table : la première qui n'est pas repartie, sinon la dernière */
-export const aMontrer = (resas: Reservation[]): Reservation | null => resas.find((r) => r.statut !== "terminee") ?? resas[resas.length - 1] ?? null;
+const PRESENTS = ["arrivee", "assise", "addition"];
+/**
+ * Celle à montrer sur la table : les clients présents d'abord, sinon la prochaine attendue. Si tout le monde est
+ * reparti, la table est libre (null).
+ */
+export const aMontrer = (resas: Reservation[]): Reservation | null => resas.find((r) => PRESENTS.includes(r.statut)) ?? resas.find((r) => r.statut !== "terminee") ?? null;
 
-/** Les réservations du service qui comptent et n'ont pas de table connue du plan */
+/** Les réservations du service qui comptent et dont une table manque : aucune table, ou un nom inconnu du plan */
 export function sansTable(liste: Reservation[], jour: string, service: ServiceResa, plan: PlanSalle): Reservation[] {
-  const connus = new Set(plan.tables.map((t) => t.nom.toLowerCase()));
-  return liste.filter((r) => r.jour === jour && r.service === service && compte(r) && !tablesDe(r.table_label).some((n) => connus.has(n.toLowerCase())));
+  const connus = new Set(toutesTables(plan).map((t) => cleNom(t.nom)));
+  return liste.filter((r) => {
+    if (r.jour !== jour || r.service !== service || !compte(r)) return false;
+    const noms = tablesDe(r.table_label);
+    return noms.length === 0 || noms.some((n) => !connus.has(cleNom(n)));
+  });
 }
+/** Les noms saisis qui ne sont pas des tables du plan */
+export const tablesInconnues = (label: string, plan: PlanSalle): string[] => {
+  const connus = new Set(toutesTables(plan).map((t) => cleNom(t.nom)));
+  return tablesDe(label).filter((n) => !connus.has(cleNom(n)));
+};

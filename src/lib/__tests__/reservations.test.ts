@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { TABLES_BELLO_MIO, aMontrer, ecrireTables, lirePlan, occupationTables, sansTable, tablesDe } from "@/lib/reservationsPlan";
+import { PLAN_BELLO_MIO, aMontrer, compterTables, dansSalle, ecrireTables, lirePlan, occupationTables, relibeller, renommages, sansTable, tablesDe, tablesInconnues, tablesRetirees, tailleHabituelle, toutesTables } from "@/lib/reservationsPlan";
 import { champManquant, estPassage, nomComplet } from "@/lib/reservations";
 import { ETAPE_SUIVANTE, STATUTS, compte, creneauEnCours, type StatutResa } from "@/lib/reservations";
 import { DUREES_DEFAUT, dureeTexte, enRetard, finPrevue, reglesCreneau, trancheDe } from "@/lib/reservations";
@@ -210,33 +210,68 @@ describe("cahier de réservations", () => {
     expect(nomComplet({ nom: "Morvan", prenom: null })).toBe("Morvan");
   });
 
-  it("plan de salle : les 42 tables relevées, les tables réunies, qui occupe quoi", () => {
-    expect(TABLES_BELLO_MIO).toHaveLength(42);
-    expect(new Set(TABLES_BELLO_MIO.map((t) => t.nom)).size).toBe(42);
-    const places = (z: string) => TABLES_BELLO_MIO.filter((t) => t.zone === z).reduce((n, t) => n + t.max, 0);
+  it("plans de salle : les 42 tables relevées, les tables réunies, qui occupe quoi", () => {
+    const toutes = toutesTables(PLAN_BELLO_MIO);
+    expect(toutes).toHaveLength(42);
+    expect(new Set(toutes.map((t) => t.nom)).size).toBe(42);
+    expect(new Set(toutes.map((t) => t.id)).size).toBe(42);
+    const places = (z: string) => toutes.filter((t) => t.zone === z).reduce((n, t) => n + t.max, 0);
     expect([places("salle"), places("pergolas"), places("jardin")]).toEqual([47, 20, 50]);
     // Le jardin et les tables hors ligne ne sont pas proposés en ligne
-    expect(TABLES_BELLO_MIO.filter((t) => !t.enLigne && t.zone !== "jardin").map((t) => t.nom).sort()).toEqual(["1", "101", "102", "110", "160", "170"]);
-    expect(TABLES_BELLO_MIO.some((t) => t.zone === "jardin" && t.enLigne)).toBe(false);
+    expect(toutes.filter((t) => !t.enLigne && t.zone !== "jardin").map((t) => t.nom).sort()).toEqual(["1", "101", "102", "110", "160", "170"]);
+    expect(toutes.some((t) => t.zone === "jardin" && t.enLigne)).toBe(false);
+    // Le plan de départ tient dans ses salles et se relit sans rien perdre
+    for (const s of PLAN_BELLO_MIO.salles) for (const t of s.tables) {
+      expect(t.x - t.l / 200).toBeGreaterThanOrEqual(0); expect(t.x + t.l / 200).toBeLessThanOrEqual(s.largeur);
+      expect(t.y - t.p / 200).toBeGreaterThanOrEqual(0); expect(t.y + t.p / 200).toBeLessThanOrEqual(s.profondeur);
+    }
+    expect(lirePlan(PLAN_BELLO_MIO)).toEqual(PLAN_BELLO_MIO);
     expect(tablesDe("50 + 60")).toEqual(["50", "60"]);
-    expect(tablesDe("120 et 130")).toEqual(["120", "130"]);
     expect(tablesDe("7")).toEqual(["7"]);
+    expect(tablesDe("Bar et Cave")).toEqual(["Bar et Cave"]);
     expect(tablesDe(null)).toEqual([]);
     expect(tablesDe(ecrireTables(["50", "60"]))).toEqual(["50", "60"]);
     const liste = [
       resa({ id: "a", heure: "12:15", table_label: "50 + 60", couverts: 6 }), resa({ id: "b", heure: "13:30", table_label: "50" }),
       resa({ id: "c", heure: "12:30", table_label: "7", statut: "annulee" }), resa({ id: "d", heure: "12:45", table_label: null }),
-      resa({ id: "e", heure: "20:00", service: "soir", table_label: "7" }),
+      resa({ id: "e", heure: "20:00", service: "soir", table_label: "7" }), resa({ id: "f", heure: "13:00", table_label: "3 + 999" }),
     ];
     const o = occupationTables(liste, "2026-12-23", "midi");
     expect(o.get("50")!.map((r) => r.id)).toEqual(["a", "b"]);
     expect(o.get("60")!.map((r) => r.id)).toEqual(["a"]);
     expect(o.has("7")).toBe(false);
+    // Sur la table : les clients présents d'abord, sinon la prochaine ; tout le monde reparti, elle est libre
     expect(aMontrer([{ ...liste[0], statut: "terminee" }, liste[1]])!.id).toBe("b");
-    expect(sansTable(liste, "2026-12-23", "midi", { tables: TABLES_BELLO_MIO }).map((r) => r.id)).toEqual(["d"]);
-    // Plan reçu de l'écran : doublons et zones inconnues écartés, positions bornées
-    const p = lirePlan({ tables: [{ nom: "A", zone: "salle", min: 2, max: 1, x: 150, y: -5 }, { nom: "a", zone: "salle" }, { nom: "B", zone: "cave" }] });
-    expect(p.tables).toEqual([{ nom: "A", zone: "salle", min: 2, max: 2, forme: "carre", x: 97, y: 4, enLigne: true }]);
+    expect(aMontrer([liste[0], { ...liste[1], statut: "assise" }])!.id).toBe("b");
+    expect(aMontrer([{ ...liste[0], statut: "terminee" }])).toBeNull();
+    // Sans table : aucune table, ou une table inconnue du plan
+    expect(sansTable(liste, "2026-12-23", "midi", PLAN_BELLO_MIO).map((r) => r.id)).toEqual(["d", "f"]);
+    expect(tablesInconnues("50-60", PLAN_BELLO_MIO)).toEqual(["50-60"]);
+  });
+
+  it("plans de salle : lecture bornée, tables gardées dans la salle, renommage suivi", () => {
+    const p = lirePlan({ salles: [
+      { id: "s", nom: "Salle", zone: "salle", largeur: 500, profondeur: 1, tables: [
+        { id: "t1", nom: "A", min: 2, max: 1, forme: "rond", l: 100, p: 40, x: 999, y: -5 }, { id: "t1", nom: "a" }, { id: "t3", nom: "B+C", forme: "rectangle", l: 10, p: 9000, x: 1, y: 1 }] },
+      { nom: "Cave", zone: "cave", tables: [{ nom: "Z" }] },
+    ] });
+    expect(p.salles).toHaveLength(1);
+    expect(p.salles[0]).toMatchObject({ largeur: 60, profondeur: 2 });
+    // Ronde : une seule dimension ; ramenée dans la salle ; nom en double écarté ; séparateur retiré du nom
+    expect(p.salles[0].tables).toEqual([
+      { id: "t1", nom: "A", min: 2, max: 2, forme: "rond", l: 100, p: 100, x: 59.5, y: 0.5, enLigne: true },
+      { id: "t3", nom: "BC", min: 1, max: 1, forme: "rectangle", l: 30, p: 600, x: 1, y: 1, enLigne: true },
+    ]);
+    expect(compterTables({ salles: [{ tables: [1, 2] }, { tables: [3] }] })).toBe(3);
+    // Renommer 50 en 51 et retirer la 7 : les libellés suivent, la table retirée est signalée
+    const apres = { salles: PLAN_BELLO_MIO.salles.map((s) => ({ ...s, tables: s.tables.filter((t) => t.nom !== "7").map((t) => (t.nom === "50" ? { ...t, nom: "51" } : t)) })) };
+    const changes = renommages(PLAN_BELLO_MIO, apres);
+    expect([...changes]).toEqual([["50", "51"]]);
+    expect(tablesRetirees(PLAN_BELLO_MIO, apres)).toEqual(["7"]);
+    expect(relibeller("50 + 60", changes)).toBe("51 + 60");
+    expect(relibeller("60", changes)).toBeNull();
+    expect(tailleHabituelle(2, "rond")).toEqual({ l: 70, p: 70 });
+    expect(dansSalle(0, 20, 100, 100, { largeur: 10, profondeur: 8 })).toEqual({ x: 0.5, y: 7.5 });
   });
 
   it("la semaine va du lundi au dimanche", () => {

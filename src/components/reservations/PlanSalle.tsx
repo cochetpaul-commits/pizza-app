@@ -1,30 +1,51 @@
 "use client";
 
-import React, { useMemo, useRef, useState, type CSSProperties } from "react";
-import { ATTENTION, BON, BORD, BTN, CADRE, CHAMP, FAIBLE, INFO, INTERTITRE, MAUVAIS, MUTED, filtre } from "@/components/ui/charte";
-import { fetchApi } from "@/lib/fetchApi";
-import { LIBELLE_STATUT, LIBELLE_ZONE, ZONES, nomComplet, type Reservation, type ServiceResa, type StatutResa, type ZoneResa } from "@/lib/reservations";
-import { aMontrer, lirePlan, occupationTables, sansTable, tablesDe, type PlanSalle as Plan, type TablePlan } from "@/lib/reservationsPlan";
+import React, { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { ATTENTION, BON, BORD, BTN, CADRE, FAIBLE, INFO, INTERTITRE, MAUVAIS, MUTED, filtre } from "@/components/ui/charte";
+import { LIBELLE_STATUT, nomComplet, type Reservation, type ServiceResa, type StatutResa } from "@/lib/reservations";
+import { aMontrer, cleNom, occupationTables, sansTable, tablesDe, type PlanSalle as Plan, type SallePlan, type TablePlan, type TableSituee } from "@/lib/reservationsPlan";
 
 /**
- * Plan de salle du cahier de réservations (23/12/2026) : les tables d'une zone, colorées par l'état de la
- * réservation qui les occupe sur le service choisi. Survoler une table allume sa réservation dans la liste,
- * et l'inverse. Les managers disposent les tables en les faisant glisser (« Modifier le plan »).
+ * Plan de salle du cahier de réservations (23/12/2026) : les tables d'une salle, à l'échelle, colorées par l'état
+ * de la réservation qui les occupe sur le service choisi. Survoler une table allume sa réservation dans la liste,
+ * et l'inverse. Les salles et leurs tables se dessinent dans l'atelier (Réglages, « Plans de salle »).
  */
 const SERVICES: ServiceResa[] = ["midi", "soir"];
 const LIBELLE_SERVICE: Record<ServiceResa, string> = { midi: "Midi", soir: "Soir" };
 const OSWALD = "var(--font-oswald), 'Oswald', sans-serif";
-const COULEUR: Record<StatutResa, string> = {
+export const COULEUR_TABLE: Record<StatutResa, string> = {
   en_attente: ATTENTION, liste_attente: ATTENTION, a_reconfirmer: ATTENTION, confirmee: INFO, reconfirmee: INFO,
   arrivee: BON, assise: BON, addition: BON, terminee: MUTED, annulee: FAIBLE, no_show: MAUVAIS,
 };
-const taille = (t: TablePlan) => (t.max >= 5 ? 84 : t.max >= 3 ? 70 : 56);
 const places = (t: TablePlan) => (t.min === t.max ? `${t.max} p` : `${t.min}-${t.max} p`);
-const PLEIN: CSSProperties = { ...BTN, background: "#D4775A", borderColor: "#D4775A", color: "#fff" };
 
-export function PlanSalle({ plan, dispose, modifiable, liste, jour, service, changerService, survol, surSurvol, ouvrirResa, nouvelleSur, enregistre }: {
+/** La largeur d'un cadre en pixels, suivie quand la fenêtre change : sert à dessiner la salle à l'échelle */
+export function useLargeur<T extends HTMLElement>(): [React.RefObject<T | null>, number] {
+  const ref = useRef<T | null>(null);
+  const [largeur, setLargeur] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const o = new ResizeObserver(([e]) => setLargeur(e.contentRect.width));
+    o.observe(el);
+    return () => o.disconnect();
+  }, []);
+  return [ref, largeur];
+}
+
+/** Le rectangle d'un élément dans sa salle, en pourcentage : la salle se dessine à l'échelle quelle que soit sa largeur à l'écran */
+export function boite(e: { x: number; y: number; l: number; p: number }, salle: SallePlan): CSSProperties {
+  return {
+    position: "absolute", left: `${((e.x - e.l / 200) / salle.largeur) * 100}%`, top: `${((e.y - e.p / 200) / salle.profondeur) * 100}%`,
+    width: `${(e.l / 100 / salle.largeur) * 100}%`, height: `${(e.p / 100 / salle.profondeur) * 100}%`,
+  };
+}
+export const FOND_SALLE: CSSProperties = { ...CADRE, position: "relative", background: "#faf7f1", overflow: "hidden" };
+export const DECOR: CSSProperties = { background: "#e6dfd2", borderRadius: 4, display: "grid", placeItems: "center", color: MUTED, fontSize: 10, overflow: "hidden", whiteSpace: "nowrap" };
+
+export function PlanSalle({ plan, dispose, modifiable, liste, jour, service, changerService, survol, surSurvol, ouvrirResa, nouvelleSur, ouvrirAtelier }: {
   plan: Plan;
-  /** Faux tant que les tables sont en grille, jamais disposées */
+  /** Faux tant que les plans n'ont jamais été dessinés dans l'atelier */
   dispose: boolean;
   modifiable: boolean;
   liste: Reservation[];
@@ -36,151 +57,92 @@ export function PlanSalle({ plan, dispose, modifiable, liste, jour, service, cha
   surSurvol: (id: string | null) => void;
   ouvrirResa: (r: Reservation) => void;
   /** Appui sur une table libre : nouvelle réservation à cette table */
-  nouvelleSur: (t: TablePlan) => void;
-  enregistre: (p: Plan) => void;
+  nouvelleSur: (t: TableSituee) => void;
+  ouvrirAtelier: () => void;
 }) {
-  const [zone, setZone] = useState<ZoneResa>("salle");
-  const [brouillon, setBrouillon] = useState<TablePlan[] | null>(null);
-  const [choisie, setChoisie] = useState<string | null>(null);
-  const [envoi, setEnvoi] = useState(false);
-  const [erreur, setErreur] = useState<string | null>(null);
-  const cadre = useRef<HTMLDivElement>(null);
-  const glisse = useRef<string | null>(null);
+  const [salleId, setSalleId] = useState<string | null>(null);
+  const [detail, setDetail] = useState<string | null>(null);
+  const [cadre, largeurPx] = useLargeur<HTMLDivElement>();
+  const salle = plan.salles.find((s) => s.id === salleId) ?? plan.salles[0] ?? null;
 
-  const edition = brouillon !== null;
-  const tables = (brouillon ?? plan.tables).filter((t) => t.zone === zone);
   const occupees = useMemo(() => occupationTables(liste, jour, service), [liste, jour, service]);
   const aPlacer = useMemo(() => sansTable(liste, jour, service, plan), [liste, jour, service, plan]);
   const allumees = useMemo(() => {
     const r = survol ? liste.find((x) => x.id === survol) : null;
-    return new Set(r ? tablesDe(r.table_label).map((n) => n.toLowerCase()) : []);
+    return new Set(r ? tablesDe(r.table_label).map(cleNom) : []);
   }, [survol, liste]);
+  // Seule la souris survole : au doigt, un appui laisserait la ligne allumée
+  const entre = (id: string | null) => (e: React.PointerEvent) => { if (e.pointerType === "mouse" && id) surSurvol(id); };
 
-  const modifier = (nom: string, p: Partial<TablePlan>) => setBrouillon((b) => (b ?? []).map((t) => (t.nom === nom ? { ...t, ...p } : t)));
-  const deplacer = (e: React.PointerEvent) => {
-    if (!glisse.current || !cadre.current) return;
-    const r = cadre.current.getBoundingClientRect();
-    const x = Math.min(97, Math.max(3, Math.round(((e.clientX - r.left) / r.width) * 100)));
-    const y = Math.min(96, Math.max(4, Math.round(((e.clientY - r.top) / r.height) * 100)));
-    modifier(glisse.current, { x, y });
-  };
-  const ajouter = () => {
-    const noms = new Set((brouillon ?? []).map((t) => t.nom.toLowerCase()));
-    let n = 1;
-    while (noms.has(`n${n}`)) n++;
-    const t: TablePlan = { nom: `N${n}`, zone, min: 1, max: 2, forme: "carre", x: 50, y: 50, enLigne: zone !== "jardin" };
-    setBrouillon((b) => [...(b ?? []), t]);
-    setChoisie(t.nom);
-  };
-  const renommer = (ancien: string, saisie: string) => {
-    const nom = saisie.replace(/[+,;/]/g, "").slice(0, 12);
-    if ((brouillon ?? []).some((t) => t.nom !== ancien && t.nom.toLowerCase() === nom.trim().toLowerCase())) { setErreur(`Une table s'appelle déjà ${nom.trim()}.`); return; }
-    setErreur(null);
-    modifier(ancien, { nom });
-    setChoisie(nom);
-  };
-  const enregistrer = async () => {
-    const propre = (brouillon ?? []).map((t) => ({ ...t, nom: t.nom.trim() }));
-    if (propre.some((t) => !t.nom)) { setErreur("Chaque table doit avoir un nom."); return; }
-    setEnvoi(true); setErreur(null);
-    const res = await fetchApi("/api/reservations/plan", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ plan: { tables: propre } }) }).catch(() => null);
-    setEnvoi(false);
-    if (!res || !res.ok) { setErreur(res ? ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? "Le plan n'a pas pu être enregistré." : "Connexion perdue : le plan n'est pas enregistré."); return; }
-    enregistre(lirePlan(((await res.json()) as { plan: unknown }).plan));
-    setBrouillon(null); setChoisie(null);
-  };
-
-  const fiche = edition ? (brouillon ?? []).find((t) => t.nom === choisie) ?? null : null;
-  const petit: CSSProperties = { ...CHAMP, width: 76 };
+  if (!salle) return null;
+  const pxParMetre = largeurPx / salle.largeur;
+  const tableDetail = detail ? salle.tables.find((t) => t.id === detail) ?? null : null;
+  const resasDetail = tableDetail ? occupees.get(cleNom(tableDetail.nom)) ?? [] : [];
 
   return (
     <div style={{ display: "grid", gap: 10 }}>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-        {ZONES.map((z) => <button key={z} type="button" style={filtre(zone === z)} onClick={() => { setZone(z); setChoisie(null); }}>{LIBELLE_ZONE[z]}</button>)}
+        {plan.salles.map((s) => <button key={s.id} type="button" style={filtre(salle.id === s.id)} onClick={() => { setSalleId(s.id); setDetail(null); }}>{s.nom}</button>)}
         <span style={{ flex: 1 }} />
-        {!edition && SERVICES.map((s) => <button key={s} type="button" style={filtre(service === s)} onClick={() => changerService(s)}>{LIBELLE_SERVICE[s]}</button>)}
-        {modifiable && !edition && <button type="button" style={BTN} onClick={() => { setBrouillon(plan.tables.map((t) => ({ ...t }))); setErreur(null); }}>Modifier le plan</button>}
-        {edition && <button type="button" style={BTN} onClick={ajouter}>Ajouter une table</button>}
-        {edition && <button type="button" style={BTN} onClick={() => { setBrouillon(null); setChoisie(null); setErreur(null); }}>Annuler</button>}
-        {edition && <button type="button" style={{ ...PLEIN, opacity: envoi ? 0.6 : 1 }} disabled={envoi} onClick={() => void enregistrer()}>Enregistrer le plan</button>}
+        {SERVICES.map((s) => <button key={s} type="button" style={filtre(service === s)} onClick={() => changerService(s)}>{LIBELLE_SERVICE[s]}</button>)}
+        {modifiable && <button type="button" style={BTN} onClick={ouvrirAtelier}>Modifier les plans</button>}
       </div>
 
-      {!dispose && !edition && (
+      {!dispose && (
         <div style={{ fontSize: 13, color: MUTED }}>
-          Les tables sont rangées en grille : leur place dans la salle n&apos;a pas encore été indiquée.
-          {modifiable ? " « Modifier le plan » permet de les faire glisser à leur place." : " Un manager peut les disposer."}
+          Les tables sont rangées en lignes : la salle n&apos;a pas encore été dessinée.
+          {modifiable ? " « Modifier les plans » ouvre l'atelier : taille de la salle, tables rondes, carrées ou rectangles, à placer." : " Un manager peut la dessiner dans les réglages."}
         </div>
       )}
-      {edition && <div style={{ fontSize: 13, color: MUTED }}>Faites glisser une table pour la placer ; un appui l&apos;ouvre pour changer son nom, ses places ou sa forme.</div>}
-      {erreur && <div style={{ fontSize: 13, color: MAUVAIS }}>{erreur}</div>}
 
-      <div ref={cadre} onPointerMove={edition ? deplacer : undefined} onPointerUp={() => { glisse.current = null; }} onPointerLeave={() => { glisse.current = null; }}
-        style={{ ...CADRE, position: "relative", aspectRatio: "4 / 3", background: "#faf7f1", overflow: "hidden", touchAction: edition ? "none" : "auto" }}>
-        {tables.length === 0 && <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", color: MUTED, fontSize: 13 }}>Aucune table dans cette zone.</div>}
-        {tables.map((t) => {
-          const resas = edition ? [] : occupees.get(t.nom.toLowerCase()) ?? [];
+      <div ref={cadre} style={{ ...FOND_SALLE, aspectRatio: `${salle.largeur} / ${salle.profondeur}` }}>
+        {salle.tables.length === 0 && <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", color: MUTED, fontSize: 13 }}>Aucune table dans cette salle.</div>}
+        {salle.decors.map((d) => <div key={d.id} style={{ ...boite(d, salle), ...DECOR }}>{d.nom}</div>)}
+        {salle.tables.map((t) => {
+          const resas = occupees.get(cleNom(t.nom)) ?? [];
           const r = aMontrer(resas);
-          const c = r ? COULEUR[r.statut] : null;
-          const allumee = !edition && ((r && survol === r.id) || allumees.has(t.nom.toLowerCase()));
-          const d = taille(t);
+          const c = r ? COULEUR_TABLE[r.statut] : null;
+          const allumee = (r && survol === r.id) || allumees.has(cleNom(t.nom));
+          const cote = (Math.min(t.l, t.p) / 100) * pxParMetre;
           const style: CSSProperties = {
-            position: "absolute", left: `${t.x}%`, top: `${t.y}%`, width: d, height: d, transform: "translate(-50%, -50%)", padding: 2,
-            borderRadius: t.forme === "rond" ? "50%" : 12, border: `1px solid ${c ?? BORD}`, background: c ? `color-mix(in srgb, ${c} 14%, #fff)` : "#fff",
-            color: "#1a1a1a", display: "grid", placeContent: "center", justifyItems: "center", gap: 1, cursor: edition ? "grab" : "pointer", fontFamily: "inherit",
-            boxShadow: allumee || (edition && choisie === t.nom) ? "0 0 0 3px #1a1a1a" : "none", zIndex: allumee ? 2 : 1, lineHeight: 1.15, overflow: "hidden",
+            ...boite(t, salle), padding: 0, borderRadius: t.forme === "rond" ? "50%" : Math.max(3, cote * 0.12), border: `1px solid ${c ?? BORD}`,
+            background: c ? `color-mix(in srgb, ${c} 16%, #fff)` : "#fff", color: "#1a1a1a", display: "grid", placeContent: "center", justifyItems: "center",
+            cursor: "pointer", fontFamily: "inherit", lineHeight: 1.1, overflow: "hidden",
+            boxShadow: allumee || detail === t.id ? "0 0 0 3px #1a1a1a" : "none", zIndex: allumee ? 2 : 1,
           };
+          const liberee = resas.length > 0 && !r;
           return (
-            <button key={t.nom} type="button" style={style} title={r ? `${nomComplet(r)} · ${r.couverts} couverts · ${r.heure} · ${LIBELLE_STATUT[r.statut]}` : `Table ${t.nom} · ${places(t)}`}
-              onPointerDown={edition ? (e) => { e.preventDefault(); glisse.current = t.nom; setChoisie(t.nom); } : undefined}
-              onMouseEnter={() => { if (r) surSurvol(r.id); }} onMouseLeave={() => { if (r) surSurvol(null); }}
-              onClick={edition ? undefined : () => (r ? ouvrirResa(r) : nouvelleSur(t))}>
-              <span style={{ fontFamily: OSWALD, fontWeight: 700, fontSize: 15 }}>{t.nom}</span>
-              {r ? (
-                <>
-                  <span style={{ fontSize: 10.5, maxWidth: d - 8, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.nom}</span>
-                  <span style={{ fontSize: 10.5, fontWeight: 700, color: c ?? MUTED }}>{r.heure} · {r.couverts} p{resas.length > 1 ? ` · +${resas.length - 1}` : ""}</span>
-                </>
-              ) : <span style={{ fontSize: 10.5, color: MUTED }}>{places(t)}</span>}
+            <button key={t.id} type="button" style={style}
+              title={r ? `${t.nom} · ${nomComplet(r)} · ${r.couverts} couverts · ${r.heure} · ${LIBELLE_STATUT[r.statut]}` : `Table ${t.nom} · ${places(t)}${liberee ? " · libérée" : ""}`}
+              onPointerEnter={entre(r?.id ?? null)} onPointerLeave={() => surSurvol(null)}
+              onClick={() => { if (resas.length > 1) setDetail(detail === t.id ? null : t.id); else if (r) ouvrirResa(r); else nouvelleSur({ ...t, salle: salle.nom, zone: salle.zone }); }}>
+              <span style={{ fontFamily: OSWALD, fontWeight: 700, fontSize: Math.max(9, Math.min(16, cote * 0.3)) }}>{t.nom}</span>
+              {cote >= 34 && (r
+                ? <span style={{ fontSize: Math.max(8, Math.min(11, cote * 0.19)), fontWeight: 700, color: c ?? MUTED }}>{r.heure}{cote >= 44 ? ` · ${r.couverts} p` : ""}{resas.length > 1 ? " +" : ""}</span>
+                : <span style={{ fontSize: Math.max(8, Math.min(11, cote * 0.19)), color: MUTED }}>{liberee ? "libérée" : places(t)}</span>)}
             </button>
           );
         })}
       </div>
+      <div style={{ fontSize: 12, color: FAIBLE }}>{salle.nom} · {String(salle.largeur).replace(".", ",")} m sur {String(salle.profondeur).replace(".", ",")} m · {salle.tables.length} tables · {salle.tables.reduce((n, t) => n + t.max, 0)} places</div>
 
-      {fiche && (
-        <div style={{ ...CADRE, padding: 12, display: "flex", gap: 12, flexWrap: "wrap", alignItems: "end" }}>
-          <label style={{ display: "grid", gap: 4, fontSize: 13 }}>Nom<input value={fiche.nom} onChange={(e) => renommer(fiche.nom, e.target.value)} style={petit} /></label>
-          <label style={{ display: "grid", gap: 4, fontSize: 13 }}>Places, au moins
-            <input inputMode="numeric" value={fiche.min} onChange={(e) => { const n = Math.min(50, Math.max(1, Number(e.target.value.replace(/\D/g, "")) || 1)); modifier(fiche.nom, { min: n, max: Math.max(n, fiche.max) }); }} style={petit} />
-          </label>
-          <label style={{ display: "grid", gap: 4, fontSize: 13 }}>Au plus
-            <input inputMode="numeric" value={fiche.max} onChange={(e) => { const n = Math.min(50, Math.max(1, Number(e.target.value.replace(/\D/g, "")) || 1)); modifier(fiche.nom, { max: n, min: Math.min(n, fiche.min) }); }} style={petit} />
-          </label>
-          <div style={{ display: "grid", gap: 4, fontSize: 13 }}>Forme
-            <div style={{ display: "flex", gap: 6 }}>
-              <button type="button" style={filtre(fiche.forme === "carre")} onClick={() => modifier(fiche.nom, { forme: "carre" })}>Carrée</button>
-              <button type="button" style={filtre(fiche.forme === "rond")} onClick={() => modifier(fiche.nom, { forme: "rond" })}>Ronde</button>
-            </div>
+      {tableDetail && (
+        <div style={{ ...CADRE, padding: 12, display: "grid", gap: 8 }}>
+          <span style={INTERTITRE}>Table {tableDetail.nom} · {LIBELLE_SERVICE[service].toLowerCase()}</span>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {resasDetail.map((r) => <button key={r.id} type="button" style={{ ...BTN, fontWeight: 500, borderColor: COULEUR_TABLE[r.statut] }} onClick={() => ouvrirResa(r)}>{r.heure} · {nomComplet(r)} · {r.couverts} p · {LIBELLE_STATUT[r.statut]}</button>)}
+            <button type="button" style={BTN} onClick={() => { nouvelleSur({ ...tableDetail, salle: salle.nom, zone: salle.zone }); setDetail(null); }}>Nouvelle réservation à cette table</button>
           </div>
-          <div style={{ display: "grid", gap: 4, fontSize: 13 }}>Zone
-            <div style={{ display: "flex", gap: 6 }}>{ZONES.map((z) => <button key={z} type="button" style={filtre(fiche.zone === z)} onClick={() => { modifier(fiche.nom, { zone: z }); setZone(z); }}>{LIBELLE_ZONE[z]}</button>)}</div>
-          </div>
-          <div style={{ display: "grid", gap: 4, fontSize: 13 }}>En ligne
-            <div style={{ display: "flex", gap: 6 }}>
-              <button type="button" style={filtre(fiche.enLigne)} onClick={() => modifier(fiche.nom, { enLigne: true })}>Oui</button>
-              <button type="button" style={filtre(!fiche.enLigne)} onClick={() => modifier(fiche.nom, { enLigne: false })}>Non</button>
-            </div>
-          </div>
-          <button type="button" style={{ ...BTN, color: MAUVAIS, border: "none", background: "none" }} onClick={() => { setBrouillon((b) => (b ?? []).filter((t) => t.nom !== fiche.nom)); setChoisie(null); }}>Retirer la table</button>
         </div>
       )}
 
-      {!edition && aPlacer.length > 0 && (
+      {aPlacer.length > 0 && (
         <div style={{ display: "grid", gap: 6 }}>
           <span style={INTERTITRE}>Sans table · {LIBELLE_SERVICE[service].toLowerCase()}</span>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
             {aPlacer.map((r) => (
               <button key={r.id} type="button" style={{ ...BTN, fontWeight: 500, boxShadow: survol === r.id ? "0 0 0 2px #1a1a1a" : "none" }} onClick={() => ouvrirResa(r)}
-                onMouseEnter={() => surSurvol(r.id)} onMouseLeave={() => surSurvol(null)}>{r.heure} · {r.nom} · {r.couverts} p</button>
+                onPointerEnter={entre(r.id)} onPointerLeave={() => surSurvol(null)}>{r.heure} · {r.nom} · {r.couverts} p{r.table_label ? ` · ${r.table_label} ?` : ""}</button>
             ))}
           </div>
         </div>

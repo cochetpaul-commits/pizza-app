@@ -9,7 +9,8 @@ import { VoletDroit } from "@/components/produits/BaseProduits";
 import { StepperInput } from "@/components/StepperInput";
 import { Reglages } from "@/components/reservations/Reglages";
 import { PlanSalle } from "@/components/reservations/PlanSalle";
-import { TABLES_BELLO_MIO, ecrireTables, lirePlan, occupationTables, tablesDe, type PlanSalle as Plan, type TablePlan } from "@/lib/reservationsPlan";
+import { AtelierPlan } from "@/components/reservations/AtelierPlan";
+import { PLAN_BELLO_MIO, cleNom, ecrireTables, lirePlan, occupationTables, tablesDe, tablesInconnues, toutesTables, type PlanSalle as Plan, type TableSituee } from "@/lib/reservationsPlan";
 import { useBureau } from "@/hooks/useBureau";
 import { useEtablissement } from "@/lib/EtablissementContext";
 import { fetchApi } from "@/lib/fetchApi";
@@ -27,7 +28,7 @@ import {
  * pour que l'iPad de l'accueil et le bureau voient la même chose.
  */
 type ClientConnu = { id: string; nom: string; telephone: string; email: string | null; notes: string | null; visites: number; derniere: string | null; absences: number };
-type Donnees = { cle: string; liste: Reservation[]; capacites: Capacites; reglages: ReglagesResa | null; equipe: string[]; plan: Plan; planDispose: boolean; modifiable: boolean };
+type Donnees = { cle: string; liste: Reservation[]; capacites: Capacites; reglages: ReglagesResa | null; equipe: string[]; plan: Plan; planDispose: boolean; planIllisible: boolean; modifiable: boolean };
 
 const COULEUR_STATUT: Record<StatutResa, string> = {
   en_attente: ATTENTION, liste_attente: ATTENTION, a_reconfirmer: ATTENTION, confirmee: INFO, reconfirmee: INFO,
@@ -77,19 +78,21 @@ export function Cahier() {
   const aujourdhui = getParisDate();
   const [jour, setJour] = useState(aujourdhui);
   const [service, setService] = useState<ServiceResa | null>(null);
-  const [donnees, setDonnees] = useState<Donnees>({ cle: "", liste: [], capacites: SANS_PLACES, reglages: null, equipe: [], plan: { tables: TABLES_BELLO_MIO }, planDispose: false, modifiable: false });
+  const [donnees, setDonnees] = useState<Donnees>({ cle: "", liste: [], capacites: SANS_PLACES, reglages: null, equipe: [], plan: PLAN_BELLO_MIO, planDispose: false, planIllisible: true, modifiable: false });
   const [reglagesOuverts, setReglagesOuverts] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
-  const [fiche, setFiche] = useState<{ resa: Reservation | null; service?: ServiceResa; passage?: boolean; table?: TablePlan } | null>(null);
+  const [fiche, setFiche] = useState<{ resa: Reservation | null; service?: ServiceResa; passage?: boolean; table?: TableSituee } | null>(null);
   // Le plan montre un service à la fois : celui de l'heure qu'il est, tant qu'on n'en choisit pas un autre
-  const [servicePlan, setServicePlan] = useState<ServiceResa | null>(null);
+  // Ce choix ne vaut que pour le jour et le moment où il a été fait : le lendemain, ou le soir venu, le plan suit de nouveau l'heure
+  const [servicePlan, setServicePlan] = useState<{ s: ServiceResa; jour: string; auto: ServiceResa } | null>(null);
+  const [atelier, setAtelier] = useState(false);
   // La réservation survolée, dans la liste ou sur le plan : l'autre côté l'allume
   const [survol, setSurvol] = useState<string | null>(null);
   // Écran laissé ouvert la nuit : s'il était sur « aujourd'hui », il passe au nouveau jour (sauf fiche en cours de saisie)
   const [vu, setVu] = useState(aujourdhui);
   if (vu !== aujourdhui) {
     setVu(aujourdhui);
-    if (jour === vu && !fiche) setJour(aujourdhui);
+    if (jour === vu && !fiche && !atelier) setJour(aujourdhui);
   }
 
   const semaine = useMemo(() => semaineDe(jour), [jour]);
@@ -115,10 +118,12 @@ export function Cahier() {
         if (!annule) setErreur(message);
         return;
       }
-      const j = (await res.json()) as { reservations: Reservation[]; capacites: Capacites; reglages?: ReglagesResa; equipe?: string[]; plan?: unknown; planDispose?: boolean; modifiable?: boolean };
+      const j = (await res.json()) as { reservations: Reservation[]; capacites: Capacites; reglages?: ReglagesResa; equipe?: string[]; plan?: unknown; planDispose?: boolean; planIllisible?: boolean; modifiable?: boolean };
       if (annule) return;
       setErreur(null);
-      setDonnees({ cle: `${etabId}|${lundi}`, liste: j.reservations ?? [], capacites: { ...SANS_PLACES, ...j.capacites }, reglages: j.reglages ?? null, equipe: Array.isArray(j.equipe) ? j.equipe : [], plan: j.plan ? lirePlan(j.plan) : { tables: TABLES_BELLO_MIO }, planDispose: !!j.planDispose, modifiable: !!j.modifiable });
+      // Un plan illisible ne casse pas le cahier : les tables de départ s'affichent, sans pouvoir être réenregistrées
+      const lu = j.plan ? lirePlan(j.plan) : null, planLu = lu && lu.salles.length > 0 ? lu : null;
+      setDonnees({ cle: `${etabId}|${lundi}`, liste: j.reservations ?? [], capacites: { ...SANS_PLACES, ...j.capacites }, reglages: j.reglages ?? null, equipe: Array.isArray(j.equipe) ? j.equipe : [], plan: planLu ?? PLAN_BELLO_MIO, planDispose: !!planLu && !!j.planDispose, planIllisible: !!j.planIllisible || (j.plan != null && !planLu), modifiable: !!j.modifiable });
     })();
     return () => { annule = true; };
   }, [etabId, lundi, piccola, tic]);
@@ -196,6 +201,8 @@ export function Cahier() {
     const plein = zones.some((z) => z.places != null && z.pris > z.places);
     return { valeur: placesAbri != null ? `${aLAbri} / ${placesAbri}` : String(t.couverts), sous: detail.join(" · "), couleur: plein ? MAUVAIS : SOMBRE };
   };
+  const serviceAuto = serviceDe(heureActuelle);
+  const svcPlan: ServiceResa = (servicePlan && servicePlan.jour === jour && servicePlan.auto === serviceAuto ? servicePlan.s : null) ?? service ?? (jour === aujourdhui ? serviceAuto : "midi");
   const attendus = totaux.midi.attendus + totaux.soir.attendus;
   const arrives = totaux.midi.arrives + totaux.soir.arrives;
   const affiches = SERVICES.filter((s) => !service || service === s);
@@ -205,7 +212,7 @@ export function Cahier() {
     <div style={{ display: "grid", gap: 14, gridTemplateColumns: "minmax(0, 1fr)", alignContent: "start" }}>
       {/* Le retard clignote doucement ; sans animation pour qui l'a demandé dans son système.
           Écran large : la liste à gauche, le plan de salle à droite ; sinon le plan passe sous la liste. */}
-      <style>{".resa-page{max-width:900px;display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}@media (min-width:1360px){.resa-page{max-width:1640px;grid-template-columns:minmax(0,900px) minmax(0,1fr)}.resa-plan{position:sticky;top:12px;align-self:start}}@keyframes resa-retard{50%{opacity:.3}}.resa-retard{animation:resa-retard 1.2s ease-in-out infinite}@media (prefers-reduced-motion:reduce){.resa-retard{animation:none}}"}</style>
+      <style>{".resa-page{max-width:900px;display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}@media (min-width:1560px){.resa-page{max-width:1700px;grid-template-columns:minmax(0,1.25fr) minmax(480px,1fr)}.resa-plan{position:sticky;top:72px;align-self:start}}@keyframes resa-retard{50%{opacity:.3}}.resa-retard{animation:resa-retard 1.2s ease-in-out infinite}@media (prefers-reduced-motion:reduce){.resa-retard{animation:none}}"}</style>
       <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
         <div>
           <h1 style={h1(bureau)}>Réservations</h1>
@@ -311,16 +318,21 @@ export function Cahier() {
       )}
       {reglagesOuverts && (
         <Reglages reglages={reglages} capacites={donnees.capacites} fermer={() => setReglagesOuverts(false)}
+          ouvrirPlans={donnees.planIllisible ? undefined : () => { setReglagesOuverts(false); setAtelier(true); }}
           enregistres={(r, c) => { setReglagesOuverts(false); setDonnees((d) => ({ ...d, reglages: r, capacites: c })); charger(); }} />
       )}
     </div>
     {!chargement && (
       <div className="resa-plan">
-        <PlanSalle plan={donnees.plan} dispose={donnees.planDispose} modifiable={donnees.modifiable} liste={duJour} jour={jour}
-          service={servicePlan ?? service ?? serviceDe(heureActuelle)} changerService={setServicePlan} survol={survol} surSurvol={setSurvol}
-          ouvrirResa={(r) => setFiche({ resa: r })} nouvelleSur={(t) => setFiche({ resa: null, service: servicePlan ?? service ?? serviceDe(heureActuelle), table: t })}
-          enregistre={(p) => setDonnees((d) => ({ ...d, plan: p, planDispose: true }))} />
+        <PlanSalle plan={donnees.plan} dispose={donnees.planDispose} modifiable={donnees.modifiable && !donnees.planIllisible} liste={duJour} jour={jour}
+          service={svcPlan} changerService={(x) => setServicePlan({ s: x, jour, auto: serviceAuto })} survol={survol} surSurvol={setSurvol}
+          ouvrirResa={(r) => { setSurvol(null); setFiche({ resa: r }); }} nouvelleSur={(t) => { setSurvol(null); setFiche({ resa: null, service: svcPlan, table: t }); }}
+          ouvrirAtelier={() => setAtelier(true)} />
       </div>
+    )}
+    {atelier && (
+      <AtelierPlan plan={donnees.plan} fermer={() => setAtelier(false)}
+        enregistre={(p) => { setAtelier(false); setDonnees((d) => ({ ...d, plan: p, planDispose: true })); charger(); }} />
     )}
     </div>
   );
@@ -374,7 +386,7 @@ function LigneBureau({ r, retard, ouvrir, changerStatut, annuler, allumee, surSu
   const setSurvol = (v: boolean) => surSurvol(v ? r.id : null);
   const efface = !compte(r);
   return (
-    <tr onClick={ouvrir} onMouseEnter={() => setSurvol(true)} onMouseLeave={() => setSurvol(false)} style={{ cursor: "pointer", background: survol ? "#f5e9e2" : "#fff" }}>
+    <tr onClick={ouvrir} onPointerEnter={(e) => { if (e.pointerType === "mouse") setSurvol(true); }} onPointerLeave={() => setSurvol(false)} style={{ cursor: "pointer", background: survol ? "#f5e9e2" : "#fff" }}>
       <td style={liseret(COULEUR_STATUT[r.statut])} />
       <td style={{ ...TD, opacity: efface ? 0.5 : 1 }}>
         <div style={{ fontWeight: 600, fontSize: 14, textDecoration: r.statut === "annulee" ? "line-through" : "none" }}>{nomComplet(r)}</div>
@@ -425,7 +437,7 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
   equipe: string[];
   plan: Plan;
   /** Table touchée sur le plan pour ouvrir cette fiche */
-  tableDepart?: TablePlan;
+  tableDepart?: TableSituee;
   charge: boolean;
   fermer: () => void;
   enregistree: (r: Reservation | null, retiree?: string) => void;
@@ -527,14 +539,16 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
   }, [svc, couverts, statut, duJour, date, resa, zone, capacites, reglages, heureLue, pris, connu, passage]);
 
   // Les tables du plan pour la zone choisie (toutes si aucune), et celles déjà prises sur ce service par d'autres
-  const tablesZone = useMemo(() => plan.tables.filter((t) => !zone || t.zone === zone).sort((a, b) => a.nom.localeCompare(b.nom, "fr", { numeric: true })), [plan, zone]);
+  const tablesPlan = useMemo(() => toutesTables(plan), [plan]);
+  const tablesZone = useMemo(() => tablesPlan.filter((t) => !zone || t.zone === zone).sort((a, b) => a.nom.localeCompare(b.nom, "fr", { numeric: true })), [tablesPlan, zone]);
   const tablesPrises = useMemo(() => (svc ? occupationTables(duJour.filter((r) => r.id !== resa?.id), date, svc) : new Map<string, Reservation[]>()), [duJour, resa, date, svc]);
-  const choisies = tablesDe(table).map((n) => n.toLowerCase());
+  const choisies = tablesDe(table).map(cleNom);
+  const inconnues = tablesInconnues(table, plan);
   const basculerTable = (nom: string) => {
     const actuelles = tablesDe(table);
-    const reste = actuelles.filter((n) => n.toLowerCase() !== nom.toLowerCase());
+    const reste = actuelles.filter((n) => cleNom(n) !== cleNom(nom));
     setTable(ecrireTables(reste.length === actuelles.length ? [...actuelles, nom] : reste));
-    if (!zone) { const t = plan.tables.find((x) => x.nom === nom); if (t && reste.length === actuelles.length) setZone(t.zone); }
+    if (!zone) { const t = tablesPlan.find((x) => x.nom === nom); if (t && reste.length === actuelles.length) setZone(t.zone); }
   };
 
   // Un client de passage n'a rien à fournir
@@ -710,17 +724,18 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
             <span style={ETIQUETTE}>Zone</span>
             <div style={rangee}>{ZONES.map((z) => <button key={z} type="button" style={filtre(zone === z)} onClick={() => setZone(zone === z ? null : z)}>{LIBELLE_ZONE[z]}</button>)}</div>
           </div>
-          <label><span style={ETIQUETTE}>Table</span><input value={table} onChange={(e) => setTable(e.target.value)} placeholder="Numéro" style={large} /></label>
+          <label><span style={ETIQUETTE}>Table</span><input value={table} onChange={(e) => setTable(e.target.value)} placeholder="Numéro" maxLength={200} style={large} /></label>
         </div>
+        {inconnues.length > 0 && <div style={{ color: ATTENTION, fontSize: 12.5 }}>{inconnues.join(", ")} : pas dans le plan de salle. Pour réunir des tables, séparez-les par +.</div>}
 
         {tablesZone.length > 0 && (
           <div>
             <span style={ETIQUETTE}>Tables {zone ? LIBELLE_ZONE[zone].toLowerCase() : ""}{svc ? ` · ${LIBELLE_SERVICE[svc].toLowerCase()}` : ""}</span>
             <div style={rangee}>
               {tablesZone.map((t) => {
-                const choisie = choisies.includes(t.nom.toLowerCase()), prise = tablesPrises.get(t.nom.toLowerCase());
+                const choisie = choisies.includes(cleNom(t.nom)), prise = tablesPrises.get(cleNom(t.nom));
                 return (
-                  <button key={t.nom} type="button" title={prise ? `Déjà prise à ${prise.map((r) => r.heure).join(", ")}` : undefined}
+                  <button key={t.id} type="button" title={prise ? `Déjà prise à ${prise.map((r) => r.heure).join(", ")}` : undefined}
                     style={{ ...filtre(choisie), opacity: prise && !choisie ? 0.5 : 1, minWidth: 54 }} onClick={() => basculerTable(t.nom)}>
                     <b>{t.nom}</b> <span style={{ color: MUTED, fontWeight: 400 }}>{t.max} p{prise ? ` · ${prise[0].heure}` : ""}</span>
                   </button>
