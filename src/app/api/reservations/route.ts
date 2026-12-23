@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { VENUS, type StatutResa, champManquant, decalerJour, estJour, normaliserTelephone, validerSaisie, type SaisieResa } from "@/lib/reservations";
+import { VENUS, type StatutResa, champManquant, estPassage, decalerJour, estJour, normaliserTelephone, validerSaisie, type SaisieResa } from "@/lib/reservations";
 import { accesReservations as acces, lireCapacites, lireReglagesEtab } from "./acces";
 
 export const runtime = "nodejs";
@@ -28,7 +28,10 @@ async function lireEquipe(etabId: string): Promise<string[]> {
   const gens = (data ?? []).map((e) => ({ prenom: String(e.prenom ?? "").trim(), nom: String(e.nom ?? "").trim() })).filter((e) => e.prenom);
   const compte = new Map<string, number>();
   for (const e of gens) compte.set(e.prenom.toLowerCase(), (compte.get(e.prenom.toLowerCase()) ?? 0) + 1);
-  const noms = gens.map((e) => ((compte.get(e.prenom.toLowerCase()) ?? 0) > 1 && e.nom ? `${e.prenom} ${e.nom[0].toUpperCase()}.` : e.prenom));
+  const court = (e: { prenom: string; nom: string }) => ((compte.get(e.prenom.toLowerCase()) ?? 0) > 1 && e.nom ? `${e.prenom} ${e.nom[0].toUpperCase()}.` : e.prenom);
+  // Même prénom et même initiale : le nom entier
+  const courts = gens.map(court);
+  const noms = gens.map((e, i) => (courts.indexOf(courts[i]) !== courts.lastIndexOf(courts[i]) && e.nom ? `${e.prenom} ${e.nom}` : courts[i]));
   return [...new Set(noms)].sort((a, b) => a.localeCompare(b, "fr"));
 }
 
@@ -111,7 +114,7 @@ export async function POST(req: NextRequest) {
   if ("erreur" in v) return NextResponse.json({ error: v.erreur }, { status: 400 });
   let reglages;
   try { reglages = await lireReglagesEtab(a.etabId); } catch { return NextResponse.json({ error: "Les réglages du cahier n'ont pas pu être lus. Réessayez." }, { status: 500 }); }
-  const manque = champManquant(v.valeurs, reglages.obligatoires, v.valeurs.origine);
+  const manque = champManquant(v.valeurs, reglages.obligatoires, estPassage(v.valeurs.origine, v.valeurs.statut));
   if (manque) return NextResponse.json({ error: manque }, { status: 400 });
   const ligne: Record<string, unknown> = { ...v.valeurs, etablissement_id: a.etabId, created_by: a.userId, updated_by: a.userId };
   if (typeof ligne.telephone === "string") {
@@ -131,13 +134,17 @@ export async function PATCH(req: NextRequest) {
   if (!corps || !UUID.test(id)) return NextResponse.json({ error: "Réservation introuvable." }, { status: 400 });
   const v = validerSaisie(corps, false);
   if ("erreur" in v) return NextResponse.json({ error: v.erreur }, { status: 400 });
-  const { data: avant } = await supabaseAdmin.from("reservations").select("id, nom, telephone, email, origine").eq("id", id).eq("etablissement_id", a.etabId).maybeSingle();
+  const { data: avant } = await supabaseAdmin.from("reservations").select("id, nom, prenom, pris_par, telephone, email, origine, statut").eq("id", id).eq("etablissement_id", a.etabId).maybeSingle();
   if (!avant) return NextResponse.json({ error: "Réservation introuvable." }, { status: 404 });
   // Un champ obligatoire ne se vide pas par une modification ; ce qui n'est pas touché n'est pas contrôlé
-  if (["prenom", "telephone", "email", "pris_par"].some((c) => c in v.valeurs && v.valeurs[c] == null)) {
+  // Un client de passage qui devient une réservation (origine changée) doit alors fournir tout ce qui est exigé
+  const devientResa = avant.origine === "sur_place" && v.valeurs.origine !== undefined && v.valeurs.origine !== "sur_place";
+  if (devientResa || ["prenom", "telephone", "email", "pris_par"].some((c) => c in v.valeurs && v.valeurs[c] == null)) {
     let reglages;
     try { reglages = await lireReglagesEtab(a.etabId); } catch { return NextResponse.json({ error: "Les réglages du cahier n'ont pas pu être lus. Réessayez." }, { status: 500 }); }
-    const manque = champManquant(v.valeurs, reglages.obligatoires, v.valeurs.origine ?? avant.origine, true);
+    const manque = devientResa
+      ? champManquant({ ...avant, ...v.valeurs }, reglages.obligatoires, false)
+      : champManquant(v.valeurs, reglages.obligatoires, estPassage(v.valeurs.origine ?? avant.origine, avant.statut), true);
     if (manque) return NextResponse.json({ error: manque }, { status: 400 });
   }
 

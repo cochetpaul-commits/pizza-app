@@ -14,7 +14,7 @@ import { fetchApi } from "@/lib/fetchApi";
 import { getParisDate } from "@/lib/dateHelpers";
 import {
   LIBELLE_ORIGINE, LIBELLE_STATUT, LIBELLE_ZONE, ORIGINES, STATUTS, ZONES, afficherTelephone, compte, couvertsParCreneau, creneaux, decalerJour, fermetureDu,
-  jourFerme, lireHeure, normaliserTelephone, CIVILITES, LIBELLE_CIVILITE, ETAPE_SUIVANTE, champManquant, nomComplet, type CiviliteResa, creneauEnCours, dureeTexte, enRetard, finPrevue, occupation, reglagesDefaut, reglesCreneau, reglesDu, trancheDe, semaineDe, serviceDe, totalService, trier, zoneComptee,
+  jourFerme, lireHeure, normaliserTelephone, CIVILITES, LIBELLE_CIVILITE, ETAPE_SUIVANTE, champManquant, estPassage, nomComplet, type CiviliteResa, creneauEnCours, dureeTexte, enRetard, finPrevue, occupation, reglagesDefaut, reglesCreneau, reglesDu, trancheDe, semaineDe, serviceDe, totalService, trier, zoneComptee,
   type Capacites, type OrigineResa, type ReglagesResa, type Reservation, type ServiceResa, type StatutResa, type ZoneResa,
 } from "@/lib/reservations";
 
@@ -141,11 +141,20 @@ export function Cahier() {
     charger();
   }, [charger]);
 
-  const changerStatut = useCallback(async (r: Reservation, statut: StatutResa) => {
+  // Le dernier geste rapide, repris en un appui pendant quelques secondes (un doigt parti trop vite en plein service)
+  const [dernier, setDernier] = useState<{ id: string; avant: StatutResa } | null>(null);
+  useEffect(() => {
+    if (!dernier) return;
+    const t = setTimeout(() => setDernier(null), 8000);
+    return () => clearTimeout(t);
+  }, [dernier]);
+  const changerStatut = useCallback(async (r: Reservation, statut: StatutResa, reprise = false) => {
     const res = await fetchApi("/api/reservations", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: r.id, statut }) }).catch(() => null);
     if (!res || !res.ok) { setErreur(res ? await lireErreur(res) : "Connexion perdue : le changement n'est pas enregistré."); return; }
+    setDernier(reprise ? null : { id: r.id, avant: r.statut });
     appliquer(((await res.json()) as { reservation: Reservation }).reservation);
   }, [appliquer]);
+  const annulerPour = (r: Reservation) => (dernier?.id === r.id ? () => void changerStatut(r, dernier.avant, true) : undefined);
 
   const marge = bureau ? "18px 28px 80px" : "12px 14px 80px";
   if (isGroupView || !etab) {
@@ -268,7 +277,7 @@ export function Cahier() {
                     {parCreneau(lignes).map((g) => (
                       <React.Fragment key={g.heure}>
                         <tr><td colSpan={7} style={ENTETE_CRENEAU}><Creneau g={g} max={reglesCreneau(jour, s, g.heure, reglages).maxCouverts} /></td></tr>
-                        {g.lignes.map((r) => <LigneBureau key={r.id} r={r} retard={enRetard(r, aujourdhui, heureActuelle, reglages)} ouvrir={() => setFiche({ resa: r })} changerStatut={changerStatut} />)}
+                        {g.lignes.map((r) => <LigneBureau key={r.id} r={r} retard={enRetard(r, aujourdhui, heureActuelle, reglages)} ouvrir={() => setFiche({ resa: r })} changerStatut={changerStatut} annuler={annulerPour(r)} />)}
                       </React.Fragment>
                     ))}
                   </tbody>
@@ -279,7 +288,7 @@ export function Cahier() {
                 {parCreneau(lignes).map((g) => (
                   <React.Fragment key={g.heure}>
                     <tr><td colSpan={4} style={{ ...ENTETE_CRENEAU, padding: "7px 10px" }}><Creneau g={g} max={reglesCreneau(jour, s, g.heure, reglages).maxCouverts} /></td></tr>
-                    {g.lignes.map((r) => <LigneMobile key={r.id} r={r} retard={enRetard(r, aujourdhui, heureActuelle, reglages)} ouvrir={() => setFiche({ resa: r })} changerStatut={changerStatut} />)}
+                    {g.lignes.map((r) => <LigneMobile key={r.id} r={r} retard={enRetard(r, aujourdhui, heureActuelle, reglages)} ouvrir={() => setFiche({ resa: r })} changerStatut={changerStatut} annuler={annulerPour(r)} />)}
                   </React.Fragment>
                 ))}
               </TableauMobile>
@@ -331,8 +340,10 @@ function Creneau({ g, max }: { g: GroupeCreneau; max: number | null }) {
 }
 
 /** Le geste le plus fréquent en service, sans ouvrir la fiche */
-function ActionRapide({ r, changerStatut }: { r: Reservation; changerStatut: (r: Reservation, s: StatutResa) => void }) {
+function ActionRapide({ r, changerStatut, annuler }: { r: Reservation; changerStatut: (r: Reservation, s: StatutResa) => void; annuler?: () => void }) {
   const etape = ETAPE_SUIVANTE[r.statut];
+  // Juste après un geste : de quoi le reprendre s'il est parti trop vite
+  if (annuler) return <button type="button" style={{ ...BTN, padding: "5px 12px", fontWeight: 500 }} onClick={(e) => { e.stopPropagation(); annuler(); }}>Annuler</button>;
   if (etape) {
     // L'arrivée est le geste du service : bouton plein ; les étapes suivantes sont plus discrètes
     const style = etape.vers === "arrivee" ? { ...plein(BON), padding: "5px 12px" } : { ...BTN, padding: "5px 12px", fontWeight: 500 };
@@ -341,7 +352,7 @@ function ActionRapide({ r, changerStatut }: { r: Reservation; changerStatut: (r:
   return null;
 }
 
-function LigneBureau({ r, retard, ouvrir, changerStatut }: { r: Reservation; retard: boolean; ouvrir: () => void; changerStatut: (r: Reservation, s: StatutResa) => void }) {
+function LigneBureau({ r, retard, ouvrir, changerStatut, annuler }: { r: Reservation; retard: boolean; ouvrir: () => void; changerStatut: (r: Reservation, s: StatutResa) => void; annuler?: () => void }) {
   const [survol, setSurvol] = useState(false);
   const efface = !compte(r);
   return (
@@ -355,12 +366,12 @@ function LigneBureau({ r, retard, ouvrir, changerStatut }: { r: Reservation; ret
       <td style={{ ...TD, color: MUTED }}>{r.zone ? LIBELLE_ZONE[r.zone] : ""}</td>
       <td style={{ ...TD, textAlign: "center", fontFamily: OSWALD, fontWeight: 700, fontSize: 16 }}>{r.table_label ?? ""}</td>
       <td style={TD}>{retard ? <span className="resa-retard" style={pastille(ATTENTION)}>En retard</span> : <span style={pastille(COULEUR_STATUT[r.statut])}>{LIBELLE_STATUT[r.statut]}</span>}</td>
-      <td style={{ ...TD, textAlign: "right" }}><ActionRapide r={r} changerStatut={changerStatut} /></td>
+      <td style={{ ...TD, textAlign: "right" }}><ActionRapide r={r} changerStatut={changerStatut} annuler={annuler} /></td>
     </tr>
   );
 }
 
-function LigneMobile({ r, retard, ouvrir, changerStatut }: { r: Reservation; retard: boolean; ouvrir: () => void; changerStatut: (r: Reservation, s: StatutResa) => void }) {
+function LigneMobile({ r, retard, ouvrir, changerStatut, annuler }: { r: Reservation; retard: boolean; ouvrir: () => void; changerStatut: (r: Reservation, s: StatutResa) => void; annuler?: () => void }) {
   const efface = !compte(r);
   const cellule: CSSProperties = { padding: "9px 8px 9px 10px", borderBottom: "1px solid #ece6db", verticalAlign: "top" };
   return (
@@ -368,7 +379,7 @@ function LigneMobile({ r, retard, ouvrir, changerStatut }: { r: Reservation; ret
       <td style={{ padding: 0, background: COULEUR_STATUT[r.statut], borderBottom: "1px solid #ece6db" }} />
       <td style={{ ...cellule, fontFamily: OSWALD, fontWeight: 700, fontSize: 15, opacity: efface ? 0.5 : 1, whiteSpace: "nowrap" }}>{r.couverts} p.</td>
       <CelluleProduit style={cellule} titre={<span style={{ opacity: efface ? 0.5 : 1, textDecoration: r.statut === "annulee" ? "line-through" : "none" }}>{nomComplet(r)}</span>}
-        droite={compte(r) ? <ActionRapide r={r} changerStatut={changerStatut} /> : undefined}>
+        droite={ETAPE_SUIVANTE[r.statut] || annuler ? <ActionRapide r={r} changerStatut={changerStatut} annuler={annuler} /> : undefined}>
         <div style={{ color: MUTED, fontSize: 12, lineHeight: 1.35 }}>
           {retard && <span className="resa-retard" style={{ ...pastille(ATTENTION), marginRight: 6 }}>En retard</span>}
           {r.statut !== "confirmee" && !retard && <span style={{ ...pastille(COULEUR_STATUT[r.statut]), marginRight: 6 }}>{LIBELLE_STATUT[r.statut]}</span>}
@@ -408,6 +419,7 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
   const [prenom, setPrenom] = useState(resa?.prenom ?? "");
   const [civilite, setCivilite] = useState<CiviliteResa | null>(resa?.civilite ?? null);
   const [prisPar, setPrisPar] = useState(resa?.pris_par ?? "");
+  const [autreNom, setAutreNom] = useState(false);
   const [telephone, setTelephone] = useState(afficherTelephone(resa?.telephone));
   const [email, setEmail] = useState(resa?.email ?? "");
   const [zone, setZone] = useState<ZoneResa | null>(resa?.zone ?? null);
@@ -475,6 +487,7 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
     const regles = reglesDu(date, svc, reglages);
     if (!regles.ouvert) liste.push(`Le restaurant n'est pas ouvert à ce moment-là : ${regles.motif}.`);
     else if (!passage && heureLue && (heureLue < regles.debut || heureLue > regles.fin)) liste.push(`${heureLue} est en dehors des horaires de réservation ce jour-là (${regles.debut} à ${regles.fin}).`);
+    if (zone === "jardin" && !reglages.jardinOuvert) liste.push("Le jardin est fermé en ce moment (réglage « Jardin ouvert »).");
     if (typeof couverts !== "number") return liste;
     if (reglages.groupeMax != null && couverts > reglages.groupeMax) liste.push(`Groupe de ${couverts} : au-delà de ${reglages.groupeMax} couverts, à valider avec un responsable.`);
     const creneau = heureLue ? reglesCreneau(date, svc, heureLue, reglages) : null;
@@ -486,7 +499,6 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
     }
     const autres = duJour.filter((r) => r.jour === date && r.id !== resa?.id);
     const t = totalService(autres, svc);
-    if (zone === "jardin" && !reglages.jardinOuvert) liste.push("Le jardin est fermé en ce moment (réglage « Jardin ouvert »).");
     const ou = zoneComptee(zone || null, capacites), z = occupation(t, capacites).find((x) => x.zone === ou)!;
     const total = z.pris + couverts;
     if (z.places != null && total > z.places) liste.push(`Avec cette réservation, le ${LIBELLE_SERVICE[svc].toLowerCase()} passe à ${total} couverts ${OU_ZONE[ou]} pour ${z.places} places.`);
@@ -494,7 +506,7 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
   }, [svc, couverts, statut, duJour, date, resa, zone, capacites, reglages, heureLue, pris, connu, passage]);
 
   // Un client de passage n'a rien à fournir
-  const sansExigence = origine === "sur_place";
+  const sansExigence = estPassage(origine, statut);
   const exige = { prenom: reglages.obligatoires.prenom && !sansExigence, telephone: reglages.obligatoires.telephone && !sansExigence, email: reglages.obligatoires.email && !sansExigence, prisPar: reglages.obligatoires.prisPar && !sansExigence };
   // Le nom déjà noté reste proposé même si la personne a quitté l'équipe
   const choixEquipe = prisPar && !equipe.includes(prisPar) ? [...equipe, prisPar] : equipe;
@@ -506,7 +518,9 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
     if (telephone.trim() && !telValide) { setErreur("Le numéro de téléphone n'est pas reconnu."); return; }
     // Un numéro crée ou retrouve une fiche client : elle ne doit pas s'appeler « Client de passage »
     if (telValide && nom.trim() === PASSAGE) { setErreur("Avec un numéro, indiquez le nom du client : il sera gardé dans le fichier clients."); return; }
-    const manque = champManquant({ prenom: prenom.trim(), telephone: telephone.trim(), email: email.trim(), pris_par: prisPar.trim() }, reglages.obligatoires, origine);
+    // Création : tout ce qui est exigé. Modification : contrôlé plus bas, sur ce qui change seulement
+    const saisis = { prenom: prenom.trim(), telephone: telephone.trim(), email: email.trim(), pris_par: prisPar.trim() };
+    const manque = resa ? null : champManquant(saisis, reglages.obligatoires, sansExigence);
     if (manque) { setErreur(manque); return; }
     setEnvoi(true); setErreur(null);
     const corps: Record<string, unknown> = { jour: date, heure: heureLue, couverts, nom, prenom, civilite, pris_par: prisPar, telephone, email, zone, table_label: table, notes, origine, statut };
@@ -519,6 +533,10 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
         if ((typeof v === "string" ? v.trim() : v) === depart[cle]) delete corps[cle];
       }
       if (Object.keys(corps).length === 0) { setEnvoi(false); fermer(); return; }
+      // Une fiche ancienne sans « prise par » reste modifiable : seul un champ exigé qu'on vide est refusé
+      const touches = Object.fromEntries(Object.entries(saisis).filter(([c]) => c in corps));
+      const vide = champManquant(touches, reglages.obligatoires, estPassage(resa.origine, resa.statut) && origine === "sur_place", true);
+      if (vide) { setEnvoi(false); setErreur(vide); return; }
       corps.id = resa.id;
     }
     const res = await fetchApi("/api/reservations", { method: resa ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corps) }).catch(() => null);
@@ -664,10 +682,11 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
         </div>
 
         <label><span style={ETIQUETTE}>Prise par{exige.prisPar ? " *" : ""}</span>
-          {choixEquipe.length > 0 ? (
-            <select value={prisPar} onChange={(e) => setPrisPar(e.target.value)} style={large}>
+          {equipe.length > 0 && !autreNom ? (
+            <select value={prisPar} onChange={(e) => { if (e.target.value === "__autre") { setAutreNom(true); setPrisPar(""); } else setPrisPar(e.target.value); }} style={large}>
               <option value="">Choisir…</option>
               {choixEquipe.map((p) => <option key={p} value={p}>{p}</option>)}
+              <option value="__autre">Autre…</option>
             </select>
           ) : <input value={prisPar} onChange={(e) => setPrisPar(e.target.value)} placeholder="Votre prénom" autoComplete="off" style={large} />}
         </label>

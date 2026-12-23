@@ -57,10 +57,11 @@ export const ATTENDUS: StatutResa[] = ["en_attente", "confirmee", "a_reconfirmer
 export const VENUS: StatutResa[] = ["arrivee", "assise", "addition", "terminee"];
 /** L'étape suivante proposée en un geste dans la liste du jour ; null quand il n'y en a pas */
 export const ETAPE_SUIVANTE: Record<StatutResa, { vers: StatutResa; libelle: string } | null> = {
-  en_attente: { vers: "confirmee", libelle: "Confirmer" }, liste_attente: { vers: "confirmee", libelle: "Confirmer" },
+  en_attente: { vers: "confirmee", libelle: "Confirmer" },
   confirmee: { vers: "arrivee", libelle: "Arrivé" }, a_reconfirmer: { vers: "arrivee", libelle: "Arrivé" }, reconfirmee: { vers: "arrivee", libelle: "Arrivé" },
   arrivee: { vers: "assise", libelle: "Assis" }, assise: { vers: "addition", libelle: "Addition" }, addition: { vers: "terminee", libelle: "Terminé" },
-  terminee: null, annulee: null, no_show: null,
+  // Sortir de la liste d'attente ajoute des couverts : cela passe par la fiche, qui montre les alertes de places
+  terminee: null, annulee: null, no_show: null, liste_attente: null,
 };
 export const ZONES: ZoneResa[] = ["salle", "pergolas", "jardin"];
 export const LIBELLE_ZONE: Record<ZoneResa, string> = { salle: "Salle", pergolas: "Pergolas", jardin: "Jardin" };
@@ -243,7 +244,9 @@ export function lireReglages(brut: unknown, joursFermeture: number[] = []): Regl
     for (const cle of Object.keys(OBLIGATOIRES_DEFAUT) as (keyof Obligatoires)[]) if (typeof o[cle] === "boolean") d.obligatoires[cle] = o[cle] as boolean;
   }
   const duree = (v: unknown) => entierOuNul(v, 15, 480);
-  if (Array.isArray(b.durees)) d.durees = DUREES_DEFAUT.map((defaut, i) => duree((b.durees as unknown[])[i]) ?? defaut);
+  // Des durées enregistrées avec moins de tranches (l'ancienne « 7 et plus ») : les suivantes reprennent la dernière
+  const etendre = (brut: unknown[]) => DUREES_DEFAUT.map((_, i) => duree(brut[Math.min(i, brut.length - 1)]));
+  if (Array.isArray(b.durees) && b.durees.length > 0) { const lues = etendre(b.durees); d.durees = DUREES_DEFAUT.map((defaut, i) => lues[i] ?? defaut); }
   d.maxParReservation = entierOuNul(b.maxParReservation, 1, 200);
   // Absent = le quart d'heure habituel ; null ou 0 = pas de signal de retard
   if (b.retardMinutes !== undefined) d.retardMinutes = entierOuNul(b.retardMinutes, 1, 180);
@@ -256,7 +259,7 @@ export function lireReglages(brut: unknown, joursFermeture: number[] = []): Regl
       if (!heure || serviceDe(heure) !== s) continue;
       const regle: ReglageCreneau = {
         enLigne: c.enLigne !== false, maxResa: entierOuNul(c.maxResa, 1, 200), maxCouverts: entierOuNul(c.maxCouverts, 1, PLAFOND.maxParCreneau),
-        durees: DUREES_DEFAUT.map((_, i) => (Array.isArray(c.durees) ? duree(c.durees[i]) : null)),
+        durees: Array.isArray(c.durees) && c.durees.length > 0 ? etendre(c.durees) : DUREES_DEFAUT.map(() => null),
       };
       // Un créneau qui ne change rien ne se garde pas
       if (!regle.enLigne || regle.maxResa != null || regle.maxCouverts != null || regle.durees.some((x) => x != null)) d.creneaux[s][heure] = regle;
@@ -451,13 +454,17 @@ export type SaisieResa = {
   prenom?: unknown; civilite?: unknown; pris_par?: unknown;
 };
 
+/** Un client de passage : pris sur place et déjà là (arrivé, assis…). Lui seul échappe aux champs obligatoires. */
+export const estPassage = (origine: unknown, statut: unknown) => origine === "sur_place" && VENUS.includes(statut as StatutResa);
+
 /**
  * Le premier champ obligatoire resté vide, en clair ; null si tout y est. `v` porte les valeurs telles qu'elles
- * seront enregistrées (null = vide). Un client de passage (origine « sur place ») n'a rien à fournir.
+ * seront enregistrées (null = vide). Un client de passage n'a rien à fournir (voir estPassage) ; une réservation
+ * prise au comptoir pour plus tard, si.
  * Avec `seulementPresents`, seuls les champs présents dans `v` sont contrôlés (modification partielle).
  */
-export function champManquant(v: Record<string, unknown>, o: Obligatoires, origine: unknown, seulementPresents = false): string | null {
-  if (origine === "sur_place") return null;
+export function champManquant(v: Record<string, unknown>, o: Obligatoires, passage: boolean, seulementPresents = false): string | null {
+  if (passage) return null;
   const regles: [boolean, string, string][] = [
     [o.prenom, "prenom", "Le prénom est obligatoire."], [o.telephone, "telephone", "Le numéro de téléphone est obligatoire."],
     [o.email, "email", "L'adresse e-mail est obligatoire."], [o.prisPar, "pris_par", "Indiquez qui prend la réservation."],

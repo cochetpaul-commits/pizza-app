@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { champManquant, nomComplet } from "@/lib/reservations";
+import { champManquant, estPassage, nomComplet } from "@/lib/reservations";
 import { ETAPE_SUIVANTE, STATUTS, compte, creneauEnCours, type StatutResa } from "@/lib/reservations";
 import { DUREES_DEFAUT, dureeTexte, enRetard, finPrevue, reglesCreneau, trancheDe } from "@/lib/reservations";
 import { estJour, occupation, reglesDu, repartirPlaces, zoneComptee } from "@/lib/reservations";
@@ -128,8 +128,9 @@ describe("cahier de réservations", () => {
     expect(reglesCreneau("2026-12-22", "soir", "20:00", r)).toMatchObject({ maxResa: 6, maxCouverts: 6 });
     expect(reglesCreneau("2026-12-22", "soir", "20:45", r).enLigne).toBe(false);
     expect(reglesCreneau("2026-12-22", "soir", "21:15", r).durees).toEqual([75, 90, 105, 120, 120, 120]);
-    // Des durées enregistrées avec les quatre anciennes tranches : les deux nouvelles prennent la valeur d'usine
-    expect(lireReglages({ durees: [90, 90, 135, 150] }).durees).toEqual([90, 90, 135, 150, 180, 180]);
+    // Des durées enregistrées avec les quatre anciennes tranches : les deux nouvelles prennent la la dernière enregistrée
+    expect(lireReglages({ durees: [90, 90, 135, 150] }).durees).toEqual([90, 90, 135, 150, 150, 150]);
+    expect(lireReglages({ creneaux: { soir: { "19:00": { durees: [null, null, null, 120] } } } }).creneaux.soir["19:00"].durees).toEqual([null, null, null, 120, 120, 120]);
     // L'exception datée remplace la limite du service ; face à celle d'un créneau, la plus stricte vaut
     expect(reglesCreneau("2026-12-24", "soir", "19:00", r).maxCouverts).toBe(30);
     expect(reglesCreneau("2026-12-24", "soir", "20:00", r)).toMatchObject({ maxResa: 6, maxCouverts: 6 });
@@ -189,15 +190,19 @@ describe("cahier de réservations", () => {
   it("champs obligatoires : le membre du personnel par défaut, rien pour un client de passage", () => {
     const o = lireReglages({}).obligatoires;
     expect(o).toEqual({ prenom: false, telephone: false, email: false, prisPar: true });
-    expect(champManquant({ pris_par: null }, o, "telephone")).toBe("Indiquez qui prend la réservation.");
-    expect(champManquant({ pris_par: "Léa" }, o, "telephone")).toBeNull();
-    expect(champManquant({ pris_par: null }, o, "sur_place")).toBeNull();
+    expect(champManquant({ pris_par: null }, o, false)).toBe("Indiquez qui prend la réservation.");
+    expect(champManquant({ pris_par: "Léa" }, o, false)).toBeNull();
+    expect(champManquant({ pris_par: null }, o, estPassage("sur_place", "assise"))).toBeNull();
+    // Prise au comptoir pour plus tard : ce n'est pas un client de passage
+    expect(estPassage("sur_place", "confirmee")).toBe(false);
+    expect(estPassage("telephone", "assise")).toBe(false);
+    expect(ETAPE_SUIVANTE.liste_attente).toBeNull();
     const tout = lireReglages({ obligatoires: { prenom: true, telephone: true, email: true, prisPar: false, autre: true } }).obligatoires;
     expect(tout).toEqual({ prenom: true, telephone: true, email: true, prisPar: false });
-    expect(champManquant({ prenom: "Anna", telephone: null, email: "a@b.fr" }, tout, "telephone")).toBe("Le numéro de téléphone est obligatoire.");
+    expect(champManquant({ prenom: "Anna", telephone: null, email: "a@b.fr" }, tout, false)).toBe("Le numéro de téléphone est obligatoire.");
     // Modification partielle : seul ce qui est envoyé est contrôlé
-    expect(champManquant({ notes: "x" }, tout, "telephone", true)).toBeNull();
-    expect(champManquant({ email: null }, tout, "telephone", true)).toBe("L'adresse e-mail est obligatoire.");
+    expect(champManquant({ notes: "x" }, tout, false, true)).toBeNull();
+    expect(champManquant({ email: null }, tout, false, true)).toBe("L'adresse e-mail est obligatoire.");
     expect(validerSaisie({ prenom: "  Anna ", civilite: "mme", pris_par: "Léa" }, false)).toEqual({ valeurs: { prenom: "Anna", civilite: "mme", pris_par: "Léa" } });
     expect(validerSaisie({ civilite: "dr" }, false)).toEqual({ erreur: "La civilité n'est pas reconnue." });
     expect(nomComplet({ nom: "Morvan", prenom: "Anna" })).toBe("Anna Morvan");
