@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef, useState, type CSSProperties } from "react";
+import React, { useEffect, useRef, useState, type CSSProperties } from "react";
 import { BORD, BTN, CADRE, CHAMP, FAIBLE, INTERTITRE, MAUVAIS, MUTED, filtre, h1 } from "@/components/ui/charte";
 import { fetchApi } from "@/lib/fetchApi";
 import { useBureau } from "@/hooks/useBureau";
@@ -20,20 +20,28 @@ const FORMES: FormeTable[] = ["rond", "carre", "rectangle"];
 const fr = (n: number) => String(n).replace(".", ",");
 const nombre = (v: string) => Number(v.replace(",", ".").replace(/[^\d.]/g, "")) || 0;
 type Choix = { genre: "table" | "decor"; id: string } | null;
-type Geste = { genre: "table" | "decor"; id: string; mode: "glisser" | "taille"; dx: number; dy: number; x0: number; y0: number; parti: boolean };
+type Geste = { genre: "table" | "decor"; id: string; mode: "glisser" | "taille"; pointeur: number; dx: number; dy: number; x0: number; y0: number; cx: number; cy: number; parti: boolean };
 
 /** Un champ de nombre qui laisse taper librement et ne retient la valeur qu'en quittant le champ */
-function Nombre({ valeur, min, max, pas, suffixe, surChange, large }: { valeur: number; min: number; max: number; pas?: number; suffixe?: string; surChange: (n: number) => void; large?: number }) {
+function Nombre({ valeur, min, max, pas, suffixe, surChange, surSaisie, large }: { valeur: number; min: number; max: number; pas?: number; suffixe?: string; surChange: (n: number) => void; surSaisie?: () => void; large?: number }) {
   const [saisie, setSaisie] = useState<string | null>(null);
+  // La saisie en attente et de quoi la retenir, gardés à jour pour le démontage du champ
+  const attente = useRef<{ saisie: string | null; retenir: (s: string) => void }>({ saisie: null, retenir: () => {} });
+  const retenir = (s: string) => {
+    const n = nombre(s), p = pas ?? 1;
+    if (s.trim() !== "" && n > 0) surChange(Math.min(max, Math.max(min, Math.round(n / p) * p)));
+  };
+  useEffect(() => { attente.current = { saisie, retenir }; });
+  // Champ retiré de l'écran avec une valeur tapée (autre table touchée, fond du plan) : elle est retenue pour son élément, pas perdue
+  useEffect(() => () => { const a = attente.current; if (a.saisie !== null) a.retenir(a.saisie); }, []);
   const valider = () => {
     if (saisie === null) return;
-    const n = nombre(saisie), p = pas ?? 1;
-    if (saisie.trim() !== "" && n > 0) surChange(Math.min(max, Math.max(min, Math.round(n / p) * p)));
+    retenir(saisie);
     setSaisie(null);
   };
   return (
     <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-      <input inputMode="decimal" value={saisie ?? fr(valeur)} onChange={(e) => setSaisie(e.target.value)} onBlur={valider}
+      <input inputMode="decimal" value={saisie ?? fr(valeur)} onChange={(e) => { setSaisie(e.target.value); surSaisie?.(); }} onBlur={valider}
         onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} style={{ ...CHAMP, width: large ?? 70 }} />
       {suffixe && <span style={{ color: MUTED, fontSize: 12.5 }}>{suffixe}</span>}
     </span>
@@ -43,7 +51,7 @@ const Ligne = ({ titre, children }: { titre: string; children: React.ReactNode }
   <label style={{ display: "grid", gap: 4, fontSize: 13 }}><span style={{ color: MUTED, fontSize: 12 }}>{titre}</span>{children}</label>
 );
 
-export function AtelierPlan({ plan, fermer, enregistre }: { plan: Plan; fermer: () => void; enregistre: (p: Plan) => void }) {
+export function AtelierPlan({ plan, version, fermer, enregistre }: { plan: Plan; version: string | null; fermer: () => void; enregistre: (p: Plan, version: string | null) => void }) {
   const bureau = useBureau();
   const [salles, setSalles] = useState<SallePlan[]>(() => plan.salles.map((s) => ({ ...s, tables: s.tables.map((t) => ({ ...t })), decors: s.decors.map((d) => ({ ...d })) })));
   const [salleId, setSalleId] = useState<string>(plan.salles[0]?.id ?? "");
@@ -58,9 +66,16 @@ export function AtelierPlan({ plan, fermer, enregistre }: { plan: Plan; fermer: 
   const [graine] = useState(() => Date.now().toString(36));
   const nouvelId = (prefixe: string) => `${prefixe}-${graine}-${++compteur.current}`;
 
+  const marquer = () => setModifie(true);
   const salle = salles.find((s) => s.id === salleId) ?? salles[0] ?? null;
   const pxParMetre = salle && largeurPx ? largeurPx / salle.largeur : 0;
-  const changerSalle = (p: Partial<SallePlan>) => { if (!salle) return; setModifie(true); setSalles((l) => l.map((s) => {
+  const changerSalle = (p: Partial<SallePlan>) => {
+    if (!salle) return;
+    // Une salle rétrécie ramène ses tables à l'intérieur : on prévient, les places d'origine ne reviennent pas
+    const cible = { ...salle, ...p };
+    const deplaces = [...salle.tables, ...salle.decors].filter((e) => { const d = dansSalle(e.x, e.y, e.l, e.p, cible); return d.x !== e.x || d.y !== e.y; }).length;
+    if (deplaces > 0 && !window.confirm(`${deplaces} élément${deplaces > 1 ? "s ne tiennent" : " ne tient"} plus dans ${fr(cible.largeur)} m sur ${fr(cible.profondeur)} m et ${deplaces > 1 ? "seront ramenés" : "sera ramené"} à l'intérieur. Continuer ?`)) return;
+    setModifie(true); setSalles((l) => l.map((s) => {
     if (s.id !== salle.id) return s;
     const n = { ...s, ...p };
     // Une salle rétrécie ramène ses tables à l'intérieur
@@ -74,9 +89,10 @@ export function AtelierPlan({ plan, fermer, enregistre }: { plan: Plan; fermer: 
   }) }))); };
   const changerDecor = (id: string, p: Partial<DecorPlan>) => { setModifie(true); setSalles((l) => l.map((s) => (s.id !== salleId ? s : { ...s, decors: s.decors.map((d) => (d.id !== id ? d : { ...d, ...p, ...dansSalle(p.x ?? d.x, p.y ?? d.y, p.l ?? d.l, p.p ?? d.p, s) })) }))); };
 
-  const nomLibre = () => {
+  // Le premier numéro libre ; pour une copie, à partir du numéro de son modèle (la copie de la 301 s'appelle 302, pas 5)
+  const nomLibre = (apres?: string) => {
     const pris = new Set(salles.flatMap((s) => s.tables.map((t) => cleNom(t.nom))));
-    let n = 1;
+    let n = apres && /^\d+$/.test(apres.trim()) ? Number(apres) + 1 : 1;
     while (pris.has(String(n))) n++;
     return String(n);
   };
@@ -84,8 +100,10 @@ export function AtelierPlan({ plan, fermer, enregistre }: { plan: Plan; fermer: 
     if (!salle) return;
     if (salles.reduce((n, s) => n + s.tables.length, 0) >= BORNES.tables) { setErreur(`Pas plus de ${BORNES.tables} tables.`); return; }
     const max = modele?.max ?? (forme === "rectangle" ? 4 : 2), taille = modele ? { l: modele.l, p: modele.p } : tailleHabituelle(max, forme);
-    const t: TablePlan = { id: nouvelId("t"), nom: nomLibre(), min: modele?.min ?? 1, max, forme: modele?.forme ?? forme, ...taille, enLigne: modele?.enLigne ?? salle.zone !== "jardin",
-      ...dansSalle(modele ? modele.x + 0.4 : salle.largeur / 2, modele ? modele.y + 0.4 : salle.profondeur / 2, taille.l, taille.p, salle) };
+    // Une copie se pose à côté de son modèle, vers l'intérieur quand le mur est trop près
+    const pas = (v: number, demi: number, total: number) => (v + 0.4 + demi <= total ? 0.4 : -0.4);
+    const t: TablePlan = { id: nouvelId("t"), nom: nomLibre(modele?.nom), min: modele?.min ?? 1, max, forme: modele?.forme ?? forme, ...taille, enLigne: modele?.enLigne ?? salle.zone !== "jardin",
+      ...dansSalle(modele ? modele.x + pas(modele.x, modele.l / 200, salle.largeur) : salle.largeur / 2, modele ? modele.y + pas(modele.y, modele.p / 200, salle.profondeur) : salle.profondeur / 2, taille.l, taille.p, salle) };
     setModifie(true);
     setSalles((l) => l.map((s) => (s.id === salle.id ? { ...s, tables: [...s.tables, t] } : s)));
     setChoix({ genre: "table", id: t.id });
@@ -117,16 +135,17 @@ export function AtelierPlan({ plan, fermer, enregistre }: { plan: Plan; fermer: 
 
   // Glisser : on retient où l'élément a été pris, et rien ne bouge avant 4 pixels, pour qu'un simple appui le choisisse sans le déplacer
   const prendre = (genre: "table" | "decor", id: string, mode: "glisser" | "taille", e: React.PointerEvent, el: { x: number; y: number }) => {
-    if (e.button !== 0 || envoi || !cadre.current || !salle) return;
+    // Un seul geste à la fois : un second doigt ne reprend pas la main
+    if (e.button !== 0 || envoi || !cadre.current || !salle || geste.current) return;
     e.preventDefault(); e.stopPropagation();
     const r = cadre.current.getBoundingClientRect();
-    geste.current = { genre, id, mode, dx: e.clientX - (r.left + el.x * pxParMetre), dy: e.clientY - (r.top + el.y * pxParMetre), x0: e.clientX, y0: e.clientY, parti: false };
+    geste.current = { genre, id, mode, pointeur: e.pointerId, cx: el.x, cy: el.y, dx: e.clientX - (r.left + el.x * pxParMetre), dy: e.clientY - (r.top + el.y * pxParMetre), x0: e.clientX, y0: e.clientY, parti: false };
     cadre.current.setPointerCapture(e.pointerId);
     setChoix({ genre, id });
   };
   const bouger = (e: React.PointerEvent) => {
     const g = geste.current;
-    if (!g || !cadre.current || !salle || !pxParMetre) return;
+    if (!g || e.pointerId !== g.pointeur || !cadre.current || !salle || !pxParMetre) return;
     if (!g.parti && Math.hypot(e.clientX - g.x0, e.clientY - g.y0) < 4) return;
     g.parti = true;
     const r = cadre.current.getBoundingClientRect();
@@ -139,18 +158,25 @@ export function AtelierPlan({ plan, fermer, enregistre }: { plan: Plan; fermer: 
     }
     // Poignée : la taille suit le pointeur autour du centre, par pas de 5 cm
     const pas = (m: number) => Math.round((Math.abs(m) * 200) / 5) * 5;
-    const l = pas((e.clientX - r.left) / pxParMetre - el.x), p = pas((e.clientY - r.top) / pxParMetre - el.y);
+    // Autour du centre retenu au début du geste, et sans dépasser la place jusqu'au mur : l'élément ne glisse pas pendant qu'il grandit
+    const lMax = Math.floor((200 * Math.min(g.cx, salle.largeur - g.cx)) / 5) * 5, pMax = Math.floor((200 * Math.min(g.cy, salle.profondeur - g.cy)) / 5) * 5;
+    const l = Math.min(pas((e.clientX - r.left) / pxParMetre - g.cx), lMax), p = Math.min(pas((e.clientY - r.top) / pxParMetre - g.cy), pMax);
     if (g.genre === "decor") changerDecor(g.id, { l: Math.min(6000, Math.max(10, l)), p: Math.min(6000, Math.max(10, p)) });
     else {
       const borne = (n: number) => Math.min(BORNES.table.max, Math.max(BORNES.table.min, n));
       const t = el as TablePlan;
-      changerTable(g.id, t.forme === "rectangle" ? { l: borne(l), p: borne(p) } : { l: borne(Math.max(l, p)) });
+      changerTable(g.id, t.forme === "rectangle" ? { l: borne(l), p: borne(p) } : { l: borne(Math.min(Math.max(l, p), lMax, pMax)) });
     }
   };
-  const lacher = () => { geste.current = null; };
+  const lacher = (e: React.PointerEvent) => { if (geste.current?.pointeur === e.pointerId) geste.current = null; };
 
+  const sallesRef = useRef(salles);
+  useEffect(() => { sallesRef.current = salles; });
   const enregistrer = async () => {
-    const propre = salles.map((s) => ({ ...s, nom: s.nom.trim(), tables: s.tables.map((t) => ({ ...t, nom: t.nom.trim() })) }));
+    // Une valeur encore en cours de frappe est retenue avant l'envoi
+    (document.activeElement as HTMLElement | null)?.blur();
+    await new Promise((r) => setTimeout(r, 0));
+    const propre = sallesRef.current.map((s) => ({ ...s, nom: s.nom.trim(), tables: s.tables.map((t) => ({ ...t, nom: t.nom.trim() })) }));
     const vus = new Map<string, string>();
     for (const s of propre) for (const t of s.tables) {
       if (!t.nom) { setErreur(`Une table de « ${s.nom} » n'a pas de nom.`); setSalleId(s.id); setChoix({ genre: "table", id: t.id }); return; }
@@ -159,16 +185,19 @@ export function AtelierPlan({ plan, fermer, enregistre }: { plan: Plan; fermer: 
       vus.set(cleNom(t.nom), s.nom);
     }
     setEnvoi(true); setErreur(null);
-    const res = await fetchApi("/api/reservations/plan", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ plan: { salles: propre } }) }).catch(() => null);
+    const res = await fetchApi("/api/reservations/plan", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ plan: { salles: propre }, version }) }).catch(() => null);
     setEnvoi(false);
     if (!res || !res.ok) { setErreur(res ? ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? "Les plans n'ont pas pu être enregistrés." : "Connexion perdue : les plans ne sont pas enregistrés."); return; }
-    enregistre(lirePlan(((await res.json()) as { plan: unknown }).plan));
+    const j = (await res.json()) as { plan: unknown; version?: string | null };
+    enregistre(lirePlan(j.plan), j.version ?? null);
   };
   const quitter = () => { if (!modifie || window.confirm("Quitter sans enregistrer les plans ?")) fermer(); };
 
   const table = choix?.genre === "table" ? salle?.tables.find((t) => t.id === choix.id) ?? null : null;
   const decor = choix?.genre === "decor" ? salle?.decors.find((d) => d.id === choix.id) ?? null : null;
-  const poignee: CSSProperties = { position: "absolute", right: -7, bottom: -7, width: 16, height: 16, borderRadius: 8, background: "#1a1a1a", border: "2px solid #fff", cursor: "nwse-resize", touchAction: "none", zIndex: 5 };
+  // La poignée : un point noir dans une zone de 36 px, assez large pour un doigt
+  const poignee: CSSProperties = { position: "absolute", right: -18, bottom: -18, width: 36, height: 36, display: "grid", placeItems: "center", cursor: "nwse-resize", touchAction: "none", zIndex: 5 };
+  const point: CSSProperties = { width: 16, height: 16, borderRadius: 8, background: "#1a1a1a", border: "2px solid #fff" };
   const groupe: CSSProperties = { ...CADRE, padding: 14, display: "grid", gap: 12, alignContent: "start" };
 
   return (
@@ -197,14 +226,14 @@ export function AtelierPlan({ plan, fermer, enregistre }: { plan: Plan; fermer: 
                 {FORMES.map((f) => <button key={f} type="button" style={BTN} onClick={() => ajouterTable(f)}>Table {LIBELLE_FORME[f].toLowerCase()}</button>)}
                 <button type="button" style={BTN} onClick={ajouterDecor}>Mur, bar ou comptoir</button>
               </div>
-              <div ref={cadre} onPointerMove={bouger} onPointerUp={lacher} onPointerCancel={lacher} onPointerDown={() => setChoix(null)}
-                style={{ ...FOND_SALLE, aspectRatio: `${salle.largeur} / ${salle.profondeur}`, touchAction: "none", userSelect: "none",
+              <div ref={cadre} onPointerMove={bouger} onPointerUp={lacher} onPointerCancel={lacher} onPointerDown={() => { if (!geste.current) setChoix(null); }}
+                style={{ ...FOND_SALLE, overflow: "visible", aspectRatio: `${salle.largeur} / ${salle.profondeur}`, touchAction: "none", userSelect: "none",
                   backgroundImage: `linear-gradient(to right, #ebe4d6 1px, transparent 1px), linear-gradient(to bottom, #ebe4d6 1px, transparent 1px)`, backgroundSize: `${100 / salle.largeur}% ${100 / salle.profondeur}%` }}>
                 {salle.decors.map((d) => (
                   <div key={d.id} onPointerDown={(e) => prendre("decor", d.id, "glisser", e, d)}
                     style={{ ...boite(d, salle), ...DECOR, overflow: "visible", cursor: "grab", boxShadow: decor?.id === d.id ? "0 0 0 2px #1a1a1a" : "none", zIndex: decor?.id === d.id ? 3 : 0 }}>
                     <span style={{ overflow: "hidden", maxWidth: "100%" }}>{d.nom}</span>
-                    {decor?.id === d.id && <span style={poignee} onPointerDown={(e) => prendre("decor", d.id, "taille", e, d)} />}
+                    {decor?.id === d.id && <span style={poignee} onPointerDown={(e) => prendre("decor", d.id, "taille", e, d)}><span style={point} /></span>}
                   </div>
                 ))}
                 {salle.tables.map((t) => {
@@ -215,7 +244,7 @@ export function AtelierPlan({ plan, fermer, enregistre }: { plan: Plan; fermer: 
                         display: "grid", placeContent: "center", justifyItems: "center", cursor: "grab", lineHeight: 1.1, boxShadow: choisie ? "0 0 0 2px #1a1a1a" : "none", zIndex: choisie ? 4 : 1 }}>
                       <span style={{ fontFamily: OSWALD, fontWeight: 700, fontSize: Math.max(9, Math.min(16, cote * 0.3)) }}>{t.nom || "?"}</span>
                       {cote >= 34 && <span style={{ fontSize: Math.max(8, Math.min(11, cote * 0.19)), color: MUTED }}>{t.max} p</span>}
-                      {choisie && <span style={poignee} onPointerDown={(e) => prendre("table", t.id, "taille", e, t)} />}
+                      {choisie && <span style={poignee} onPointerDown={(e) => prendre("table", t.id, "taille", e, t)}><span style={point} /></span>}
                     </div>
                   );
                 })}
@@ -228,8 +257,8 @@ export function AtelierPlan({ plan, fermer, enregistre }: { plan: Plan; fermer: 
                 <span style={INTERTITRE}>La salle</span>
                 <Ligne titre="Nom"><input value={salle.nom} maxLength={30} onChange={(e) => changerSalle({ nom: e.target.value })} style={CHAMP} /></Ligne>
                 <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-                  <Ligne titre="Largeur"><Nombre valeur={salle.largeur} min={BORNES.salle.min} max={BORNES.salle.max} pas={0.5} suffixe="m" surChange={(n) => changerSalle({ largeur: n })} /></Ligne>
-                  <Ligne titre="Profondeur"><Nombre valeur={salle.profondeur} min={BORNES.salle.min} max={BORNES.salle.max} pas={0.5} suffixe="m" surChange={(n) => changerSalle({ profondeur: n })} /></Ligne>
+                  <Ligne titre="Largeur"><Nombre surSaisie={marquer} valeur={salle.largeur} min={BORNES.salle.min} max={BORNES.salle.max} pas={0.5} suffixe="m" surChange={(n) => changerSalle({ largeur: n })} /></Ligne>
+                  <Ligne titre="Profondeur"><Nombre surSaisie={marquer} valeur={salle.profondeur} min={BORNES.salle.min} max={BORNES.salle.max} pas={0.5} suffixe="m" surChange={(n) => changerSalle({ profondeur: n })} /></Ligne>
                 </div>
                 <div style={{ display: "grid", gap: 4, fontSize: 13 }}><span style={{ color: MUTED, fontSize: 12 }}>Ses places comptent pour</span>
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{ZONES.map((z: ZoneResa) => <button key={z} type="button" style={filtre(salle.zone === z)} onClick={() => changerSalle({ zone: z })}>{LIBELLE_ZONE[z]}</button>)}</div>
@@ -238,19 +267,19 @@ export function AtelierPlan({ plan, fermer, enregistre }: { plan: Plan; fermer: 
               </div>
 
               {table && (
-                <div style={groupe}>
+                <div key={table.id} style={groupe}>
                   <span style={INTERTITRE}>La table</span>
                   <Ligne titre="Nom ou numéro"><input value={table.nom} onChange={(e) => changerTable(table.id, { nom: nomPropre(e.target.value) })} style={CHAMP} /></Ligne>
                   <div style={{ display: "grid", gap: 4, fontSize: 13 }}><span style={{ color: MUTED, fontSize: 12 }}>Forme</span>
                     <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{FORMES.map((f) => <button key={f} type="button" style={filtre(table.forme === f)} onClick={() => changerTable(table.id, { forme: f, ...(f === "rectangle" && table.forme !== "rectangle" ? { l: Math.max(table.l, 120), p: Math.min(table.l, 80) } : {}) })}>{LIBELLE_FORME[f]}</button>)}</div>
                   </div>
                   <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-                    <Ligne titre={table.forme === "rond" ? "Diamètre" : table.forme === "carre" ? "Côté" : "Largeur"}><Nombre valeur={table.l} min={BORNES.table.min} max={BORNES.table.max} pas={5} suffixe="cm" surChange={(n) => changerTable(table.id, { l: n })} /></Ligne>
-                    {table.forme === "rectangle" && <Ligne titre="Profondeur"><Nombre valeur={table.p} min={BORNES.table.min} max={BORNES.table.max} pas={5} suffixe="cm" surChange={(n) => changerTable(table.id, { p: n })} /></Ligne>}
+                    <Ligne titre={table.forme === "rond" ? "Diamètre" : table.forme === "carre" ? "Côté" : "Largeur"}><Nombre surSaisie={marquer} valeur={table.l} min={BORNES.table.min} max={BORNES.table.max} pas={5} suffixe="cm" surChange={(n) => changerTable(table.id, { l: n })} /></Ligne>
+                    {table.forme === "rectangle" && <Ligne titre="Profondeur"><Nombre surSaisie={marquer} valeur={table.p} min={BORNES.table.min} max={BORNES.table.max} pas={5} suffixe="cm" surChange={(n) => changerTable(table.id, { p: n })} /></Ligne>}
                   </div>
                   <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-                    <Ligne titre="Places, au moins"><Nombre valeur={table.min} min={1} max={60} surChange={(n) => changerTable(table.id, { min: n, max: Math.max(n, table.max) })} /></Ligne>
-                    <Ligne titre="Au plus"><Nombre valeur={table.max} min={1} max={60} surChange={(n) => changerTable(table.id, { max: n, min: Math.min(n, table.min) })} /></Ligne>
+                    <Ligne titre="Places, au moins"><Nombre surSaisie={marquer} valeur={table.min} min={1} max={60} surChange={(n) => changerTable(table.id, { min: n, max: Math.max(n, table.max) })} /></Ligne>
+                    <Ligne titre="Au plus"><Nombre surSaisie={marquer} valeur={table.max} min={1} max={60} surChange={(n) => changerTable(table.id, { max: n, min: Math.min(n, table.min) })} /></Ligne>
                   </div>
                   <div style={{ display: "grid", gap: 4, fontSize: 13 }}><span style={{ color: MUTED, fontSize: 12 }}>Proposée à la réservation en ligne</span>
                     <div style={{ display: "flex", gap: 6 }}>
@@ -266,12 +295,12 @@ export function AtelierPlan({ plan, fermer, enregistre }: { plan: Plan; fermer: 
                 </div>
               )}
               {decor && (
-                <div style={groupe}>
+                <div key={decor.id} style={groupe}>
                   <span style={INTERTITRE}>Mur, bar ou comptoir</span>
                   <Ligne titre="Nom affiché"><input value={decor.nom} maxLength={20} onChange={(e) => changerDecor(decor.id, { nom: e.target.value })} style={CHAMP} /></Ligne>
                   <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-                    <Ligne titre="Largeur"><Nombre valeur={decor.l} min={10} max={6000} pas={5} suffixe="cm" surChange={(n) => changerDecor(decor.id, { l: n })} /></Ligne>
-                    <Ligne titre="Profondeur"><Nombre valeur={decor.p} min={10} max={6000} pas={5} suffixe="cm" surChange={(n) => changerDecor(decor.id, { p: n })} /></Ligne>
+                    <Ligne titre="Largeur"><Nombre surSaisie={marquer} valeur={decor.l} min={10} max={6000} pas={5} suffixe="cm" surChange={(n) => changerDecor(decor.id, { l: n })} /></Ligne>
+                    <Ligne titre="Profondeur"><Nombre surSaisie={marquer} valeur={decor.p} min={10} max={6000} pas={5} suffixe="cm" surChange={(n) => changerDecor(decor.id, { p: n })} /></Ligne>
                   </div>
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                     <button type="button" style={BTN} onClick={() => changerDecor(decor.id, { l: decor.p, p: decor.l })}>Tourner</button>

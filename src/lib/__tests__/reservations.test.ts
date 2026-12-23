@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PLAN_BELLO_MIO, aMontrer, compterTables, dansSalle, ecrireTables, lirePlan, occupationTables, relibeller, renommages, sansTable, tablesDe, tablesInconnues, tablesRetirees, tailleHabituelle, toutesTables } from "@/lib/reservationsPlan";
+import { PLAN_BELLO_MIO, aMontrer, compterTables, dansSalle, ecrireTables, lirePlan, nomsPerdus, occupationTables, relibeller, renommages, rezoner, sansTable, zonesChangees, tablesDe, tablesInconnues, tablesRetirees, tailleHabituelle, toutesTables } from "@/lib/reservationsPlan";
 import { champManquant, estPassage, nomComplet } from "@/lib/reservations";
 import { ETAPE_SUIVANTE, STATUTS, compte, creneauEnCours, type StatutResa } from "@/lib/reservations";
 import { DUREES_DEFAUT, dureeTexte, enRetard, finPrevue, reglesCreneau, trancheDe } from "@/lib/reservations";
@@ -270,6 +270,23 @@ describe("cahier de réservations", () => {
     expect(tablesRetirees(PLAN_BELLO_MIO, apres)).toEqual(["7"]);
     expect(relibeller("50 + 60", changes)).toBe("51 + 60");
     expect(relibeller("60", changes)).toBeNull();
+    // Donner le nom d'une table retirée à une table existante : ses réservations seraient confondues, le nom reste perdu
+    const [t50, t60] = ["50", "60"].map((n) => toutesTables(PLAN_BELLO_MIO).find((t) => t.nom === n)!);
+    const repris = { salles: PLAN_BELLO_MIO.salles.map((s) => ({ ...s, tables: s.tables.filter((t) => t.id !== t50.id).map((t) => (t.id === t60.id ? { ...t, nom: "50" } : t)) })) };
+    expect(nomsPerdus(PLAN_BELLO_MIO, repris)).toEqual(["50"]);
+    // Le même nom donné à une table nouvelle : rien n'est perdu
+    const neuve = { salles: repris.salles.map((s, i) => (i === 0 ? { ...s, tables: [...s.tables.map((t) => (t.id === t60.id ? t60 : t)), { ...t50, id: "neuve" }] } : s)) };
+    expect(nomsPerdus(PLAN_BELLO_MIO, neuve)).toEqual([]);
+    // Échange de noms : chaque libellé est réécrit une seule fois
+    const echange = new Map([["50", "60"], ["60", "50"]]);
+    expect(relibeller("50 + 60", echange)).toBe("60 + 50");
+    // Une salle qui change de zone emmène les réservations de ses tables
+    const zones = zonesChangees(PLAN_BELLO_MIO, { salles: PLAN_BELLO_MIO.salles.map((s) => (s.id === "pergolas" ? { ...s, zone: "salle" as const } : s)) });
+    expect(rezoner("110 + 120", "pergolas", zones)).toBe("salle");
+    expect(rezoner("110 + 50", "pergolas", zones)).toBeNull();
+    expect(rezoner("110", "jardin", zones)).toBeNull();
+    // Jamais au-delà du mur, même après arrondi au décimètre
+    expect(dansSalle(99, 99, 70, 70, { largeur: 10, profondeur: 8 })).toEqual({ x: 9.6, y: 7.6 });
     expect(tailleHabituelle(2, "rond")).toEqual({ l: 70, p: 70 });
     expect(dansSalle(0, 20, 100, 100, { largeur: 10, profondeur: 8 })).toEqual({ x: 0.5, y: 7.5 });
   });

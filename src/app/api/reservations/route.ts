@@ -104,7 +104,7 @@ export async function GET(req: NextRequest) {
   }
   const [{ data, error }, { places, reglages }, equipe, planLu] = lu;
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ reservations: (data ?? []).map(heureCourte), capacites: places, reglages, equipe, plan: planLu?.plan ?? null, planDispose: !!planLu?.enregistre, planIllisible: !planLu, modifiable: a.manager });
+  return NextResponse.json({ reservations: (data ?? []).map(heureCourte), capacites: places, reglages, equipe, plan: planLu?.plan ?? null, planDispose: !!planLu?.enregistre, planVersion: planLu?.version ?? null, planIllisible: !planLu, modifiable: a.manager });
 }
 
 export async function POST(req: NextRequest) {

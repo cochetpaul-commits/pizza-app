@@ -68,9 +68,10 @@ export function PlanSalle({ plan, dispose, modifiable, liste, jour, service, cha
   const occupees = useMemo(() => occupationTables(liste, jour, service), [liste, jour, service]);
   const aPlacer = useMemo(() => sansTable(liste, jour, service, plan), [liste, jour, service, plan]);
   const allumees = useMemo(() => {
-    const r = survol ? liste.find((x) => x.id === survol) : null;
+    // Seulement si la réservation survolée est du service affiché : sinon la table s'allumerait pour un autre service
+    const r = survol ? liste.find((x) => x.id === survol && x.jour === jour && x.service === service) : null;
     return new Set(r ? tablesDe(r.table_label).map(cleNom) : []);
-  }, [survol, liste]);
+  }, [survol, liste, jour, service]);
   // Seule la souris survole : au doigt, un appui laisserait la ligne allumée
   const entre = (id: string | null) => (e: React.PointerEvent) => { if (e.pointerType === "mouse" && id) surSurvol(id); };
 

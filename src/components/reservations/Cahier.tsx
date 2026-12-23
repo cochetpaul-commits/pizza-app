@@ -28,7 +28,7 @@ import {
  * pour que l'iPad de l'accueil et le bureau voient la même chose.
  */
 type ClientConnu = { id: string; nom: string; telephone: string; email: string | null; notes: string | null; visites: number; derniere: string | null; absences: number };
-type Donnees = { cle: string; liste: Reservation[]; capacites: Capacites; reglages: ReglagesResa | null; equipe: string[]; plan: Plan; planDispose: boolean; planIllisible: boolean; modifiable: boolean };
+type Donnees = { cle: string; liste: Reservation[]; capacites: Capacites; reglages: ReglagesResa | null; equipe: string[]; plan: Plan; planDispose: boolean; planVersion: string | null; planIllisible: boolean; modifiable: boolean };
 
 const COULEUR_STATUT: Record<StatutResa, string> = {
   en_attente: ATTENTION, liste_attente: ATTENTION, a_reconfirmer: ATTENTION, confirmee: INFO, reconfirmee: INFO,
@@ -78,7 +78,7 @@ export function Cahier() {
   const aujourdhui = getParisDate();
   const [jour, setJour] = useState(aujourdhui);
   const [service, setService] = useState<ServiceResa | null>(null);
-  const [donnees, setDonnees] = useState<Donnees>({ cle: "", liste: [], capacites: SANS_PLACES, reglages: null, equipe: [], plan: PLAN_BELLO_MIO, planDispose: false, planIllisible: true, modifiable: false });
+  const [donnees, setDonnees] = useState<Donnees>({ cle: "", liste: [], capacites: SANS_PLACES, reglages: null, equipe: [], plan: PLAN_BELLO_MIO, planDispose: false, planVersion: null, planIllisible: true, modifiable: false });
   const [reglagesOuverts, setReglagesOuverts] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
   const [fiche, setFiche] = useState<{ resa: Reservation | null; service?: ServiceResa; passage?: boolean; table?: TableSituee } | null>(null);
@@ -118,12 +118,12 @@ export function Cahier() {
         if (!annule) setErreur(message);
         return;
       }
-      const j = (await res.json()) as { reservations: Reservation[]; capacites: Capacites; reglages?: ReglagesResa; equipe?: string[]; plan?: unknown; planDispose?: boolean; planIllisible?: boolean; modifiable?: boolean };
+      const j = (await res.json()) as { reservations: Reservation[]; capacites: Capacites; reglages?: ReglagesResa; equipe?: string[]; plan?: unknown; planDispose?: boolean; planVersion?: string | null; planIllisible?: boolean; modifiable?: boolean };
       if (annule) return;
       setErreur(null);
       // Un plan illisible ne casse pas le cahier : les tables de départ s'affichent, sans pouvoir être réenregistrées
       const lu = j.plan ? lirePlan(j.plan) : null, planLu = lu && lu.salles.length > 0 ? lu : null;
-      setDonnees({ cle: `${etabId}|${lundi}`, liste: j.reservations ?? [], capacites: { ...SANS_PLACES, ...j.capacites }, reglages: j.reglages ?? null, equipe: Array.isArray(j.equipe) ? j.equipe : [], plan: planLu ?? PLAN_BELLO_MIO, planDispose: !!planLu && !!j.planDispose, planIllisible: !!j.planIllisible || (j.plan != null && !planLu), modifiable: !!j.modifiable });
+      setDonnees({ cle: `${etabId}|${lundi}`, liste: j.reservations ?? [], capacites: { ...SANS_PLACES, ...j.capacites }, reglages: j.reglages ?? null, equipe: Array.isArray(j.equipe) ? j.equipe : [], plan: planLu ?? PLAN_BELLO_MIO, planDispose: !!planLu && !!j.planDispose, planVersion: j.planVersion ?? null, planIllisible: !!j.planIllisible || (j.plan != null && !planLu), modifiable: !!j.modifiable });
     })();
     return () => { annule = true; };
   }, [etabId, lundi, piccola, tic]);
@@ -331,8 +331,8 @@ export function Cahier() {
       </div>
     )}
     {atelier && (
-      <AtelierPlan plan={donnees.plan} fermer={() => setAtelier(false)}
-        enregistre={(p) => { setAtelier(false); setDonnees((d) => ({ ...d, plan: p, planDispose: true })); charger(); }} />
+      <AtelierPlan plan={donnees.plan} version={donnees.planVersion} fermer={() => setAtelier(false)}
+        enregistre={(p, v) => { setAtelier(false); setDonnees((d) => ({ ...d, plan: p, planDispose: true, planVersion: v })); charger(); }} />
     )}
     </div>
   );

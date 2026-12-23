@@ -57,8 +57,12 @@ export function tailleHabituelle(max: number, forme: FormeTable): { l: number; p
 
 /** Garde un élément entier dans la salle, au décimètre */
 export function dansSalle(x: number, y: number, l: number, p: number, salle: Pick<SallePlan, "largeur" | "profondeur">): { x: number; y: number } {
-  const dx = Math.min(l / 200, salle.largeur / 2), dy = Math.min(p / 200, salle.profondeur / 2);
-  return { x: dixieme(entre(x, dx, salle.largeur - dx)), y: dixieme(entre(y, dy, salle.profondeur - dy)) };
+  // On arrondit d'abord, puis on borne à des positions elles-mêmes au décimètre : l'arrondi ne fait jamais sortir du mur
+  const axe = (v: number, demi: number, total: number) => {
+    const d = Math.min(demi, total / 2), bas = Math.ceil(d * 10 - 1e-9) / 10, haut = Math.floor((total - d) * 10 + 1e-9) / 10;
+    return bas > haut ? dixieme(total / 2) : dixieme(entre(dixieme(v), bas, haut));
+  };
+  return { x: axe(x, l / 200, salle.largeur), y: axe(y, p / 200, salle.profondeur) };
 }
 
 type Graine = { nom: string; min: number; max: number; enLigne: boolean };
@@ -158,6 +162,30 @@ export function tablesRetirees(avant: PlanSalle, apres: PlanSalle): string[] {
   const restants = new Set(toutesTables(apres).map((t) => t.id));
   return toutesTables(avant).filter((t) => !restants.has(t.id)).map((t) => t.nom);
 }
+/**
+ * Les noms de l'ancien plan dont les réservations n'auraient plus de table : tables retirées, sauf si leur nom est
+ * repris par une table nouvelle. Un nom repris par renommage d'une table existante reste perdu : les réservations
+ * des deux tables se retrouveraient sur la même.
+ */
+export function nomsPerdus(avant: PlanSalle, apres: PlanSalle): string[] {
+  const anciens = new Set(toutesTables(avant).map((t) => t.id));
+  const repris = new Set(toutesTables(apres).filter((t) => !anciens.has(t.id)).map((t) => cleNom(t.nom)));
+  return tablesRetirees(avant, apres).filter((n) => !repris.has(cleNom(n)));
+}
+/** Les tables dont la salle change de zone entre deux plans : nom d'avant en minuscules → { de, vers } */
+export function zonesChangees(avant: PlanSalle, apres: PlanSalle): Map<string, { de: ZoneResa; vers: ZoneResa }> {
+  const nouvelle = new Map(toutesTables(apres).map((t) => [t.id, t.zone]));
+  const m = new Map<string, { de: ZoneResa; vers: ZoneResa }>();
+  for (const t of toutesTables(avant)) { const z = nouvelle.get(t.id); if (z && z !== t.zone) m.set(cleNom(t.nom), { de: t.zone, vers: z }); }
+  return m;
+}
+/** La nouvelle zone d'une réservation dont toutes les tables ont changé de zone ensemble ; null sinon */
+export function rezoner(label: string | null, zone: string | null, changes: Map<string, { de: ZoneResa; vers: ZoneResa }>): ZoneResa | null {
+  const c = tablesDe(label).map((n) => changes.get(cleNom(n)));
+  if (c.length === 0 || c.some((x) => !x || x.de !== zone || x.vers !== c[0]!.vers)) return null;
+  return c[0]!.vers;
+}
+
 /** Le libellé d'une réservation après renommage de tables ; null s'il ne change pas */
 export function relibeller(label: string | null, changes: Map<string, string>): string | null {
   const noms = tablesDe(label);
