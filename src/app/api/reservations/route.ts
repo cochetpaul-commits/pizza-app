@@ -14,7 +14,7 @@ export const runtime = "nodejs";
  * Les champs obligatoires (réglages) sont exigés ici aussi, pas seulement à l'écran.
  * DELETE ?id=… : suppression (erreur de saisie ; une annulation se note par le statut).
  */
-const COLONNES = "id, jour, heure, service, couverts, nom, prenom, civilite, pris_par, telephone, email, zone, table_label, statut, origine, notes, client_id";
+const COLONNES = "id, jour, heure, service, couverts, nom, prenom, civilite, pris_par, telephone, email, zone, table_label, statut, origine, notes, client_id, created_at";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**

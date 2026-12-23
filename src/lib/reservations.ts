@@ -33,6 +33,8 @@ export type Reservation = {
   origine: OrigineResa;
   notes: string | null;
   client_id: string | null;
+  /** Quand la réservation a été prise (horodatage de la base) */
+  created_at?: string | null;
 };
 
 export type CiviliteResa = "mme" | "m";
@@ -167,7 +169,7 @@ export function lireHeure(brut: unknown): string | null {
 /** Avant 16 h c'est le midi, après c'est le soir */
 export const serviceDe = (heure: string): ServiceResa => (Number(heure.slice(0, 2)) < 16 ? "midi" : "soir");
 
-const minutes = (heure: string) => Number(heure.slice(0, 2)) * 60 + Number(heure.slice(3, 5));
+export const minutes = (heure: string) => Number(heure.slice(0, 2)) * 60 + Number(heure.slice(3, 5));
 const enHeure = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 
 /** Les créneaux proposés pour un service : 12:00, 12:15, … 14:00. Avec un jour, les horaires d'une exception s'appliquent. */

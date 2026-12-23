@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PLAN_BELLO_MIO, aMontrer, compterTables, dansSalle, ecrireTables, lirePlan, nomsPerdus, occupationTables, relibeller, renommages, rezoner, sansTable, zonesChangees, tablesDe, tablesInconnues, tablesRetirees, tailleHabituelle, toutesTables } from "@/lib/reservationsPlan";
+import { PLAN_BELLO_MIO, aMontrer, compterTables, dansSalle, ecrireTables, lirePlan, nomsPerdus, occupationTables, placesDes, plageDe, proposerTables, relibeller, tablesPrises, renommages, rezoner, sansTable, zonesChangees, tablesDe, tablesInconnues, tablesRetirees, tailleHabituelle, toutesTables } from "@/lib/reservationsPlan";
 import { champManquant, estPassage, nomComplet } from "@/lib/reservations";
 import { ETAPE_SUIVANTE, STATUTS, compte, creneauEnCours, type StatutResa } from "@/lib/reservations";
 import { DUREES_DEFAUT, dureeTexte, enRetard, finPrevue, reglesCreneau, trancheDe } from "@/lib/reservations";
@@ -247,6 +247,42 @@ describe("cahier de réservations", () => {
     // Sans table : aucune table, ou une table inconnue du plan
     expect(sansTable(liste, "2026-12-23", "midi", PLAN_BELLO_MIO).map((r) => r.id)).toEqual(["d", "f"]);
     expect(tablesInconnues("50-60", PLAN_BELLO_MIO)).toEqual(["50-60"]);
+  });
+
+  it("attribution des tables : libre pendant le temps de table, la plus juste, sinon des voisines réunies", () => {
+    const r = lireReglages(null, []);
+    const pour = (heure: string, couverts: number, service: "midi" | "soir" = "midi") => ({ jour: "2026-12-23", service, heure, couverts });
+    // 2 personnes à 12:30 gardent leur table 1 h 45
+    expect(plageDe(pour("12:30", 2), r)).toEqual({ debut: 750, fin: 855 });
+    const liste = [resa({ id: "a", heure: "12:30", table_label: "2" }), resa({ id: "b", heure: "12:00", table_label: "4", statut: "terminee" }), resa({ id: "c", heure: "20:00", service: "soir", table_label: "6" })];
+    // Prise si les temps de table se chevauchent ; libérée si terminée ; le soir ne gêne pas le midi
+    expect([...tablesPrises(liste, pour("13:00", 2), r).keys()]).toEqual(["2"]);
+    expect(tablesPrises(liste, pour("14:15", 2), r).size).toBe(0);
+    expect(tablesPrises(liste, pour("13:00", 2), r, "a").size).toBe(0);
+    // Deux personnes : une table de deux, pas la 2 qui est prise, ni une table d'une place
+    const p2 = proposerTables(PLAN_BELLO_MIO, liste, pour("13:00", 2), r)!;
+    expect(p2.tables).toHaveLength(1);
+    const t2 = toutesTables(PLAN_BELLO_MIO).find((t) => t.nom === p2.tables[0])!;
+    expect([t2.max, t2.nom !== "2"]).toEqual([2, true]);
+    // Quatre personnes : une table de 3 à 4 ; cinq : la 20 (4 à 5)
+    expect(toutesTables(PLAN_BELLO_MIO).find((t) => t.nom === proposerTables(PLAN_BELLO_MIO, [], pour("12:30", 4), r)!.tables[0])!.max).toBe(4);
+    expect(proposerTables(PLAN_BELLO_MIO, [], pour("12:30", 5), r)).toEqual({ tables: ["20"], zone: "salle" });
+    // Huit : aucune table seule en salle, deux tables voisines réunies qui offrent au moins 8 places
+    const p8 = proposerTables(PLAN_BELLO_MIO, [], pour("12:30", 8), r, { zone: "salle" })!;
+    expect(p8.tables).toHaveLength(2);
+    expect(placesDes(p8.tables, PLAN_BELLO_MIO)).toBeGreaterThanOrEqual(8);
+    // Zone demandée respectée ; jardin fermé jamais proposé sans le demander ; trop grand : rien
+    expect(proposerTables(PLAN_BELLO_MIO, [], pour("12:30", 2), r, { zone: "pergolas" })!.zone).toBe("pergolas");
+    const ferme = { ...r, jardinOuvert: false };
+    const tout = toutesTables(PLAN_BELLO_MIO).filter((t) => t.zone !== "jardin").map((t, i) => resa({ id: `p${i}`, heure: "12:30", table_label: t.nom }));
+    expect(proposerTables(PLAN_BELLO_MIO, tout, pour("12:30", 2), ferme)).toBeNull();
+    expect(proposerTables(PLAN_BELLO_MIO, tout, pour("12:30", 2), r)!.zone).toBe("jardin");
+    // Un groupe de 8 quand la salle a déjà réuni deux tables : encore à l'abri, pas au jardin
+    const deja = [resa({ id: "g", heure: "12:30", couverts: 8, table_label: ecrireTables(p8.tables) })];
+    expect(proposerTables(PLAN_BELLO_MIO, deja, pour("12:30", 8), r)!.zone).not.toBe("jardin");
+    expect(proposerTables(PLAN_BELLO_MIO, [], pour("12:30", 200), r)).toBeNull();
+    expect(placesDes(["50", "60"], PLAN_BELLO_MIO)).toBe(6);
+    expect(placesDes(["999"], PLAN_BELLO_MIO)).toBeNull();
   });
 
   it("plans de salle : lecture bornée, tables gardées dans la salle, renommage suivi", () => {
