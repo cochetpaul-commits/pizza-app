@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { CADRES_REGLAGES, PLAFOND, POSITIONS_JARDIN, TYPES_PLUIE, cadresChanges, estJourMois, fusionnerTelephoneRestaurant, lireJardin, lireReglages, type CadreReglages, type Capacites, type ModifsReglages, type PositionJardin, type ReglagesResa, type TypePluie } from "@/lib/reservations";
+import { CADRES_REGLAGES, PLAFOND, POSITIONS_JARDIN, TYPES_PLUIE, ancienCadreDepasse, cadresChanges, estAncienCadre, estJourMois, fusionnerTelephoneRestaurant, lireJardin, lireReglages, type CadreReglages, type Capacites, type ModifsReglages, type PositionJardin, type ReglagesResa, type TypePluie } from "@/lib/reservations";
 import { accesReservations, ecrireReglages, lireCapacites, lirePlanEtab, lireReglagesEtab, lireReglagesVersion } from "../acces";
 import { origineSuivi } from "../courriel";
 
@@ -12,6 +12,12 @@ export const runtime = "nodejs";
  * `plansLisibles` : l'atelier des plans de salle peut-il s'ouvrir ?).
  * PUT { reglages, capacites, cadre?, vu? } : réservé aux managers et à la direction. La page des réglages enregistre
  * cadre par cadre : elle n'envoie que les champs d'un cadre, et tout ce qui n'est pas envoyé garde sa valeur en base.
+ * Les cadres sont ceux de CADRES_REGLAGES (un sous-menu en montre un ou plusieurs) : le cadre des places n'envoie que
+ * `capacites` avec des réglages vides, celui du jardin que `jardin`, ceux de la réservation en ligne chacun leur part
+ * de `enLigne`. Un nom de cadre d'avant les sous-menus (ANCIENS_CADRES : une page restée ouverte) porte tous les champs
+ * de l'ancien cadre : il est refusé (409, `conflit` et `cadreChange`) dès qu'un cadre né de sa découpe a été enregistré
+ * depuis la lecture de cette page (`ancienCadreDepasse`) ; sinon il est écrit, et les traces vont aux cadres
+ * d'aujourd'hui dont le contenu change. La réponse d'un PUT réussi porte `dates` : les cadres qu'il a datés, avec leur date d'avant.
  * `cadre` et `vu` (la date de dernière modification de ce cadre lue quand la saisie a commencé) font refuser
  * (409, `conflit` et `cadreChange`) un enregistrement parti d'un cadre qu'un autre poste a changé entre-temps :
  * l'écran abandonne alors la saisie de ce cadre et montre ce qui est en base. Le serveur note dans `modifs` qui a
@@ -75,6 +81,8 @@ export async function PUT(req: NextRequest) {
     lues[zone] = n;
   }
   const cadre = CADRES_REGLAGES.includes(corps.cadre as CadreReglages) ? (corps.cadre as CadreReglages) : null;
+  // Une page restée ouverte sur la version d'avant les sous-menus envoie le nom d'un ancien cadre, avec tous ses champs
+  const ancien = estAncienCadre(corps.cadre) ? corps.cadre : null;
   const vu = typeof corps.vu === "string" ? corps.vu : null;
   const [{ data: etab }, par] = await Promise.all([
     supabaseAdmin.from("etablissements").select("jours_fermeture").eq("id", a.etabId).maybeSingle(),
@@ -93,6 +101,11 @@ export async function PUT(req: NextRequest) {
     if (cadre && (avant.modifs[cadre]?.le ?? null) !== vu) {
       const autre = avant.modifs[cadre]?.par;
       return { reponse: refus(`Ce cadre vient d'être changé sur un autre poste${autre ? `, par ${autre}` : ""}. ${placesEcrites ? "Les places sont enregistrées, mais pas le reste" : "Rien n'est enregistré"} : la page montre maintenant les réglages actuels de ce cadre. Refaites votre changement, puis enregistrez.`, 409, { conflit: true, cadreChange: true }) };
+    }
+    // Une page d'avant les sous-menus : son envoi porte tout un ancien cadre, lu parfois la veille. On ne le laisse pas
+    // passer par-dessus ce qu'un cadre d'aujourd'hui, né de sa découpe, a enregistré depuis
+    if (ancien && ancienCadreDepasse(avant.modifs, ancien, vu)) {
+      return { reponse: refus(`Cette page est restée ouverte sur une ancienne version des réglages, et ce cadre a été changé depuis. ${placesEcrites ? "Les places sont enregistrées, mais pas le reste" : "Rien n'est enregistré"} : rechargez la page, puis refaites votre changement.`, 409, { conflit: true, cadreChange: true }) };
     }
     const pergolas = corps.capacites && "pergolas" in corps.capacites ? lues.pergolas : avant.placesPergolas;
     // Objectifs garde l'abri entier (salle et pergolas ensemble) : le taux de remplissage des analyses ne change pas
@@ -166,6 +179,9 @@ export async function PUT(req: NextRequest) {
   // fait au même moment depuis le cahier, ou un autre cadre enregistré sur un autre poste) : on relit, on recompose
   // à partir des réglages frais, et on refait une fois. Rien de ce que l'autre a écrit n'est perdu.
   let reglages: ReglagesResa | null = null, issue: "ok" | "conflit" | "erreur" = "conflit";
+  // Les cadres que cet enregistrement date, avec leur date d'avant : la page s'en sert pour ne pas prendre pour
+  // « un autre poste » le cadre que son propre envoi vient de changer (créneaux retirés avec les horaires ou l'écart)
+  let dates: Partial<Record<CadreReglages, string | null>> = {};
   // Les places d'avant le premier essai : au second, celles de la base sont déjà les nouvelles
   let placesDepart: Capacites | null = null;
   for (let essai = 0; essai < 2 && issue === "conflit"; essai++) {
@@ -194,7 +210,8 @@ export async function PUT(req: NextRequest) {
     else if (compose.reglages.placesPergolas !== avant.placesPergolas) placesApres.pergolas = compose.reglages.placesPergolas;
     if (lues.jardin != null) placesApres.jardin = lues.jardin;
     const modifs: ModifsReglages = { ...avant.modifs }, le = new Date().toISOString();
-    for (const c of cadresChanges(avant, compose.reglages, placesAvant, placesApres)) modifs[c] = { le, par };
+    dates = {};
+    for (const c of cadresChanges(avant, compose.reglages, placesAvant, placesApres)) { dates[c] = avant.modifs[c]?.le ?? null; modifs[c] = { le, par }; }
     reglages = { ...compose.reglages, modifs };
     issue = await ecrireReglages(a.etabId, a.userId, reglages, version);
   }
@@ -203,5 +220,5 @@ export async function PUT(req: NextRequest) {
   if (issue === "erreur" || !reglages) return refus(`${debut} : l'enregistrement n'a pas abouti. Réessayez.`, 500);
   const capacites = await lireCapacites(a.etabId, reglages).catch(() => null);
   if (!capacites) return refus("Réglages enregistrés, mais leur relecture a échoué. Rechargez la page.", 500);
-  return NextResponse.json({ reglages, capacites, modifiable: true, lienSuivi: origineSuivi() != null });
+  return NextResponse.json({ reglages, capacites, dates, modifiable: true, lienSuivi: origineSuivi() != null });
 }

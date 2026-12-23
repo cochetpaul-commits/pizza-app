@@ -1,26 +1,31 @@
 "use client";
 
 import React, { type CSSProperties, type ReactNode } from "react";
-import { ACCENT, ATTENTION, BON, BORD, BORD_LIGNE, BTN, CADRE, FAIBLE, MAUVAIS, MUTED, OSWALD, SOMBRE, pastille } from "@/components/ui/charte";
-import { useLarge } from "@/hooks/useBureau";
+import { ACCENT, ATTENTION, BON, BORD_LIGNE, BTN, CADRE, FAIBLE, MAUVAIS, MUTED, OSWALD, SOMBRE, pastille } from "@/components/ui/charte";
+import { useLargeurMin } from "@/hooks/useBureau";
 
 /**
- * Un cadre de la page des réglages du cahier (24/12/2026) : un sujet, ses lignes (libellé et phrase d'aide à gauche,
- * champs à droite ; les uns sous les autres sur téléphone et iPad), et son propre bouton « Enregistrer », grisé tant que
- * rien n'a changé. Le résultat de l'enregistrement et la date de la dernière modification s'écrivent dans le cadre.
+ * Un cadre de la page des réglages du cahier (24/12/2026) : quelques réglages qui vont ensemble, en lignes (libellé et
+ * phrase d'aide à gauche, champs à droite ; les uns sous les autres quand la place manque) ou en bloc, et son propre
+ * bouton « Enregistrer », grisé tant que rien n'a changé. Le résultat de l'enregistrement et la date de la dernière
+ * modification s'écrivent dans le cadre. La page range les cadres par sous-menu : le titre du sous-menu est un h2,
+ * celui du cadre un h3.
  */
+/**
+ * Les champs passent à droite du libellé quand le cadre est assez large : la page a une colonne de sous-menus à gauche
+ * (≥ 1000 px), il faut donc une fenêtre d'au moins 1320 px pour que le cadre garde la largeur qu'il avait à 1100 px.
+ */
+const LARGEUR_COTE_A_COTE = 1320;
 export type EtatCadre = { envoi?: boolean; ok?: boolean; erreur?: string };
 
 export const AIDE: CSSProperties = { fontSize: 12.5, color: MUTED, lineHeight: 1.45 };
 const messageDe = (couleur: string): CSSProperties => ({ borderRadius: 10, background: "#f7f3ec", boxShadow: `inset 6px 0 0 ${couleur}`, padding: "10px 14px 10px 18px", fontSize: 13, lineHeight: 1.45 });
 
-export function CadreReglage({ id, titre, sous, vise, modifie, etat, miseAJour, enregistrer, annuler, action, children }: {
-  /** L'ancre du cadre dans la page (`?reglage=<id>`) */
+export function CadreReglage({ id, titre, sous, modifie, etat, miseAJour, enregistrer, annuler, action, children }: {
+  /** Le nom du cadre (CADRES_REGLAGES), ou un nom libre pour un cadre qui ne s'enregistre pas */
   id: string;
   titre: string;
   sous?: ReactNode;
-  /** Le cadre demandé par l'adresse : bord sombre, et la page y porte le focus du clavier */
-  vise?: boolean;
   /** Des changements ne sont pas encore enregistrés */
   modifie?: boolean;
   etat?: EtatCadre;
@@ -34,10 +39,10 @@ export function CadreReglage({ id, titre, sous, vise, modifie, etat, miseAJour, 
 }) {
   const actif = !!modifie && !etat?.envoi;
   return (
-    <section id={id} tabIndex={-1} aria-labelledby={`${id}-titre`} style={{ ...CADRE, minWidth: 0, outline: "none", scrollMarginTop: "calc(84px + env(safe-area-inset-top, 0px))", borderColor: vise ? SOMBRE : BORD, boxShadow: modifie ? `inset 6px 0 0 ${ATTENTION}` : undefined }}>
+    <section id={`cadre-${id}`} aria-labelledby={`cadre-${id}-titre`} style={{ ...CADRE, minWidth: 0, boxShadow: modifie ? `inset 6px 0 0 ${ATTENTION}` : undefined }}>
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, padding: "14px 16px 12px" }}>
         <div style={{ flex: "1 1 200px", minWidth: 0 }}>
-          <h2 id={`${id}-titre`} style={{ fontFamily: OSWALD, fontWeight: 700, fontSize: 15, textTransform: "uppercase", letterSpacing: ".04em", color: SOMBRE, margin: 0 }}>{titre}</h2>
+          <h3 id={`cadre-${id}-titre`} style={{ fontFamily: OSWALD, fontWeight: 700, fontSize: 15, textTransform: "uppercase", letterSpacing: ".04em", color: SOMBRE, margin: 0 }}>{titre}</h3>
           {sous && <div style={{ ...AIDE, marginTop: 2 }}>{sous}</div>}
         </div>
         {modifie && <span style={pastille(ATTENTION)}>Non enregistré</span>}
@@ -63,12 +68,12 @@ export function CadreReglage({ id, titre, sous, vise, modifie, etat, miseAJour, 
 }
 
 /**
- * Une ligne d'un cadre. Sur grand écran (≥ 1100 px) : le libellé et sa phrase d'aide à gauche, les champs à droite.
- * Sur téléphone et iPad (la colonne des champs y serait trop étroite), ou pour un contenu large (tableau, liste) :
- * les champs sous le libellé, sur toute la largeur.
+ * Une ligne d'un cadre. Sur grand écran (LARGEUR_COTE_A_COTE) : le libellé et sa phrase d'aide à gauche, les champs à droite.
+ * Sur téléphone, iPad et petit ordinateur (la colonne des champs y serait trop étroite), ou pour un contenu large
+ * (tableau, liste) : les champs sous le libellé, sur toute la largeur.
  */
 export function Ligne({ libelle, aide, large, children }: { libelle: ReactNode; aide?: ReactNode; large?: boolean; children?: ReactNode }) {
-  const grand = useLarge();
+  const grand = useLargeurMin(LARGEUR_COTE_A_COTE);
   const cote = grand && !large;
   return (
     <div style={{ borderTop: `1px solid ${BORD_LIGNE}`, padding: "14px 16px", display: "grid", gap: cote ? 20 : 10, gridTemplateColumns: cote ? "minmax(0, 5fr) minmax(0, 6fr)" : "minmax(0, 1fr)", alignItems: "start" }}>
@@ -81,8 +86,13 @@ export function Ligne({ libelle, aide, large, children }: { libelle: ReactNode; 
   );
 }
 
-/** Des champs côte à côte, qui passent à la ligne plutôt que de déborder ; à droite sur grand écran, comme `Ligne` */
-export function Rangee({ children, gap = 8 }: { children: ReactNode; gap?: number }) {
-  const grand = useLarge();
-  return <div style={{ display: "flex", flexWrap: "wrap", gap, alignItems: "center", justifyContent: grand ? "flex-end" : "flex-start", minWidth: 0, maxWidth: "100%" }}>{children}</div>;
+/** Le contenu d'un cadre qui n'a pas besoin de libellé (son titre le dit déjà) : un tableau, une liste, quelques champs, sur toute la largeur */
+export function Bloc({ children }: { children: ReactNode }) {
+  return <div style={{ borderTop: `1px solid ${BORD_LIGNE}`, padding: "14px 16px", display: "grid", gap: 10, minWidth: 0 }}>{children}</div>;
+}
+
+/** Des champs côte à côte, qui passent à la ligne plutôt que de déborder ; à droite sur grand écran, comme `Ligne` (à gauche dans un `Bloc` : `debut`) */
+export function Rangee({ children, gap = 8, debut }: { children: ReactNode; gap?: number; debut?: boolean }) {
+  const grand = useLargeurMin(LARGEUR_COTE_A_COTE);
+  return <div style={{ display: "flex", flexWrap: "wrap", gap, alignItems: "center", justifyContent: grand && !debut ? "flex-end" : "flex-start", minWidth: 0, maxWidth: "100%" }}>{children}</div>;
 }

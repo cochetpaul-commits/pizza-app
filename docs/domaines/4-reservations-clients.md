@@ -10,7 +10,7 @@ Le cahier de réservations de Bello Mio (prises au téléphone, sur place ou en 
 |---|---|---|
 | `/reservations` | Le cahier : journée midi/soir lue par créneau, prise de réservation, onze états, plan de salle à côté de la liste, fiche client, message et proposition d'horaire. Se relit seul toutes les 30 secondes. | Autorisation « Cahier de réservations » (`salle.reservations`). Accordée par défaut à toute l'équipe, retirable sur la fiche employé. Le menu ne montre pas l'entrée pour Piccola Mia. |
 | `/reservations?reglage=atelier` | Atelier de dessin des plans de salle, ouvert dans le cahier. | Managers et direction. |
-| `/reservations/reglages` | Réglages du cahier, un cadre par sujet (horaires, créneaux, places et jardin, zones, prise, exceptions, en ligne, téléphone), chacun avec son bouton « Enregistrer ». `?reglage=<clé>` descend sur le cadre. | Autorisation du cahier ET rôle manager ou direction (page et serveur). |
+| `/reservations/reglages` | Réglages du cahier en sous-menus par sujet (horaires, créneaux, places et jardin, zones, prise, exceptions, en ligne, téléphone, plans, fichier clients) : liste à gauche dès 1000 px, pilules en dessous ; à droite les cadres du sujet choisi, chacun avec son bouton « Enregistrer ». `?reglage=<clé>` ouvre le sous-menu (la clé d'un cadre mène à son sous-menu). Les saisies en attente sont gardées d'un sous-menu à l'autre. | Autorisation du cahier ET rôle manager ou direction (page et serveur). |
 | `/reservations/import-clients` | Reprise du fichier clients de Zenchef (CSV lu dans le navigateur, envoyé par lots). Ouvert depuis Paramètres. | Direction seulement (`group_admin`), page et serveur. |
 | `/reserver?etab=<slug>` | Page publique de réservation, sans menu ni connexion, prévue pour une iframe du site. Non indexée par les moteurs de recherche. | Tout le monde, mais fermée tant que le réglage « ouvert » n'est pas activé. |
 | `/reserver/suivi?r=<jeton>` | Le client voit sa réservation, l'annule, la reconfirme, accepte ou refuse un nouvel horaire. | Qui tient le lien secret reçu par e-mail. |
@@ -102,6 +102,7 @@ Tout le cahier a été écrit le 23/12/2026 (27 commits ce jour-là, par des ses
 - 23/12/2026 : aucune fiche client n'est créée depuis le site ; un habitué est seulement reconnu par son numéro.
 - 23/12/2026 : import Zenchef rejouable sans doublon ; une fiche créée ou corrigée dans le cahier garde son nom et sa note.
 - 23/12/2026 : réglages en page de cadres avec un bouton par cadre, plutôt qu'un long volet.
+- 23/12/2026 : à la demande de Paul, la page de réglages passe en sous-menus par sujet (14 cadres, `SUJETS_REGLAGES` et `CADRES_REGLAGES`) ; les traces des cinq anciens cadres (`ANCIENS_CADRES`) restent lues, et un onglet resté sur l'ancienne version est refusé (409) avec la consigne de recharger.
 - 25/12/2026 : message libre et proposition d'horaire ; l'échec d'un e-mail ne défait jamais une réservation.
 - Aucun numéro de téléphone du restaurant n'est écrit dans le code : il se saisit dans les réglages.
 

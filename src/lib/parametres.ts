@@ -71,8 +71,8 @@ const ouvrir = (page: string, cle: string) => `${page}${page.includes("?") ? "&"
 
 /** Un réglage de la fiche d'un établissement : on passe par la liste, qui garde la clé jusqu'à la fiche */
 const ficheEtablissement = (cle: string) => ouvrir("/settings/etablissements", cle);
-/** Un cadre de la page des réglages du cahier de réservations (même forme que lienReglagesCahier, src/lib/reservationsReglages.ts) */
-const reglageCahier = (cadre: string) => ouvrir("/reservations/reglages", cadre);
+/** Un sous-menu de la page des réglages du cahier de réservations (clés de SUJETS_REGLAGES, même forme que lienReglagesCahier, src/lib/reservationsReglages.ts) */
+const reglageCahier = (sujet: string) => ouvrir("/reservations/reglages", sujet);
 /** Un bloc de la configuration du planning */
 const configPlanning = (cle: string) => ouvrir("/rh/planning/configuration", cle);
 
