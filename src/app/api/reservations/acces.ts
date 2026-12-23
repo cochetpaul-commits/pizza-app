@@ -7,7 +7,8 @@ import { permissionsEmploye } from "@/lib/commandeEnvoi";
 import { normalizeRole } from "@/lib/rbac";
 import { clePrevision, estJour, lireReglages, previsionFraiche, repartirPlaces, type Capacites, type PrevisionsJardin, type ReglagesResa } from "@/lib/reservations";
 
-export type AccesResa = { etabId: string; userId: string; manager: boolean };
+/** `manager` : manager ou direction (réglages). `direction` : direction ou administrateur du groupe seulement (import du fichier clients). */
+export type AccesResa = { etabId: string; userId: string; manager: boolean; direction: boolean };
 export const CLE_REGLAGES = "reservations";
 
 /** Appelant autorisé au cahier : permission « Cahier de réservations » (rôle ou fiche employé). `manager` : peut changer les réglages. */
@@ -25,7 +26,7 @@ export async function accesReservations(req: NextRequest): Promise<AccesResa | {
   if (!hasPermission(role, "salle.reservations", perms)) {
     return { erreur: NextResponse.json({ error: "Accès réservé : autorisation « Cahier de réservations » sur la fiche employé." }, { status: 403 }) };
   }
-  return { etabId: a.etabId, userId: a.userId, manager: normalizeRole(role) !== "equipier" };
+  return { etabId: a.etabId, userId: a.userId, manager: normalizeRole(role) !== "equipier", direction: normalizeRole(role) === "group_admin" };
 }
 
 /**

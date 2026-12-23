@@ -1,5 +1,5 @@
 import {
-  ATTENDUS, VENUS, CIVILITES, decalerJour, estJour, lireHeure, normaliserTelephone, ouverture, serviceDe,
+  ATTENDUS, VENUS, CIVILITES, afficherTelephone, decalerJour, estJour, lireHeure, normaliserTelephone, ouverture, serviceDe,
   type CiviliteResa, type ReglagesResa, type ServiceResa, type StatutResa,
 } from "@/lib/reservations";
 
@@ -152,10 +152,36 @@ export const jourEnClair = (jour: string): string => DATE_LONGUE.format(new Date
 export const heureEnClair = (heure: string): string => (heure.slice(3, 5) === "00" ? `${Number(heure.slice(0, 2))} h` : `${Number(heure.slice(0, 2))} h ${heure.slice(3, 5)}`);
 
 export const ADRESSE_CONTACT = "contact@bellomio.fr";
+
+/**
+ * Le téléphone du restaurant (réglage `telephoneRestaurant` du cahier), tel qu'on le montre au client : le numéro à
+ * lire (« 06 39 98 00 00 », numéro fictif) et l'adresse du lien d'appel (« tel:+33639980000 »). null tant qu'aucun numéro lisible
+ * n'est réglé : les textes gardent alors leur forme sans numéro.
+ */
+export function telephonePublic(numero: unknown): { lisible: string; lien: string } | null {
+  const tel = normaliserTelephone(numero);
+  return tel ? { lisible: afficherTelephone(tel), lien: `tel:${tel}` } : null;
+}
+/**
+ * Un message public qui dit « appelez-nous » donne le numéro quand il est réglé : « … ou appelez-nous au 06 39 98 00 00. »
+ * Sans numéro, ou pour un message qui n'en parle pas, le texte revient tel quel. Le repasser ne double pas le numéro.
+ */
+export function avecTelephone(message: string, numero: unknown): string {
+  const tel = telephonePublic(numero);
+  return tel ? message.replace(/(appelez-nous)(?! au )/gi, `$1 au ${tel.lisible}`) : message;
+}
+/** « répondez à ce mail ou écrivez à … », suivi de « ou appelez-nous au … » quand le numéro du restaurant est réglé */
+const joindre = (numero: unknown): string => {
+  const tel = telephonePublic(numero);
+  return tel ? `répondez à ce mail, écrivez à ${ADRESSE_CONTACT} ou appelez-nous au ${tel.lisible}` : `répondez à ce mail ou écrivez à ${ADRESSE_CONTACT}`;
+};
+
 export type Confirmation = {
   etabNom: string; prenom?: string | null; jour: string; heure: string; couverts: number; statut: "confirmee" | "en_attente"; jardinSouhaite: boolean;
   /** L'adresse de suivi (voir lienSuivi) ; sans elle, l'e-mail part sans lien, avec l'adresse de contact */
   lien?: string | null;
+  /** Le téléphone du restaurant (réglage du cahier) ; sans lui, l'e-mail ne donne que l'adresse de contact */
+  telephone?: string | null;
 };
 
 /**
@@ -225,8 +251,8 @@ export function texteConfirmation(c: Confirmation): Courriel {
   if (c.jardinSouhaite) blocs.push(["Vous souhaitez le jardin. Nous vous y installons si la météo le permet.", "Au jardin, il n'y a pas de repli en salle en cas de mauvais temps."]);
   if (c.lien) {
     blocs.push([attente ? "Pour suivre ou annuler votre demande, ouvrez ce lien :" : "Pour annuler votre réservation, ouvrez ce lien :", { lien: c.lien }]);
-    blocs.push([`Pour la modifier, répondez à ce mail ou écrivez à ${ADRESSE_CONTACT}.`]);
-  } else blocs.push([`Pour modifier ou annuler, répondez à ce mail ou écrivez à ${ADRESSE_CONTACT}.`]);
+    blocs.push([`Pour la modifier, ${joindre(c.telephone)}.`]);
+  } else blocs.push([`Pour modifier ou annuler, ${joindre(c.telephone)}.`]);
   blocs.push(SIGNATURE);
   return composer(attente ? `Votre demande de réservation chez ${c.etabNom}` : `Votre réservation chez ${c.etabNom}`, blocs);
 }
@@ -336,7 +362,7 @@ export function doitRappeler(c: {
   return estJour(c.jour) && estJour(c.maintenant.jour) && c.jour === decalerJour(c.maintenant.jour, 1);
 }
 
-export type Rappel = { etabNom: string; prenom?: string | null; jour: string; heure: string; couverts: number; lien: string };
+export type Rappel = { etabNom: string; prenom?: string | null; jour: string; heure: string; couverts: number; lien: string; /** Le téléphone du restaurant, s'il est réglé */ telephone?: string | null };
 /** Le rappel de la veille : on demande au client de confirmer sa venue ou d'annuler, d'un appui sur le lien */
 export function texteRappel(c: Rappel): Courriel {
   return composer(`Votre réservation de demain chez ${c.etabNom}`, [
@@ -344,19 +370,19 @@ export function texteRappel(c: Rappel): Courriel {
     [`Votre table chez ${c.etabNom} est réservée pour demain.`, "Merci de nous confirmer votre venue."],
     rendezVous(c),
     ["Pour confirmer ou annuler, ouvrez ce lien :", { lien: c.lien }],
-    [`Pour modifier la réservation, répondez à ce mail ou écrivez à ${ADRESSE_CONTACT}.`],
+    [`Pour modifier la réservation, ${joindre(c.telephone)}.`],
     SIGNATURE,
   ]);
 }
 
-export type Annulation = { etabNom: string; prenom?: string | null; jour: string; heure: string; couverts: number };
+export type Annulation = { etabNom: string; prenom?: string | null; jour: string; heure: string; couverts: number; /** Le téléphone du restaurant, s'il est réglé */ telephone?: string | null };
 /** L'e-mail qui confirme au client l'annulation qu'il vient de faire depuis son lien */
 export function texteAnnulation(c: Annulation): Courriel {
   return composer(`Votre réservation chez ${c.etabNom} est annulée`, [
     salut(c.prenom),
     [`Votre réservation chez ${c.etabNom} est annulée.`],
     rendezVous(c),
-    [`Pour réserver à nouveau, répondez à ce mail ou écrivez à ${ADRESSE_CONTACT}.`],
+    [`Pour réserver à nouveau, ${joindre(c.telephone)}.`],
     SIGNATURE,
   ]);
 }

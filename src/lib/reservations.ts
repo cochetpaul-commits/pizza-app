@@ -130,6 +130,23 @@ export const ETAPE_SUIVANTE: Record<StatutResa, { vers: StatutResa; libelle: str
   // Sortir de la liste d'attente ajoute des couverts : cela passe par la fiche, qui montre les alertes de places
   terminee: null, annulee: null, no_show: null, liste_attente: null,
 };
+/** Une ligne du menu ouvert depuis la pastille d'état : l'état où passer, et son nom dans le menu */
+export type EtatPropose = { vers: StatutResa; libelle: string };
+/** Les états du service, dans l'ordre du menu : la vie de la table, puis ce qui la retire du cahier */
+const ETATS_MENU: StatutResa[] = ["arrivee", "assise", "addition", "terminee", "annulee", "no_show"];
+/**
+ * Les états proposés dans le menu de la pastille d'état (liste du jour), dans l'ordre : « Confirmer » pour une demande
+ * en attente, puis Arrivé, Assis, À l'addition, Terminé, Annulé, No-show. Jamais l'état actuel. Pour un jour à venir,
+ * personne n'est encore là : seulement « Confirmer » (demande en attente) et « Annulé ». Une réservation en liste
+ * d'attente ne se sort de la liste que par la fiche, qui montre les alertes de places : le menu ne propose que « Annulé ».
+ * Un client de passage (pris sur place, déjà là : estPassage) n'a pas réservé : ni « Arrivé » ni « No-show » pour lui.
+ */
+export function etatsProposes(r: Pick<Reservation, "statut" | "jour"> & { origine?: OrigineResa | null }, aujourdhui: string): EtatPropose[] {
+  const confirmer: EtatPropose[] = r.statut === "en_attente" ? [{ vers: "confirmee", libelle: "Confirmer" }] : [];
+  const passage = r.origine === "sur_place" && VENUS.includes(r.statut);
+  const possibles = r.jour > aujourdhui || r.statut === "liste_attente" ? (["annulee"] as StatutResa[]) : ETATS_MENU;
+  return [...confirmer, ...possibles.filter((s) => s !== r.statut && !(passage && (s === "arrivee" || s === "no_show"))).map((s) => ({ vers: s, libelle: LIBELLE_STATUT[s] }))];
+}
 export const ZONES: ZoneResa[] = ["salle", "pergolas", "jardin"];
 export const LIBELLE_ZONE: Record<ZoneResa, string> = { salle: "Salle", pergolas: "Pergolas", jardin: "Jardin" };
 export const ORIGINES: OrigineResa[] = ["telephone", "sur_place", "en_ligne", "autre"];
@@ -187,6 +204,11 @@ export type ReglagesResa = {
   creneaux: Record<ServiceResa, Record<string, ReglageCreneau>>;
   /** Ce que chaque zone accepte sur chaque service, et les règles de la réservation en ligne */
   enLigne: ReglagesEnLigne;
+  /**
+   * Le numéro de téléphone du restaurant, normalisé (voir normaliserTelephone) ; vide tant qu'il n'est pas saisi.
+   * Avec lui, la page de réservation, la page de suivi et les e-mails disent « appelez-nous au … ». Aucun numéro n'est écrit dans le code.
+   */
+  telephoneRestaurant: string;
 };
 /** en_ligne : proposée au client sur le site ; main : placée par l'équipe seulement ; fermee : pas utilisée sur ce service */
 export type EtatZone = "en_ligne" | "main" | "fermee";
@@ -386,7 +408,7 @@ export function reglagesDefaut(joursFermeture: number[] = []): ReglagesResa {
     horaires: { midi: { ...HORAIRES.midi }, soir: { ...HORAIRES.soir } },
     ouverture: Array.from({ length: 7 }, (_, j) => ({ midi: !joursFermeture.includes(j), soir: !joursFermeture.includes(j) })),
     pas: PAS_MINUTES, maxParCreneau: null, groupeMax: null, fermetures: [], exceptions: [], placesPergolas: null,
-    obligatoires: { ...OBLIGATOIRES_DEFAUT }, jardin: jardinDefaut(), durees: [...DUREES_DEFAUT], maxParReservation: null, retardMinutes: 15, creneaux: { midi: {}, soir: {} }, enLigne: enLigneDefaut(),
+    obligatoires: { ...OBLIGATOIRES_DEFAUT }, jardin: jardinDefaut(), durees: [...DUREES_DEFAUT], maxParReservation: null, retardMinutes: 15, creneaux: { midi: {}, soir: {} }, enLigne: enLigneDefaut(), telephoneRestaurant: "",
   };
 }
 
@@ -505,6 +527,8 @@ export function lireReglages(brut: unknown, joursFermeture: number[] = []): Regl
     d.enLigne.emails = e.emails === true;
     d.enLigne.rappel = e.rappel === true;
   }
+  // Un numéro illisible ne se garde pas : la page dirait « appelez-nous au » suivi de n'importe quoi
+  d.telephoneRestaurant = normaliserTelephone(b.telephoneRestaurant) ?? "";
   const parService = (b.creneaux ?? {}) as Record<string, unknown>;
   for (const s of ["midi", "soir"] as ServiceResa[]) {
     const brutS = parService[s];
@@ -633,6 +657,18 @@ export function normaliserTelephone(brut: unknown): string | null {
   if (s.length === 10 && s.startsWith("0")) return `+33${s.slice(1)}`;
   if (s.length === 9 && !s.startsWith("0")) return `+33${s}`;
   return null;
+}
+
+/**
+ * Le téléphone du restaurant reçu par l'enregistrement des réglages, face à celui déjà enregistré (règle pure du PUT) :
+ * pas envoyé, l'ancien reste ; vide, il est effacé ; lisible, il est gardé sous une seule écriture ; illisible, c'est
+ * refusé (un numéro mal tapé ne doit pas disparaître en silence des pages et des e-mails).
+ */
+export function fusionnerTelephoneRestaurant(avant: string, recu: unknown): { valeur: string } | { erreur: string } {
+  if (recu === undefined) return { valeur: avant };
+  if (recu === null || (typeof recu === "string" && !recu.trim())) return { valeur: "" };
+  const tel = normaliserTelephone(recu);
+  return tel ? { valeur: tel } : { erreur: "Téléphone du restaurant : ce numéro n'est pas reconnu. Rien n'est enregistré." };
 }
 
 /** +33612345678 → 06 12 34 56 78 ; un numéro étranger reste tel quel */

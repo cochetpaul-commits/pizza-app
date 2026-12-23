@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useSearchParams } from "next/navigation";
 import { ACCENT, BORD, MAUVAIS, MUTED, OSWALD, SOMBRE } from "@/components/ui/charte";
-import { ADRESSE_CONTACT, estJeton, heureEnClair, jourEnClair } from "@/lib/reservationsPublic";
+import { ADRESSE_CONTACT, estJeton, heureEnClair, jourEnClair, telephonePublic } from "@/lib/reservationsPublic";
 
 /**
  * Suivi d'une réservation par le client (24/12/2026) : la page publique /reserver/suivi?r=<jeton>, ouverte depuis
@@ -15,7 +15,7 @@ const API = "/api/public/reservations/suivi";
 const PANNE = "Le suivi de votre réservation ne répond pas pour le moment. Réessayez dans un instant.";
 
 /** La réservation telle que la route la rend ; `libelle` est l'état dit au client (« confirmée », « annulée »...) */
-type Suivi = { etabNom: string; prenom: string | null; jour: string; heure: string; couverts: number; libelle: string; annulable: boolean; reconfirmable: boolean };
+type Suivi = { etabNom: string; /** Le téléphone du restaurant, s'il est réglé dans le cahier */ telephone: string | null; prenom: string | null; jour: string; heure: string; couverts: number; libelle: string; annulable: boolean; reconfirmable: boolean };
 type Lecture = { etat: "inconnu" } | { etat: "panne"; message: string } | { etat: "lu"; suivi: Suivi };
 type Geste = "annuler" | "reconfirmer";
 
@@ -24,11 +24,11 @@ async function lire(jeton: string): Promise<Lecture> {
   const j = res ? ((await res.json().catch(() => null)) as Record<string, unknown> | null) : null;
   if (res?.status === 404) return { etat: "inconnu" };
   if (!res || !res.ok || !j || typeof j.jour !== "string" || typeof j.heure !== "string") return { etat: "panne", message: typeof j?.error === "string" ? j.error : PANNE };
-  const etab = j.etablissement as { nom?: unknown } | null | undefined;
+  const etab = j.etablissement as { nom?: unknown; telephone?: unknown } | null | undefined;
   return {
     etat: "lu",
     suivi: {
-      etabNom: typeof etab?.nom === "string" ? etab.nom : "", prenom: typeof j.prenom === "string" && j.prenom.trim() ? j.prenom.trim() : null,
+      etabNom: typeof etab?.nom === "string" ? etab.nom : "", telephone: typeof etab?.telephone === "string" ? etab.telephone : null, prenom: typeof j.prenom === "string" && j.prenom.trim() ? j.prenom.trim() : null,
       jour: j.jour, heure: j.heure, couverts: Number(j.couverts) || 0, libelle: typeof j.etat === "string" ? j.etat : "",
       annulable: j.annulable === true, reconfirmable: j.reconfirmable === true,
     },
@@ -109,6 +109,9 @@ export function SuiviReservation() {
   }
 
   const s = lecture.suivi;
+  // Avec le téléphone du restaurant réglé, la page le donne à côté de l'adresse de contact, en lien d'appel
+  const tel = telephonePublic(s.telephone);
+  const appel = tel ? <> ou appelez-nous au <a href={tel.lien} style={{ color: SOMBRE, fontWeight: 600, whiteSpace: "nowrap" }}>{tel.lisible}</a></> : null;
   // Tant que la venue est à confirmer, la ligne « État » ne dit pas « confirmée » sous la demande de confirmation
   const lignes: [string, string][] = [["Date", jourEnClair(s.jour)], ["Heure", heureEnClair(s.heure)], ["Personnes", String(s.couverts)], ...(s.reconfirmable ? [] : [["État", s.libelle] as [string, string]])];
   const sansGeste = !s.annulable && !s.reconfirmable;
@@ -145,7 +148,7 @@ export function SuiviReservation() {
         )}
 
         {!fait && sansGeste && s.libelle === "passée" && <p style={{ margin: 0 }}>L&apos;heure de cette réservation est passée.</p>}
-        <p style={{ margin: 0 }}>{sansGeste ? "Pour toute question" : "Pour modifier votre réservation"}, écrivez à {contact}.</p>
+        <p style={{ margin: 0 }}>{sansGeste ? "Pour toute question" : "Pour modifier votre réservation"}, écrivez à {contact}{appel}.</p>
         <p style={{ margin: 0 }}>A presto,<br />Pierre &amp; Paul, et toute la squadra di Bello Mio</p>
       </div>
     </div>
