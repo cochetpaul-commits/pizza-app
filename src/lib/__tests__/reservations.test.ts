@@ -283,7 +283,7 @@ describe("cahier de réservations", () => {
     expect(placesDes(p8.tables, PLAN_BELLO_MIO)).toBeGreaterThanOrEqual(8);
     // Zone demandée respectée ; jardin fermé jamais proposé sans le demander ; trop grand : rien
     expect(proposerTables(PLAN_BELLO_MIO, [], pour("12:30", 2), r, { zone: "pergolas" })!.zone).toBe("pergolas");
-    const ferme = { ...r, jardinOuvert: false };
+    const ferme = { ...r, jardin: { ...r.jardin, position: "ferme" as const } };
     const tout = toutesTables(PLAN_BELLO_MIO).filter((t) => t.zone !== "jardin").map((t, i) => resa({ id: `p${i}`, heure: "12:30", table_label: t.nom }));
     expect(proposerTables(PLAN_BELLO_MIO, tout, pour("12:30", 2), ferme)).toBeNull();
     expect(proposerTables(PLAN_BELLO_MIO, tout, pour("12:30", 2), r)!.zone).toBe("jardin");

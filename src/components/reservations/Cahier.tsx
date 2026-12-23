@@ -19,7 +19,7 @@ import { getParisDate } from "@/lib/dateHelpers";
 import { doitConfirmer } from "@/lib/reservationsPublic";
 import {
   LIBELLE_ORIGINE, LIBELLE_STATUT, LIBELLE_ZONE, ORIGINES, STATUTS, ZONES, afficherTelephone, annuleeParClient, journalEnClair, compte, couvertsParCreneau, creneaux, decalerJour, fermetureDu,
-  jourFerme, lireHeure, normaliserTelephone, CIVILITES, LIBELLE_CIVILITE, ETAPE_SUIVANTE, champManquant, estPassage, nomComplet, type CiviliteResa, creneauEnCours, dureeTexte, enRetard, finPrevue, occupation, reglagesDefaut, reglesCreneau, reglesDu, trancheDe, semaineDe, serviceDe, totalService, trier, zoneComptee,
+  jardinDu, meteoManquante, sansPrevisionsPassees, texteZone, jourFerme, lireHeure, normaliserTelephone, CIVILITES, LIBELLE_CIVILITE, ETAPE_SUIVANTE, champManquant, estPassage, nomComplet, type CiviliteResa, creneauEnCours, dureeTexte, enRetard, finPrevue, occupation, reglagesDefaut, reglesCreneau, reglesDu, trancheDe, semaineDe, serviceDe, totalService, trier, zoneComptee,
   type Capacites, type OrigineResa, type ReglagesResa, type Reservation, type ServiceResa, type StatutResa, type ZoneResa,
 } from "@/lib/reservations";
 
@@ -87,6 +87,7 @@ export function Cahier() {
   const [donnees, setDonnees] = useState<Donnees>({ cle: "", liste: [], lienSuivi: true, capacites: SANS_PLACES, reglages: null, equipe: [], plan: PLAN_BELLO_MIO, planDispose: false, planVersion: null, planIllisible: true, modifiable: false });
   const [reglagesOuverts, setReglagesOuverts] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
+  const [jardinEnvoi, setJardinEnvoi] = useState(false);
   // Ce qu'il est advenu de l'e-mail de confirmation, dit en bas de l'écran après l'enregistrement : « envoyé » s'efface
   // seul après dix secondes, « non envoyé » reste jusqu'à ce qu'on le ferme (c'est celui qu'il ne faut pas manquer)
   const [avisCourriel, setAvisCourriel] = useState<{ texte: string; couleur: string; reste: boolean } | null>(null);
@@ -169,8 +170,9 @@ export function Cahier() {
   const reglages = useMemo(() => {
     const defaut = reglagesDefaut(joursFermeture ?? []);
     // Une réponse d'avant cette version n'a pas les règles en ligne : on garde celles par défaut
-    return !chargement && donnees.reglages ? { ...defaut, ...donnees.reglages, enLigne: donnees.reglages.enLigne ?? defaut.enLigne } : defaut;
-  }, [chargement, donnees.reglages, joursFermeture]);
+    // La météo d'un jour passé n'est qu'une prévision restée en base, jamais le temps qu'il a fait : elle ne décide plus rien
+    return !chargement && donnees.reglages ? { ...defaut, ...donnees.reglages, enLigne: donnees.reglages.enLigne ?? defaut.enLigne, jardin: donnees.reglages.jardin ?? defaut.jardin, previsions: sansPrevisionsPassees(donnees.reglages.previsions, aujourdhui) } : defaut;
+  }, [chargement, donnees.reglages, joursFermeture, aujourdhui]);
   const duJour = useMemo(() => (chargement ? [] : trier(donnees.liste.filter((r) => r.jour === jour))), [donnees, jour, chargement]);
   const totaux = useMemo(() => ({ midi: totalService(duJour, "midi"), soir: totalService(duJour, "soir") }), [duJour]);
   const parJour = useMemo(() => {
@@ -243,17 +245,36 @@ export function Cahier() {
   };
   // Les exceptions du jour se lisent dès l'en-tête, même sans aucune réservation
   const exceptionsDuJour = exceptionnelle ? [] : SERVICES.filter((s) => reglesDu(jour, s, reglages).exception).map((s) => `${LIBELLE_SERVICE[s]}${noteService(s).replace(/^ · (ce jour-là : )?/, " ")}`);
+  // Le jardin du jour, dit en haut du cahier dès qu'il y a quelque chose à savoir : fermé (réglage, hors saison, pluie
+  // annoncée) ou rouvert à la main malgré la pluie. Un service où le restaurant est fermé n'a rien à dire.
+  const jardinDuJour = SERVICES.filter((s) => reglesDu(jour, s, reglages).ouvert).map((s) => ({ s, etat: jardinDu(jour, s, reglages) })).filter((x) => x.etat.motif);
+  // Fermé pour toute la journée par la même raison (réglage ou saison) : une seule ligne
+  const jardinUneLigne = jardinDuJour.length > 0 && jardinDuJour.every((x) => x.etat.raison === jardinDuJour[0].etat.raison && (x.etat.raison === "ferme" || x.etat.raison === "hors_saison"));
+  // La pluie devait décider et la prévision manque (lecture en échec, prévision trop vieille) : le jardin suit son réglage, et on le dit
+  const meteoNonLue = SERVICES.filter((s) => reglesDu(jour, s, reglages).ouvert && meteoManquante(jour, s, reglages, aujourdhui));
+  const forcerJardin = async (s: ServiceResa, ouvrir: boolean) => {
+    if (jardinEnvoi) return;
+    setJardinEnvoi(true);
+    const res = await fetchApi("/api/reservations/jardin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jour, service: s, ouvrir }) }).catch(() => null);
+    setJardinEnvoi(false);
+    if (!res || !res.ok) { setErreur(res ? await lireErreur(res) : "Connexion perdue : le jardin n'est pas changé."); return; }
+    setErreur(null);
+    charger();
+  };
   const places = (s: ServiceResa) => {
     const t = totaux[s], cap = donnees.capacites;
     const zones = occupation(t, cap);
     // Le chiffre : les couverts à l'abri face aux places à l'abri ; le jardin, qui dépend du temps, est donné à part
     const abri = zones.filter((z) => z.zone !== "jardin"), aLAbri = abri.reduce((n, z) => n + z.pris, 0);
     const placesAbri = abri.every((z) => z.places != null) ? abri.reduce((n, z) => n + (z.places ?? 0), 0) : null;
+    // Le jardin de ce service : ses places quand il est ouvert (capacité d'été), rien quand il est fermé (capacité d'hiver)
+    const jardin = jardinDu(jour, s, reglages), lignes = zones.map((z) => texteZone(z, jardin));
     const detail = cap.pergolas != null
-      ? zones.filter((z) => z.zone !== "jardin" || z.pris > 0).map((z) => `${LIBELLE_ZONE[z.zone]} ${z.pris}${z.places != null ? ` / ${z.places}` : ""}`)
-      : [`${t.reservations} réservation${t.reservations > 1 ? "s" : ""}`, ...(t.jardin > 0 ? [`plus ${t.jardin}${cap.jardin != null ? ` / ${cap.jardin}` : ""} au jardin`] : [])];
-    const plein = zones.some((z) => z.places != null && z.pris > z.places);
-    return { valeur: placesAbri != null ? `${aLAbri} / ${placesAbri}` : String(t.couverts), sous: detail.join(" · "), couleur: plein ? MAUVAIS : SOMBRE };
+      ? lignes.filter((l): l is string => l != null)
+      : [`${t.reservations} réservation${t.reservations > 1 ? "s" : ""}`, ...lignes.filter((l, i): l is string => l != null && zones[i].zone === "jardin")];
+    // Une zone ouverte qui déborde est en rouge ; des couverts placés dans un jardin fermé sont à regarder
+    const plein = zones.some((z) => z.places != null && z.pris > z.places && (z.zone !== "jardin" || jardin.ouvert));
+    return { valeur: placesAbri != null ? `${aLAbri} / ${placesAbri}` : String(t.couverts), sous: detail.join(" · "), couleur: plein ? MAUVAIS : !jardin.ouvert && t.jardin > 0 ? ATTENTION : SOMBRE };
   };
   const serviceAuto = serviceDe(heureActuelle);
   const svcPlan: ServiceResa = (servicePlan && servicePlan.jour === jour && servicePlan.auto === serviceAuto ? servicePlan.s : null) ?? service ?? (jour === aujourdhui ? serviceAuto : "midi");
@@ -272,6 +293,20 @@ export function Cahier() {
           <h1 style={h1(bureau)}>Réservations</h1>
           <div style={{ color: MUTED, fontSize: 13, marginTop: 4 }}>{jourLong(jour)}{etatJour}</div>
           {exceptionsDuJour.map((e) => <div key={e} style={{ color: ATTENTION, fontSize: 13, fontWeight: 600, marginTop: 2 }}>{e}</div>)}
+          {!chargement && (jardinUneLigne ? jardinDuJour.slice(0, 1) : jardinDuJour).map(({ s, etat }) => {
+            // Fermé par le réglage ou hors saison : l'état ordinaire de tous les jours, dit sans insister. La couleur d'attention reste à la météo.
+            const ordinaire = etat.raison === "ferme" || etat.raison === "hors_saison";
+            return (
+            <div key={s} style={{ color: ordinaire ? MUTED : ATTENTION, fontSize: 13, fontWeight: ordinaire ? 400 : 600, marginTop: 2, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+              <span>{etat.ouvert ? `Jardin, le ${LIBELLE_SERVICE[s].toLowerCase()} : ${etat.motif}` : etat.raison === "ferme" ? "Jardin fermé dans les réglages" : `Jardin fermé${jardinUneLigne ? "" : ` le ${LIBELLE_SERVICE[s].toLowerCase()}`} : ${etat.motif}`}</span>
+              {donnees.modifiable && etat.raison === "pluie" && jour >= aujourdhui && <button type="button" style={{ ...BTN, padding: "3px 12px", fontSize: 12.5 }} disabled={jardinEnvoi} onClick={() => forcerJardin(s, true)}>Ouvrir quand même</button>}
+              {donnees.modifiable && etat.raison === "malgre_pluie" && jour >= aujourdhui && <button type="button" style={{ ...BTN, padding: "3px 12px", fontSize: 12.5 }} disabled={jardinEnvoi} onClick={() => forcerJardin(s, false)}>Refermer</button>}
+            </div>
+            );
+          })}
+          {!chargement && meteoNonLue.length > 0 && (
+            <div style={{ color: MUTED, fontSize: 13, marginTop: 2 }}>Météo non lue{meteoNonLue.length < SERVICES.filter((s) => reglesDu(jour, s, reglages).ouvert).length ? ` pour le ${LIBELLE_SERVICE[meteoNonLue[0]].toLowerCase()}` : ""} : le jardin suit son réglage, la pluie ne le ferme pas.</div>
+          )}
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {donnees.modifiable && !chargement && <button type="button" style={BTN} onClick={() => setReglagesOuverts(true)}>Réglages</button>}
@@ -373,7 +408,7 @@ export function Cahier() {
       {reglagesOuverts && (
         <Reglages reglages={reglages} capacites={donnees.capacites} lienSuivi={donnees.lienSuivi} section={versEnLigne ? "en-ligne" : undefined} fermer={() => { setReglagesOuverts(false); setVersEnLigne(false); }}
           ouvrirPlans={donnees.planIllisible ? undefined : () => { setReglagesOuverts(false); setAtelier(true); }}
-          enregistres={(r, c) => { setReglagesOuverts(false); setVersEnLigne(false); setDonnees((d) => ({ ...d, reglages: r, capacites: c })); charger(); }} />
+          enregistres={(r, c) => { setReglagesOuverts(false); setVersEnLigne(false); setDonnees((d) => ({ ...d, reglages: { ...r, previsions: d.reglages?.previsions }, capacites: c })); charger(); }} />
       )}
     </div>
     {!chargement && (
@@ -604,7 +639,8 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
     const regles = reglesDu(date, svc, reglages);
     if (!regles.ouvert) liste.push(`Le restaurant n'est pas ouvert à ce moment-là : ${regles.motif}.`);
     else if (!passage && heureLue && (heureLue < regles.debut || heureLue > regles.fin)) liste.push(`${heureLue} est en dehors des horaires de réservation ce jour-là (${regles.debut} à ${regles.fin}).`);
-    if (zone === "jardin" && !reglages.jardinOuvert) liste.push("Le jardin est fermé en ce moment (réglage « Jardin ouvert »).");
+    const jardinLa = jardinDu(date, svc, reglages);
+    if (zone === "jardin" && !jardinLa.ouvert) liste.push(`Le jardin est fermé ce jour-là sur ce service : ${jardinLa.motif}.`);
     if (zone && svc && reglages.enLigne.zones[svc][zone] === "fermee") liste.push(`${LIBELLE_ZONE[zone]} : zone fermée sur le ${LIBELLE_SERVICE[svc].toLowerCase()} (réglage « Zones par service »).`);
     if (typeof couverts !== "number") return liste;
     if (reglages.groupeMax != null && couverts > reglages.groupeMax) liste.push(`Groupe de ${couverts} : au-delà de ${reglages.groupeMax} couverts, à valider avec un responsable.`);
@@ -766,7 +802,7 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
                     onClick={() => { setSvcChoisi(s); if (heureLue && serviceDe(heureLue) !== s) setHeure(""); }}>
                     <span>{LIBELLE_SERVICE[s]}</span>
                     <span style={{ fontSize: 11, fontWeight: 600, color: o.ouvert ? MUTED : MAUVAIS }}>
-                      {!o.ouvert ? "Fermé" : t ? t.filter((z) => z.zone !== "jardin" || z.pris > 0).map((z) => `${LIBELLE_ZONE[z.zone]} ${z.pris}${z.places != null ? ` / ${z.places}` : ""}`).join(" · ") : o.exception ? "Horaires particuliers" : ""}
+                      {!o.ouvert ? "Fermé" : t ? t.map((z) => texteZone(z, jardinDu(date, s, reglages))).filter(Boolean).join(" · ") : o.exception ? "Horaires particuliers" : ""}
                     </span>
                   </button>
                 );
@@ -843,6 +879,9 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
           </div>
         )}
 
+        {/* Jardin fermé par le réglage ou hors saison : la météo n'y changera rien, la question ne se pose pas (comme sur le site).
+            Pluie annoncée : elle reste, la prévision peut changer. Un souhait déjà noté reste visible, pour pouvoir le retirer. */}
+        {(jardin || !svc || !(["ferme", "hors_saison"] as string[]).includes(jardinDu(date, svc, reglages).raison)) && (
         <div>
           <span style={ETIQUETTE}>Installation au jardin si la météo le permet ?</span>
           <div style={rangee}>
@@ -850,6 +889,7 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
             <button type="button" style={filtre(!jardin)} onClick={() => setJardin(false)}>Non</button>
           </div>
         </div>
+        )}
 
         <div style={deuxColonnes}>
           <div>

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { STATUTS, VENUS, type StatutResa, champManquant, suiteModification, estPassage, decalerJour, estJour, normaliserTelephone, validerSaisie, type SaisieResa } from "@/lib/reservations";
-import { accesReservations as acces, lireCapacites, lirePlanEtab, lireReglagesEtab } from "./acces";
+import { accesReservations as acces, lireCapacites, lirePlanEtab, lireReglagesAvecMeteo, lireReglagesEtab } from "./acces";
 import { doitConfirmer, lienSuivi, maintenantParis, prenomPourCourriel } from "@/lib/reservationsPublic";
 import { clientConnu, rattacherClient } from "./clients";
 import { absentEnBase, envoyerConfirmation, jetonDe, nouveauJeton, origineSuivi, retirerDuJournal, type IssueCourriel } from "./courriel";
@@ -109,7 +109,8 @@ export async function GET(req: NextRequest) {
   try {
     lu = await Promise.all([
       supabaseAdmin.from("reservations").select(COLONNES).eq("etablissement_id", a.etabId).gte("jour", du).lte("jour", au).order("jour").order("heure").limit(5000),
-      lireReglagesEtab(a.etabId).then(async (reglages) => ({ reglages, places: await lireCapacites(a.etabId, reglages) })),
+      // Avec les prévisions de la période : le jardin peut fermer un service où la pluie est annoncée (voir jardinDu)
+      lireReglagesAvecMeteo(a.etabId, du, au).then(async (reglages) => ({ reglages, places: await lireCapacites(a.etabId, reglages) })),
       lireEquipe(a.etabId).catch(() => [] as string[]),
       // Le plan est accessoire : illisible, le cahier s'ouvre quand même, sans permettre de le réenregistrer
       lirePlanEtab(a.etabId).catch(() => null),

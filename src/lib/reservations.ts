@@ -170,8 +170,13 @@ export type ReglagesResa = {
   placesPergolas: number | null;
   /** Champs exigés à la prise d'une réservation, en plus du nom */
   obligatoires: Obligatoires;
-  /** Le jardin sert-il en ce moment ? Fermé l'hiver : une réservation au jardin est alors signalée. */
-  jardinOuvert: boolean;
+  /** Le jardin : ouvert, fermé ou selon la saison, et fermé ou non quand la pluie est annoncée (voir jardinDu) */
+  jardin: ReglageJardin;
+  /**
+   * Les prévisions lues par le serveur pour la période affichée. Jamais enregistrées avec les réglages (lireReglages
+   * ne les lit pas) : elles accompagnent seulement les réglages rendus au cahier et au moteur. Absentes = pas de prévision.
+   */
+  previsions?: PrevisionsJardin;
   /** Durée prévue d'une table, en minutes, par taille de groupe (voir TRANCHES) */
   durees: number[];
   /** Couverts au plus pour une seule réservation ; null = pas de limite */
@@ -202,6 +207,155 @@ export type ReglagesEnLigne = {
   /** Envoyer un rappel la veille, avec demande de reconfirmation (la réservation passe « à reconfirmer ») */
   rappel: boolean;
 };
+/**
+ * Le jardin (23/12/2026). Trois positions : ouvert, fermé, ou selon la saison (du … au …, chaque année).
+ * En plus, le jardin peut fermer de lui-même les services pour lesquels la pluie est annoncée.
+ */
+export type PositionJardin = "ouvert" | "ferme" | "saison";
+export const POSITIONS_JARDIN: PositionJardin[] = ["ouvert", "ferme", "saison"];
+export const LIBELLE_POSITION_JARDIN: Record<PositionJardin, string> = { ouvert: "Ouvert", ferme: "Fermé", saison: "Selon la saison" };
+/**
+ * Ce que la prévision enregistrée dit du temps. L'application ne garde ni probabilité de pluie ni millimètres :
+ * seulement le pictogramme de la prévision (table meteo_daily, colonne icon), qui range le temps en familles.
+ * Le « seuil » de la fermeture par la pluie se règle donc en familles de temps, pas en pourcentage.
+ */
+export type TypePluie = "averses" | "pluie" | "orage" | "neige";
+export const TYPES_PLUIE: TypePluie[] = ["averses", "pluie", "orage", "neige"];
+export const LIBELLE_TYPE_PLUIE: Record<TypePluie, string> = { averses: "Bruine ou averses", pluie: "Pluie", orage: "Orage", neige: "Neige" };
+/** Les deux premiers chiffres du pictogramme OpenWeather : 09 bruine et averses, 10 pluie, 11 orage, 13 neige. Tout le reste (soleil, nuages, brume) n'est pas de la pluie. */
+const FAMILLE_PICTO: Record<string, TypePluie> = { "09": "averses", "10": "pluie", "11": "orage", "13": "neige" };
+export const typePluie = (icone: unknown): TypePluie | null => (typeof icone === "string" ? FAMILLE_PICTO[icone.slice(0, 2)] ?? null : null);
+export type ReglageJardin = {
+  position: PositionJardin;
+  /** La saison du jardin, « MM-JJ » des deux côtés, bornes comprises ; elle peut passer le 31 décembre. null tant qu'elle n'est pas saisie. */
+  saison: { du: string; au: string } | null;
+  /** Fermer le jardin quand la prévision du service annonce l'un de ces temps */
+  pluie: { actif: boolean; types: TypePluie[] };
+  /** Les services que le restaurateur a rouverts à la main malgré la pluie annoncée */
+  malgrePluie: { jour: string; service: ServiceResa }[];
+};
+/**
+ * Valeurs de départ : jardin ouvert (comme avant), fermeture par la pluie éteinte. Quand on l'allume, toutes les
+ * familles de pluie ferment le jardin : le pictogramme ne dit pas si la pluie est faible ou forte, on ne peut donc pas
+ * promettre une table dehors dès qu'une pluie est annoncée. Le restaurateur décoche ce qu'il accepte (la bruine, par exemple).
+ */
+export const jardinDefaut = (): ReglageJardin => ({ position: "ouvert", saison: null, pluie: { actif: false, types: [...TYPES_PLUIE] }, malgrePluie: [] });
+/** La prévision d'un service, telle que la table meteo_daily la garde */
+export type PrevisionService = { icone: string; description: string };
+/** Les prévisions d'une période (bornes comprises), par « AAAA-MM-JJ|service ». `lue` est faux quand la lecture a échoué : le jardin suit alors sa position. */
+export type PrevisionsJardin = { du: string; au: string; lue: boolean; services: Record<string, PrevisionService> };
+export const clePrevision = (jour: string, service: ServiceResa) => `${jour}|${service}`;
+/**
+ * Au-delà de cet âge, une prévision ne décide plus rien. La prise se fait une fois par jour, le matin : 36 heures
+ * laissent passer une prise manquée jusqu'au soir du lendemain, pas davantage. Une prévision plus vieille (la tâche
+ * est en panne) est écartée, et le jardin suit alors sa position, comme pour un jour sans prévision.
+ */
+export const AGE_MAX_PREVISION_HEURES = 36;
+/** Une prévision dont on connaît la date de prise, assez récente pour qu'on s'y fie. Sans date lisible : non. */
+export function previsionFraiche(maj: unknown, maintenant: Date): boolean {
+  const t = typeof maj === "string" ? Date.parse(maj) : NaN;
+  return Number.isFinite(t) && maintenant.getTime() - t <= AGE_MAX_PREVISION_HEURES * 3600000;
+}
+/**
+ * Les prévisions sans les jours passés : pour un jour écoulé, la base ne garde que la dernière prévision, jamais le
+ * temps qu'il a fait. Le cahier d'un jour passé ne montre donc que le réglage et la saison du jardin.
+ */
+export function sansPrevisionsPassees(p: PrevisionsJardin | undefined, aujourdhui: string): PrevisionsJardin | undefined {
+  if (!p) return p;
+  return { ...p, services: Object.fromEntries(Object.entries(p.services).filter(([cle]) => cle.slice(0, 10) >= aujourdhui)) };
+}
+/** La prise du matin couvre toujours aujourd'hui et les trois jours suivants, midi et soir ; le dernier jour de l'horizon dépend de l'heure de la prise. */
+export const JOURS_PREVISION_ATTENDUE = 3;
+
+const JOUR_MOIS = /^\d{2}-\d{2}$/;
+/** « MM-JJ » d'un vrai jour du calendrier (le 29 février compris) */
+export const estJourMois = (s: unknown): s is string => typeof s === "string" && JOUR_MOIS.test(s) && estJour(`2024-${s}`);
+const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+/** « 05-01 » → « 1er mai » */
+export const jourMoisEnClair = (jm: string): string => `${Number(jm.slice(3)) === 1 ? "1er" : Number(jm.slice(3))} ${MOIS[Number(jm.slice(0, 2)) - 1] ?? ""}`;
+/** Ce jour tombe-t-il dans la saison ? Une saison qui passe le 31 décembre (du 1er novembre au 31 mars) se lit en deux morceaux. */
+export function dansSaison(jour: string, saison: { du: string; au: string }): boolean {
+  const jm = jour.slice(5);
+  return saison.du <= saison.au ? jm >= saison.du && jm <= saison.au : jm >= saison.du || jm <= saison.au;
+}
+
+/**
+ * Le réglage du jardin remis d'aplomb. Un ancien réglage (`jardinOuvert` vrai ou faux, sans `jardin`) se lit sans
+ * perte : vrai = Ouvert, faux = Fermé. « Selon la saison » sans ses deux dates ne tient pas debout : l'écran et le
+ * serveur le refusent à l'enregistrement, et s'il arrivait quand même jusqu'ici le jardin reste ouvert.
+ */
+export function lireJardin(brut: unknown, ancien?: unknown): ReglageJardin {
+  const d = jardinDefaut();
+  if (!brut || typeof brut !== "object") {
+    if (typeof ancien === "boolean") d.position = ancien ? "ouvert" : "ferme";
+    return d;
+  }
+  const b = brut as Record<string, unknown>;
+  const s = (b.saison ?? {}) as Record<string, unknown>;
+  if (estJourMois(s.du) && estJourMois(s.au)) d.saison = { du: s.du, au: s.au };
+  if (b.position === "ferme" || (b.position === "saison" && d.saison)) d.position = b.position;
+  const p = (b.pluie ?? {}) as Record<string, unknown>;
+  d.pluie.actif = p.actif === true;
+  if (Array.isArray(p.types)) {
+    const types = TYPES_PLUIE.filter((t) => (p.types as unknown[]).includes(t));
+    // Aucune famille cochée ne voudrait rien dire : on reprend la liste de départ
+    if (types.length > 0) d.pluie.types = types;
+  }
+  if (Array.isArray(b.malgrePluie)) {
+    const vus = new Set<string>();
+    d.malgrePluie = b.malgrePluie
+      .map((x) => (x ?? {}) as Record<string, unknown>)
+      .filter((x) => estJour(x.jour) && (x.service === "midi" || x.service === "soir"))
+      .map((x) => ({ jour: x.jour as string, service: x.service as ServiceResa }))
+      .filter((x) => { const cle = clePrevision(x.jour, x.service); if (vus.has(cle)) return false; vus.add(cle); return true; })
+      .sort((x, y) => x.jour.localeCompare(y.jour) || x.service.localeCompare(y.service))
+      .slice(-60);
+  }
+  return d;
+}
+
+export type RaisonJardin = "ouvert" | "malgre_pluie" | "ferme" | "hors_saison" | "pluie";
+/** `motif` : la raison en clair quand il y a quelque chose à dire (jardin fermé, ou rouvert malgré la pluie) ; vide sinon */
+export type EtatJardin = { ouvert: boolean; raison: RaisonJardin; motif: string };
+const ANNONCE: Record<TypePluie, string> = { averses: "pluie annoncée", pluie: "pluie annoncée", orage: "orage annoncé", neige: "neige annoncée" };
+/**
+ * LA règle du jardin : sert-il ce jour-là, sur ce service, et pourquoi. Tout ce qui a besoin de le savoir passe par
+ * ici (places et tuiles du cahier, alertes de la fiche, proposition de table, réservation en ligne).
+ * Dans l'ordre : la position (fermé, ou hors saison) ; puis la pluie, seulement si l'option est allumée et qu'une
+ * prévision existe pour ce service (sans prévision, le jardin suit sa position) ; un service rouvert à la main
+ * malgré la pluie reste ouvert.
+ */
+export function jardinDu(jour: string, service: ServiceResa, r: Pick<ReglagesResa, "jardin" | "previsions">): EtatJardin {
+  const j = r.jardin;
+  if (j.position === "ferme") return { ouvert: false, raison: "ferme", motif: "réglage du cahier" };
+  if (j.position === "saison" && j.saison && !dansSaison(jour, j.saison)) {
+    return { ouvert: false, raison: "hors_saison", motif: `hors saison (ouvert du ${jourMoisEnClair(j.saison.du)} au ${jourMoisEnClair(j.saison.au)})` };
+  }
+  const prevision = j.pluie.actif ? r.previsions?.services[clePrevision(jour, service)] : undefined;
+  const type = prevision ? typePluie(prevision.icone) : null;
+  if (!prevision || !type || !j.pluie.types.includes(type)) return { ouvert: true, raison: "ouvert", motif: "" };
+  const annonce = `${ANNONCE[type]}${prevision.description ? ` (${prevision.description})` : ""}`;
+  if (j.malgrePluie.some((x) => x.jour === jour && x.service === service)) return { ouvert: true, raison: "malgre_pluie", motif: `ouvert à la main malgré la météo : ${annonce}` };
+  return { ouvert: false, raison: "pluie", motif: annonce };
+}
+/**
+ * La météo devait décider du jardin sur ce service, et elle manque : l'option pluie est allumée, le jardin sert
+ * d'après son réglage et sa saison, le jour est de ceux que la prise du matin couvre toujours, et aucune prévision
+ * n'est là (lecture en échec, prévision trop vieille, tâche arrêtée). Le jardin suit alors son réglage : le cahier le dit.
+ */
+export function meteoManquante(jour: string, service: ServiceResa, r: Pick<ReglagesResa, "jardin" | "previsions">, aujourdhui: string): boolean {
+  if (!r.jardin.pluie.actif || jour < aujourdhui || jour > decalerJour(aujourdhui, JOURS_PREVISION_ATTENDUE)) return false;
+  if (!jardinDu(jour, service, { jardin: r.jardin }).ouvert) return false;
+  return !r.previsions?.services[clePrevision(jour, service)];
+}
+/**
+ * Rouvrir à la main un service malgré la pluie annoncée, ou y renoncer. Les jours passés sortent de la liste au passage.
+ */
+export function forcerJardin(j: ReglageJardin, jour: string, service: ServiceResa, ouvrir: boolean, aujourdhui: string): ReglageJardin {
+  const reste = j.malgrePluie.filter((x) => x.jour >= aujourdhui && !(x.jour === jour && x.service === service));
+  return lireJardin({ ...j, malgrePluie: ouvrir ? [...reste, { jour, service }] : reste });
+}
+
 const zonesDefaut = (): Record<ZoneResa, EtatZone> => ({ salle: "en_ligne", pergolas: "en_ligne", jardin: "main" });
 export const enLigneDefaut = (): ReglagesEnLigne => ({ zones: { midi: zonesDefaut(), soir: zonesDefaut() }, confirmationAuto: 6, avanceMaxJours: 31, delaiMinutes: 30, ouvert: false, emails: false, rappel: false });
 /** Tailles de groupe pour la durée d'une table */
@@ -232,7 +386,7 @@ export function reglagesDefaut(joursFermeture: number[] = []): ReglagesResa {
     horaires: { midi: { ...HORAIRES.midi }, soir: { ...HORAIRES.soir } },
     ouverture: Array.from({ length: 7 }, (_, j) => ({ midi: !joursFermeture.includes(j), soir: !joursFermeture.includes(j) })),
     pas: PAS_MINUTES, maxParCreneau: null, groupeMax: null, fermetures: [], exceptions: [], placesPergolas: null,
-    obligatoires: { ...OBLIGATOIRES_DEFAUT }, jardinOuvert: true, durees: [...DUREES_DEFAUT], maxParReservation: null, retardMinutes: 15, creneaux: { midi: {}, soir: {} }, enLigne: enLigneDefaut(),
+    obligatoires: { ...OBLIGATOIRES_DEFAUT }, jardin: jardinDefaut(), durees: [...DUREES_DEFAUT], maxParReservation: null, retardMinutes: 15, creneaux: { midi: {}, soir: {} }, enLigne: enLigneDefaut(),
   };
 }
 
@@ -328,7 +482,7 @@ export function lireReglages(brut: unknown, joursFermeture: number[] = []): Regl
       .slice(-100);
   }
   d.placesPergolas = entierOuNul(b.placesPergolas, 1, PLAFOND.places);
-  if (typeof b.jardinOuvert === "boolean") d.jardinOuvert = b.jardinOuvert;
+  d.jardin = lireJardin(b.jardin, b.jardinOuvert);
   if (b.obligatoires && typeof b.obligatoires === "object") {
     const o = b.obligatoires as Record<string, unknown>;
     for (const cle of Object.keys(OBLIGATOIRES_DEFAUT) as (keyof Obligatoires)[]) if (typeof o[cle] === "boolean") d.obligatoires[cle] = o[cle] as boolean;
@@ -524,6 +678,16 @@ export function occupation(t: TotalService, cap: Capacites): Occupation[] {
   if (separe) zones.push({ zone: "pergolas", pris: t.pergolas, places: cap.pergolas });
   zones.push({ zone: "jardin", pris: t.jardin, places: cap.jardin });
   return zones;
+}
+/**
+ * Une zone telle qu'on la lit sous une tuile : « Salle 12 / 40 ». Le jardin ouvert est donné avec ses places
+ * (la capacité d'été) ; fermé, il ne compte pas (la capacité d'hiver) et n'apparaît que si des couverts y sont
+ * déjà placés, avec la mention « fermé ». null = rien à écrire.
+ */
+export function texteZone(z: Occupation, jardin: Pick<EtatJardin, "ouvert">): string | null {
+  if (z.zone !== "jardin") return `${LIBELLE_ZONE[z.zone]} ${z.pris}${z.places != null ? ` / ${z.places}` : ""}`;
+  if (!jardin.ouvert) return z.pris > 0 ? `Jardin ${z.pris} (fermé)` : null;
+  return z.places != null ? `Jardin ${z.pris} / ${z.places}` : z.pris > 0 ? `Jardin ${z.pris}` : null;
 }
 /** La ligne d'occupation où tombe une réservation de cette zone */
 export const zoneComptee = (zone: ZoneResa | null, cap: Capacites): ZoneResa => (zone === "jardin" ? "jardin" : zone === "pergolas" && cap.pergolas != null ? "pergolas" : "salle");

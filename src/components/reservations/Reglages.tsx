@@ -5,7 +5,7 @@ import { ACCENT, ATTENTION, BORD, BTN, CHAMP, INTERTITRE, MAUVAIS, MUTED, TD, TH
 import { VoletDroit } from "@/components/produits/BaseProduits";
 import { fetchApi } from "@/lib/fetchApi";
 import { useEtablissement } from "@/lib/EtablissementContext";
-import { ETATS_ZONE, LIBELLE_ETAT_ZONE, LIBELLE_ZONE, ZONES, type EtatZone, LIBELLE_OBLIGATOIRE, type Obligatoires, DUREES_DEFAUT, PAS_POSSIBLES, PLAFOND, TRANCHES, creneaux, dureeTexte, lireHeure, type Capacites, type ReglageCreneau, type ExceptionResa, type Fermeture, type ReglagesResa, type ServiceResa } from "@/lib/reservations";
+import { LIBELLE_POSITION_JARDIN, LIBELLE_TYPE_PLUIE, POSITIONS_JARDIN, TYPES_PLUIE, estJourMois, jourMoisEnClair, type TypePluie, ETATS_ZONE, LIBELLE_ETAT_ZONE, LIBELLE_ZONE, ZONES, type EtatZone, LIBELLE_OBLIGATOIRE, type Obligatoires, DUREES_DEFAUT, PAS_POSSIBLES, PLAFOND, TRANCHES, creneaux, dureeTexte, lireHeure, type Capacites, type ReglageCreneau, type ExceptionResa, type Fermeture, type ReglagesResa, type ServiceResa } from "@/lib/reservations";
 
 /**
  * Réglages du cahier de réservations (23/12/2026), managers et direction : horaires de chaque service, jours
@@ -44,6 +44,33 @@ const saisieDesCreneaux = (m: Record<string, ReglageCreneau>) => Object.fromEntr
 type Saisie = { du: string; au: string; service: ServiceResa; ferme: boolean; debut: string; fin: string; max: string; motif: string };
 const enSaisie = (e: ExceptionResa): Saisie => ({ du: e.du, au: e.au, service: e.service, ferme: e.ferme, debut: e.debut ?? "", fin: e.fin ?? "", max: nombre(e.maxParCreneau), motif: e.motif });
 
+const NOMS_MOIS = ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"];
+const deuxChiffres = (n: number) => String(n).padStart(2, "0");
+/**
+ * Un jour de l'année sans l'année (« MM-JJ ») : le jour puis le mois. Tant que l'un des deux manque, la valeur reste
+ * incomplète (« 05- », « -12 ») et n'est pas enregistrable. Le 30 février n'est pas proposé.
+ */
+function JourMois({ libelle, valeur, changer }: { libelle: string; valeur: string; changer: (v: string) => void }) {
+  const [mois = "", jour = ""] = valeur.split("-");
+  const joursDuMois = mois ? new Date(Date.UTC(2024, Number(mois), 0)).getUTCDate() : 31;
+  const poser = (m: string, j: string) => changer(m || j ? `${m}-${j && m && Number(j) > new Date(Date.UTC(2024, Number(m), 0)).getUTCDate() ? "" : j}` : "");
+  const liste: CSSProperties = { ...CHAMP, width: "auto", padding: "0 10px" };
+  return (
+    <div style={{ display: "grid", gap: 4, fontSize: 13 }}>{libelle}
+      <div style={{ display: "flex", gap: 6 }}>
+        <select aria-label={`${libelle} : jour`} value={jour} onChange={(e) => poser(mois, e.target.value)} style={liste}>
+          <option value="">Jour</option>
+          {Array.from({ length: joursDuMois }, (_, i) => <option key={i} value={deuxChiffres(i + 1)}>{i + 1 === 1 ? "1er" : i + 1}</option>)}
+        </select>
+        <select aria-label={`${libelle} : mois`} value={mois} onChange={(e) => poser(e.target.value, jour)} style={liste}>
+          <option value="">Mois</option>
+          {NOMS_MOIS.map((nom, i) => <option key={nom} value={deuxChiffres(i + 1)}>{nom}</option>)}
+        </select>
+      </div>
+    </div>
+  );
+}
+
 export function Reglages({ reglages, capacites, fermer, enregistres, ouvrirPlans, section, lienSuivi = true }: {
   /** Faux : l'adresse publique de l'application n'est pas réglée, les e-mails partent sans lien et le rappel ne peut pas partir */
   lienSuivi?: boolean;
@@ -67,7 +94,12 @@ export function Reglages({ reglages, capacites, fermer, enregistres, ouvrirPlans
   const [exceptions, setExceptions] = useState<Saisie[]>(() => reglages.exceptions.map(enSaisie));
   const [fermetures, setFermetures] = useState<Fermeture[]>(reglages.fermetures);
   const [durees, setDurees] = useState(reglages.durees);
-  const [jardinOuvert, setJardinOuvert] = useState(reglages.jardinOuvert);
+  const [positionJardin, setPositionJardin] = useState(reglages.jardin.position);
+  // La saison du jardin : un jour et un mois de chaque côté, sans année. Vide tant que le restaurateur ne l'a pas saisie.
+  const [saisonDu, setSaisonDu] = useState(reglages.jardin.saison?.du ?? "");
+  const [saisonAu, setSaisonAu] = useState(reglages.jardin.saison?.au ?? "");
+  const [pluieActive, setPluieActive] = useState(reglages.jardin.pluie.actif);
+  const [typesPluie, setTypesPluie] = useState<TypePluie[]>(reglages.jardin.pluie.types);
   const [obligatoires, setObligatoires] = useState(reglages.obligatoires);
   const [maxParReservation, setMaxParReservation] = useState(nombre(reglages.maxParReservation));
   const [retard, setRetard] = useState(nombre(reglages.retardMinutes));
@@ -131,6 +163,9 @@ export function Reglages({ reglages, capacites, fermer, enregistres, ouvrirPlans
       }
     }
     if (pergolas.trim() && !salle.trim()) return "Indiquez aussi les places en salle, sans celles des pergolas.";
+    if (positionJardin === "saison" && !(estJourMois(saisonDu) && estJourMois(saisonAu))) return "Jardin selon la saison : indiquez le premier et le dernier jour de la saison.";
+    // Jardin fermé : la case de la pluie et ses quatre temps ne sont pas à l'écran, on ne demande donc rien à cocher
+    if (positionJardin !== "ferme" && pluieActive && typesPluie.length === 0) return "Jardin et pluie : cochez au moins un temps qui ferme le jardin.";
     for (const e of exceptions) {
       const nom = `L'exception du ${LIBELLE[e.service].toLowerCase()}${e.du ? ` du ${e.du.slice(8)}/${e.du.slice(5, 7)}` : ""}`;
       if (!e.du || !e.au) return "Une exception n'a pas ses deux dates.";
@@ -156,7 +191,8 @@ export function Reglages({ reglages, capacites, fermer, enregistres, ouvrirPlans
     setEnvoi(true); setErreur(null);
     const corps = {
       reglages: { horaires, ouverture, pas, maxParCreneau: maxParCreneau.trim() ? Number(maxParCreneau) : null, groupeMax: groupeMax.trim() ? Number(groupeMax) : null, fermetures,
-        obligatoires, jardinOuvert, durees,
+        obligatoires, durees,
+        jardin: { position: positionJardin, saison: estJourMois(saisonDu) && estJourMois(saisonAu) ? { du: saisonDu, au: saisonAu } : null, pluie: { actif: pluieActive && typesPluie.length > 0, types: typesPluie } },
         enLigne: { zones: zonesService, confirmationAuto: confirmationAuto.trim() ? Number(confirmationAuto) : null, avanceMaxJours: Number(avanceMax), delaiMinutes: Number(delai),
           // L'ouverture au public, les e-mails et le rappel ne partent que s'ils ont été changés dans ce volet : un volet resté ouvert
           // sur un autre poste ne rouvre pas (et ne referme pas) la réservation en ligne en enregistrant autre chose
@@ -273,16 +309,58 @@ export function Reglages({ reglages, capacites, fermer, enregistres, ouvrirPlans
             <label style={{ display: "grid", gap: 4, fontSize: 13 }}>Jardin
               <input inputMode="numeric" value={jardin} onChange={(e) => setJardin(e.target.value)} style={court} />
             </label>
-            <div style={{ display: "grid", gap: 4, fontSize: 13 }}>Jardin en ce moment
-              <div style={{ display: "flex", gap: 6 }}>
-                <button type="button" style={filtre(jardinOuvert)} onClick={() => setJardinOuvert(true)}>Ouvert</button>
-                <button type="button" style={filtre(!jardinOuvert)} onClick={() => setJardinOuvert(false)}>Fermé</button>
-              </div>
-            </div>
           </div>
           <div style={AIDE}>
             {/^\d+$/.test(salle.trim()) && /^\d+$/.test(pergolas.trim()) ? `${Number(salle) + Number(pergolas)} places à l'abri, salle et pergolas ensemble. ` : "Pour compter les pergolas à part, indiquez leurs places et retirez-les de la salle. "}
-            Jardin fermé (l&apos;hiver) : une réservation placée au jardin est signalée. Les places à l&apos;abri et celles du jardin sont les mêmes que dans Objectifs : les changer ici change aussi le taux de remplissage des analyses.
+            Les places à l&apos;abri et celles du jardin sont les mêmes que dans Objectifs : les changer ici change aussi le taux de remplissage des analyses.
+          </div>
+
+          <div style={{ display: "grid", gap: 8, marginTop: 14 }}>
+            <div style={{ fontSize: 13, fontWeight: 600 }}>Le jardin</div>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              {POSITIONS_JARDIN.map((p) => (
+                <button key={p} type="button" aria-pressed={positionJardin === p} style={filtre(positionJardin === p)} onClick={() => setPositionJardin(p)}>{LIBELLE_POSITION_JARDIN[p]}</button>
+              ))}
+            </div>
+            {positionJardin === "saison" && (
+              <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
+                <JourMois libelle="Ouvert à partir du" valeur={saisonDu} changer={setSaisonDu} />
+                <JourMois libelle="Jusqu'au (compris)" valeur={saisonAu} changer={setSaisonAu} />
+              </div>
+            )}
+            <div style={{ ...AIDE, marginTop: 0 }}>
+              {positionJardin === "ouvert" && "Le jardin sert toute l'année : ses places comptent et ses tables sont proposées."}
+              {positionJardin === "ferme" && "Le jardin ne sert pas : ses places ne comptent plus et ses tables ne sont proposées ni par le cahier ni sur le site."}
+              {positionJardin === "saison" && (estJourMois(saisonDu) && estJourMois(saisonAu)
+                ? `Chaque année, le jardin sert du ${jourMoisEnClair(saisonDu)} au ${jourMoisEnClair(saisonAu)}${saisonDu > saisonAu ? " de l'année suivante" : ""}. En dehors, ses places ne comptent plus et ses tables ne sont pas proposées.`
+                : "Choisissez le premier et le dernier jour de la saison : le jardin ouvrira et fermera tout seul à ces dates, chaque année.")}
+              {" "}Une réservation déjà placée au jardin un jour où il est fermé n&apos;est ni déplacée ni annulée : le cahier la signale.
+            </div>
+            {positionJardin !== "ferme" && (
+              <>
+                <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, cursor: "pointer" }}>
+                  <input type="checkbox" checked={pluieActive} onChange={(e) => setPluieActive(e.target.checked)} />
+                  Fermer le jardin quand la pluie est annoncée
+                </label>
+                {pluieActive && (
+                  <div style={{ display: "grid", gap: 6 }}>
+                    <div style={{ fontSize: 13 }}>Le jardin ferme quand la prévision du service annonce :</div>
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      {TYPES_PLUIE.map((t) => {
+                        const coche = typesPluie.includes(t);
+                        return <button key={t} type="button" aria-pressed={coche} style={filtre(coche)} onClick={() => setTypesPluie((l) => (coche ? l.filter((x) => x !== t) : TYPES_PLUIE.filter((x) => x === t || l.includes(x))))}>{LIBELLE_TYPE_PLUIE[t]}</button>;
+                      })}
+                    </div>
+                  </div>
+                )}
+                <div style={{ ...AIDE, marginTop: 0 }}>
+                  {pluieActive
+                    ? "Au départ les quatre sont cochés : la prévision enregistrée dit quel temps il fera (bruine, pluie, orage, neige), pas si la pluie sera faible ou forte. Décochez ce qui ne vous gêne pas. "
+                    : "Éteint : la météo ne ferme jamais le jardin. "}
+                  La prévision est prise une fois par jour, le matin, pour les cinq jours à venir, midi et soir séparément. Sans prévision (plus loin dans le temps, si elle manque, ou si elle a plus d&apos;un jour et demi), le jardin suit le réglage ci-dessus, et le haut du cahier écrit « Météo non lue ». Un jour de pluie annoncée, le haut du cahier le dit et propose « Ouvrir quand même ».
+                </div>
+              </>
+            )}
           </div>
         </section>
 

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { PLAFOND, lireReglages } from "@/lib/reservations";
-import { accesReservations, CLE_REGLAGES, lireCapacites, lireReglagesEtab } from "../acces";
+import { PLAFOND, POSITIONS_JARDIN, TYPES_PLUIE, estJourMois, lireJardin, lireReglages, type PositionJardin, type TypePluie } from "@/lib/reservations";
+import { accesReservations, ecrireReglages, lireCapacites, lireReglagesEtab, lireReglagesVersion } from "../acces";
 import { origineSuivi } from "../courriel";
 
 export const runtime = "nodejs";
@@ -51,8 +51,8 @@ export async function PUT(req: NextRequest) {
   }
   // Ce que le corps ne dit pas garde sa valeur en base : une page restée ouverte sur une version d'avant les
   // exceptions ou les pergolas ne doit pas les effacer en enregistrant.
-  let avant;
-  try { avant = await lireReglagesEtab(a.etabId); } catch {
+  let avant, version: string | null;
+  try { ({ reglages: avant, version } = await lireReglagesVersion(a.etabId)); } catch {
     return NextResponse.json({ error: "Les réglages du cahier n'ont pas pu être lus. Rien n'est enregistré." }, { status: 500 });
   }
   const pergolas = corps.capacites && "pergolas" in corps.capacites ? lues.pergolas : avant.placesPergolas;
@@ -98,18 +98,43 @@ export async function PUT(req: NextRequest) {
     }
   }
   for (const sv of ["midi", "soir"] as const) for (const zone of ["salle", "pergolas", "jardin"] as const) if (!["en_ligne", "main", "fermee"].includes(z[sv]?.[zone] as string)) fusion.zones[sv][zone] = enLigne.zones[sv][zone];
-  const reglages = lireReglages({ exceptions: avant.exceptions, obligatoires: avant.obligatoires, jardinOuvert: avant.jardinOuvert, durees: avant.durees, maxParReservation: avant.maxParReservation, retardMinutes: avant.retardMinutes, creneaux: avant.creneaux, ...corps.reglages, enLigne: fusion, placesPergolas: pergolas }, (etab?.jours_fermeture as number[] | null) ?? []);
+  // Le jardin : ce que l'écran n'envoie pas garde sa valeur (une page restée sur une version d'avant n'envoie que
+  // l'ancien « jardinOuvert », qui ne change alors rien). « Selon la saison » ne s'enregistre qu'avec ses deux dates :
+  // aucune date n'est supposée à la place du restaurateur. Les services rouverts à la main malgré la pluie restent
+  // ceux de la base : ils se changent depuis le cahier (route /api/reservations/jardin).
+  const jardinRecu = (corps.reglages as { jardin?: unknown }).jardin;
+  let jardin = avant.jardin;
+  if (jardinRecu && typeof jardinRecu === "object") {
+    const jr = jardinRecu as { position?: unknown; saison?: { du?: unknown; au?: unknown } | null; pluie?: { actif?: unknown; types?: unknown } };
+    if (!POSITIONS_JARDIN.includes(jr.position as PositionJardin)) return NextResponse.json({ error: "Jardin : choisissez Ouvert, Fermé ou Selon la saison. Rien n'est enregistré." }, { status: 400 });
+    if (jr.position === "saison" && !(estJourMois(jr.saison?.du) && estJourMois(jr.saison?.au))) {
+      return NextResponse.json({ error: "Jardin selon la saison : indiquez le premier et le dernier jour de la saison. Rien n'est enregistré." }, { status: 400 });
+    }
+    if (jr.pluie?.actif === true && !(Array.isArray(jr.pluie.types) && jr.pluie.types.some((t) => TYPES_PLUIE.includes(t as TypePluie)))) {
+      return NextResponse.json({ error: "Jardin et pluie : cochez au moins un temps qui ferme le jardin. Rien n'est enregistré." }, { status: 400 });
+    }
+    jardin = lireJardin({ position: jr.position, saison: jr.saison ?? avant.jardin.saison, pluie: jr.pluie ?? avant.jardin.pluie, malgrePluie: avant.jardin.malgrePluie });
+  }
+  let reglages = lireReglages({ exceptions: avant.exceptions, obligatoires: avant.obligatoires, durees: avant.durees, maxParReservation: avant.maxParReservation, retardMinutes: avant.retardMinutes, creneaux: avant.creneaux, ...corps.reglages, jardin, enLigne: fusion, placesPergolas: pergolas }, (etab?.jours_fermeture as number[] | null) ?? []);
   // Les places d'abord : si elles échouent, rien n'est enregistré, et la part des pergolas ne se retrouve pas
   // appliquée à un ancien total.
   for (const [cle, n] of places) {
     const echec = await ecrireCapacite(a.etabId, cle, n);
     if (echec) return NextResponse.json({ error: "Les réglages n'ont pas pu être enregistrés. Réessayez." }, { status: 500 });
   }
-  const { error } = await supabaseAdmin.from("etablissement_params").upsert(
-    { etablissement_id: a.etabId, cle: CLE_REGLAGES, valeur: reglages, updated_at: new Date().toISOString(), updated_by: a.userId },
-    { onConflict: "etablissement_id,cle" },
-  );
-  if (error) return NextResponse.json({ error: "Les places sont enregistrées, mais pas les horaires, les alertes ni les exceptions. Réessayez." }, { status: 500 });
+  // On n'écrit que si les réglages n'ont pas changé depuis leur lecture. Changés entre-temps : c'est presque toujours
+  // « Ouvrir quand même » fait au même moment depuis le cahier. On relit, on reprend les services rouverts à la main
+  // (la seule chose que ce volet ne règle pas), et on refait une fois ; le reste est ce que ce volet vient d'envoyer.
+  let issue = await ecrireReglages(a.etabId, a.userId, reglages, version);
+  if (issue === "conflit") {
+    const frais = await lireReglagesVersion(a.etabId).catch(() => null);
+    if (frais) {
+      reglages = { ...reglages, jardin: { ...reglages.jardin, malgrePluie: frais.reglages.jardin.malgrePluie } };
+      issue = await ecrireReglages(a.etabId, a.userId, reglages, frais.version);
+    }
+  }
+  if (issue === "conflit") return NextResponse.json({ error: "Les places sont enregistrées, mais le reste des réglages vient d'être changé sur un autre poste. Fermez ce volet, rouvrez-le et recommencez." }, { status: 409 });
+  if (issue === "erreur") return NextResponse.json({ error: "Les places sont enregistrées, mais pas les horaires, les alertes ni les exceptions. Réessayez." }, { status: 500 });
   const capacites = await lireCapacites(a.etabId, reglages).catch(() => null);
   if (!capacites) return NextResponse.json({ error: "Réglages enregistrés, mais leur relecture a échoué. Rechargez la page." }, { status: 500 });
   return NextResponse.json({ reglages, capacites, modifiable: true, lienSuivi: origineSuivi() != null });

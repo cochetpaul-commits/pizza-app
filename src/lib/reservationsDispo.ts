@@ -1,5 +1,5 @@
 import {
-  compte, couvertsParCreneau, creneaux, decalerJour, finPrevue, minutes, ouverture, reglesCreneau, reglesDu, serviceDe, trancheDe,
+  compte, couvertsParCreneau, creneaux, decalerJour, finPrevue, jardinDu, minutes, ouverture, reglesCreneau, reglesDu, serviceDe, trancheDe,
   type ReglagesResa, type Reservation, type ServiceResa, type ZoneResa,
 } from "@/lib/reservations";
 import { proposerTables, tablesDe, type FiltrePlan, type PlanSalle } from "@/lib/reservationsPlan";
@@ -27,11 +27,13 @@ export type Reponse =
 
 const non = (refus: Refus, message: string): Reponse => ({ ok: false, refus, message });
 
-/** Une table que le site peut proposer : dans une zone ouverte en ligne sur ce service, elle-même en ligne, et pas au jardin quand il est fermé */
-export const tableEnLigne = (service: ServiceResa, reglages: ReglagesResa) => (t: { enLigne: boolean }, s: { zone: ZoneResa }) =>
-  t.enLigne && reglages.enLigne.zones[service][s.zone] === "en_ligne" && (s.zone !== "jardin" || reglages.jardinOuvert);
+/** Une table que le site peut proposer : dans une zone ouverte en ligne sur ce service, elle-même en ligne, et pas au jardin quand il est fermé ce jour-là (réglage, saison ou pluie annoncée : voir jardinDu) */
+export const tableEnLigne = (jour: string, service: ServiceResa, reglages: ReglagesResa) => {
+  const jardin = jardinDu(jour, service, reglages).ouvert;
+  return (t: { enLigne: boolean }, s: { zone: ZoneResa }) => t.enLigne && reglages.enLigne.zones[service][s.zone] === "en_ligne" && (s.zone !== "jardin" || jardin);
+};
 /** Ce que le site peut proposer : les tables en ligne, et les groupes de tables en ligne dont toutes les tables le sont aussi */
-export const filtreEnLigne = (service: ServiceResa, reglages: ReglagesResa): FiltrePlan => ({ table: tableEnLigne(service, reglages), groupe: (g) => g.enLigne });
+export const filtreEnLigne = (jour: string, service: ServiceResa, reglages: ReglagesResa): FiltrePlan => ({ table: tableEnLigne(jour, service, reglages), groupe: (g) => g.enLigne });
 
 /**
  * Les réservations du jour, celles qui n'ont pas encore de table étant placées là où l'équipe les mettrait : sans cela,
@@ -42,7 +44,10 @@ export function avecPlacees(c: ContexteDispo): Reservation[] {
   const aPlacer = c.liste.filter((x) => tablesDe(x.table_label).length === 0 && compte(x) && x.statut !== "terminee").sort((a, b) => a.heure.localeCompare(b.heure));
   for (const x of aPlacer) {
     // L'équipe les placera à la main, au besoin en réunissant des tables hors des groupes définis : on leur garde cette place
-    const p = proposerTables(c.plan, liste, x, c.reglages, { zone: x.zone, voisines: true }) ?? (x.zone ? proposerTables(c.plan, liste, x, c.reglages, { voisines: true }) : null);
+    // Notée « jardin » un service où le jardin est fermé (réglage, saison, pluie annoncée) : l'équipe la mettra à l'abri,
+    // c'est donc là qu'on lui garde sa place. Sans cela le site croirait l'intérieur plus libre qu'il ne l'est.
+    const zone = x.zone === "jardin" && !jardinDu(x.jour, x.service, c.reglages).ouvert ? null : x.zone;
+    const p = proposerTables(c.plan, liste, x, c.reglages, { zone, voisines: true }) ?? (zone ? proposerTables(c.plan, liste, x, c.reglages, { voisines: true }) : null);
     if (p) liste.push({ ...x, table_label: p.tables.join(" + ") });
   }
   return liste;
@@ -66,7 +71,7 @@ export function repondre(d: Demande, c: ContexteDispo): Reponse {
   const deja = couvertsParCreneau(c.liste, d.jour).get(d.heure) ?? 0;
   if (regles.maxCouverts != null && deja + d.couverts > regles.maxCouverts) return non("creneau_plein", "Cet horaire est complet.");
   const pour = { jour: d.jour, service, heure: d.heure, couverts: d.couverts };
-  const place = proposerTables(c.plan, avecPlacees(c), pour, r, { filtre: filtreEnLigne(service, r), maintenant });
+  const place = proposerTables(c.plan, avecPlacees(c), pour, r, { filtre: filtreEnLigne(d.jour, service, r), maintenant });
   if (!place) return non("complet", "Il ne reste plus de table à cet horaire.");
   const auto = r.enLigne.confirmationAuto;
   return {

@@ -20,7 +20,7 @@ const PANNE = "La réservation en ligne ne répond pas pour le moment. Réessaye
 const BOUTONS_MAX = 10;
 
 type Creneau = { service: ServiceResa; heure: string; statut: "confirmee" | "en_attente" };
-type Ouverte = { etablissement: { nom: string }; couvertsMax: number; jours: string[]; creneaux: Creneau[]; jardinPropose: boolean };
+type Ouverte = { etablissement: { nom: string }; couvertsMax: number; jours: string[]; creneaux: Creneau[]; jardinPropose: boolean; jardinParService: Record<ServiceResa, boolean> | null };
 type Lecture = { etat: "ferme" } | { etat: "panne"; message: string } | ({ etat: "ouvert" } & Ouverte);
 type Etape = "choix" | "coordonnees" | "recap" | "fait";
 
@@ -33,7 +33,7 @@ async function lire(etab: string, jour?: string | null, couverts?: number | null
   if (j.ouvert !== true) return { etat: "ferme" };
   return {
     etat: "ouvert", etablissement: { nom: String(j.etablissement?.nom ?? "") }, couvertsMax: Number(j.couvertsMax) || 1,
-    jours: Array.isArray(j.jours) ? j.jours : [], creneaux: Array.isArray(j.creneaux) ? j.creneaux : [], jardinPropose: j.jardinPropose === true,
+    jours: Array.isArray(j.jours) ? j.jours : [], creneaux: Array.isArray(j.creneaux) ? j.creneaux : [], jardinPropose: j.jardinPropose === true, jardinParService: j.jardinParService && typeof j.jardinParService === "object" ? { midi: j.jardinParService.midi === true, soir: j.jardinParService.soir === true } : null,
   };
 }
 
@@ -184,6 +184,8 @@ export function ReserverEnLigne() {
   }
 
   const proposes = new Set(lecture.jours);
+  // La question du jardin ne se pose que si le jardin sert sur le service de l'horaire choisi (réglage, saison, pluie annoncée)
+  const jardinPropose = lecture.jardinPropose && (!creneau || !lecture.jardinParService || lecture.jardinParService[creneau.service]);
   const nbBoutons = Math.min(lecture.couvertsMax, BOUTONS_MAX);
   const attente = creneau?.statut === "en_attente";
   const lignes: [string, string][] = jour && couverts && creneau ? [["Date", jourEnClair(jour)], ["Heure", heureEnClair(creneau.heure)], ["Personnes", String(couverts)]] : [];
@@ -292,7 +294,7 @@ export function ReserverEnLigne() {
           <label style={LIBELLE}>E-mail
             <input name="email" style={SAISIE} type="email" inputMode="email" value={email} onChange={(e) => { setEmail(e.target.value); setErreur(null); }} autoComplete="email" maxLength={160} required />
           </label>
-          {lecture.jardinPropose && (
+          {jardinPropose && (
             <div style={LIBELLE}>Installation au jardin si la météo le permet ?
               <div style={{ display: "flex", gap: 8 }}>
                 <button type="button" aria-pressed={jardin} style={{ ...choisi(jardin), flex: 1 }} onClick={() => setJardin(true)}>Oui</button>
@@ -322,7 +324,7 @@ export function ReserverEnLigne() {
           <span style={{ ...TITRE, margin: 0 }}>Votre demande</span>
           <div style={{ ...CARTE, display: "grid", gap: 4 }}>
             {[...lignes, ["Nom", `${civilite === "mme" ? "Madame " : civilite === "m" ? "Monsieur " : ""}${prenom.trim()} ${nom.trim()}`], ["Téléphone", telephone.trim()], ["E-mail", email.trim()],
-              ...(lecture.jardinPropose ? [["Jardin", jardin ? "Oui, si la météo le permet" : "Non"]] : []), ...(message.trim() ? [["Message", message.trim()]] : [])].map(([cle, valeur]) => (
+              ...(jardinPropose ? [["Jardin", jardin ? "Oui, si la météo le permet" : "Non"]] : []), ...(message.trim() ? [["Message", message.trim()]] : [])].map(([cle, valeur]) => (
               <div key={cle} style={{ overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}><span style={{ color: MUTED }}>{cle} : </span><b>{valeur}</b></div>
             ))}
           </div>
