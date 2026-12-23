@@ -280,6 +280,19 @@ describe("cahier de réservations", () => {
     // Un groupe de 8 quand la salle a déjà réuni deux tables : encore à l'abri, pas au jardin
     const deja = [resa({ id: "g", heure: "12:30", couverts: 8, table_label: ecrireTables(p8.tables) })];
     expect(proposerTables(PLAN_BELLO_MIO, deja, pour("12:30", 8), r)!.zone).not.toBe("jardin");
+    // Des clients encore assis après leur fin prévue gardent la table ; une fois terminée, elle est libre
+    const tard = [resa({ id: "t", heure: "19:00", service: "soir", table_label: "1", statut: "assise" })];
+    const a21 = pour("21:00", 2, "soir"), mnt = { jour: "2026-12-23", heure: "21:00" };
+    expect(tablesPrises(tard, a21, r).size).toBe(0);
+    expect([...tablesPrises(tard, a21, r, null, mnt).keys()]).toEqual(["1"]);
+    expect(tablesPrises([{ ...tard[0], statut: "terminee" }], a21, r, null, mnt).size).toBe(0);
+    // Douze en salle : trois tables, pas quatre ; vingt-cinq : six tables voisines
+    expect(proposerTables(PLAN_BELLO_MIO, [], pour("12:30", 12), r, { zone: "salle" })!.tables).toHaveLength(3);
+    expect(placesDes(proposerTables(PLAN_BELLO_MIO, [], pour("12:30", 25), r, { zone: "salle" })!.tables, PLAN_BELLO_MIO)).toBeGreaterThanOrEqual(25);
+    // Deux tables libres à huit mètres l'une de l'autre ne se réunissent pas
+    const sauf = (noms: string[]) => toutesTables(PLAN_BELLO_MIO).filter((t) => t.zone === "salle" && !noms.includes(t.nom)).map((t, i) => resa({ id: `s${i}`, heure: "12:30", table_label: t.nom }));
+    expect(proposerTables(PLAN_BELLO_MIO, sauf(["101", "20"]), pour("12:30", 6), r, { zone: "salle" })).toBeNull();
+    expect(tablesDe("20 + 20")).toEqual(["20"]);
     expect(proposerTables(PLAN_BELLO_MIO, [], pour("12:30", 200), r)).toBeNull();
     expect(placesDes(["50", "60"], PLAN_BELLO_MIO)).toBe(6);
     expect(placesDes(["999"], PLAN_BELLO_MIO)).toBeNull();

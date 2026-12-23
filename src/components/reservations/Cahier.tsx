@@ -553,8 +553,15 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
   // Avec une heure et des couverts, une table est prise si une autre réservation l'occupe pendant ce temps de table ;
   // sinon on ne sait dire que « déjà réservée sur ce service »
   const pour = useMemo(() => (svc && heureLue && typeof couverts === "number" && couverts > 0 ? { jour: date, service: svc, heure: heureLue, couverts } : null), [svc, heureLue, couverts, date]);
-  const tablesPrises = useMemo(() => (pour ? tablesPrisesA(duJour, pour, reglages, resa?.id) : svc ? occupationTables(duJour.filter((r) => r.id !== resa?.id), date, svc) : new Map<string, Reservation[]>()), [pour, duJour, resa, date, svc, reglages]);
-  const proposition = useMemo(() => (pour && statut !== "annulee" && statut !== "no_show" ? proposerTables(plan, duJour, pour, reglages, { zone, sauf: resa?.id }) : null), [pour, statut, plan, duJour, reglages, zone, resa]);
+  // Une réservation annulée, pas venue, en liste d'attente ou terminée n'occupe pas de table : ni proposition ni alerte
+  const occupe = compte({ statut }) && statut !== "terminee";
+  const tablesPrises = useMemo(() => {
+    // Jour pas encore chargé : on ne sait rien de ses tables
+    if (!connu || !occupe) return new Map<string, Reservation[]>();
+    if (pour) return tablesPrisesA(duJour, pour, reglages, resa?.id, { jour: aujourdhui, heure: maintenant() });
+    return svc ? occupationTables(duJour.filter((r) => r.id !== resa?.id), date, svc) : new Map<string, Reservation[]>();
+  }, [connu, occupe, pour, duJour, resa, date, svc, reglages, aujourdhui]);
+  const proposition = useMemo(() => (connu && occupe && pour ? proposerTables(plan, duJour, pour, reglages, { zone, sauf: resa?.id, maintenant: { jour: aujourdhui, heure: maintenant() } }) : null), [connu, occupe, pour, plan, duJour, reglages, zone, resa, aujourdhui]);
   const choisies = tablesDe(table).map(cleNom);
   const inconnues = tablesInconnues(table, plan);
   const basculerTable = (nom: string) => {
@@ -747,7 +754,7 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
             </button>
           </div>
         )}
-        {table.trim() === "" && pour && !proposition && tablesPlan.length > 0 && <div style={{ color: ATTENTION, fontSize: 12.5 }}>Aucune table libre{zone ? ` ${LIBELLE_ZONE[zone].toLowerCase()}` : ""} pour {pour.couverts} à cette heure.</div>}
+        {connu && occupe && table.trim() === "" && pour && !proposition && tablesPlan.length > 0 && <div style={{ color: ATTENTION, fontSize: 12.5 }}>Aucune table libre{zone ? ` ${LIBELLE_ZONE[zone].toLowerCase()}` : ""} pour {pour.couverts} à cette heure.</div>}
         {pour && tablesDe(table).filter((n) => tablesPrises.has(cleNom(n))).map((n) => (
           <div key={n} style={{ color: ATTENTION, fontSize: 12.5 }}>La table {n} est déjà prise à {tablesPrises.get(cleNom(n))!.map((r) => `${r.heure} (${r.nom})`).join(", ")}.</div>
         ))}
