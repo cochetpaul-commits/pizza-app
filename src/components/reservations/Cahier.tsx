@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { ACCENT, ATTENTION, BON, BTN, CADRE, CHAMP, FAIBLE, FOND_SURVOL, INFO, INTERTITRE, MAUVAIS, MUTED, OSWALD, SOMBRE, TD, TH, filtre, h1, liseret, pastille } from "@/components/ui/charte";
+import { ACCENT, ATTENTION, BON, BORD_LIGNE, BTN, CADRE, CHAMP, FAIBLE, FOND_SURVOL, INFO, INTERTITRE, MAUVAIS, MUTED, OSWALD, SOMBRE, TD, TH, filtre, h1, liseret, pastille } from "@/components/ui/charte";
 import { Tuile } from "@/components/ui/Tuile";
 import { EtatVide } from "@/components/ui/EtatVide";
 import { CelluleProduit, TableauMobile } from "@/components/ui/TableauMobile";
@@ -36,6 +36,10 @@ const plein = (couleur: string): CSSProperties => ({ ...BTN, background: couleur
 const PRINCIPAL: CSSProperties = plein(ACCENT);
 /** Message d'état : fond neutre et liseré de couleur (un cadre blanc à bord perdrait son liseré, une règle globale lui pose une ombre) */
 const message = (couleur: string): CSSProperties => ({ borderRadius: 10, background: "#f7f3ec", boxShadow: `inset 6px 0 0 ${couleur}`, padding: "10px 14px 10px 18px", fontSize: 13, lineHeight: 1.45 });
+/** Gros boutons de la prise de réservation : faits pour le doigt, au téléphone en plein service */
+const GROS: CSSProperties = { padding: "10px 6px", fontSize: 14.5, borderRadius: 12, minHeight: 44, whiteSpace: "normal" };
+/** Heure qu'il est à Paris, HH:MM */
+const maintenant = () => new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date()).replace("h", ":").slice(0, 5);
 const ETIQUETTE: CSSProperties = { ...INTERTITRE, display: "block", marginBottom: 6 };
 
 const jourLong = (jour: string) => new Date(`${jour}T12:00:00`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
@@ -64,7 +68,7 @@ export function Cahier() {
   const [donnees, setDonnees] = useState<Donnees>({ cle: "", liste: [], capacites: { salle: null, jardin: null }, reglages: null, modifiable: false });
   const [reglagesOuverts, setReglagesOuverts] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
-  const [fiche, setFiche] = useState<{ resa: Reservation | null; service?: ServiceResa } | null>(null);
+  const [fiche, setFiche] = useState<{ resa: Reservation | null; service?: ServiceResa; passage?: boolean } | null>(null);
   // Écran laissé ouvert la nuit : s'il était sur « aujourd'hui », il passe au nouveau jour (sauf fiche en cours de saisie)
   const [vu, setVu] = useState(aujourdhui);
   if (vu !== aujourdhui) {
@@ -161,6 +165,7 @@ export function Cahier() {
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {donnees.modifiable && !chargement && <button type="button" style={BTN} onClick={() => setReglagesOuverts(true)}>Réglages</button>}
+          <button type="button" style={BTN} onClick={() => setFiche({ resa: null, passage: true })}>Client de passage</button>
           <button type="button" style={PRINCIPAL} onClick={() => setFiche({ resa: null, service: service ?? undefined })}>Nouvelle réservation</button>
         </div>
       </div>
@@ -219,22 +224,32 @@ export function Cahier() {
                   <thead>
                     <tr>
                       <th style={{ ...TH, padding: 0, width: 6 }} />
-                      <th style={{ ...TH, width: 64 }}>Heure</th>
                       <th style={TH}>Client</th>
                       <th style={{ ...TH, textAlign: "right", width: 80 }}>Couverts</th>
-                      <th style={{ ...TH, width: 130 }}>Place</th>
+                      <th style={{ ...TH, width: 110 }}>Zone</th>
+                      <th style={{ ...TH, width: 70, textAlign: "center" }}>Table</th>
                       <th style={{ ...TH, width: 100 }}>État</th>
                       <th style={{ ...TH, width: 110 }} />
                     </tr>
                   </thead>
                   <tbody>
-                    {lignes.map((r) => <LigneBureau key={r.id} r={r} ouvrir={() => setFiche({ resa: r })} changerStatut={changerStatut} />)}
+                    {parCreneau(lignes).map((g) => (
+                      <React.Fragment key={g.heure}>
+                        <tr><td colSpan={7} style={ENTETE_CRENEAU}><Creneau g={g} max={reglages.maxParCreneau} /></td></tr>
+                        {g.lignes.map((r) => <LigneBureau key={r.id} r={r} ouvrir={() => setFiche({ resa: r })} changerStatut={changerStatut} />)}
+                      </React.Fragment>
+                    ))}
                   </tbody>
                 </table>
               </div>
             ) : (
-              <TableauMobile colonnes={[{ libelle: "Heure", largeur: 52 }, { libelle: "Client" }, { libelle: "Couv.", largeur: 92, align: "right" }]}>
-                {lignes.map((r) => <LigneMobile key={r.id} r={r} ouvrir={() => setFiche({ resa: r })} changerStatut={changerStatut} />)}
+              <TableauMobile entete={false} colonnes={[{ largeur: 44 }, {}, { largeur: 92, align: "right" }]}>
+                {parCreneau(lignes).map((g) => (
+                  <React.Fragment key={g.heure}>
+                    <tr><td colSpan={4} style={{ ...ENTETE_CRENEAU, padding: "7px 10px" }}><Creneau g={g} max={reglages.maxParCreneau} /></td></tr>
+                    {g.lignes.map((r) => <LigneMobile key={r.id} r={r} ouvrir={() => setFiche({ resa: r })} changerStatut={changerStatut} />)}
+                  </React.Fragment>
+                ))}
               </TableauMobile>
             )}
           </div>
@@ -242,7 +257,7 @@ export function Cahier() {
       })}
 
       {fiche && (
-        <Fiche key={fiche.resa?.id ?? "nouvelle"} resa={fiche.resa} jour={jour} service={fiche.service} duJour={donnees.liste} capacites={donnees.capacites} reglages={reglages} charge={!chargement}
+        <Fiche key={fiche.resa?.id ?? (fiche.passage ? "passage" : "nouvelle")} resa={fiche.resa} jour={fiche.passage ? aujourdhui : jour} semaine={semaine} service={fiche.service} passage={!!fiche.passage} duJour={donnees.liste} capacites={donnees.capacites} reglages={reglages} charge={!chargement}
           fermer={() => setFiche(null)} enregistree={(r, retiree) => { setFiche(null); appliquer(r, retiree); if (r && r.jour !== jour) setJour(r.jour); }} />
       )}
       {reglagesOuverts && (
@@ -255,6 +270,32 @@ export function Cahier() {
 
 function place(r: Reservation): string {
   return [r.zone ? LIBELLE_ZONE[r.zone] : null, r.table_label ? `table ${r.table_label}` : null].filter(Boolean).join(" · ");
+}
+
+/** La journée se lit créneau par créneau : l'heure, le nombre de réservations, les couverts face à la limite du créneau */
+type GroupeCreneau = { heure: string; lignes: Reservation[]; couverts: number };
+function parCreneau(lignes: Reservation[]): GroupeCreneau[] {
+  const groupes: GroupeCreneau[] = [];
+  for (const r of lignes) {
+    let g = groupes[groupes.length - 1];
+    if (!g || g.heure !== r.heure) { g = { heure: r.heure, lignes: [], couverts: 0 }; groupes.push(g); }
+    g.lignes.push(r);
+    if (compte(r)) g.couverts += r.couverts;
+  }
+  return groupes;
+}
+const ENTETE_CRENEAU: CSSProperties = { background: "#faf7f1", borderBottom: `1px solid ${BORD_LIGNE}`, padding: "7px 14px" };
+function Creneau({ g, max }: { g: GroupeCreneau; max: number | null }) {
+  const plein = max != null && g.couverts >= max;
+  return (
+    <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
+      <span style={{ fontFamily: OSWALD, fontWeight: 700, fontSize: 15, color: SOMBRE }}>{g.heure}</span>
+      <span style={{ fontSize: 12, color: MUTED }}>{g.lignes.length} réservation{g.lignes.length > 1 ? "s" : ""}</span>
+      <span style={{ marginLeft: "auto", fontSize: 12.5, fontWeight: 700, color: plein ? (g.couverts > max! ? MAUVAIS : ATTENTION) : MUTED, fontVariantNumeric: "tabular-nums" }}>
+        {max != null ? `${g.couverts} / ${max} couverts` : couvertsTexte(g.couverts)}
+      </span>
+    </div>
+  );
 }
 
 /** Le geste le plus fréquent en service, sans ouvrir la fiche */
@@ -274,13 +315,13 @@ function LigneBureau({ r, ouvrir, changerStatut }: { r: Reservation; ouvrir: () 
   return (
     <tr onClick={ouvrir} onMouseEnter={() => setSurvol(true)} onMouseLeave={() => setSurvol(false)} style={{ cursor: "pointer", background: survol ? FOND_SURVOL : "#fff" }}>
       <td style={liseret(COULEUR_STATUT[r.statut])} />
-      <td style={{ ...TD, fontFamily: OSWALD, fontWeight: 700, fontSize: 16, opacity: efface ? 0.5 : 1 }}>{r.heure}</td>
       <td style={{ ...TD, opacity: efface ? 0.5 : 1 }}>
         <div style={{ fontWeight: 600, fontSize: 14, textDecoration: r.statut === "annulee" ? "line-through" : "none" }}>{r.nom}</div>
         {(r.telephone || r.notes) && <div style={{ color: MUTED, fontSize: 12.5, marginTop: 1 }}>{[afficherTelephone(r.telephone), r.notes].filter(Boolean).join(" · ")}</div>}
       </td>
       <td style={{ ...TD, textAlign: "right", fontFamily: OSWALD, fontWeight: 700, fontSize: 16, opacity: efface ? 0.5 : 1 }}>{r.couverts}</td>
-      <td style={{ ...TD, color: MUTED }}>{place(r)}</td>
+      <td style={{ ...TD, color: MUTED }}>{r.zone ? LIBELLE_ZONE[r.zone] : ""}</td>
+      <td style={{ ...TD, textAlign: "center", fontFamily: OSWALD, fontWeight: 700, fontSize: 16 }}>{r.table_label ?? ""}</td>
       <td style={TD}><span style={pastille(COULEUR_STATUT[r.statut])}>{LIBELLE_STATUT[r.statut]}</span></td>
       <td style={{ ...TD, textAlign: "right" }}><ActionRapide r={r} changerStatut={changerStatut} /></td>
     </tr>
@@ -293,8 +334,8 @@ function LigneMobile({ r, ouvrir, changerStatut }: { r: Reservation; ouvrir: () 
   return (
     <tr onClick={ouvrir} style={{ cursor: "pointer" }}>
       <td style={{ padding: 0, background: COULEUR_STATUT[r.statut], borderBottom: "1px solid #ece6db" }} />
-      <td style={{ ...cellule, fontFamily: OSWALD, fontWeight: 700, fontSize: 15, opacity: efface ? 0.5 : 1 }}>{r.heure}</td>
-      <CelluleProduit style={cellule} titre={<span style={{ opacity: efface ? 0.5 : 1, textDecoration: r.statut === "annulee" ? "line-through" : "none" }}>{r.nom} · {r.couverts} p.</span>}
+      <td style={{ ...cellule, fontFamily: OSWALD, fontWeight: 700, fontSize: 15, opacity: efface ? 0.5 : 1, whiteSpace: "nowrap" }}>{r.couverts} p.</td>
+      <CelluleProduit style={cellule} titre={<span style={{ opacity: efface ? 0.5 : 1, textDecoration: r.statut === "annulee" ? "line-through" : "none" }}>{r.nom}</span>}
         droite={compte(r) ? <ActionRapide r={r} changerStatut={changerStatut} /> : undefined}>
         <div style={{ color: MUTED, fontSize: 12, lineHeight: 1.35 }}>
           {r.statut !== "confirmee" && <span style={{ ...pastille(COULEUR_STATUT[r.statut]), marginRight: 6 }}>{LIBELLE_STATUT[r.statut]}</span>}
@@ -306,9 +347,13 @@ function LigneMobile({ r, ouvrir, changerStatut }: { r: Reservation; ouvrir: () 
 }
 
 /** Volet de saisie : nouvelle réservation ou modification */
-function Fiche({ resa, jour, service, duJour, capacites, reglages, charge, fermer, enregistree }: {
+function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, reglages, charge, fermer, enregistree }: {
   resa: Reservation | null;
   jour: string;
+  /** Les sept jours chargés à l'écran */
+  semaine: string[];
+  /** Client de passage : installé tout de suite, sans réservation */
+  passage: boolean;
   service?: ServiceResa;
   /** Les réservations déjà chargées (la semaine affichée), pour prévenir quand un service déborde */
   duJour: Reservation[];
@@ -320,16 +365,19 @@ function Fiche({ resa, jour, service, duJour, capacites, reglages, charge, ferme
   enregistree: (r: Reservation | null, retiree?: string) => void;
 }) {
   const [date, setDate] = useState(resa?.jour ?? jour);
-  const [heure, setHeure] = useState(resa?.heure ?? "");
+  const [heure, setHeure] = useState(resa?.heure ?? (passage ? maintenant() : ""));
+  const [svcChoisi, setSvcChoisi] = useState<ServiceResa | null>(service ?? null);
+  const [autreDate, setAutreDate] = useState(false);
+  const [autreNombre, setAutreNombre] = useState((resa?.couverts ?? 2) > 9);
   const [couverts, setCouverts] = useState<number | "">(resa?.couverts ?? 2);
-  const [nom, setNom] = useState(resa?.nom ?? "");
+  const [nom, setNom] = useState(resa?.nom ?? (passage ? "Client de passage" : ""));
   const [telephone, setTelephone] = useState(afficherTelephone(resa?.telephone));
   const [email, setEmail] = useState(resa?.email ?? "");
   const [zone, setZone] = useState<ZoneResa | null>(resa?.zone ?? null);
   const [table, setTable] = useState(resa?.table_label ?? "");
   const [notes, setNotes] = useState(resa?.notes ?? "");
-  const [origine, setOrigine] = useState<OrigineResa>(resa?.origine ?? "telephone");
-  const [statut, setStatut] = useState<StatutResa>(resa?.statut ?? "confirmee");
+  const [origine, setOrigine] = useState<OrigineResa>(resa?.origine ?? (passage ? "sur_place" : "telephone"));
+  const [statut, setStatut] = useState<StatutResa>(resa?.statut ?? (passage ? "arrivee" : "confirmee"));
   const [client, setClient] = useState<ClientConnu | null>(null);
   const [noteClient, setNoteClient] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
@@ -370,12 +418,13 @@ function Fiche({ resa, jour, service, duJour, capacites, reglages, charge, ferme
   }, [telInitial, montrer]);
 
   const heureLue = lireHeure(heure);
-  const svc = heureLue ? serviceDe(heureLue) : service ?? null;
+  const svc = heureLue ? serviceDe(heureLue) : svcChoisi;
+  const aujourdhui = getParisDate(), demain = decalerJour(aujourdhui, 1);
   const telValide = !!normaliserTelephone(telephone);
 
   // Prévenir sans bloquer : c'est l'équipe qui décide de prendre une table de plus
   // Seule la semaine à l'écran est chargée : pour une autre date, on ne sait pas ce qui est déjà pris
-  const connu = charge && semaineDe(jour).includes(date);
+  const connu = charge && semaine.includes(date);
   const pris = useMemo(() => (connu ? couvertsParCreneau(duJour, date, resa?.id) : new Map<string, number>()), [connu, duJour, date, resa]);
   const alertes = useMemo(() => {
     const liste: string[] = [];
@@ -435,7 +484,7 @@ function Fiche({ resa, jour, service, duJour, capacites, reglages, charge, ferme
   const rangee: CSSProperties = { display: "flex", flexWrap: "wrap", gap: 6 };
 
   return (
-    <VoletDroit titre={resa ? resa.nom : "Nouvelle réservation"} sousTitre={resa ? `${jourCourt(resa.jour)} à ${resa.heure}` : "Prise au téléphone ou sur place"} onFermer={fermer} largeur={520}
+    <VoletDroit titre={resa ? resa.nom : passage ? "Client de passage" : "Nouvelle réservation"} sousTitre={resa ? `${jourCourt(resa.jour)} à ${resa.heure}` : passage ? "Installé tout de suite, sans réservation" : "Prise au téléphone ou sur place"} onFermer={fermer} largeur={520}
       pied={aSupprimer ? (
         <>
           <span style={{ fontSize: 13, color: MUTED, flex: 1 }}>Supprimer cette réservation ?</span>
@@ -451,29 +500,72 @@ function Fiche({ resa, jour, service, duJour, capacites, reglages, charge, ferme
         </>
       )}>
       <div style={{ display: "grid", gap: 16 }}>
-        <div style={deuxColonnes}>
-          <label><span style={ETIQUETTE}>Date</span><input type="date" value={date} onChange={(e) => { if (e.target.value) setDate(e.target.value); }} style={large} /></label>
-          <div><span style={ETIQUETTE}>Couverts</span><StepperInput value={couverts} onChange={setCouverts} step={1} min={1} max={200} placeholder="2" /></div>
+        <div>
+          <span style={ETIQUETTE}>Nombre de couverts</span>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))", gap: 6 }}>
+            {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => (
+              <button key={n} type="button" style={{ ...filtre(!autreNombre && couverts === n), ...GROS }} onClick={() => { setCouverts(n); setAutreNombre(false); }}>{n}</button>
+            ))}
+            <button type="button" style={{ ...filtre(autreNombre), ...GROS }} aria-label="Plus de 9 couverts" onClick={() => { setAutreNombre(true); if (typeof couverts !== "number" || couverts < 10) setCouverts(10); }}>+</button>
+          </div>
+          {autreNombre && <div style={{ marginTop: 8 }}><StepperInput value={couverts} onChange={setCouverts} step={1} min={1} max={200} placeholder="10" /></div>}
         </div>
 
+        {!passage && (
+          <div>
+            <span style={ETIQUETTE}>Date</span>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 6 }}>
+              <button type="button" style={{ ...filtre(!autreDate && date === aujourdhui), ...GROS }} onClick={() => { setDate(aujourdhui); setAutreDate(false); }}>Aujourd&apos;hui</button>
+              <button type="button" style={{ ...filtre(!autreDate && date === demain), ...GROS }} onClick={() => { setDate(demain); setAutreDate(false); }}>Demain</button>
+              <button type="button" style={{ ...filtre(autreDate || (date !== aujourdhui && date !== demain)), ...GROS }} onClick={() => setAutreDate(true)}>
+                {date !== aujourdhui && date !== demain ? new Date(`${date}T12:00:00`).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" }) : "Autre"}
+              </button>
+            </div>
+            {(autreDate || (date !== aujourdhui && date !== demain)) && <input type="date" value={date} onChange={(e) => { if (e.target.value) setDate(e.target.value); }} style={{ ...large, marginTop: 8 }} aria-label="Date de la réservation" />}
+          </div>
+        )}
+
+        {!passage && (
+          <div>
+            <span style={ETIQUETTE}>Service</span>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 6 }}>
+              {SERVICES.map((s) => {
+                const o = ouverture(date, s, reglages), t = connu ? totalService(duJour.filter((r) => r.jour === date && r.id !== resa?.id), s) : null;
+                return (
+                  <button key={s} type="button" style={{ ...filtre(svc === s), ...GROS, display: "grid", justifyItems: "center", lineHeight: 1.25 }}
+                    onClick={() => { setSvcChoisi(s); if (heureLue && serviceDe(heureLue) !== s) setHeure(""); }}>
+                    <span>{LIBELLE_SERVICE[s]}</span>
+                    <span style={{ fontSize: 11, fontWeight: 600, color: o.ouvert ? MUTED : MAUVAIS }}>
+                      {!o.ouvert ? "Fermé" : t ? `${t.salle}${capacites.salle != null ? ` / ${capacites.salle}` : ""} en salle${t.jardin > 0 ? ` · ${t.jardin} au jardin` : ""}` : ""}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         <div>
-          <span style={ETIQUETTE}>Heure{heureLue ? ` · ${LIBELLE_SERVICE[serviceDe(heureLue)].toLowerCase()}` : ""}</span>
+          <span style={ETIQUETTE}>{passage ? "Heure d'arrivée" : "Horaire"}</span>
           <div style={{ display: "grid", gap: 8 }}>
-            {SERVICES.filter((s) => heureLue || !service || s === service).map((s) => (
-              <div key={s} style={rangee}>
-                {creneaux(s, reglages).map((c) => {
-                  const n = pris.get(c) ?? 0, complet = reglages.maxParCreneau != null && n >= reglages.maxParCreneau;
+            {!passage && svc && (
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(84px, 1fr))", gap: 6 }}>
+                {creneaux(svc, reglages).map((c) => {
+                  const n = pris.get(c) ?? 0, max = reglages.maxParCreneau, complet = max != null && n >= max;
                   return (
-                    <button key={c} type="button" style={{ ...filtre(heureLue === c), padding: "5px 10px", fontVariantNumeric: "tabular-nums", display: "grid", justifyItems: "center", lineHeight: 1.2 }} onClick={() => setHeure(c)}>
-                      <span>{c}</span>
-                      {connu && <span style={{ fontSize: 10.5, fontWeight: 600, color: complet ? MAUVAIS : n > 0 ? MUTED : FAIBLE }}>{n > 0 ? `${n} couv.` : "libre"}</span>}
+                    <button key={c} type="button" style={{ ...filtre(heureLue === c), padding: "6px 4px", fontVariantNumeric: "tabular-nums", display: "grid", justifyItems: "center", lineHeight: 1.25 }} onClick={() => setHeure(c)}>
+                      <span style={{ fontSize: 14 }}>{c}</span>
+                      {connu && <span style={{ fontSize: 11, fontWeight: 600, color: complet ? MAUVAIS : n > 0 ? MUTED : FAIBLE }}>{max != null ? `${n} / ${max}` : n > 0 ? `${n} couv.` : "libre"}</span>}
                     </button>
                   );
                 })}
               </div>
-            ))}
-            {!connu && <span style={{ fontSize: 12.5, color: MUTED }}>Les couverts déjà pris ne s&apos;affichent que pour la semaine à l&apos;écran : vérifiez le cahier de ce jour-là avant de confirmer.</span>}
-            <input type="time" value={heureLue ?? ""} onChange={(e) => setHeure(e.target.value)} style={{ ...CHAMP, width: 130 }} aria-label="Autre heure" />
+            )}
+            {!passage && !svc && <span style={{ fontSize: 13, color: MUTED }}>Choisissez le service pour voir les horaires.</span>}
+            {!connu && !passage && <span style={{ fontSize: 12.5, color: MUTED }}>Les couverts déjà pris ne s&apos;affichent que pour la semaine à l&apos;écran : vérifiez le cahier de ce jour-là avant de confirmer.</span>}
+            <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: MUTED }}>{passage ? "" : "Autre heure"}
+              <input type="time" value={heureLue ?? ""} onChange={(e) => setHeure(e.target.value)} style={{ ...CHAMP, width: 130 }} aria-label="Heure" />
+            </label>
           </div>
         </div>
 
