@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { afficherTelephone, creneaux, decalerJour, lireHeure, normaliserTelephone, semaineDe, serviceDe, totalService, trier, validerSaisie, type Reservation } from "@/lib/reservations";
+import { estJour } from "@/lib/reservations";
+import { afficherTelephone, couvertsParCreneau, creneaux, fermetureDu, jourFerme, lireReglages, ouverture, reglagesDefaut, decalerJour, lireHeure, normaliserTelephone, semaineDe, serviceDe, totalService, trier, validerSaisie, type Reservation } from "@/lib/reservations";
 
 const resa = (p: Partial<Reservation>): Reservation => ({
   id: "x", jour: "2026-12-23", heure: "12:30", service: "midi", couverts: 2, nom: "Martin", telephone: null, email: null,
@@ -50,6 +51,16 @@ describe("cahier de réservations", () => {
     expect(t.map((r) => r.nom)).toEqual(["Éric", "Zoé", "A"]);
   });
 
+  it("refuse les dates qui n'existent pas", () => {
+    expect(estJour("2026-12-23")).toBe(true);
+    expect(estJour("2028-02-29")).toBe(true);
+    expect(estJour("2026-02-31")).toBe(false);
+    expect(estJour("2026-04-31")).toBe(false);
+    expect(estJour("2026-13-01")).toBe(false);
+    expect(estJour("23/12/2026")).toBe(false);
+    expect(validerSaisie({ jour: "2026-02-30", heure: "20:00", couverts: 2, nom: "D" }, true)).toEqual({ erreur: "La date n'est pas valide." });
+  });
+
   it("la semaine va du lundi au dimanche", () => {
     expect(semaineDe("2026-12-23")).toEqual(["2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25", "2026-12-26", "2026-12-27"]);
     expect(semaineDe("2026-12-27")[0]).toBe("2026-12-21");
@@ -68,5 +79,55 @@ describe("cahier de réservations", () => {
     expect(validerSaisie({ statut: "arrivee" }, false)).toEqual({ valeurs: { statut: "arrivee" } });
     expect(validerSaisie({ statut: "partie" }, false)).toEqual({ erreur: "Le statut n'est pas reconnu." });
     expect(validerSaisie({ heure: "12:30" }, false)).toEqual({ valeurs: { heure: "12:30", service: "midi" } });
+  });
+
+  it("réglages de départ : ouvert sauf les jours de fermeture de l'établissement", () => {
+    const r = reglagesDefaut([0, 6]);
+    expect(r.ouverture[0]).toEqual({ midi: false, soir: false });
+    expect(r.ouverture[3]).toEqual({ midi: true, soir: true });
+    expect(creneaux("midi", r)).toEqual(creneaux("midi"));
+    expect(lireReglages(null, [0, 6])).toEqual(r);
+    expect(lireReglages("n'importe quoi")).toEqual(reglagesDefaut());
+  });
+
+  it("des réglages abîmés reprennent les valeurs de départ, champ par champ", () => {
+    const r = lireReglages({
+      horaires: { midi: { debut: "11h45", fin: "14:30" }, soir: { debut: "22:00", fin: "19:00" } },
+      ouverture: [{ midi: true, soir: false }, {}, {}, {}, {}, {}, { midi: "oui" }],
+      pas: 30, maxParCreneau: "20", groupeMax: 0,
+      fermetures: [{ du: "2027-01-10", au: "2027-01-03", motif: "à l'envers" }, { du: "2027-02-01", au: "2027-02-14", motif: " Congés " }, { du: "2026-12-24", au: "2026-12-25" }],
+    });
+    expect(r.horaires.midi).toEqual({ debut: "11:45", fin: "14:30" });
+    expect(r.horaires.soir).toEqual({ debut: "19:00", fin: "22:00" });
+    expect(r.ouverture[0]).toEqual({ midi: true, soir: false });
+    expect(r.ouverture[6]).toEqual({ midi: true, soir: true });
+    expect(r.pas).toBe(30);
+    expect(r.maxParCreneau).toBe(20);
+    expect(r.groupeMax).toBeNull();
+    expect(r.fermetures).toEqual([{ du: "2026-12-24", au: "2026-12-25", motif: "" }, { du: "2027-02-01", au: "2027-02-14", motif: "Congés" }]);
+    expect(creneaux("midi", r)).toEqual(["11:45", "12:15", "12:45", "13:15", "13:45", "14:15"]);
+  });
+
+  it("un service du soir ne peut pas commencer avant 16 h", () => {
+    expect(lireReglages({ horaires: { soir: { debut: "15:00", fin: "22:00" }, midi: { debut: "12:00", fin: "16:30" } } }).horaires).toEqual(reglagesDefaut().horaires);
+  });
+
+  it("ouvert ou fermé, avec la raison", () => {
+    const r = lireReglages({ ouverture: [{ midi: false, soir: false }, { midi: true, soir: false }, {}, {}, {}, {}, {}], fermetures: [{ du: "2026-12-24", au: "2026-12-25", motif: "Noël" }] });
+    expect(ouverture("2026-12-23", "soir", r)).toEqual({ ouvert: true });
+    expect(ouverture("2026-12-21", "midi", r)).toEqual({ ouvert: true });
+    expect(ouverture("2026-12-21", "soir", r)).toEqual({ ouvert: false, motif: "fermé le soir ce jour-là" });
+    expect(ouverture("2026-12-24", "midi", r)).toEqual({ ouvert: false, motif: "fermeture exceptionnelle (Noël)" });
+    expect(fermetureDu("2026-12-26", r)).toBeNull();
+    expect(jourFerme("2026-12-20", r)).toBe(true);
+    expect(jourFerme("2026-12-21", r)).toBe(false);
+    expect(jourFerme("2026-12-25", r)).toBe(true);
+  });
+
+  it("couverts déjà pris par créneau", () => {
+    const liste = [resa({ id: "a", heure: "12:30", couverts: 4 }), resa({ id: "b", heure: "12:30", couverts: 6 }), resa({ id: "c", heure: "12:30", couverts: 9, statut: "annulee" }), resa({ id: "d", heure: "13:00", couverts: 2, jour: "2026-12-24" })];
+    expect(couvertsParCreneau(liste, "2026-12-23").get("12:30")).toBe(10);
+    expect(couvertsParCreneau(liste, "2026-12-23", "a").get("12:30")).toBe(6);
+    expect(couvertsParCreneau(liste, "2026-12-23").has("13:00")).toBe(false);
   });
 });

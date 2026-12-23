@@ -7,14 +7,15 @@ import { EtatVide } from "@/components/ui/EtatVide";
 import { CelluleProduit, TableauMobile } from "@/components/ui/TableauMobile";
 import { VoletDroit } from "@/components/produits/BaseProduits";
 import { StepperInput } from "@/components/StepperInput";
+import { Reglages } from "@/components/reservations/Reglages";
 import { useBureau } from "@/hooks/useBureau";
 import { useEtablissement } from "@/lib/EtablissementContext";
 import { fetchApi } from "@/lib/fetchApi";
 import { getParisDate } from "@/lib/dateHelpers";
 import {
-  LIBELLE_ORIGINE, LIBELLE_STATUT, LIBELLE_ZONE, ORIGINES, STATUTS, ZONES, afficherTelephone, compte, creneaux, decalerJour, lireHeure,
-  normaliserTelephone, semaineDe, serviceDe, totalService, trier,
-  type OrigineResa, type Reservation, type ServiceResa, type StatutResa, type ZoneResa,
+  LIBELLE_ORIGINE, LIBELLE_STATUT, LIBELLE_ZONE, ORIGINES, STATUTS, ZONES, afficherTelephone, compte, couvertsParCreneau, creneaux, decalerJour, fermetureDu,
+  jourFerme, lireHeure, normaliserTelephone, ouverture, reglagesDefaut, semaineDe, serviceDe, totalService, trier,
+  type OrigineResa, type ReglagesResa, type Reservation, type ServiceResa, type StatutResa, type ZoneResa,
 } from "@/lib/reservations";
 
 /**
@@ -23,9 +24,9 @@ import {
  * connu ramène le nom du client, ses venues et sa note. L'écran se rafraîchit seul toutes les 30 secondes
  * pour que l'iPad de l'accueil et le bureau voient la même chose.
  */
-type Capacites = { salle: number | null; jardin: number | null };
+export type Capacites = { salle: number | null; jardin: number | null };
 type ClientConnu = { id: string; nom: string; telephone: string; email: string | null; notes: string | null; visites: number; derniere: string | null; absences: number };
-type Donnees = { cle: string; liste: Reservation[]; capacites: Capacites };
+type Donnees = { cle: string; liste: Reservation[]; capacites: Capacites; reglages: ReglagesResa | null; modifiable: boolean };
 
 const COULEUR_STATUT: Record<StatutResa, string> = { confirmee: INFO, arrivee: BON, annulee: FAIBLE, no_show: MAUVAIS };
 const SERVICES: ServiceResa[] = ["midi", "soir"];
@@ -60,9 +61,16 @@ export function Cahier() {
   const aujourdhui = getParisDate();
   const [jour, setJour] = useState(aujourdhui);
   const [service, setService] = useState<ServiceResa | null>(null);
-  const [donnees, setDonnees] = useState<Donnees>({ cle: "", liste: [], capacites: { salle: null, jardin: null } });
+  const [donnees, setDonnees] = useState<Donnees>({ cle: "", liste: [], capacites: { salle: null, jardin: null }, reglages: null, modifiable: false });
+  const [reglagesOuverts, setReglagesOuverts] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
   const [fiche, setFiche] = useState<{ resa: Reservation | null; service?: ServiceResa } | null>(null);
+  // Écran laissé ouvert la nuit : s'il était sur « aujourd'hui », il passe au nouveau jour (sauf fiche en cours de saisie)
+  const [vu, setVu] = useState(aujourdhui);
+  if (vu !== aujourdhui) {
+    setVu(aujourdhui);
+    if (jour === vu && !fiche) setJour(aujourdhui);
+  }
 
   const semaine = useMemo(() => semaineDe(jour), [jour]);
   const lundi = semaine[0];
@@ -83,10 +91,10 @@ export function Cahier() {
         if (!annule) setErreur(message);
         return;
       }
-      const j = (await res.json()) as { reservations: Reservation[]; capacites: Capacites };
+      const j = (await res.json()) as { reservations: Reservation[]; capacites: Capacites; reglages?: ReglagesResa; modifiable?: boolean };
       if (annule) return;
       setErreur(null);
-      setDonnees({ cle: `${etabId}|${lundi}`, liste: j.reservations ?? [], capacites: j.capacites ?? { salle: null, jardin: null } });
+      setDonnees({ cle: `${etabId}|${lundi}`, liste: j.reservations ?? [], capacites: j.capacites ?? { salle: null, jardin: null }, reglages: j.reglages ?? null, modifiable: !!j.modifiable });
     })();
     return () => { annule = true; };
   }, [etabId, lundi, piccola, tic]);
@@ -98,6 +106,9 @@ export function Cahier() {
   }, []);
 
   const chargement = donnees.cle !== cle;
+  // Tant que les réglages ne sont pas lus : les horaires habituels et les jours de fermeture de l'établissement
+  const joursFermeture = etab?.jours_fermeture;
+  const reglages = useMemo(() => (!chargement && donnees.reglages) || reglagesDefaut(joursFermeture ?? []), [chargement, donnees.reglages, joursFermeture]);
   const duJour = useMemo(() => (chargement ? [] : trier(donnees.liste.filter((r) => r.jour === jour))), [donnees, jour, chargement]);
   const totaux = useMemo(() => ({ midi: totalService(duJour, "midi"), soir: totalService(duJour, "soir") }), [duJour]);
   const parJour = useMemo(() => {
@@ -126,13 +137,16 @@ export function Cahier() {
     return <div style={{ maxWidth: 900, margin: "0 auto", padding: marge }}><EtatVide titre="Cahier ouvert à Bello Mio" texte="Les réservations de Piccola Mia ne sont pas encore tenues ici." /></div>;
   }
 
-  const ferme = (j: string) => (etab.jours_fermeture ?? []).includes(new Date(`${j}T12:00:00`).getDay());
+  const ferme = (j: string) => jourFerme(j, reglages);
+  const exceptionnelle = fermetureDu(jour, reglages);
+  const etatJour = exceptionnelle ? ` · fermeture exceptionnelle${exceptionnelle.motif ? ` (${exceptionnelle.motif})` : ""}` : ferme(jour) ? " · jour de fermeture" : "";
   const places = (s: ServiceResa) => {
     const t = totaux[s], cap = donnees.capacites;
     const detail = [`${t.reservations} réservation${t.reservations > 1 ? "s" : ""}`];
-    if (t.jardin > 0) detail.push(`dont ${t.jardin} au jardin`);
+    if (t.jardin > 0) detail.push(`plus ${t.jardin} au jardin`);
     const plein = cap.salle != null && t.salle > cap.salle;
-    return { valeur: cap.salle != null ? `${t.couverts} / ${cap.salle}` : String(t.couverts), sous: detail.join(" · "), couleur: plein ? MAUVAIS : SOMBRE };
+    // Face aux places de la salle, seuls les couverts de la salle : le jardin a les siennes
+    return { valeur: cap.salle != null ? `${t.salle} / ${cap.salle}` : String(t.couverts), sous: detail.join(" · "), couleur: plein ? MAUVAIS : SOMBRE };
   };
   const attendus = totaux.midi.attendus + totaux.soir.attendus;
   const arrives = totaux.midi.arrives + totaux.soir.arrives;
@@ -143,9 +157,12 @@ export function Cahier() {
       <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
         <div>
           <h1 style={h1(bureau)}>Réservations</h1>
-          <div style={{ color: MUTED, fontSize: 13, marginTop: 4 }}>{jourLong(jour)}{ferme(jour) ? " · jour de fermeture" : ""}</div>
+          <div style={{ color: MUTED, fontSize: 13, marginTop: 4 }}>{jourLong(jour)}{etatJour}</div>
         </div>
-        <button type="button" style={PRINCIPAL} onClick={() => setFiche({ resa: null, service: service ?? undefined })}>Nouvelle réservation</button>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          {donnees.modifiable && !chargement && <button type="button" style={BTN} onClick={() => setReglagesOuverts(true)}>Réglages</button>}
+          <button type="button" style={PRINCIPAL} onClick={() => setFiche({ resa: null, service: service ?? undefined })}>Nouvelle réservation</button>
+        </div>
       </div>
 
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
@@ -191,7 +208,7 @@ export function Cahier() {
         return (
           <div key={s} style={{ display: "grid", gap: 8 }}>
             <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8 }}>
-              <span style={INTERTITRE}>{LIBELLE_SERVICE[s]} · {couvertsTexte(totaux[s].couverts)}</span>
+              <span style={INTERTITRE}>{LIBELLE_SERVICE[s]} · {couvertsTexte(totaux[s].couverts)}{ouverture(jour, s, reglages).ouvert ? "" : " · fermé"}</span>
               <button type="button" style={{ ...BTN, padding: "4px 10px", fontSize: 12.5 }} onClick={() => setFiche({ resa: null, service: s })}>Ajouter</button>
             </div>
             {lignes.length === 0 ? (
@@ -225,8 +242,12 @@ export function Cahier() {
       })}
 
       {fiche && (
-        <Fiche key={fiche.resa?.id ?? "nouvelle"} resa={fiche.resa} jour={jour} service={fiche.service} duJour={donnees.liste} capacites={donnees.capacites}
+        <Fiche key={fiche.resa?.id ?? "nouvelle"} resa={fiche.resa} jour={jour} service={fiche.service} duJour={donnees.liste} capacites={donnees.capacites} reglages={reglages} charge={!chargement}
           fermer={() => setFiche(null)} enregistree={(r, retiree) => { setFiche(null); appliquer(r, retiree); if (r && r.jour !== jour) setJour(r.jour); }} />
+      )}
+      {reglagesOuverts && (
+        <Reglages reglages={reglages} capacites={donnees.capacites} fermer={() => setReglagesOuverts(false)}
+          enregistres={(r, c) => { setReglagesOuverts(false); setDonnees((d) => ({ ...d, reglages: r, capacites: c })); charger(); }} />
       )}
     </div>
   );
@@ -285,13 +306,16 @@ function LigneMobile({ r, ouvrir, changerStatut }: { r: Reservation; ouvrir: () 
 }
 
 /** Volet de saisie : nouvelle réservation ou modification */
-function Fiche({ resa, jour, service, duJour, capacites, fermer, enregistree }: {
+function Fiche({ resa, jour, service, duJour, capacites, reglages, charge, fermer, enregistree }: {
   resa: Reservation | null;
   jour: string;
   service?: ServiceResa;
   /** Les réservations déjà chargées (la semaine affichée), pour prévenir quand un service déborde */
   duJour: Reservation[];
   capacites: Capacites;
+  reglages: ReglagesResa;
+  /** Faux tant que la semaine affichée n'est pas lue : la fiche ne prétend alors rien sur ce qui est déjà pris */
+  charge: boolean;
   fermer: () => void;
   enregistree: (r: Reservation | null, retiree?: string) => void;
 }) {
@@ -314,17 +338,20 @@ function Fiche({ resa, jour, service, duJour, capacites, fermer, enregistree }: 
   const cherche = useRef("");
 
   /** Un numéro connu ramène le client : son nom si le champ est vide, ses venues, sa note */
+  const rempli = useRef({ nom: "", email: "" });
   const montrer = useCallback((c: ClientConnu | null) => {
     setClient(c);
     setNoteClient(c?.notes ?? null);
-    if (c) {
-      setNom((n) => n.trim() || c.nom);
-      setEmail((m) => m.trim() || (c.email ?? ""));
-    }
+    // Ce que la fiche a rempli seule suit le client ; ce que l'équipe a tapé ne bouge pas. Sans cela, un numéro
+    // corrigé garderait le nom du client précédent.
+    const avant = rempli.current, apres = { nom: c?.nom ?? "", email: c?.email ?? "" };
+    setNom((n) => (!n.trim() || n === avant.nom ? apres.nom : n));
+    setEmail((m) => (!m.trim() || m === avant.email ? apres.email : m));
+    rempli.current = apres;
   }, []);
   const chercher = async (brut: string) => {
     const tel = normaliserTelephone(brut);
-    if (!tel) { cherche.current = ""; setClient(null); return; }
+    if (!tel) { cherche.current = ""; montrer(null); return; }
     if (cherche.current === tel) return;
     cherche.current = tel;
     const c = await lireClient(tel);
@@ -347,15 +374,28 @@ function Fiche({ resa, jour, service, duJour, capacites, fermer, enregistree }: 
   const telValide = !!normaliserTelephone(telephone);
 
   // Prévenir sans bloquer : c'est l'équipe qui décide de prendre une table de plus
-  const alerte = useMemo(() => {
-    if (!svc || typeof couverts !== "number" || statut === "annulee" || statut === "no_show") return null;
+  // Seule la semaine à l'écran est chargée : pour une autre date, on ne sait pas ce qui est déjà pris
+  const connu = charge && semaineDe(jour).includes(date);
+  const pris = useMemo(() => (connu ? couvertsParCreneau(duJour, date, resa?.id) : new Map<string, number>()), [connu, duJour, date, resa]);
+  const alertes = useMemo(() => {
+    const liste: string[] = [];
+    if (!svc || statut === "annulee" || statut === "no_show") return liste;
+    const o = ouverture(date, svc, reglages);
+    if (!o.ouvert) liste.push(`Le restaurant n'est pas ouvert à ce moment-là : ${o.motif}.`);
+    if (typeof couverts !== "number") return liste;
+    if (reglages.groupeMax != null && couverts > reglages.groupeMax) liste.push(`Groupe de ${couverts} : au-delà de ${reglages.groupeMax} couverts, à valider avec un responsable.`);
+    if (!connu) return liste;
+    if (heureLue && reglages.maxParCreneau != null) {
+      const surCreneau = (pris.get(heureLue) ?? 0) + couverts;
+      if (surCreneau > reglages.maxParCreneau) liste.push(`${surCreneau} couverts arriveraient à ${heureLue}, pour ${reglages.maxParCreneau} au plus par créneau.`);
+    }
     const autres = duJour.filter((r) => r.jour === date && r.id !== resa?.id);
     const t = totalService(autres, svc);
     const auJardin = zone === "jardin";
     const total = (auJardin ? t.jardin : t.salle) + couverts, cap = auJardin ? capacites.jardin : capacites.salle;
-    if (cap == null || total <= cap) return null;
-    return `Avec cette réservation, le ${LIBELLE_SERVICE[svc].toLowerCase()} passe à ${total} couverts ${auJardin ? "au jardin" : "en salle"} pour ${cap} places.`;
-  }, [svc, couverts, statut, duJour, date, resa, zone, capacites]);
+    if (cap != null && total > cap) liste.push(`Avec cette réservation, le ${LIBELLE_SERVICE[svc].toLowerCase()} passe à ${total} couverts ${auJardin ? "au jardin" : "en salle"} pour ${cap} places.`);
+    return liste;
+  }, [svc, couverts, statut, duJour, date, resa, zone, capacites, reglages, heureLue, pris, connu]);
 
   const enregistrer = async () => {
     if (!heureLue) { setErreur("Choisissez une heure."); return; }
@@ -364,8 +404,17 @@ function Fiche({ resa, jour, service, duJour, capacites, fermer, enregistree }: 
     if (telephone.trim() && !telValide) { setErreur("Le numéro de téléphone n'est pas reconnu."); return; }
     setEnvoi(true); setErreur(null);
     const corps: Record<string, unknown> = { jour: date, heure: heureLue, couverts, nom, telephone, email, zone, table_label: table, notes, origine, statut };
-    if (resa) corps.id = resa.id;
-    if (telValide && noteClient !== null) corps.note_client = noteClient;
+    if (telValide && noteClient !== null && noteClient !== (client?.notes ?? "")) corps.note_client = noteClient;
+    if (resa) {
+      // Seulement ce qui a changé : la fiche a pu rester ouverte pendant qu'un autre poste notait l'arrivée
+      const depart: Record<string, unknown> = { jour: resa.jour, heure: resa.heure, couverts: resa.couverts, nom: resa.nom, telephone: afficherTelephone(resa.telephone), email: resa.email ?? "", zone: resa.zone, table_label: resa.table_label ?? "", notes: resa.notes ?? "", origine: resa.origine, statut: resa.statut };
+      for (const cle of Object.keys(depart)) {
+        const v = corps[cle];
+        if ((typeof v === "string" ? v.trim() : v) === depart[cle]) delete corps[cle];
+      }
+      if (Object.keys(corps).length === 0) { setEnvoi(false); fermer(); return; }
+      corps.id = resa.id;
+    }
     const res = await fetchApi("/api/reservations", { method: resa ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corps) }).catch(() => null);
     setEnvoi(false);
     if (!res || !res.ok) { setErreur(res ? await lireErreur(res) : "Connexion perdue : la réservation n'est pas enregistrée."); return; }
@@ -412,9 +461,18 @@ function Fiche({ resa, jour, service, duJour, capacites, fermer, enregistree }: 
           <div style={{ display: "grid", gap: 8 }}>
             {SERVICES.filter((s) => heureLue || !service || s === service).map((s) => (
               <div key={s} style={rangee}>
-                {creneaux(s).map((c) => <button key={c} type="button" style={{ ...filtre(heureLue === c), padding: "6px 10px", fontVariantNumeric: "tabular-nums" }} onClick={() => setHeure(c)}>{c}</button>)}
+                {creneaux(s, reglages).map((c) => {
+                  const n = pris.get(c) ?? 0, complet = reglages.maxParCreneau != null && n >= reglages.maxParCreneau;
+                  return (
+                    <button key={c} type="button" style={{ ...filtre(heureLue === c), padding: "5px 10px", fontVariantNumeric: "tabular-nums", display: "grid", justifyItems: "center", lineHeight: 1.2 }} onClick={() => setHeure(c)}>
+                      <span>{c}</span>
+                      {connu && <span style={{ fontSize: 10.5, fontWeight: 600, color: complet ? MAUVAIS : n > 0 ? MUTED : FAIBLE }}>{n > 0 ? `${n} couv.` : "libre"}</span>}
+                    </button>
+                  );
+                })}
               </div>
             ))}
+            {!connu && <span style={{ fontSize: 12.5, color: MUTED }}>Les couverts déjà pris ne s&apos;affichent que pour la semaine à l&apos;écran : vérifiez le cahier de ce jour-là avant de confirmer.</span>}
             <input type="time" value={heureLue ?? ""} onChange={(e) => setHeure(e.target.value)} style={{ ...CHAMP, width: 130 }} aria-label="Autre heure" />
           </div>
         </div>
@@ -469,7 +527,7 @@ function Fiche({ resa, jour, service, duJour, capacites, fermer, enregistree }: 
           </div>
         )}
 
-        {alerte && <div style={message(ATTENTION)}>{alerte}</div>}
+        {alertes.map((a) => <div key={a} style={message(ATTENTION)}>{a}</div>)}
         {erreur && <div style={message(MAUVAIS)}>{erreur}</div>}
       </div>
     </VoletDroit>
