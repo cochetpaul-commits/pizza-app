@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { ligneWeightG } from "@/components/fiche/ficheTypes";
 import { EtabError, getEtablissement } from "@/lib/getEtablissement";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { detectAllergensFromName } from "@/lib/invoices/allergenDetector";
@@ -89,6 +90,13 @@ export type FicheCarte = {
   poids_g: number | null;
   /** Coût au kilo (poids cuit s'il est saisi, sinon cru), enregistré par la fiche ou le recalcul */
   cout_kg: number | null;
+  /** Pesée (23/12/2026) : le poids de référence est-il un poids pesé après cuisson, ou la somme des ingrédients crus */
+  poids_pese: boolean;
+  /** Somme des ingrédients crus de la fiche (g), hors ingrédients à la pièce */
+  poids_cru_g: number;
+  /** Ventes sur 30 jours des plats qui utilisent cette fiche (elle-même ou via une sous-recette), et nombre de ces plats */
+  ventes_30j: number;
+  plats_vendus: number;
   /** Prix de vente TTC au kilo saisi dans la fiche (traiteur) et sa TVA en pourcent */
   prix_kg_ttc: number | null;
   tva_kg: number;
@@ -170,7 +178,7 @@ export async function GET(req: NextRequest) {
     supabaseAdmin.rpc("ventes_par_produit", { p_etab: etabId, p_from: periode.from, p_to: periode.to }),
     supabaseAdmin
       .from("kitchen_recipes")
-      .select("id, name, category, sous_categorie, fiche_type, statut, nb_parts, portions_count, total_cost, cost_per_portion, cost_per_kg, sell_price_per_kg, vat_rate_kg, description_courte, resume_salle, photo_url, output_ingredient_id, sell_price, vat_rate, in_catalogue, establishments, is_active, yield_grams, procedure, pivot_ingredient_id, ball_weight_g, created_at"),
+      .select("id, name, category, sous_categorie, fiche_type, statut, nb_parts, portions_count, total_cost, cost_per_portion, cost_per_kg, sell_price_per_kg, vat_rate_kg, description_courte, resume_salle, photo_url, output_ingredient_id, sell_price, vat_rate, in_catalogue, establishments, is_active, yield_grams, cooked_weight_g, procedure, pivot_ingredient_id, ball_weight_g, created_at"),
     supabaseAdmin.from("kitchen_recipe_lines").select("recipe_id, ingredient_id, qty, unit, sort_order").order("sort_order"),
     supabaseAdmin.from("popina_dose_map").select("popina_product_id, ingredient_id, dose, dose_unit"),
     supabaseAdmin.from("etablissements").select("slug").eq("id", etabId).maybeSingle(),
@@ -382,6 +390,29 @@ export async function GET(req: NextRequest) {
     const tva = Number(t.tva_rate) || 0;
     toucheParFiche.set(t.kitchen_recipe_id, { nom: t.name, prix_ttc: Number(t.price_ttc) || 0, taux: tva > 1 ? tva / 100 : tva });
   }
+  // Pesée : poids cru de chaque fiche et ventes réelles des plats qui l'utilisent (sous-recettes suivies)
+  const lignesDe = new Map<string, { ingredient_id: string | null; qty: number | null; unit: string | null }[]>();
+  for (const l of toutesLignes ?? []) { const t = lignesDe.get(l.recipe_id) ?? []; t.push(l); lignesDe.set(l.recipe_id, t); }
+  const ventesFiche = new Map<string, number>();
+  for (const t of touches ?? []) {
+    if (!t.kitchen_recipe_id) continue;
+    const v = ventes.get(normaliser(t.name));
+    if (v && v.qty > 0) ventesFiche.set(t.kitchen_recipe_id, (ventesFiche.get(t.kitchen_recipe_id) ?? 0) + v.qty);
+  }
+  const usage = new Map<string, { qty: number; plats: Set<string> }>();
+  for (const [plat, qty] of ventesFiche) {
+    const vus = new Set<string>([plat]);
+    const pile = [plat];
+    while (pile.length) {
+      for (const l of lignesDe.get(pile.pop() as string) ?? []) {
+        const sous = l.ingredient_id ? ficheParSortie.get(l.ingredient_id) : undefined;
+        if (!sous || vus.has(sous)) continue;
+        vus.add(sous); pile.push(sous);
+        const u = usage.get(sous) ?? { qty: 0, plats: new Set<string>() };
+        u.qty += qty; u.plats.add(plat); usage.set(sous, u);
+      }
+    }
+  }
   const fichesCarte: FicheCarte[] = fichesEtab.map((f) => {
     const c = coutFiche(f);
     const touche = toucheParFiche.get(f.id);
@@ -402,6 +433,10 @@ export async function GET(req: NextRequest) {
       in_catalogue: f.in_catalogue !== false,
       poids_g: f.yield_grams != null ? Number(f.yield_grams) : null,
       cout_kg: f.cost_per_kg != null && Number(f.cost_per_kg) > 0 ? arrondi(Number(f.cost_per_kg)) : null,
+      poids_pese: Number(f.cooked_weight_g) > 0,
+      poids_cru_g: Math.round((lignesDe.get(f.id) ?? []).reduce((a, l) => a + ligneWeightG({ quantite: Number(l.qty) || 0, unite: l.unit }), 0)),
+      ventes_30j: usage.get(f.id)?.qty ?? 0,
+      plats_vendus: usage.get(f.id)?.plats.size ?? 0,
       prix_kg_ttc: f.sell_price_per_kg != null && Number(f.sell_price_per_kg) > 0 ? arrondi(Number(f.sell_price_per_kg)) : null,
       tva_kg: f.vat_rate_kg != null ? Number(f.vat_rate_kg) * 100 : 5.5,
       ...(() => {

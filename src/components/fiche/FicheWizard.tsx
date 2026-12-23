@@ -28,6 +28,8 @@ import { filtre } from "@/components/ui/charte";
 import { fermerOffresActives } from "@/lib/offerClosing";
 import { chargerReferentielFicheSur, invaliderReferentielFiche } from "@/lib/referentielFiche";
 import { quandProduitEnregistre } from "@/lib/voletProduit";
+import { PeseeFiche } from "@/components/fiche/PeseeCuisson";
+import { mentionPoids } from "@/lib/fiche/pesee";
 
 // ── Brouillons non enregistrés ──────────────────────────────────────
 // Le 03/09/2026, des fiches saisies sur un appareil dont la session était
@@ -897,6 +899,14 @@ export default function FicheWizard({ recipeId, recipeType, initialCategorie, in
         {/* PRIX (25/11/2026, avec Paul) : un socle commun (coût, poids, coût au kilo, coût portion), puis le mode de vente.
             Restaurant = par assiette, Traiteur = au kilo (TVA 5,5 % par défaut), Préparation = sert dans d'autres fiches.
             Même objectif de food cost partout (celui de la famille). */}
+        {/* Pesée (23/12/2026) : hors du bloc des prix, pour que la cuisine puisse la saisir */}
+        {!isPizza && (
+          <div style={SEC}>
+            <h2 style={H2}>Pesée après cuisson <span style={AIDE}>pour un coût au kilo juste</span></h2>
+            <PeseeFiche poidsCru={poidsCru} cuit={poidsCuit} onChange={(cuit) => update({ cooked_weight_g: cuit })} />
+          </div>
+        )}
+
         {canSeeMoney && (
           <div style={SEC}>
             <h2 style={H2}>Coût et prix <span style={AIDE}>{popinaLie ? `Popina : ${popinaLie.price_ttc?.toFixed(2).replace(".", ",")} € TTC` : "prix d'achat du jour"}</span></h2>
@@ -906,14 +916,11 @@ export default function FicheWizard({ recipeId, recipeType, initialCategorie, in
               <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", gap: "10px 22px" }}>
                 <div><div style={{ fontSize: 12, color: "#6f6a61" }}>Coût de la recette</div><div style={{ fontFamily: "var(--font-oswald), Oswald, sans-serif", fontSize: 20, fontWeight: 700, lineHeight: 1.1 }}>{eur(totalCost)}</div></div>
                 <div><div style={{ fontSize: 12, color: "#6f6a61" }}>Poids brut</div><div style={{ fontFamily: "var(--font-oswald), Oswald, sans-serif", fontSize: 20, fontWeight: 700, lineHeight: 1.1 }}>{poidsCru > 0 ? kg(poidsCru) : "—"}</div></div>
-                <label style={{ display: "grid", gap: 2 }}>
-                  <span style={{ fontSize: 12, color: "#6f6a61" }}>Poids après cuisson <span style={AIDE}>{poidsCuit && poidsCru > 0 ? `· rendement ${Math.round((poidsCuit / poidsCru) * 100)} %` : "· facultatif"}</span></span>
-                  <input type="number" step={10} min={0} value={fiche.cooked_weight_g ?? ""} placeholder="en grammes" onChange={e => update({ cooked_weight_g: e.target.value ? Number(e.target.value) : null })} style={{ ...INPUT, height: 36, width: 140 }} />
-                </label>
+                <div><div style={{ fontSize: 12, color: "#6f6a61" }}>Poids après cuisson</div><div style={{ fontFamily: "var(--font-oswald), Oswald, sans-serif", fontSize: 20, fontWeight: 700, lineHeight: 1.1 }}>{poidsCuit ? kg(poidsCuit) : "—"}</div></div>
               </div>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
                 <div style={{ background: "#fff", borderRadius: 10, padding: "8px 12px" }}>
-                  <div style={{ fontSize: 12, color: "#6f6a61" }}>Coût au kilo <span style={AIDE}>· {coutKgCuit != null ? "cuit" : "cru"}</span></div>
+                  <div style={{ fontSize: 12, color: "#6f6a61" }}>Coût au kilo <span style={{ ...AIDE, color: coutKgCuit != null ? "#4a6741" : "#b7791f" }}>· {mentionPoids(coutKgCuit != null)}</span></div>
                   <div style={{ fontFamily: "var(--font-oswald), Oswald, sans-serif", fontSize: 20, fontWeight: 700, lineHeight: 1.15 }}>{coutKgRef != null ? `${eur(coutKgRef)} / kg` : "—"}</div>
                   {coutKgCuit != null && coutKgBrut != null && <div style={{ fontSize: 12, color: "#6f6a61" }}>cru : {eur(coutKgBrut)} / kg</div>}
                 </div>

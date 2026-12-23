@@ -92,3 +92,53 @@ export async function appliquerRecalcul(): Promise<{ ecrites: number; ignorees: 
   }
   return { ecrites, ignorees: changements.length - aEcrire.length, ingredients, echecs };
 }
+
+/**
+ * Après une pesée (23/12/2026) : recalcule la fiche pesée et les fiches qui l'utilisent, de proche en proche,
+ * sans toucher aux autres. La fiche pesée reçoit son nouveau poids de référence et son coût au kilo ; les fiches
+ * parentes ne reçoivent que leurs coûts (leur poids enregistré n'est pas remplacé). Prix du jour, comme le recalcul.
+ */
+export async function repercuterFiche(ficheId: string): Promise<{ ecrites: number; ingredients: number }> {
+  const { recs, couts } = await calculerRecalcul();
+  const lignes = await toutesLesPages<{ recipe_id: string; ingredient_id: string | null }>((de, a) => supabaseAdmin.from("kitchen_recipe_lines").select("recipe_id, ingredient_id").order("id").range(de, a));
+  if (lignes.error) throw new Error(lignes.error.message);
+  const parId = new Map(recs.map((r) => [r.id, r]));
+  const utilisePar = new Map<string, Set<string>>();
+  for (const l of lignes.data) { if (!l.ingredient_id) continue; const s = utilisePar.get(l.ingredient_id) ?? new Set<string>(); s.add(l.recipe_id); utilisePar.set(l.ingredient_id, s); }
+  const concernees: string[] = [];
+  const vues = new Set<string>();
+  const pile = [ficheId];
+  while (pile.length) {
+    const id = pile.pop() as string;
+    if (vues.has(id) || !parId.has(id)) continue;
+    vues.add(id); concernees.push(id);
+    const sortie = parId.get(id)!.output_ingredient_id;
+    if (sortie) for (const parent of utilisePar.get(sortie) ?? []) pile.push(parent);
+  }
+  const sorties = concernees.map((id) => parId.get(id)!.output_ingredient_id).filter((x): x is string => !!x);
+  const { data: ings } = sorties.length ? await supabaseAdmin.from("ingredients").select("id, source, purchase_unit_label").in("id", sorties) : { data: [] as { id: string; source: string | null; purchase_unit_label: string | null }[] };
+  const ingPar = new Map((ings ?? []).map((i) => [String(i.id), i]));
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+
+  let ecrites = 0, ingredients = 0;
+  for (const id of concernees) {
+    const r = parId.get(id)!, c = couts.get(id);
+    if (!c) continue;
+    const pesee = id === ficheId;
+    const total = c.total_cost > 0 ? c.total_cost : Number(r.total_cost) || 0;
+    if (!pesee && !(c.total_cost > 0)) continue; // ingrédients sans prix : on ne remplace pas un coût par zéro
+    const poids = pesee ? c.yield_grams : (Number(r.yield_grams) > 0 ? Number(r.yield_grams) : c.yield_grams);
+    const kg = poids > 0 && total > 0 ? r2((total / poids) * 1000) : null;
+    const maj: Record<string, unknown> = { cost_per_kg: kg };
+    if (pesee || !(Number(r.yield_grams) > 0)) maj.yield_grams = poids;
+    if (c.total_cost > 0) { maj.total_cost = c.total_cost; maj.cost_per_portion = c.cost_per_portion; if (c.margin_rate != null && Number(r.sell_price) > 0) maj.margin_rate = c.margin_rate; }
+    const { error } = await supabaseAdmin.from("kitchen_recipes").update(maj).eq("id", id);
+    if (error) throw new Error(`${r.name} : ${error.message}`);
+    ecrites++;
+    const ing = r.output_ingredient_id ? ingPar.get(r.output_ingredient_id) : undefined;
+    if (!ing || ing.source !== "recette_maison") continue;
+    const prix = estParPiece(ing.purchase_unit_label) ? (c.cost_per_portion > 0 ? Math.round(c.cost_per_portion * 10000) / 10000 : null) : kg;
+    if (prix != null && prix > 0) { const { error: e2 } = await supabaseAdmin.from("ingredients").update({ purchase_price: prix, purchase_unit: 1 }).eq("id", ing.id).eq("source", "recette_maison"); if (!e2) ingredients++; }
+  }
+  return { ecrites, ingredients };
+}

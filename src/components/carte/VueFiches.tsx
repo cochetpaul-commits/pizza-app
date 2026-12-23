@@ -18,6 +18,8 @@ import type { DonneesCarte, EditionFiche } from "./Carte";
 import { calculKilo } from "@/lib/fiche/modeVente";
 import { useEtablissement } from "@/lib/EtablissementContext";
 import { RecalculCouts } from "./RecalculCouts";
+import { APeser, type LigneAPeser } from "./APeser";
+import { mentionPoids } from "@/lib/fiche/pesee";
 import { ouvrirVoletProduit, quandProduitEnregistre } from "@/lib/voletProduit";
 import type { FicheCarte, ReponseCarte } from "@/app/api/carte/route";
 import { couleurFamillePrep, nomLisible, paletteDepuis } from "@/lib/ficheTechnique";
@@ -96,6 +98,8 @@ type Ligne = {
   famille?: string;
   /** Préparations (26/11/2026) : colonnes séparées poids, coût au kilo, coût de la recette */
   prep?: { poids: number | null; kg: number | null; recette: number | null };
+  /** Le poids de référence est-il pesé après cuisson (23/12/2026) */
+  pese?: boolean;
   /** Coût au kilo de la fiche (colonne des fiches de Piccola Mia, 29/11/2026) */
   coutKg?: number | null;
   prix: number | null;
@@ -167,6 +171,7 @@ function construire(d: ReponseCarte, piccola = false, salle = false): { lignes: 
       famille: prep ? (f.sous_categorie?.trim() || (f.categorie === "sauce" ? FAMILLES_PREP[0] : A_CLASSER)) : undefined,
       prep: prep ? { poids: poidsReel, kg: f.cout_kg, recette: f.total_cost } : undefined,
       coutKg: f.cout_kg,
+      pese: f.poids_pese,
       statut: f.statut, nbIngredients: f.lignes.length,
       // Préparations : le prix au kilo en avant, la recette en petit (25/11/2026, avec Paul)
       cout: prep ? (f.cout_kg ?? f.total_cost) : f.cout,
@@ -262,7 +267,7 @@ function VoletLecture({ fiche: ficheRecue, groupe, peutEcrire, onFermer, onEdite
             <Kpi l="Ingrédients" val={String(fiche.lignes.length)} s={fiche.allergenes.length ? `${fiche.allergenes.length} allergène${fiche.allergenes.length > 1 ? "s" : ""}` : "aucun allergène"} />
           ) : prep ? (
             <>
-              <Kpi l="Coût de la recette" val={fiche.total_cost != null ? euros(fiche.total_cost) : "—"} s={fiche.poids_g ? `${fiche.poids_g} g produits` : fiche.nb_parts > 1 ? `${fiche.nb_parts} parts` : "au prix d'achat du moment"} />
+              <Kpi l="Coût de la recette" val={fiche.total_cost != null ? euros(fiche.total_cost) : "—"} s={fiche.poids_g ? `${fiche.poids_g} g · ${mentionPoids(fiche.poids_pese)}` : fiche.nb_parts > 1 ? `${fiche.nb_parts} parts` : "au prix d'achat du moment"} />
               <Kpi l="Ingrédients" val={String(fiche.lignes.length)} s={fiche.allergenes.length ? `${fiche.allergenes.length} allergène${fiche.allergenes.length > 1 ? "s" : ""}` : "aucun allergène"} />
             </>
           ) : (
@@ -383,6 +388,7 @@ export function VueFiches({ bureau, peutEcrire, onEditer, editionOuverte, source
   const [ouvertId, setOuvertId] = useState<string | null>(ficheInitiale ?? null);
   const [sectionsOuvertes, setSectionsOuvertes] = useState<Set<string>>(() => new Set());
   const [recalcul, setRecalcul] = useState(false);
+  const [peser, setPeser] = useState(false);
   const [famille, setFamille] = useState("toutes");
   // Un produit corrigé dans le volet : la pastille « sans prix » se relit
   const { recharger } = source;
@@ -391,6 +397,11 @@ export function VueFiches({ bureau, peutEcrire, onEditer, editionOuverte, source
   const { lignes, groupes } = useMemo(() => (donnees ? construire(donnees, piccola, salle) : { lignes: [], groupes: [] }), [donnees, piccola, salle]);
   const groupeParCle = useMemo(() => new Map(groupes.map((g) => [g.cle, g])), [groupes]);
   const paletteFamilles = useMemo(() => paletteDepuis(donnees?.categories), [donnees]);
+  // À peser (23/12/2026) : préparations sans poids pesé, les plus vendues d'abord
+  const aPeser = useMemo<LigneAPeser[]>(() => (donnees?.fiches ?? [])
+    .filter((f) => CATEGORIES_PREP.has(f.categorie) && !f.poids_pese)
+    .map((f) => ({ id: f.id, nom: nomLisible(f.nom), poidsCru: f.poids_cru_g, poidsActuel: f.poids_g, ventes: f.ventes_30j, plats: f.plats_vendus, famille: f.sous_categorie }))
+    .sort((a, b) => b.ventes - a.ventes || b.plats - a.plats || a.nom.localeCompare(b.nom, "fr")), [donnees]);
   // Les tuiles comptent ce qui se vend : les préparations n'ont pas de prix de vente
   const fiches = useMemo(() => lignes.filter((l) => l.fiche && l.groupe !== "preparations"), [lignes]);
   const compteurs = useMemo(() => {
@@ -458,7 +469,7 @@ export function VueFiches({ bureau, peutEcrire, onEditer, editionOuverte, source
         {salle ? <td style={{ ...TD, fontSize: 12.5, color: l.fiche?.allergenes.length ? "#1a1a1a" : FAIBLE }}>{allergenesTexte(l)}</td> : <><td style={TD}><Statut s={l.statut} /></td>
         <td style={{ ...TD, textAlign: "right", fontVariantNumeric: "tabular-nums", color: l.nbIngredients == null ? FAIBLE : "#1a1a1a" }}>{l.nbIngredients ?? "—"}</td></>}
         {voir && !prep && piccola && <td style={{ ...TD, textAlign: "right", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums", fontWeight: 700, color: l.coutKg == null ? FAIBLE : "#1a1a1a" }}>
-          {l.coutKg != null ? `${euros(l.coutKg)} / kg` : "—"}
+          {l.coutKg != null ? `${euros(l.coutKg)} / kg` : "—"}{l.coutKg != null && <div style={{ fontSize: 11, fontWeight: 400, color: l.pese ? BON : ATTENTION }}>{mentionPoids(!!l.pese)}</div>}
         </td>}
         {voir && !prep && <td style={{ ...TD, textAlign: "right", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums", color: l.cout == null ? FAIBLE : "#1a1a1a" }}>
           {l.cout != null ? euros(l.cout) : "—"}{l.coutLibelle && <div style={{ fontSize: 11, color: FAIBLE }}>{l.coutLibelle}</div>}
@@ -467,7 +478,7 @@ export function VueFiches({ bureau, peutEcrire, onEditer, editionOuverte, source
           {l.prep?.poids ? poidsTexte(l.prep.poids) : l.prep ? <span title="Fiche pas encore recalculée : poids inconnu">—</span> : "—"}
         </td>}
         {voir && prep && <td style={{ ...TD, textAlign: "right", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums", fontWeight: 700, color: l.prep?.kg != null ? "#1a1a1a" : FAIBLE }}>
-          {l.prep?.kg != null ? `${euros(l.prep.kg)} / kg` : "—"}
+          {l.prep?.kg != null ? `${euros(l.prep.kg)} / kg` : "—"}{l.prep?.kg != null && <div style={{ fontSize: 11, fontWeight: 400, color: l.pese ? BON : ATTENTION }}>{mentionPoids(!!l.pese)}</div>}
         </td>}
         {voir && prep && <td style={{ ...TD, textAlign: "right", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums", color: l.prep?.recette != null ? MUTED : FAIBLE }}>
           {l.prep?.recette != null ? euros(l.prep.recette) : "—"}
@@ -487,7 +498,7 @@ export function VueFiches({ bureau, peutEcrire, onEditer, editionOuverte, source
     const g = groupeParCle.get(l.groupe);
     const v = verdict(l.foodCost);
     const valeur = salle ? "" : !voir ? (l.nbIngredients != null ? `${l.nbIngredients} ingr.` : "") : !l.prep ? (l.prix != null ? euros(l.prix) : l.cout != null ? euros(l.cout) : "—") : (l.prep.kg != null ? `${euros(l.prep.kg)} / kg` : "—");
-    const detail = !voir ? null : l.prep ? <span style={{ color: FAIBLE }}>{[l.prep.poids ? poidsTexte(l.prep.poids) : null, l.prep.recette != null ? `recette ${euros(l.prep.recette)}` : null].filter(Boolean).join(" · ")}</span> : v && l.foodCost != null ? <span style={{ color: v.couleur, fontWeight: 600 }}>{pct(l.foodCost)}</span> : piccola && l.coutKg != null ? <span style={{ color: FAIBLE }}>{euros(l.coutKg)} / kg{l.cout != null && l.prix != null ? ` · portion ${euros(l.cout)}` : l.coutLibelle ? ` · ${l.coutLibelle}` : ""}</span> : l.cout != null && l.prix != null ? <span style={{ color: FAIBLE }}>coût {euros(l.cout)}</span> : l.coutLibelle ? <span style={{ color: FAIBLE }}>{l.coutLibelle}</span> : null;
+    const detail = !voir ? null : l.prep ? <span style={{ color: FAIBLE }}>{[l.prep.poids ? poidsTexte(l.prep.poids) : null, l.prep.kg != null ? mentionPoids(!!l.pese) : null, l.prep.recette != null ? `recette ${euros(l.prep.recette)}` : null].filter(Boolean).join(" · ")}</span> : v && l.foodCost != null ? <span style={{ color: v.couleur, fontWeight: 600 }}>{pct(l.foodCost)}</span> : piccola && l.coutKg != null ? <span style={{ color: FAIBLE }}>{euros(l.coutKg)} / kg{l.cout != null && l.prix != null ? ` · portion ${euros(l.cout)}` : l.coutLibelle ? ` · ${l.coutLibelle}` : ""}</span> : l.cout != null && l.prix != null ? <span style={{ color: FAIBLE }}>coût {euros(l.cout)}</span> : l.coutLibelle ? <span style={{ color: FAIBLE }}>{l.coutLibelle}</span> : null;
     return (
       <tr key={l.id} className="cf-ligne" onClick={() => ouvrir(l)} style={{ cursor: "pointer" }}>
         <td style={{ ...TD, padding: 0, width: 4, background: g?.couleur }} />
@@ -565,7 +576,9 @@ export function VueFiches({ bureau, peutEcrire, onEditer, editionOuverte, source
           <option value="tous">Statut : tous</option><option value="publiee">Publiées</option><option value="validee">Validées</option><option value="brouillon">Brouillons</option>{voir && <option value="sans_cout">Sans coût</option>}{voir && <option value="sans_prix">Sans prix de vente</option>}
         </select>}
         {voir && peutEcrire && <button type="button" onClick={() => setRecalcul(true)} style={BTN}>Recalculer les coûts</button>}
+        {!salle && aPeser.length > 0 && <button type="button" onClick={() => setPeser(true)} style={BTN}>À peser ({aPeser.length})</button>}
         {recalcul && <RecalculCouts onFermer={() => setRecalcul(false)} onApplique={source.recharger} />}
+        {peser && <APeser lignes={aPeser} onFermer={() => setPeser(false)} onPesee={source.recharger} />}
         {bureau && <span style={{ marginLeft: "auto", color: MUTED, fontSize: 12.5 }}>{filtrees.length} {salle ? "plat" : "fiche"}{filtrees.length > 1 ? "s" : ""}</span>}
         <span style={{ display: "inline-flex", background: "#ece4d4", borderRadius: 10, padding: 3, gap: 3, marginLeft: bureau ? 0 : "auto" }}>
           {(["az", "cat"] as const).map((v) => (
