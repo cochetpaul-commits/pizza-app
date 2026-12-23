@@ -79,6 +79,7 @@ function Profil() {
           </div>
           {[
             { label: "Mon compte", path: "/settings/account" },
+            { label: "Mon planning", path: "/mon-planning" },
             { label: "Mes congés", path: "/mes-conges" },
             { label: "Changer de session", path: "/session" },
           ].map((it) => (

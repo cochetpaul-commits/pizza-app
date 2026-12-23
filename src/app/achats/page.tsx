@@ -684,7 +684,7 @@ function AchatsContent() {
               const suppTotal = sup.invoices.reduce((t, i) => t + (i.total_ht ?? 0), 0);
               return (
                 <div key={suppKey}>
-                  <button type="button" aria-expanded={isSuppOpen}
+                  <button type="button" className="barre-sous-categorie" aria-expanded={isSuppOpen}
                     onClick={() => { setDashOpenSupplier(isSuppOpen ? null : `${mg.key}-${suppKey}`); setDashSelectedInvoice(null); setDashLines([]); }}
                     style={{ ...styleSousCategorie(sup.color, isSuppOpen), borderRadius: 0 }}>
                     <span>{sup.name} <span style={{ fontWeight: 500, opacity: 0.8 }}>({sup.invoices.length})</span></span>

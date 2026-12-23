@@ -89,6 +89,7 @@ export const PARAMETRES_ITEMS: NavItemV2[] = [
   { label: "Accès de l'équipe", href: "/settings/acces", icon: "users", roles: ["group_admin"] },
   { label: "Prix de vente", href: "/epicerie", icon: "tag", roles: MANAGERS },
   { label: "Stock et doses", href: "/settings/stock", icon: "box", roles: MANAGERS },
+  { label: "Mon planning", href: "/mon-planning", icon: "calendar" },
   { label: "Mes congés", href: "/mes-conges", icon: "beach" },
   { label: "Mon compte", href: "/settings/account", icon: "settings" },
 ];
@@ -143,7 +144,12 @@ export function navEtablissement(accueil: string, piccola: boolean): NavEntry[] 
     { kind: "page", label: "Fournisseurs", href: "/fournisseurs", icon: "truck", permission: "achats.edit" },
     { kind: "divider", label: "Équipe" },
     { kind: "page", label: "Équipe", href: "/rh/equipe", icon: "users", roles: MANAGERS },
+    { kind: "page", label: "Planning", href: "/rh/planning", icon: "calendar", roles: MANAGERS },
+    { kind: "page", label: "Suivi", href: "/rh/suivi", icon: "dashboard", roles: MANAGERS },
+    { kind: "page", label: "Contrôle du jour", href: "/rh/controle", icon: "clock", roles: MANAGERS },
     { kind: "page", label: "Congés", href: "/rh/conges", icon: "beach", roles: MANAGERS },
+    { kind: "page", label: "Paie", href: "/rh/paie", icon: "wallet", roles: MANAGERS },
+    { kind: "page", label: "Journal", href: "/rh/journal", icon: "clipboard", roles: MANAGERS },
     ...(piccola ? [] : [{ kind: "page", label: "Pourboires", href: "/rh/pourboires", icon: "wallet", permission: "heures.edit_team" } as NavEntry]),
     // Dans l'ordre du compte de résultat (29/10/2026) : ventes, achats, équipe, puis ce qu'il reste
     { kind: "divider", label: "Pilotage" },
@@ -178,6 +184,7 @@ export const NAV_EQUIPIER: NavEntry[] = [
   { kind: "group", label: "Coût de l'équipe", icon: "users", items: EQUIPE_COUT_ITEMS },
   { kind: "group", label: "Rentabilité", icon: "wallet", items: RENTABILITE_ITEMS },
   { kind: "divider", label: "Configuration" },
+  { kind: "page", label: "Mon planning", href: "/mon-planning", icon: "calendar" },
   { kind: "page", label: "Mes congés", href: "/mes-conges", icon: "beach" },
   { kind: "page", label: "Mon compte", href: "/settings/account", icon: "settings" },
 ];

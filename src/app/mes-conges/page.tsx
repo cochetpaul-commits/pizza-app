@@ -4,13 +4,15 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { triParLibelle } from "@/lib/tri";
 import { supabase } from "@/lib/supabaseClient";
 import { fetchApi } from "@/lib/fetchApi";
+import { libelleAbsence } from "@/lib/planning/absences";
+import { SoldeSalarie } from "@/components/planning/SoldesConges";
 
 /**
  * Mes congés — l'espace congés de chaque employé :
  * le planning d'équipe (qui est absent quand), la demande directement
  * sur le calendrier, ses compteurs et son historique.
  * La demande part en attente ; un manager la valide dans /rh/conges,
- * puis elle est saisie dans Combo (source de vérité des congés validés).
+ * et vaut dès sa validation (Combo n'est plus la référence depuis le 20/12/2026).
  * Les règles d'absences simultanées (max d'absents par équipe) sont
  * vérifiées à l'envoi — le calendrier prévient avant.
  */
@@ -296,6 +298,8 @@ export default function MesCongesPage() {
         Choisis tes dates sur le planning — tu vois qui est déjà absent.
       </p>
 
+      <div style={{ marginBottom: 14 }}><SoldeSalarie /></div>
+
       {loading && <p style={{ color: "#999", fontSize: 13 }}>Chargement...</p>}
       {!loading && err && (
         <div style={{ ...card, textAlign: "center", color: "#999", fontSize: 13 }}>
@@ -384,7 +388,7 @@ export default function MesCongesPage() {
                       {abs.slice(0, 3).map(p => (
                         <div
                           key={p.id}
-                          title={`${p.prenom} — ${TYPE_LABELS[p.type] ?? p.type}${p.statut === "en_attente" ? " (en attente)" : ""}`}
+                          title={`${p.prenom} — ${TYPE_LABELS[p.type] ?? libelleAbsence(p.type)}${p.statut === "en_attente" ? " (en attente)" : ""}`}
                           style={{
                             width: 14, height: 14, borderRadius: "50%",
                             background: p.mien ? "#D4775A" : typeColor(p.type),
@@ -517,7 +521,7 @@ export default function MesCongesPage() {
                   {a.nb_jours != null && <span style={{ color: "#999", fontWeight: 500 }}> · {a.nb_jours} j</span>}
                 </div>
                 <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 3, alignItems: "center" }}>
-                  <span className="pastille-cadre">{TYPE_LABELS[a.type] ?? a.type}</span>
+                  <span className="pastille-cadre">{TYPE_LABELS[a.type] ?? libelleAbsence(a.type)}</span>
                   {a.source === "combo" && (
                     <span className="pastille" style={{ "--pastille-c": "#2563eb" } as React.CSSProperties}>Combo</span>
                   )}
@@ -546,8 +550,8 @@ export default function MesCongesPage() {
       )}
 
       <p style={{ fontSize: 11, color: "#999", marginTop: 4 }}>
-        Les congés validés viennent de Combo (synchronisés chaque nuit). Une demande faite ici est
-        d&apos;abord validée par un responsable, puis enregistrée dans Combo.
+        Une demande faite ici est validée par un responsable : elle compte dès sa validation.
+        Les congés marqués « Combo » ont été repris de l&apos;ancien outil.
       </p>
     </div>
   );

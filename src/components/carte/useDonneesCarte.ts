@@ -11,7 +11,7 @@ import type { ReponseCarte } from "@/app/api/carte/route";
  * Après une modification (recharger() ou rechargeTick), on demande un recalcul au serveur (?fresh=1).
  */
 const formeValide = (d: Partial<ReponseCarte>): d is ReponseCarte =>
-  Array.isArray(d.articles) && Array.isArray(d.fiches) && Array.isArray(d.categories) && Array.isArray(d.vins) && Array.isArray(d.empatements) && Array.isArray(d.preparations_anciennes);
+  Array.isArray(d.articles) && Array.isArray(d.fiches) && Array.isArray(d.categories) && Array.isArray(d.vins) && Array.isArray(d.empatements);
 
 export function useDonneesCarte(rechargeTick = 0) {
   const { current: etab } = useEtablissement();

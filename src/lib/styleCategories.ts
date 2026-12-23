@@ -61,12 +61,16 @@ export const styleChevronBarre = (couleur: string, ouvert: boolean): CSSProperti
 /** Pastille de compte dans la barre (fond blanc, texte à la couleur lisible) */
 export const stylePastilleBarre = (couleur: string): CSSProperties => ({ fontSize: 12, fontWeight: 700, color: couleurTexte(couleur), background: "#fff", borderRadius: 10, padding: "3px 8px" });
 
-/** Accordéon de sous-catégorie : clair teinté de la couleur quand ouvert, blanc fermé, barre à gauche */
+/**
+ * Accordéon de sous-catégorie (22/12/2026) : bande pleine largeur collée aux lignes, sans coins arrondis ni marge,
+ * liseré de 6 px à gauche dans l'alignement de celui des lignes. Teintée quand ouverte, blanche fermée.
+ */
 export function styleSousCategorie(couleur: string, ouverte: boolean): CSSProperties {
   return {
-    width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, margin: "6px 0 4px",
-    padding: "8px 12px", background: ouverte ? eclaircir(couleur, 0.88) : "#fff", border: `1.5px solid ${eclaircir(couleur, 0.7)}`, borderLeft: `3px solid ${couleur}`,
-    borderRadius: 8, cursor: "pointer", fontSize: 10.5, fontWeight: 700, color: couleurTexte(couleur), textTransform: "uppercase", letterSpacing: "0.06em", fontFamily: "inherit", textAlign: "left",
+    width: "100%", boxSizing: "border-box", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, margin: 0,
+    padding: "10px 14px 10px 20px", background: ouverte ? eclaircir(couleur, 0.88) : "#fff", border: `1px solid ${eclaircir(couleur, 0.7)}`, borderLeft: "none",
+    boxShadow: `inset 6px 0 0 ${couleur}`, borderRadius: 0, cursor: "pointer", fontSize: 10.5, fontWeight: 700, color: couleurTexte(couleur),
+    textTransform: "uppercase", letterSpacing: "0.06em", fontFamily: "inherit", textAlign: "left",
   };
 }
 

@@ -38,6 +38,11 @@ export function Reglages({ valeur, onEnregistrer }: { valeur: TReglages; onEnreg
           </tbody>
         </table>
       </Cadre>
+      <Cadre titre="Équipe" sous="Les repères du suivi de la semaine (Équipe › Suivi). Le poids de l'équipe visé est l'objectif « masse salariale » du budget ci-dessus.">
+        <div style={{ display: "grid", gridTemplateColumns: bureau ? "repeat(3, 1fr)" : "1fr 1fr", gap: 12 }}>
+          <Champ libelle="Productivité visée" valeur={r.productivite} onChange={(x) => setR({ ...r, productivite: nb(x) })} pas={1} min={1} suffixe="€/h" source="ventes hors taxe par heure travaillée" />
+        </div>
+      </Cadre>
       <Cadre titre="Simulateur" sous="TVA, emprunts et impôt, pour l'EBE et la capacité d'investissement.">
         <div style={{ display: "grid", gridTemplateColumns: bureau ? "repeat(3, 1fr)" : "1fr 1fr", gap: 12 }}>
           <Champ libelle="Rapport TTC / HT des ventes" valeur={r.ttcHt} onChange={(x) => setR({ ...r, ttcHt: nb(x) })} pas={0.001} min={1} source="1,117 : 10 % sur place, 20 % sur les alcools" />

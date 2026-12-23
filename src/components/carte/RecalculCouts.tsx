@@ -53,7 +53,7 @@ export function RecalculCouts({ onFermer, onApplique }: { onFermer: () => void; 
       <div onClick={(e) => e.stopPropagation()} style={{ background: "#fff", borderRadius: 16, width: "100%", maxWidth: 820, maxHeight: "88vh", display: "flex", flexDirection: "column", boxShadow: "0 10px 40px rgba(0,0,0,0.18)" }}>
         <div style={{ padding: "16px 20px", borderBottom: `1px solid ${BORD}` }}>
           <div style={{ fontFamily: OSWALD, fontWeight: 700, fontSize: 20, textTransform: "uppercase" }}>Recalculer les coûts</div>
-          <div style={{ color: MUTED, fontSize: 13 }}>Prix d&apos;achat du jour, même calcul que la fiche ouverte. Le poids et le coût au kilo sont enregistrés au passage.</div>
+          <div style={{ color: MUTED, fontSize: 13 }}>Prix d&apos;achat du jour, même calcul que la fiche ouverte. Seuls les coûts changent : le poids des fiches et les quantités ne sont jamais modifiés.</div>
         </div>
         <div style={{ padding: "12px 20px", overflow: "auto", flex: 1 }}>
           {etat === "chargement" && <div style={{ padding: 30, textAlign: "center", color: MUTED }}>Calcul en cours…</div>}

@@ -64,3 +64,26 @@ export function clearAppBadge(): void {
     (navigator as unknown as { clearAppBadge: () => Promise<void> }).clearAppBadge().catch(() => {});
   }
 }
+
+/** Enregistre l'abonnement de cet appareil sur le serveur. `envoyer` est fetchApi (jeton de session). */
+export async function enregistrerAbonnement(sub: PushSubscription, envoyer: (url: string, init: RequestInit) => Promise<Response>): Promise<boolean> {
+  const json = sub.toJSON();
+  const r = await envoyer("/api/push/subscribe", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ endpoint: sub.endpoint, keys: { p256dh: json.keys?.p256dh, auth: json.keys?.auth } }) });
+  return r.ok;
+}
+
+/**
+ * Entretien silencieux (23/12/2026) : si l'appareil a déjà autorisé les notifications, on refait l'abonnement
+ * quand la clé du serveur a changé et on le réenregistre. Sans cela, un abonnement perdu côté serveur restait
+ * affiché « activé » sur le téléphone et ne recevait plus rien. Ne demande jamais d'autorisation.
+ */
+export async function entretenirAbonnement(envoyer: (url: string, init: RequestInit) => Promise<Response>): Promise<"ok" | "rien" | "echec"> {
+  if (getPushPermission() !== "granted") return "rien";
+  try {
+    const reg = await registerServiceWorker();
+    if (!reg) return "rien";
+    const sub = await subscribeToPush(reg);
+    if (!sub) return "rien";
+    return (await enregistrerAbonnement(sub, envoyer)) ? "ok" : "echec";
+  } catch { return "echec"; }
+}

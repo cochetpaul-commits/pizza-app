@@ -37,7 +37,8 @@ export const h1 = (bureau: boolean): CSSProperties => ({ fontFamily: OSWALD, fon
 /** Intertitre fin en capitales */
 export const INTERTITRE: CSSProperties = { fontSize: 11, textTransform: "uppercase", letterSpacing: ".1em", color: MUTED, fontWeight: 700 };
 /** Champ de saisie */
-export const CHAMP: CSSProperties = { font: "inherit", fontSize: 14, padding: "7px 10px", border: `1px solid ${BORD}`, borderRadius: 10, background: "#fff", boxSizing: "border-box", height: 36 };
+// Un champ posé dans un intitulé en capitales (INTERTITRE) ne doit pas en hériter le gras ni l'espacement
+export const CHAMP: CSSProperties = { font: "inherit", fontSize: 14, fontWeight: 400, letterSpacing: "normal", textTransform: "none", color: "#1a1a1a", minWidth: 0, padding: "7px 10px", border: `1px solid ${BORD}`, borderRadius: 10, background: "#fff", boxSizing: "border-box", height: 36 };
 
 export function alpha(hex: string, a: number): string {
   const m = /^#([0-9a-f]{6})$/i.exec(hex.trim());

@@ -61,6 +61,9 @@ export type ComboContract = {
 };
 
 export type ComboShift = {
+  /** Identifiant du shift et du contrat dans Combo (présents dans la réponse de l'API) */
+  id?: string | null;
+  contract_id?: string | null;
   starts_at: string; // ISO datetime with timezone
   ends_at: string;
   break_duration: number; // minutes
@@ -109,7 +112,8 @@ export type ComboRest = {
   rest_type: string; // paid_leave, sick_leave, unpaid_leave, ...
   starts_at: string; // ISO datetime
   ends_at: string;
-  custom_value: number | null;
+  /** Heures saisies à la main, par semaine ISO : [{ "2026-W51": 7.5 }] (tableau vide sinon). */
+  custom_value: unknown;
 };
 
 /** Absences / congés (lecture seule côté API partenaire). end_date optionnelle. */

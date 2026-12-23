@@ -1,0 +1,67 @@
+-- RETOUR ARRIÈRE de 20261223220000_rangement_droits.sql : remet les droits exactement comme avant.
+-- Attention : rouvre aux visiteurs l'appel des 58 fonctions et les droits (sans effet) sur les deux tables.
+begin;
+
+grant select, insert, update, delete on public.kitchen_recipes_corbeille to anon, authenticated;
+grant select, insert, update, delete on public.vins_accords_archives to anon, authenticated;
+
+grant execute on function public.accueil_compteurs(p_etab uuid, p_debut_mois date) to public, anon;
+grant execute on function public.accueil_ventes_jour(p_etab uuid, p_from date, p_to date) to public, anon;
+grant execute on function public.cmd_conditionnement_fiche(i ingredients) to public, anon;
+grant execute on function public.cmd_libelle_colisage(uc text, contenu numeric, element text, qte numeric, unite_t text) to public, anon;
+grant execute on function public.cmd_libelle_element(permise boolean, element text, qte numeric, unite_t text) to public, anon;
+grant execute on function public.cmd_nom_unite(u text, n numeric) to public, anon;
+grant execute on function public.cmd_nombre(n numeric) to public, anon;
+grant execute on function public.cmd_taille(q numeric, u text) to public, anon;
+grant execute on function public.cmd_unite_code(p text) to public, anon;
+grant execute on function public.commande_ligne_apports_total() to public, anon;
+grant execute on function public.commande_ligne_interdire_suppression() to public, anon;
+grant execute on function public.commande_session_interdire_suppression() to public, anon;
+grant execute on function public.contrats_admin(p_employe_ids uuid[], p_etab uuid) to public;
+grant execute on function public.daily_sales_normaliser() to public, anon;
+grant execute on function public.devis_replace_lignes(p_devis_id uuid, p_lignes jsonb) to public, anon;
+grant execute on function public.employe_confidentiel(p_id uuid) to public;
+grant execute on function public.employes_garde_modification() to public, anon;
+grant execute on function public.est_manager_etab(etab uuid) to public;
+grant execute on function public.est_mon_employe(emp uuid) to public;
+grant execute on function public.etab_id_de_cle(p_cle text) to public, anon;
+grant execute on function public.facture_replace_lignes(p_facture_id uuid, p_lignes jsonb) to public, anon;
+grant execute on function public.generate_initiales() to public, anon;
+grant execute on function public.haccp_set_updated_at() to public, anon;
+grant execute on function public.handle_new_user() to public;
+grant execute on function public.ingredient_zones_miroir() to public, anon;
+grant execute on function public.ingredients_cmd_sync_trigger() to public, anon;
+grant execute on function public.ingredients_doublons() to public, anon;
+grant execute on function public.ingredients_un_seul_cote() to public, anon;
+grant execute on function public.ingredients_zones_sync() to public, anon;
+grant execute on function public.inventaire_replace_movements(p_reference text, p_movements jsonb) to public, anon;
+grant execute on function public.inventaire_verrou() to public, anon;
+grant execute on function public.journal_absences() to public, anon;
+grant execute on function public.journal_contrats() to public, anon;
+grant execute on function public.journal_shifts() to public, anon;
+grant execute on function public.kitchen_recipes_vers_corbeille() to public, anon;
+grant execute on function public.next_devis_numero(etab_id uuid) to public, anon;
+grant execute on function public.next_facture_numero(etab_id uuid) to public, anon;
+grant execute on function public.purge_pizza_drafts(p_days integer) to public, anon;
+grant execute on function public.recherche_globale(q text, etab uuid, avec_employes boolean) to public, anon;
+grant execute on function public.recherche_ingredients(q text) to public, anon;
+grant execute on function public.set_ingredient_name_key() to public, anon;
+grant execute on function public.set_updated_at() to public, anon;
+grant execute on function public.set_user_id_if_null() to public, anon;
+grant execute on function public.set_zone_stockage(p_ingredient uuid, p_etab uuid, p_rang smallint, p_zone text) to public;
+grant execute on function public.signer_modification() to public, anon;
+grant execute on function public.sous_categories_produits(p_etab text) to public, anon;
+grant execute on function public.supplier_offers_cmd_article_trigger() to public, anon;
+grant execute on function public.sync_employes_primary_etab() to public, anon;
+grant execute on function public.sync_ingredient_source_recipe_name() to public, anon;
+grant execute on function public.top_produit_jour(p_etab uuid, p_date date) to public, anon;
+grant execute on function public.ventes_articles_distincts(p_etab uuid, p_from date) to public, anon;
+grant execute on function public.ventes_ca_tickets(p_etab uuid, p_from date, p_to date) to public, anon;
+grant execute on function public.ventes_par_jour_categorie(p_etab uuid, p_from date, p_to date) to public, anon;
+grant execute on function public.ventes_tendance_jour(p_etab uuid, p_from date, p_to date, p_product text, p_category text, p_service text, p_par_categorie boolean) to public, anon;
+grant execute on function public.ventes_tendance_produits(p_etab uuid, p_from date, p_to date, p_product text, p_category text, p_service text) to public, anon;
+grant execute on function public.ventes_version(p_etab uuid, p_from date, p_to date) to public, anon;
+grant execute on function public.widget_categories(p_etab uuid, p_debut date, p_fin date) to public, anon;
+grant execute on function public.widget_top_produits(p_etab uuid, p_debut date, p_fin date, p_limit integer) to public, anon;
+
+commit;

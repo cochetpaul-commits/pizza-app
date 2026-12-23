@@ -9,6 +9,7 @@ import { RequireRole } from "@/components/RequireRole";
 import { EtatVide } from "@/components/ui/EtatVide";
 import { useEtablissement } from "@/lib/EtablissementContext";
 import { AddCollaborateurModal } from "@/components/rh/AddCollaborateurModal";
+import { Echeances } from "@/components/rh/Echeances";
 
 /* ── Types ─────────────────────────────────────────────────────── */
 
@@ -25,6 +26,7 @@ type Employe = {
   tel_mobile: string | null;
   role: string | null;
   auth_user_id: string | null;
+  prochaine_visite_medicale?: string | null;
   postes?: { nom: string; equipe: string | null } | null;
 };
 
@@ -57,8 +59,6 @@ export default function EquipePage() {
 
   // ── Modal state ──
   const [showModal, setShowModal] = useState(false);
-  const [syncing, setSyncing] = useState(false);
-  const [syncResult, setSyncResult] = useState("");
   const [inviteStatus, setInviteStatus] = useState<Record<string, string>>({});
 
   /* ── Load data ── */
@@ -100,35 +100,9 @@ export default function EquipePage() {
             padding: "8px 16px", borderRadius: 10, border: "none",
             background: "#2D6A4F", color: "#fff", fontSize: 12, fontWeight: 700, cursor: "pointer",
           }}>+ Ajouter un employe</button>
-          {isGroupAdmin && (
-          <button type="button" disabled={syncing} onClick={async () => {
-            setSyncing(true); setSyncResult("");
-            try {
-              const res = await fetchApi("/api/combo/sync", { method: "POST" });
-              const data = await res.json();
-              if (data.ok) {
-                type R = { location: string; created: number; updated: number; crees?: string[]; departs?: string[]; a_verifier?: string[]; erreurs?: string[] };
-                const summary = (data.results as R[]).map((r) => [
-                  `${r.location} : ${r.created} créé${r.created > 1 ? "s" : ""}${r.crees?.length ? ` (${r.crees.join(", ")})` : ""}, ${r.updated} mis à jour`,
-                  r.departs?.length ? `départs : ${r.departs.join(", ")}` : null,
-                  r.a_verifier?.length ? `plus de contrat dans Combo, à vérifier : ${r.a_verifier.join(", ")}` : null,
-                  r.erreurs?.length ? `Erreur : ${r.erreurs.join(" ; ")}` : null,
-                ].filter(Boolean).join(" · ")).join(" ; ");
-                setSyncResult(summary);
-                setTimeout(loadData, 1500);
-              } else {
-                setSyncResult("Erreur : " + (data.error ?? "inconnue"));
-              }
-            } catch (e) { setSyncResult("Erreur reseau"); console.error(e); }
-            setSyncing(false);
-          }} style={{
-            padding: "8px 16px", borderRadius: 10, fontSize: 12, fontWeight: 700, cursor: "pointer",
-            border: "1.5px solid #2563EB", background: "#fff", color: "#2563EB",
-            opacity: syncing ? 0.5 : 1,
-          }}>{syncing ? "Synchronisation..." : "Sync Combo"}</button>
-          )}
-          {syncResult && <span style={{ fontSize: 11, color: syncResult.startsWith("Erreur") ? "#DC2626" : "#2D6A4F", fontWeight: 600 }}>{syncResult}</span>}
         </div>
+
+        {!loading && <Echeances employes={filtered} />}
 
         {/* ── Table ── */}
         {loading ? (

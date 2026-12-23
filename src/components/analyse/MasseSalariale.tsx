@@ -18,7 +18,7 @@ import { heuresSupLissees } from "@/hooks/useConventionLegale";
 
 /**
  * Analyse › Masse salariale (10/10/2026) : « L'équipe coûte combien ? »
- * Estimation = heures travaillées du planning Combo × salaire des contrats × 42 % de charges,
+ * Estimation = heures travaillées du planning de l'appli (archive Combo avant décembre 2026) × salaire des contrats × 42 % de charges,
  * par équipe et par personne, face au CA HT et à l'objectif ; heures sup ; coût par couvert ;
  * comparaison avec la paie réellement passée (Pennylane) quand le mois est importé.
  * Les calculs sont ceux de l'ancienne page RH › Masse salariale ; les simulations sont dans Analyse › Simulations.
@@ -38,7 +38,7 @@ export function MasseSalariale() {
   const bureau = useBureau();
   const { current: etab } = useEtablissement();
   const [range, setRange] = usePilotageRange(() => semaineDe(new Date()));
-  // Les heures Combo sont hebdomadaires : la période choisie est calée sur la semaine qui contient
+  // Les heures sont comptées par semaine : la période choisie est calée sur la semaine qui contient
   // son début, ou sur le mois entier si elle couvre au moins 25 jours.
   const selection = useMemo(() => {
     const d0 = new Date(range.from + "T12:00:00"), d1 = new Date(range.to + "T12:00:00");
@@ -57,17 +57,18 @@ export function MasseSalariale() {
   const [versionAjust, setVersionAjust] = useState(0);
   const [formAjust, setFormAjust] = useState<{ type: string; montant: string; libelle: string }>({ type: "ppv", montant: "", libelle: "" });
   const [ajustMsg, setAjustMsg] = useState("");
-  const [message, setMessage] = useState<string | null>(null);
-  const [occupe, setOccupe] = useState<"sync" | "import" | null>(null);
+  // Semaines encore lues dans l'archive Combo (avant que le planning soit tenu dans l'appli)
+  const [archive, setArchive] = useState<string[]>([]);
   const [tick, setTick] = useState(0);
 
   const charger = useCallback(async (annule: () => boolean) => {
     try {
       const [pres, cts, marge, obj] = await Promise.all([
-        supabase.from("combo_presences").select("periode_debut, combo_nom, equipe, employe_id, matched, heures_planifiees, heures_travaillees, heures_contrat, nb_repas, nb_jours_travailles, ecart_total")
-          // Semaine rattachée au mois de son dimanche (03/11/2026) : avant, une semaine à cheval sur deux mois
-          // n'était comptée dans aucun des deux
-          .eq("etablissement_id", etabId).gte("periode_fin", selection.from).lte("periode_fin", selection.to),
+        fetchApi(`/api/planning/presences?etablissement_id=${etabId}&from=${selection.from}&to=${selection.to}`).then(async (r) => {
+          const j = await r.json().catch(() => null);
+          if (!r.ok) throw new Error(j?.error ?? "Présences illisibles");
+          return { data: (j?.presences ?? []) as Presence[], semaines: (j?.semaines ?? []) as { lundi: string; source: string }[] };
+        }),
         supabase.rpc("contrats_admin", { p_etab: etabId }).then(async (r) => {
           if (r.error) return [] as Contrat[];
           const actifs = ((r.data ?? []) as Record<string, unknown>[]).filter((c) => c.actif);
@@ -82,7 +83,8 @@ export function MasseSalariale() {
       if (annule()) return;
       const mois = (marge?.mois ?? []) as MoisMarge[];
       const paie = mois.length ? mois[0].postes.masse_salariale ?? null : null;
-      setEtat({ cle, presences: (pres.data ?? []) as Presence[], contrats: cts, paie: paie && paie > 0 ? paie : null, paieExc: mois[0]?.paie_exceptionnelle ?? 0, pourboires: mois[0]?.pourboires_paie ?? 0, objectif: obj?.objectifs?.ratio_masse_sal?.valeur ?? null, erreur: pres.error?.message ?? null });
+      setEtat({ cle, presences: (pres.data ?? []) as Presence[], contrats: cts, paie: paie && paie > 0 ? paie : null, paieExc: mois[0]?.paie_exceptionnelle ?? 0, pourboires: mois[0]?.pourboires_paie ?? 0, objectif: obj?.objectifs?.ratio_masse_sal?.valeur ?? null, erreur: null });
+      setArchive(pres.semaines.filter((x) => x.source === "archive").map((x) => x.lundi));
     } catch (e) { if (!annule()) setEtat({ cle, presences: [], contrats: [], paie: null, paieExc: 0, pourboires: 0, objectif: null, erreur: e instanceof Error ? e.message : "Chargement impossible" }); }
   }, [cle, etabId, selection.from, selection.to, selection.mode]);
   useEffect(() => {
@@ -162,7 +164,7 @@ export function MasseSalariale() {
     for (const e of employes) { const x = m.get(e.equipe) ?? { equipe: e.equipe, n: 0, hTrav: 0, hContrat: 0, hs: 0, ms: 0 }; x.n++; x.hTrav += e.hTrav; x.hContrat += e.hContrat * (selection.mode === "mois" ? 52 / 12 : 1); x.hs += e.hs; x.ms += e.coutCharge + e.coutHS; m.set(e.equipe, x); }
     return [...m.values()].sort((a, b) => b.ms - a.ms);
   }, [employes, selection.mode]);
-  // Mois : les heures de chaque semaine Combo du mois, par équipe (demande de Paul, 29/10/2026)
+  // Mois : les heures de chaque semaine du mois, par équipe (demande de Paul, 29/10/2026)
   const semaines = useMemo(() => {
     if (selection.mode !== "mois") return null;
     const parSemaine = new Map<string, Map<string, number>>();
@@ -186,42 +188,15 @@ export function MasseSalariale() {
   const couleurRatio = ratio == null ? undefined : ratio <= objectif ? VERT : ratio <= objectif + 8 ? AMBRE : ROUGE;
   const raccourcis: { libelle: string; r: DateRange }[] = (() => { const auj = new Date(); const sem = new Date(auj); sem.setDate(sem.getDate() - 7); const moisPrec = new Date(auj.getFullYear(), auj.getMonth() - 1, 15); return [{ libelle: "Cette semaine", r: semaineDe(auj) }, { libelle: "Semaine dernière", r: semaineDe(sem) }, { libelle: "Ce mois", r: moisDe(auj) }, { libelle: "Mois dernier", r: moisDe(moisPrec) }]; })();
 
-  async function synchroniser() {
-    setOccupe("sync"); setMessage(null);
-    try {
-      const res = await fetchApi("/api/rh/combo-presences-sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ from: selection.from, to: selection.to }) });
-      const d = await res.json();
-      setMessage(d.ok ? `Combo synchronisé : ${d.inserted} présences.` : `Erreur : ${d.error ?? "inconnue"}`);
-      if (d.ok) { try { localStorage.setItem("combo_last_sync", String(Date.now())); } catch { /* */ } setTick((t) => t + 1); }
-    } catch (e) { setMessage(`Erreur : ${String(e)}`); }
-    setOccupe(null);
-  }
-  async function importer(f: File) {
-    if (!etab) return;
-    setOccupe("import"); setMessage(null);
-    const fd = new FormData(); fd.append("file", f); fd.append("mode", "commit");
-    try {
-      const res = await fetchApi("/api/rh/combo-import", { method: "POST", headers: { "x-etablissement-id": etab.id }, body: fd });
-      const j = await res.json();
-      setMessage(j.ok ? `${j.nb_employes} employés importés.` : `Erreur : ${j.error ?? "inconnue"}`);
-      if (j.ok) setTick((t) => t + 1);
-    } catch (e) { setMessage(`Erreur : ${String(e)}`); }
-    setOccupe(null);
-  }
-  const BTN: React.CSSProperties = { height: 34, padding: "0 12px", borderRadius: 10, border: "1px solid #ddd6c8", background: "#fff", fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit", color: "#1a1a1a", whiteSpace: "nowrap", display: "inline-flex", alignItems: "center", gap: 6 };
 
   return (
     <div style={{ maxWidth: 1100, margin: "0 auto", padding: bureau ? "18px 28px 60px" : "12px 14px 60px", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14, alignContent: "start" }}>
-      <EnteteAnalyse titre="Masse salariale" question="L'équipe coûte combien ? Les heures du planning Combo valorisées aux contrats, face au CA et à l'objectif." range={range} onRange={setRange}
-        raccourcis={raccourcis} comparaison={`${selection.libelle} · heures Combo`}
-        droite={<>
-          <button type="button" onClick={() => void synchroniser()} disabled={occupe != null} style={{ ...BTN, opacity: occupe ? 0.6 : 1 }}>{occupe === "sync" ? "Synchro…" : "Sync Combo"}</button>
-          <label style={{ ...BTN, opacity: occupe ? 0.6 : 1 }}>{occupe === "import" ? "Import…" : "Importer une feuille Combo"}<input type="file" accept=".pdf" style={{ display: "none" }} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void importer(f); }} /></label>
-        </>} />
-      {message && <div style={{ padding: "8px 12px", borderRadius: 10, background: "rgba(74,103,65,0.1)", color: VERT, fontSize: 13, fontWeight: 600 }}>{message}</div>}
+      <EnteteAnalyse titre="Masse salariale" question="L'équipe coûte combien ? Les heures du planning valorisées aux contrats, face au CA et à l'objectif." range={range} onRange={setRange}
+        raccourcis={raccourcis} comparaison={`${selection.libelle} · heures du planning`} />
+      {!chargement && archive.length > 0 && <Note>{archive.length > 1 ? "Semaines lues" : "Semaine lue"} dans l&apos;archive Combo, figée au 20 décembre 2026 : {archive.map((l) => new Date(l + "T12:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "short" })).join(", ")} ; les autres viennent du planning de l&apos;appli.</Note>}
       {etat.erreur && <div style={{ padding: "10px 14px", borderRadius: 10, background: "rgba(180,68,58,0.08)", color: ROUGE, fontSize: 13 }}>{etat.erreur}</div>}
-      {chargement && employes.length === 0 && <Chargement texte="Lecture des présences Combo et des contrats…" />}
-      {!chargement && employes.length === 0 && <Cadre><EtatVide icone="equipe" titre="Aucune présence Combo sur cette période" texte="Lancez « Sync Combo » ou importez la feuille de présence de la période." /></Cadre>}
+      {chargement && employes.length === 0 && <Chargement texte="Lecture du planning et des contrats…" />}
+      {!chargement && employes.length === 0 && <Cadre><EtatVide icone="equipe" titre="Aucun service sur cette période" texte="Aucun service publié ou validé au planning pour ces semaines." /></Cadre>}
 
       {employes.length > 0 && (
         <>
@@ -271,7 +246,7 @@ export function MasseSalariale() {
           )}
 
           {semaines && semaines.etiquettes.length > 0 && (
-            <Cadre titre="Semaines du mois" sous="Heures travaillées chaque semaine Combo du mois, par équipe.">
+            <Cadre titre="Semaines du mois" sous="Heures travaillées chaque semaine du mois, par équipe.">
               <GraphBarres format={(v) => `${nombre(v)} h`} etiquettes={semaines.etiquettes} series={semaines.series} empile libelleAxe="Heures travaillées" />
             </Cadre>
           )}
@@ -289,7 +264,7 @@ export function MasseSalariale() {
             </div>
           </Cadre>
 
-          <Cadre titre="Par personne" sous="Heures du planning Combo et coût chargé estimé. Sans contrat dans l'application, le coût n'est pas calculé." sansMarge>
+          <Cadre titre="Par personne" sous="Heures du planning et coût chargé estimé. Sans contrat dans l'application, le coût n'est pas calculé." sansMarge>
             <div style={{ overflowX: "auto", marginTop: 10 }}>
               <table style={{ borderCollapse: "collapse", width: "100%" }}>
                 <thead><tr><th style={TH}>Personne</th>{bureau && <th style={{ ...TH, textAlign: "right" }}>Contrat</th>}<th style={{ ...TH, textAlign: "right" }}>Travaillées</th><th style={{ ...TH, textAlign: "right" }}>H. sup</th><th style={{ ...TH, textAlign: "right" }}>Coût chargé</th></tr></thead>

@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { planifierSync, type ArticleCatalogue, type FicheExistante } from "@/lib/popinaCatalogueSync";
 
@@ -26,7 +26,19 @@ type PopinaCatalogItem = {
  * l'identifiant a changé (Popina les regénère parfois tous) : les liens
  * recette / produit et les doses sont conservés. Voir src/lib/popinaCatalogueSync.ts.
  */
-export async function POST() {
+export async function POST(req: NextRequest) {
+  // Réservé aux responsables connectés (18/12/2026) : la route modifie le catalogue de la Carte.
+  const token = (req.headers.get("authorization") ?? "").replace("Bearer ", "");
+  if (!token) return NextResponse.json({ error: "Non authentifié" }, { status: 401 });
+  const { data: auth } = await sb().auth.getUser(token);
+  if (!auth?.user) return NextResponse.json({ error: "Non authentifié" }, { status: 401 });
+  const { data: appelant } = await sb().from("profiles").select("role").eq("id", auth.user.id).maybeSingle();
+  if (appelant?.role !== "group_admin" && appelant?.role !== "manager") {
+    return NextResponse.json({ error: "Réservé aux responsables" }, { status: 403 });
+  }
+  // `confirme` : le responsable a vu la liste des touches reliées qui disparaissent et l'accepte.
+  const corps = (await req.json().catch(() => ({}))) as { confirme?: boolean };
+
   if (!POPINA_API_KEY) {
     return NextResponse.json({ error: "POPINA_API_KEY manquante" }, { status: 500 });
   }
@@ -88,9 +100,14 @@ export async function POST() {
     liee: !!(f.linked_type || f.kitchen_recipe_id || f.ingredient_id),
   }));
 
-  const plan = planifierSync(articles, fiches);
+  const plan = planifierSync(articles, fiches, corps.confirme === true);
   if (plan.refus) {
-    return NextResponse.json({ error: plan.refus }, { status: 409 });
+    return NextResponse.json({
+      error: plan.refus,
+      code: plan.confirmable ? "confirmation" : "refus",
+      touches: plan.nomsLieesDesactivees,
+      nouvelles: plan.insertions.length,
+    }, { status: 409 });
   }
 
   // 4. Application : désactivations d'abord (libère les identifiants), puis mises à jour, puis insertions

@@ -84,4 +84,26 @@ describe("planifierSync", () => {
     expect(plan.rapprochesParNom).toBe(30);
     expect(plan.desactivations).toEqual([]);
   });
+
+  it("changement de carte : refus levé par une confirmation, avec la liste des touches perdues", () => {
+    const gardees = Array.from({ length: 40 }, (_, i) => fiche(`g${i}`, `G${i}`, `Plat gardé ${i}`, { liee: true }));
+    const sorties = Array.from({ length: MAX_DESACTIVATION_LIEES + 2 }, (_, i) => fiche(`s${i}`, `S${i}`, `Plat sorti ${String(i).padStart(2, "0")}`, { liee: true }));
+    const catalogue = [...gardees.map((f) => article(f.popina_id, f.name)), article("N1", "Nouveau plat")];
+    const sans = planifierSync(catalogue, [...gardees, ...sorties]);
+    expect(sans.refus).toMatch(/seraient désactivées/);
+    expect(sans.confirmable).toBe(true);
+    expect(sans.nomsLieesDesactivees).toHaveLength(MAX_DESACTIVATION_LIEES + 2);
+    expect(sans.nomsLieesDesactivees[0]).toBe("Plat sorti 00");
+    const avec = planifierSync(catalogue, [...gardees, ...sorties], true);
+    expect(avec.refus).toBeNull();
+    expect(avec.insertions).toHaveLength(1);
+    expect(avec.desactivations).toHaveLength(MAX_DESACTIVATION_LIEES + 2);
+  });
+
+  it("catalogue méconnaissable : refus définitif, même confirmé", () => {
+    const existantes = Array.from({ length: 30 }, (_, i) => fiche(`f${i}`, `P${i}`, `Plat ${i}`, { liee: true }));
+    const plan = planifierSync([article("Z", "Autre chose")], existantes, true);
+    expect(plan.refus).toMatch(/refusée/);
+    expect(plan.confirmable).toBe(false);
+  });
 });

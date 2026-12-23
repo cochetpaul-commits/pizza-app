@@ -12,6 +12,8 @@ import { EMPLOYE_COLONNES, EMPLOYE_CONFIDENTIEL, CONTRAT_COLONNES } from "@/lib/
 import Image from "next/image";
 import { PERM_SECTIONS, DEFAULT_PERMS, ROLE_INFO, mapToPermRole, type PermRole } from "@/lib/permissions";
 import { fetchApi, openApiFile } from "@/lib/fetchApi";
+import { EquipesGereesFiche } from "@/components/planning/EquipesGereesFiche";
+import { MesIndisponibilites } from "@/components/planning/MesIndisponibilites";
 
 /* ── Types ─────────────────────────────────────────────────────── */
 
@@ -26,6 +28,7 @@ type Contrat = {
   qualification: string | null;
   heures_semaine: number;
   jours_semaine: number;
+  mesure_temps?: string | null;
   actif: boolean;
   statut: string | null;
 };
@@ -177,11 +180,13 @@ export default function EmployeDetailPage() {
   const [cType, setCType] = useState("CDI");
   const [cDebut, setCDebut] = useState("");
   const [cFin, setCFin] = useState("");
+  const [cFinEssai, setCFinEssai] = useState("");
   const [cRemuneration, setCRemuneration] = useState(0);
   const [cEmploi, setCEmploi] = useState("");
   const [cQualification, setCQualification] = useState("");
   const [cHeures, setCHeures] = useState(39);
   const [cJours, setCJours] = useState(5);
+  const [cMesure, setCMesure] = useState("heures");
   const [cActif, setCActif] = useState(true);
   const [cSmic, setCSmic] = useState(false);
 
@@ -203,11 +208,13 @@ export default function EmployeDetailPage() {
       setCType(ac.type);
       setCDebut(ac.date_debut);
       setCFin(ac.date_fin ?? "");
+      setCFinEssai(ac.date_fin_essai ?? "");
       setCRemuneration(ac.remuneration);
       setCEmploi(ac.emploi ?? "");
       setCQualification(ac.qualification ?? "");
       setCHeures(ac.heures_semaine);
       setCJours(ac.jours_semaine);
+      setCMesure(ac.mesure_temps ?? "heures");
       setCActif(ac.actif);
       setEditContratId(ac.id);
       loadContratEquipes();
@@ -235,7 +242,7 @@ export default function EmployeDetailPage() {
       const [confRes, etabRes, postesRes, opsRes, contratsRes, absRes] = await Promise.all([
         isGroupAdmin ? supabase.rpc("employe_confidentiel", { p_id: id }) : Promise.resolve({ data: null }),
         etabFiche ? supabase.from("etablissements").select("id, nom, couleur").eq("id", etabFiche).single() : Promise.resolve({ data: null }),
-        etabFiche ? supabase.from("postes").select("id, nom, equipe").eq("etablissement_id", etabFiche).eq("actif", true).order("equipe", { ascending: true }).order("nom", { ascending: true }) : Promise.resolve({ data: null }),
+        etabFiche ? supabase.from("postes").select("id, nom, equipe").eq("etablissement_id", etabFiche).eq("actif", true).eq("type", "metier").order("equipe", { ascending: true }).order("nom", { ascending: true }) : Promise.resolve({ data: null }),
         etabFiche ? supabase.rpc("ventes_operateurs_recents", { p_etab: etabFiche, p_depuis: depuis }) : Promise.resolve({ data: null }),
         lireContrats(id, isGroupAdmin),
         supabase.from("absences").select("*").eq("employe_id", id).order("date_debut", { ascending: false }),
@@ -392,11 +399,13 @@ export default function EmployeDetailPage() {
       type: cType,
       date_debut: cDebut,
       date_fin: cFin || null,
+      date_fin_essai: cFinEssai || null,
       remuneration: cRemuneration,
       emploi: cEmploi || null,
       qualification: cQualification || null,
       heures_semaine: cHeures,
       jours_semaine: cJours,
+      mesure_temps: cMesure,
       actif: cActif,
     };
 
@@ -485,11 +494,13 @@ export default function EmployeDetailPage() {
     setCType(c.type);
     setCDebut(c.date_debut);
     setCFin(c.date_fin ?? "");
+    setCFinEssai(c.date_fin_essai ?? "");
     setCRemuneration(c.remuneration);
     setCEmploi(c.emploi ?? "");
     setCQualification(c.qualification ?? "");
     setCHeures(c.heures_semaine);
     setCJours(c.jours_semaine);
+    setCMesure(c.mesure_temps ?? "heures");
     setCActif(c.actif);
     setCSmic(false);
     setContratTab("contrat");
@@ -765,6 +776,14 @@ export default function EmployeDetailPage() {
           })()}
         </AccordionSection>
 
+        {/* Indisponibilités : le responsable peut les saisir pour une personne sans compte (20/12/2026) */}
+        {canWrite && (() => {
+          const e = emp as Record<string, unknown>;
+          const siens = ((e.etablissements_ids as string[] | null) ?? []).concat(e.etablissement_id ? [String(e.etablissement_id)] : []);
+          const etabIndispo = etab && siens.includes(etab.id) ? etab.id : siens[0];
+          return etabIndispo ? <div style={{ marginBottom: 14 }}><MesIndisponibilites employeId={String(e.id)} etablissementId={etabIndispo} pour={`${prenom} ${nom}`.trim() || "cette personne"} /></div> : null;
+        })()}
+
         {/* ═══ COMPTE & ACCES ═══ */}
         <AccordionSection
           title="Compte & acces"
@@ -995,6 +1014,12 @@ export default function EmployeDetailPage() {
               )}
 
               <div style={fieldRow}>
+                <label style={labelSt}>Fin de période d&apos;essai</label>
+                <input type="date" style={{ ...inputSt, maxWidth: 220 }} value={cFinEssai} onChange={(e) => setCFinEssai(e.target.value)} />
+                <span style={{ fontSize: 12, color: "#999" }}>Dernier jour de l&apos;essai, renouvellement compris. Sert à l&apos;échéance affichée sur la page Équipe ; vide, un CDI est estimé à 2 mois.</span>
+              </div>
+
+              <div style={fieldRow}>
                 <label style={labelSt}>Date de fin de période d&apos;essai</label>
                 <input type="date" style={inputSt} defaultValue="" />
               </div>
@@ -1005,6 +1030,13 @@ export default function EmployeDetailPage() {
                   <input type="number" style={inputSt} value={cJours} onChange={(e) => setCJours(Number(e.target.value))} min={1} max={7} />
                   <span style={{ fontSize: 12, color: "#999" }}>j</span>
                 </div>
+              </div>
+              <div style={fieldRow}>
+                <label style={labelSt}>Mesure du temps</label>
+                <select style={inputSt} value={cMesure} onChange={(e) => setCMesure(e.target.value)} aria-label="Mesure du temps">
+                  <option value="heures">En heures</option>
+                  <option value="forfait_jour">Forfait jour (pas de compteur d&apos;heures)</option>
+                </select>
               </div>
 
               <div style={{ fontSize: 11, fontWeight: 700, color: "#999", textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 8, marginTop: 16 }}>EMPLOI ET QUALIFICATION</div>
@@ -1883,6 +1915,7 @@ function CompteAcces({ emp, setEmp, isGroupAdmin, etabIds, prenom, nom, email }:
         })}
       </div>
       <div style={{ fontSize: 10.5, color: "#999", marginBottom: 4 }}>{ROLE_INFO[permRole].description}</div>
+      {isGroupAdmin && permRole === "manager" && <EquipesGereesFiche empId={String(emp.id)} etabIds={etabIds} />}
       {msg && <div style={{ fontSize: 11, fontWeight: 600, color: msg.startsWith("Erreur") || msg.startsWith("Renseigne") ? "#DC2626" : "#2D6A4F", marginBottom: 6 }}>{msg}</div>}
 
       {/* Exceptions de permissions (admins) */}

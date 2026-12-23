@@ -4,6 +4,9 @@ import { getEtablissement, EtabError } from "@/lib/getEtablissement";
 import { hasPermission } from "@/lib/permissions";
 import { permissionsEmploye } from "@/lib/commandeEnvoi";
 import { COMBO_LOCATIONS, getPlannings } from "@/lib/combo/api";
+import { servicesPourboires } from "@/lib/planning/presences";
+import { chargerShifts, debutPlanning } from "@/lib/planning/presencesServeur";
+import { ajouterJours } from "@/lib/planning/semaine";
 import { compterPresences, repartir, type Absence, type Ajustement, type Service } from "@/lib/pourboires";
 
 export const runtime = "nodejs";
@@ -12,7 +15,8 @@ export const dynamic = "force-dynamic";
 /**
  * Pourboires de l'équipe (26/10/2026).
  * GET ?mois=AAAA-MM : le pot du mois (carte + espèces, clôtures jusqu'à J-1), les jours comptés par personne
- *     d'après le planning Combo, la part de chacun et les ajustements. Un équipier ne voit que sa ligne ;
+ *     d'après le planning de l'appli (services publiés ou validés ; avant le premier service tenu dans l'appli,
+ *     l'historique Combo), la part de chacun et les ajustements. Un équipier ne voit que sa ligne ;
  *     la direction (« Émargement de l'équipe ») voit tout le monde.
  * POST { employe_id, mois, montant, motif } : ajustement (acompte, report, « ne pas compter ») — direction.
  * DELETE ?id= : retire un ajustement — direction.
@@ -61,7 +65,8 @@ export async function GET(req: NextRequest) {
     supabaseAdmin.from("pourboires_ajustements").select("id, employe_id, montant, motif, type, created_at").eq("etablissement_id", a.etabId).eq("mois", debut).order("created_at"),
   ]);
 
-  // Présences : le planning Combo, service par service
+  // Présences : le planning de l'appli, service par service (20/12/2026). Les jours d'avant le premier service tenu
+  // dans l'appli viennent encore de Combo, en historique.
   const location = String(etab?.slug ?? "").includes("piccola") ? COMBO_LOCATIONS.piccola : COMBO_LOCATIONS.bello_mio;
   // La direction (participe_pourboires = faux) n'entre ni dans les jours ni dans la répartition
   const tous = (employes ?? []) as unknown as { id: string; prenom: string; nom: string; matricule: string | null; participe_pourboires: boolean | null; postes: { nom: string; equipe: string | null } | null; contrats: { type: string | null; date_fin: string | null }[] | null }[];
@@ -72,11 +77,29 @@ export async function GET(req: NextRequest) {
   const services: Service[] = [];
   const inconnus = new Set<string>();
   let avertissement: string | null = null;
+  let debutApp: string | null = null;
   if (aJour >= debut) {
     try {
-      for (const p of await getPlannings(location, debut, aJour)) {
+      debutApp = await debutPlanning(a.etabId);
+      if (debutApp && aJour >= debutApp) {
+        const shifts = await chargerShifts(a.etabId, debut > debutApp ? debut : debutApp, aJour);
+        const ids = shifts.map((x) => x.id);
+        const { data: pointages } = ids.length ? await supabaseAdmin.from("pointages").select("shift_id").eq("etablissement_id", a.etabId).eq("type", "arrivee").in("shift_id", ids) : { data: [] as { shift_id: string | null }[] };
+        const pointes = new Set((pointages ?? []).map((x) => String(x.shift_id)));
+        const connus = new Set(tous.map((e) => e.id));
+        for (const x of servicesPourboires(shifts, pointes)) if (connus.has(x.employeId) && !horsPot.has(x.employeId)) services.push(x);
+      }
+    } catch (e) {
+      avertissement = `Planning illisible : ${e instanceof Error ? e.message : "erreur"}. Les jours de présence ne sont pas calculés.`;
+    }
+  }
+  const finHisto = debutApp ? ajouterJours(debutApp, -1) : aJour;
+  const historique = !avertissement && aJour >= debut && finHisto >= debut;
+  if (historique) {
+    try {
+      for (const p of await getPlannings(location, debut, finHisto)) {
         const date = jourParis(new Date(p.starts_at));
-        if (date < debut || date > aJour) continue;
+        if (date < debut || date > finHisto) continue;
         const employeId = (p.employee_number && parMatricule.get(p.employee_number)) || parNom.get(`${norm(p.firstname)} ${norm(p.lastname)}`) || parNom.get(`${norm(p.lastname)} ${norm(p.firstname)}`);
         if (!employeId) { inconnus.add(`${p.firstname} ${p.lastname}`.trim()); continue; }
         if (horsPot.has(employeId)) continue;
@@ -84,7 +107,8 @@ export async function GET(req: NextRequest) {
         services.push({ employeId, date, minutes, pointe: (p.events ?? []).some((ev) => ev.event_type === "clock_in") });
       }
     } catch (e) {
-      avertissement = `Planning Combo indisponible : ${e instanceof Error ? e.message : "erreur"}. Les jours de présence ne sont pas calculés.`;
+      const jusqua = new Date(`${finHisto}T12:00:00Z`).toLocaleDateString("fr-FR", { day: "numeric", month: "long", timeZone: "UTC" });
+      avertissement = `Historique Combo indisponible (${e instanceof Error ? e.message : "erreur"}) : les jours de présence jusqu'au ${jusqua} ne sont pas comptés.`;
     }
   }
   const abs: Absence[] = (absences ?? []).map((x) => ({ employeId: x.employe_id as string, debut: x.date_debut as string, fin: x.date_fin as string, type: String(x.type ?? "") }));
@@ -130,6 +154,7 @@ export async function GET(req: NextRequest) {
     nb_clotures: (clotures ?? []).length, soirs_cagnotte: (clotures ?? []).filter((c) => c.pourboires_especes != null).map((c) => c.jour).sort(),
     lignes: visibles, nb_personnes: lignes.length,
     inconnus: a.direction ? [...inconnus] : [], avertissement,
+    source: historique ? (debutApp && aJour >= debutApp ? "mixte" : "combo") : "app", debut_planning: debutApp,
   });
 }
 
@@ -147,7 +172,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ id: data.id });
   }
   if (!body.employe_id) return NextResponse.json({ error: "employe_id requis" }, { status: 400 });
-  // Compteur de présence : jours forcés pour le mois (null : retour au planning Combo)
+  // Compteur de présence : jours forcés pour le mois (null : retour au planning)
   if ("jours" in body) {
     await supabaseAdmin.from("pourboires_ajustements").delete().eq("etablissement_id", a.etabId).eq("employe_id", body.employe_id).eq("mois", `${body.mois}-01`).eq("type", "jours");
     if (body.jours == null) return NextResponse.json({ ok: true });

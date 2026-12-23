@@ -6,6 +6,8 @@ import { RequireRole } from "@/components/RequireRole";
 import { useEtablissement } from "@/lib/EtablissementContext";
 import { useProfile } from "@/lib/ProfileContext";
 import { fetchApi } from "@/lib/fetchApi";
+import { libelleAbsence } from "@/lib/planning/absences";
+import { SoldesConges, type LigneSolde } from "@/components/planning/SoldesConges";
 
 /* ── Types ─────────────────────────────────────────────────────── */
 
@@ -251,54 +253,6 @@ function rangeOrdered(start: string | null, end: string | null): { lo: string; h
   return start <= end ? { lo: start, hi: end } : { lo: end, hi: start };
 }
 
-/**
- * Compute CP reference period (June N-1 to May N).
- * If today is between June and December, period is June of current year to May of next year.
- * If today is between January and May, period is June of previous year to May of current year.
- */
-function getCpReferencePeriod(now: Date): { start: string; end: string } {
-  const year = now.getFullYear();
-  const month = now.getMonth(); // 0-indexed
-  if (month >= 5) {
-    // June (5) to December -> period starts this year
-    return {
-      start: `${year}-06-01`,
-      end: `${year + 1}-05-31`,
-    };
-  } else {
-    return {
-      start: `${year - 1}-06-01`,
-      end: `${year}-05-31`,
-    };
-  }
-}
-
-/**
- * Compute months worked within the reference period.
- * Capped at the number of full months elapsed so far.
- */
-function computeMonthsWorkedInPeriod(
-  hireDate: string | null,
-  periodStart: string,
-  now: Date
-): number {
-  const pStart = new Date(periodStart + "T00:00:00");
-  const effectiveStart = hireDate && new Date(hireDate + "T00:00:00") > pStart
-    ? new Date(hireDate + "T00:00:00")
-    : pStart;
-
-  if (effectiveStart > now) return 0;
-
-  const months =
-    (now.getFullYear() - effectiveStart.getFullYear()) * 12 +
-    (now.getMonth() - effectiveStart.getMonth());
-
-  // Count the current month as started if we are past the hire day
-  const adjustedMonths = now.getDate() >= effectiveStart.getDate() ? months + 1 : months;
-
-  return Math.max(0, Math.min(adjustedMonths, 12));
-}
-
 /* ── Component ─────────────────────────────────────────────────── */
 
 export default function CongesPage() {
@@ -319,7 +273,7 @@ export default function CongesPage() {
 
   const [absences, setAbsences] = useState<Absence[]>([]);
   const [employes, setEmployes] = useState<Employe[]>([]);
-  const [contrats, setContrats] = useState<Contrat[]>([]);
+  const [, setContrats] = useState<Contrat[]>([]);
   const [regles, setRegles] = useState<Regle[]>([]);
   const [periodes, setPeriodes] = useState<Periode[]>([]);
   const [loading, setLoading] = useState(true);
@@ -446,54 +400,20 @@ export default function CongesPage() {
 
   /* ── CP Balances ─────────────────────────────────────────────── */
 
-  const cpReferencePeriod = useMemo(() => getCpReferencePeriod(now), [now]);
-
-  const cpBalances: CpBalance[] = useMemo(() => {
-    return employes.map((emp) => {
-      const contrat = contrats.find((c) => c.employe_id === emp.id);
-      const hireDate = contrat?.date_debut ?? null;
-
-      const monthsWorked = computeMonthsWorkedInPeriod(
-        hireDate,
-        cpReferencePeriod.start,
-        now
-      );
-      const acquis = Math.min(monthsWorked * 2.5, 30);
-
-      // Sum nb_jours from validated CP absences within current reference period
-      const pris = absences
-        .filter((a) => {
-          if (a.employe_id !== emp.id) return false;
-          if (a.type !== "CP" && a.type !== "conge_paye") return false;
-          if (a.statut !== "valide") return false;
-          return a.date_fin >= cpReferencePeriod.start && a.date_debut <= cpReferencePeriod.end;
-        })
-        .reduce((sum, a) => {
-          if (a.nb_jours != null && a.nb_jours > 0) return sum + Number(a.nb_jours);
-          return sum + businessDaysBetween(a.date_debut, a.date_fin);
-        }, 0);
-
-      const acquisNm1 = Number(emp.cp_n_minus_1?.acquis ?? 0);
-      const prisNm1 = Number(emp.cp_n_minus_1?.pris ?? 0);
-      const soldeNm1 = Math.max(0, acquisNm1 - prisNm1);
-      const solde = Math.round((acquis - pris) * 10) / 10;
-
-      return {
-        employe_id: emp.id,
-        prenom: emp.prenom,
-        nom: emp.nom,
-        etablissement: etabNom(emp.etablissements) === "—" ? (etab?.nom ?? "—") : etabNom(emp.etablissements),
-        equipe: (emp.equipes_access ?? [])[0] ?? "—",
-        acquis_n_minus_1: acquisNm1,
-        pris_n_minus_1: prisNm1,
-        solde_n_minus_1: soldeNm1,
-        acquis: Math.round(acquis * 10) / 10,
-        pris: Math.round(pris * 10) / 10,
-        solde,
-        solde_total: Math.round((soldeNm1 + solde) * 10) / 10,
-      };
-    });
-  }, [employes, contrats, absences, cpReferencePeriod, now, etab]);
+  // Soldes calculés par le serveur (même règle partout : jours ouvrables, calage sur bulletin)
+  const [soldesApi, setSoldesApi] = useState<LigneSolde[]>([]);
+  const etabSoldes = etab?.id ?? null;
+  useEffect(() => {
+    if (!etabSoldes) return;
+    let annule = false;
+    fetchApi("/api/conges/soldes").then((r) => (r.ok ? r.json() : null)).then((d) => { if (!annule) setSoldesApi(((d as { soldes?: LigneSolde[] } | null)?.soldes) ?? []); }).catch(() => undefined);
+    return () => { annule = true; };
+  }, [etabSoldes, absences]);
+  const cpBalances: CpBalance[] = useMemo(() => soldesApi.map((s) => ({
+    employe_id: s.employe_id, prenom: s.prenom, nom: s.nom ?? "", etablissement: etab?.nom ?? "—", equipe: s.equipe ?? "—",
+    acquis_n_minus_1: s.n1, pris_n_minus_1: 0, solde_n_minus_1: s.n1,
+    acquis: Math.round((s.n + s.n1 + s.pris) * 10) / 10, pris: s.pris, solde: Math.round(s.solde * 10) / 10, solde_total: Math.round(s.solde * 10) / 10,
+  })), [soldesApi, etab]);
 
   /* ── Règles d'absences simultanées ──────────────────────────── */
   const updateRegle = useCallback(async (id: string, patch: Partial<Pick<Regle, "max_absents" | "actif">>) => {
@@ -532,15 +452,6 @@ export default function CongesPage() {
     loadData();
   }, [loadData]);
 
-  /* ── Save N-1 override ──────────────────────────────────────── */
-  const updateNMinus1 = useCallback(async (employeId: string, field: "acquis" | "pris", value: number) => {
-    const emp = employes.find((e) => e.id === employeId);
-    if (!emp) return;
-    const nextNm1 = { ...(emp.cp_n_minus_1 ?? {}), [field]: value };
-    setEmployes((prev) => prev.map((e) => e.id === employeId ? { ...e, cp_n_minus_1: nextNm1 } : e));
-    await supabase.from("employes").update({ cp_n_minus_1: nextNm1 }).eq("id", employeId);
-  }, [employes]);
-
   /* ── KPIs ───────────────────────────────────────────────────── */
 
   const pendingCount = useMemo(
@@ -563,16 +474,6 @@ export default function CongesPage() {
   const pendingRequests = useMemo(
     () => absences.filter((a) => a.statut === "en_attente"),
     [absences]
-  );
-
-  /* ── À saisir dans Combo ────────────────────────────────────── */
-  // Congés validés côté app mais pas encore rapprochés d'un rest Combo :
-  // Paul les saisit dans Combo, la synchro de nuit les pointera.
-  const aSaisirDansCombo = useMemo(
-    () => absences.filter(
-      (a) => a.statut === "valide" && !a.combo_rest_id && a.source !== "combo" && a.date_fin >= today,
-    ),
-    [absences, today]
   );
 
   /* ── Calendar click handlers ────────────────────────────────── */
@@ -755,21 +656,6 @@ export default function CongesPage() {
     }
   };
 
-  // Rapatrier les conges valides depuis Combo
-  const [comboSyncing, setComboSyncing] = useState(false);
-  const syncCombo = async () => {
-    setComboSyncing(true);
-    const { data: sess } = await supabase.auth.getSession();
-    const res = await fetchApi("/api/combo/sync-rests", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${sess?.session?.access_token ?? ""}` },
-    });
-    const j = await res.json().catch(() => ({}));
-    if (!res.ok) alert("Erreur Combo : " + (j.error ?? res.status));
-    else alert(`Synchro Combo : ${j.synced ?? 0} congé(s) rapatrié(s)${j.unmatched ? `, ${j.unmatched} non rattaché(s)` : ""}`);
-    setComboSyncing(false);
-    loadData();
-  };
 
   /* ── Determine visual end for hover preview ─────────────────── */
   const visualEnd = selectEnd ?? (selectStart && hoveredDate ? hoveredDate : null);
@@ -832,19 +718,6 @@ export default function CongesPage() {
   return (
     <RequireRole allowedRoles={["group_admin", "manager", "equipier"]}>
       <div style={{ maxWidth: 900, margin: "0 auto", padding: "24px 16px 120px" }}>
-
-        {/* ── Synchro Combo ──────────────────────────────────── */}
-        {!isEquipier && (
-          <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 10 }}>
-            <button type="button" onClick={syncCombo} disabled={comboSyncing} style={{
-              padding: "8px 16px", borderRadius: 10, border: "1px solid #ddd6c8",
-              background: "#fff", fontSize: 12, fontWeight: 700, color: "#1a1a1a",
-              cursor: "pointer", opacity: comboSyncing ? 0.6 : 1,
-            }}>
-              {comboSyncing ? "Synchronisation…" : "⟳ Synchroniser les congés Combo"}
-            </button>
-          </div>
-        )}
 
         {/* ── Choix de l'établissement affiché ─────────────────── */}
         {!isEquipier && etablissements.length > 1 && (
@@ -946,14 +819,15 @@ export default function CongesPage() {
                   <div style={{ fontSize: 12, color: "#999", marginTop: 4, fontWeight: 600 }}>Employes</div>
                 </div>
                 {(() => {
-                  const lowCp = cpBalances.filter(b => b.solde_total <= 5 && b.solde_total >= 0);
+                  // 23/12/2026 : on signale les soldes élevés (à faire poser), plus les soldes bas
+                  const lowCp = cpBalances.filter(b => b.solde_total >= 20).sort((a, b) => b.solde_total - a.solde_total);
                   if (lowCp.length === 0) return null;
                   return (
-                    <div style={{ ...kpiCardStyle, borderLeft: "4px solid #DC2626", textAlign: "left" }}>
-                      <div style={{ fontSize: 11, fontWeight: 700, color: "#DC2626", textTransform: "uppercase", letterSpacing: ".06em", marginBottom: 6 }}>Alertes CP bas</div>
+                    <div style={{ ...kpiCardStyle, borderLeft: "4px solid #b7791f", textAlign: "left" }}>
+                      <div style={{ fontSize: 11, fontWeight: 700, color: "#b7791f", textTransform: "uppercase", letterSpacing: ".06em", marginBottom: 6 }}>CP à faire poser (20 j et plus)</div>
                       {lowCp.slice(0, 3).map(b => (
                         <div key={b.employe_id} style={{ fontSize: 12, color: "#1a1a1a", marginBottom: 2 }}>
-                          <strong>{b.prenom} {b.nom}</strong> : <span style={{ color: b.solde_total <= 0 ? "#DC2626" : "#E65100", fontWeight: 700 }}>{b.solde_total}j</span>
+                          <strong>{b.prenom} {b.nom}</strong> : <span style={{ color: b.solde_total >= 30 ? "#b4443a" : "#b7791f", fontWeight: 700 }}>{b.solde_total}j</span>
                         </div>
                       ))}
                       {lowCp.length > 3 && <div style={{ fontSize: 10, color: "#999" }}>+{lowCp.length - 3} autres</div>}
@@ -1167,8 +1041,8 @@ export default function CongesPage() {
                                 key={a.id}
                                 title={
                                   emp
-                                    ? `${emp.prenom} ${emp.nom} - ${TYPE_LABELS[a.type] ?? a.type}`
-                                    : TYPE_LABELS[a.type] ?? a.type
+                                    ? `${emp.prenom} ${emp.nom} - ${TYPE_LABELS[a.type] ?? libelleAbsence(a.type)}`
+                                    : TYPE_LABELS[a.type] ?? libelleAbsence(a.type)
                                 }
                                 style={{
                                   width: 16,
@@ -1381,7 +1255,7 @@ export default function CongesPage() {
                       return (
                         <div key={c.id} style={{ color: "#666", marginBottom: 2 }}>
                           {emp ? `${emp.prenom} ${emp.nom}` : "Inconnu"} --{" "}
-                          {TYPE_LABELS[c.type] ?? c.type} ({formatDateFR(c.date_debut)}
+                          {TYPE_LABELS[c.type] ?? libelleAbsence(c.type)} ({formatDateFR(c.date_debut)}
                           {c.date_debut !== c.date_fin && ` au ${formatDateFR(c.date_fin)}`})
                         </div>
                       );
@@ -1651,7 +1525,7 @@ export default function CongesPage() {
                                     color: tc.fg,
                                   }}
                                 >
-                                  {TYPE_LABELS[a.type] ?? a.type}
+                                  {TYPE_LABELS[a.type] ?? libelleAbsence(a.type)}
                                 </span>
                                 <span style={{ fontSize: 13, color: "#666" }}>
                                   {formatDateFR(a.date_debut)}
@@ -1783,122 +1657,8 @@ export default function CongesPage() {
               </div>
             )}
 
-            {/* ── COMPTEURS CP — cartes par employe ── */}
-            {!isEquipier && cpBalances.length > 0 && (
-              <div style={{ marginBottom: 24 }}>
-                <div style={{ marginBottom: 10 }}>
-                  <h2 style={{ ...sectionTitleStyle, marginBottom: 4 }}>Compteurs de conges payes</h2>
-                  <div style={{ fontSize: 11, color: "#999" }}>
-                    Periode N : {formatDateFR(cpReferencePeriod.start)} au {formatDateFR(cpReferencePeriod.end)} · 2.5 j / mois · N-1 editables
-                  </div>
-                </div>
-
-                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                  {cpBalances.map((b) => {
-                    const totalColor = b.solde_total <= 5 ? "#DC2626" : b.solde_total <= 10 ? "#E65100" : "#2E7D32";
-                    return (
-                      <div key={b.employe_id} style={{
-                        background: "rgba(255,255,255,0.82)", backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)",
-                        borderRadius: 14, border: "1px solid rgba(0,0,0,0.06)",
-                        boxShadow: "0 1px 3px rgba(0,0,0,0.04), 0 4px 12px rgba(0,0,0,0.03)",
-                        padding: "14px 16px",
-                      }}>
-                        {/* Ligne 1: Nom + Solde total */}
-                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
-                          <div>
-                            <div style={{ fontWeight: 700, fontSize: 14, color: "#1a1a1a" }}>{b.prenom} {b.nom}</div>
-                            <div style={{ fontSize: 10, color: "#999" }}>{b.etablissement}{b.equipe ? ` · ${b.equipe}` : ""}</div>
-                          </div>
-                          <div style={{ textAlign: "right" }}>
-                            <div style={{ fontFamily: "var(--font-oswald), Oswald, sans-serif", fontSize: 24, fontWeight: 700, color: totalColor }}>{b.solde_total}j</div>
-                            <div style={{ fontSize: 9, color: "#999", fontWeight: 600 }}>SOLDE TOTAL</div>
-                          </div>
-                        </div>
-                        {/* Ligne 2: Detail N-1 et N */}
-                        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-                          {/* N-1 */}
-                          <div style={{ background: "rgba(0,0,0,0.02)", borderRadius: 8, padding: "8px 10px" }}>
-                            <div style={{ fontSize: 9, fontWeight: 700, color: "#999", textTransform: "uppercase", letterSpacing: ".06em", marginBottom: 6 }}>Report N-1</div>
-                            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, marginBottom: 3 }}>
-                              <span style={{ color: "#888" }}>Acquis</span>
-                              <input type="number" step={0.5} min={0} defaultValue={b.acquis_n_minus_1}
-                                onBlur={(e) => { const v = Number(e.target.value) || 0; if (v !== b.acquis_n_minus_1) updateNMinus1(b.employe_id, "acquis", v); }}
-                                style={{ ...cellInputStyle, width: 50, fontSize: 12 }} />
-                            </div>
-                            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, marginBottom: 3 }}>
-                              <span style={{ color: "#888" }}>Pris</span>
-                              <input type="number" step={0.5} min={0} defaultValue={b.pris_n_minus_1}
-                                onBlur={(e) => { const v = Number(e.target.value) || 0; if (v !== b.pris_n_minus_1) updateNMinus1(b.employe_id, "pris", v); }}
-                                style={{ ...cellInputStyle, width: 50, fontSize: 12 }} />
-                            </div>
-                            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, fontWeight: 700, borderTop: "1px solid rgba(0,0,0,0.06)", paddingTop: 4 }}>
-                              <span>Solde</span>
-                              <span>{b.solde_n_minus_1}j</span>
-                            </div>
-                          </div>
-                          {/* N */}
-                          <div style={{ background: "rgba(0,0,0,0.02)", borderRadius: 8, padding: "8px 10px" }}>
-                            <div style={{ fontSize: 9, fontWeight: 700, color: "#999", textTransform: "uppercase", letterSpacing: ".06em", marginBottom: 6 }}>Periode N</div>
-                            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, marginBottom: 3 }}>
-                              <span style={{ color: "#888" }}>Acquis</span>
-                              <span style={{ fontWeight: 600 }}>{b.acquis}j</span>
-                            </div>
-                            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, marginBottom: 3 }}>
-                              <span style={{ color: "#888" }}>Pris</span>
-                              <span style={{ fontWeight: 600, color: b.pris > 0 ? "#D4775A" : "#1a1a1a" }}>{b.pris}j</span>
-                            </div>
-                            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, fontWeight: 700, borderTop: "1px solid rgba(0,0,0,0.06)", paddingTop: 4 }}>
-                              <span>Solde</span>
-                              <span>{b.solde}j</span>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* ── À saisir dans Combo ─────────────────────────── */}
-            {!isEquipier && aSaisirDansCombo.length > 0 && (
-              <div style={{
-                background: "rgba(37,99,235,0.05)", border: "1px solid rgba(37,99,235,0.25)",
-                borderRadius: 16, padding: "16px 20px", marginBottom: 24,
-              }}>
-                <h2 style={{ ...sectionTitleStyle, marginBottom: 4, color: "#1d4ed8" }}>
-                  À saisir dans Combo ({aSaisirDansCombo.length})
-                </h2>
-                <div style={{ fontSize: 11, color: "#666", marginBottom: 10 }}>
-                  Congés validés ici mais pas encore dans Combo (son API ne permet pas de les
-                  y écrire). Une fois saisis, la synchro les rapproche automatiquement — sans doublon.
-                </div>
-                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                  {aSaisirDansCombo.map((a) => {
-                    const emp = getEmpFromAbsence(a) ?? empMap.get(a.employe_id);
-                    return (
-                      <div key={a.id} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
-                        <span style={{ fontWeight: 700, color: "#1a1a1a" }}>
-                          {emp ? `${emp.prenom} ${emp.nom}` : "Inconnu"}
-                        </span>
-                        <span style={{
-                          padding: "1px 8px", borderRadius: 6, fontSize: 11, fontWeight: 600,
-                          background: (TYPE_BADGE_COLORS[a.type] ?? { bg: "#f0ece6", fg: "#666" }).bg,
-                          color: (TYPE_BADGE_COLORS[a.type] ?? { bg: "#f0ece6", fg: "#666" }).fg,
-                        }}>
-                          {TYPE_LABELS[a.type] ?? a.type}
-                        </span>
-                        <span style={{ color: "#666" }}>
-                          {formatDateFR(a.date_debut)}
-                          {a.date_debut !== a.date_fin && ` → ${formatDateFR(a.date_fin)}`}
-                          {a.nb_jours != null && <span style={{ color: "#999" }}> · {a.nb_jours} j</span>}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
+            {/* ── Soldes de congés payés (18/12/2026) : calcul partagé, calé sur les bulletins de paie ── */}
+            {!isEquipier && <div style={{ marginBottom: 24 }}><SoldesConges /></div>}
 
             {/* ── All Absences ────────────────────────────────── */}
             <div>
@@ -1984,7 +1744,7 @@ export default function CongesPage() {
                                     color: tc.fg,
                                   }}
                                 >
-                                  {TYPE_LABELS[a.type] ?? a.type}
+                                  {TYPE_LABELS[a.type] ?? libelleAbsence(a.type)}
                                 </span>
                                 <span style={{ fontSize: 12, color: "#666" }}>
                                   {formatDateFR(a.date_debut)}

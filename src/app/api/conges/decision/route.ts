@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { prevenirComptes } from "@/lib/notifier";
 import { verifierReglesConges, formatViolations, verifierPeriodesConges, formatPeriodes } from "@/lib/conges/regles";
 
 export const runtime = "nodejs";
@@ -71,30 +72,8 @@ export async function POST(req: NextRequest) {
 
   // Notifier l'employé s'il a un compte
   if (emp?.auth_user_id) {
-    await supabaseAdmin.from("notifications").insert({
-      user_id: emp.auth_user_id,
-      type: "conge",
-      titre: action === "valide" ? "Congé accepté ✅" : "Congé refusé",
-      corps: `Ta demande du ${fmt(abs.date_debut)} au ${fmt(abs.date_fin)} a été ${action === "valide" ? "acceptée" : `refusée${motif ? ` : ${motif}` : ""}`}`,
-      lien: "/mes-conges",
-    });
-  }
-
-  // Rappel de saisie : l'API partenaire Combo est en lecture seule sur les
-  // absences — impossible de pré-remplir. On notifie donc les admins pour
-  // que le congé validé soit reporté dans Combo (la synchro de nuit le
-  // rapprochera ensuite de cette demande, sans doublon).
-  if (action === "valide") {
-    const { data: admins } = await supabaseAdmin
-      .from("profiles").select("id").eq("role", "group_admin");
-    const notifs = (admins ?? []).map(a => ({
-      user_id: a.id,
-      type: "conge",
-      titre: "À saisir dans Combo",
-      corps: `${emp?.prenom ?? "?"} ${emp?.nom ?? ""} : ${abs.type} du ${fmt(abs.date_debut)} au ${fmt(abs.date_fin)}${abs.nb_jours ? ` (${abs.nb_jours} j)` : ""}`,
-      lien: "/rh/conges",
-    }));
-    if (notifs.length) await supabaseAdmin.from("notifications").insert(notifs);
+    await prevenirComptes([emp.auth_user_id], "conge", action === "valide" ? "Congé accepté" : "Congé refusé",
+      `Ta demande du ${fmt(abs.date_debut)} au ${fmt(abs.date_fin)} a été ${action === "valide" ? "acceptée" : `refusée${motif ? ` : ${motif}` : ""}`}`, "/mes-conges");
   }
 
   return NextResponse.json({ ok: true });

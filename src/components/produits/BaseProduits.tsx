@@ -113,12 +113,16 @@ function Interrupteur({ actif, onChange, titre }: { actif: boolean; onChange: ()
   );
 }
 
+/** « 12 bouteilles », « 1 bouteille » : l'unité de stock s'accorde quand c'est un mot (pas kg, L, pc, colis) */
+const unitePluriel = (unite: string | null | undefined, qte: number) =>
+  !unite ? "" : Math.abs(qte) >= 2 && /^(bouteille|pi[eè]ce|carton|sachet|paquet|bo[iî]te|bidon|pot|sac|f[uû]t|bac|barquette|brick|seau|bocal)$/i.test(unite.trim()) ? `${unite.trim()}s` : unite;
+
 /** Cellule / pastille de stock : quantité et unité, rouge sous le minimum */
 function Stock({ s, compact }: { s: StockItem | null | undefined; compact?: boolean }) {
   if (!s) return <span style={{ color: FAIBLE }}>—</span>;
   return (
     <span style={{ fontWeight: 700, color: s.alerte ? MAUVAIS : "#1a1a1a", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
-      {fmtQte(s.stock)} <span style={{ fontWeight: 500, color: MUTED, fontSize: compact ? 11.5 : 12 }}>{s.unit ?? ""}</span>
+      {fmtQte(s.stock)} <span style={{ fontWeight: 500, color: MUTED, fontSize: compact ? 11.5 : 12 }}>{unitePluriel(s.unit, s.stock)}</span>
       {!compact && s.stock_min != null && <div style={{ fontSize: 11.5, fontWeight: 500, color: s.alerte ? MAUVAIS : MUTED }}>{s.alerte ? "sous le minimum" : `min ${fmtQte(s.stock_min)}`}</div>}
     </span>
   );
@@ -428,9 +432,9 @@ export function BaseProduits(p: BaseProduitsProps) {
   const boutonSous = (couleur: string, nom: string, cle: string, n: number, style?: CSSProperties) => {
     const ouverte = !sousFermees.has(cle) || recherche;
     return (
-      <button type="button" onClick={() => basculerSous(cle)} aria-expanded={ouverte} style={{ ...styleSousCategorie(couleur, ouverte), ...style }}>
+      <button type="button" className="barre-sous-categorie" onClick={() => basculerSous(cle)} aria-expanded={ouverte} style={{ ...styleSousCategorie(couleur, ouverte), ...style }}>
         <span>{nom} <span style={{ fontWeight: 500, opacity: 0.8 }}>({n})</span></span>
-        <span style={{ fontSize: 10, transition: "transform 0.2s", transform: ouverte ? "rotate(0)" : "rotate(-90deg)" }}>▼</span>
+        <span aria-hidden style={{ fontSize: 12, transition: "transform 0.2s", transform: ouverte ? "rotate(0)" : "rotate(-90deg)" }}>▼</span>
       </button>
     );
   };
@@ -571,8 +575,8 @@ export function BaseProduits(p: BaseProduitsProps) {
                 {estOuverte(g.cat) && tableauMobile(g.sous.map((sg) => (
                   <React.Fragment key={sg.cle}>
                     {sg.nom != null && (
-                      <tr><td colSpan={nbColonnesMobile} style={{ padding: "4px 8px 2px", background: "#f2ede4", borderBottom: "none" }}>
-                        {boutonSous(g.couleur, sg.nom, sg.cle, sg.items.length, { margin: "2px 0" })}
+                      <tr><td colSpan={nbColonnesMobile} style={{ padding: 0, borderBottom: "none" }}>
+                        {boutonSous(g.couleur, sg.nom, sg.cle, sg.items.length)}
                       </td></tr>
                     )}
                     {(sg.nom == null || !sousFermees.has(sg.cle) || recherche) && sg.items.map((l) => ligneMobile(l, true))}
@@ -670,8 +674,8 @@ export function BaseProduits(p: BaseProduitsProps) {
                         {g.sous.map((sg) => (
                           <React.Fragment key={sg.cle}>
                             {sg.nom != null && (
-                              <tr><td colSpan={nbColonnes(true)} style={{ padding: "6px 10px 4px", background: "#f2ede4", borderBottom: "none" }}>
-                                {boutonSous(g.couleur, sg.nom, sg.cle, sg.items.length, { margin: "2px 0" })}
+                              <tr><td colSpan={nbColonnes(true)} style={{ padding: 0, borderBottom: "none" }}>
+                                {boutonSous(g.couleur, sg.nom, sg.cle, sg.items.length)}
                               </td></tr>
                             )}
                             {(sg.nom == null || !sousFermees.has(sg.cle) || recherche) && sg.items.map((l) => ligne(l, true))}

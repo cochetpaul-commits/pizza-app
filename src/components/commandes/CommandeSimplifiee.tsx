@@ -78,6 +78,7 @@ import { styleBarreCategorie, styleChevronBarre, stylePastilleBarre, styleTitreC
 import { BoutonCrayon, Compteur } from "@/components/TuileProduit";
 import { CelluleProduit, TableauMobile } from "@/components/ui/TableauMobile";
 import { useVoirMontants } from "@/lib/useVoirMontants";
+import { SelecteurTri, trierAPlat, useTriCommande } from "@/components/commandes/SelecteurTri";
 
 /**
  * Aller-retour vers la fiche produit (admins, managers) : l'état de l'écran est gardé le temps de corriger
@@ -203,6 +204,13 @@ export function CommandeSimplifiee({ supplierId, onChange, onNbArticles, onEnvoy
       .filter((r) => r.articles.length > 0)
       .map((r) => ({ ...r, dansCommande: r.articles.filter(enCommande).length }));
   }, [data, duJour, enCommande, onglet, tout]);
+
+  // Tri du bon (17/12/2026) : à plat, les plus commandés d'abord (achats sur 90 jours) ou alphabétique
+  const [tri, setTri] = useTriCommande();
+  const aPlat = useMemo(
+    () => (tri === "rayon" ? [] : trierAPlat(sections.flatMap((r) => r.articles), tri, (a) => a.nom, (a) => a.habituel?.nb_achats ?? 0)),
+    [sections, tri],
+  );
 
   const resultats = useMemo(() => {
     const q = norm(recherche.trim());
@@ -517,11 +525,12 @@ export function CommandeSimplifiee({ supplierId, onChange, onNbArticles, onEnvoy
     );
   }
 
-  function tableau(articles: Article[], couleur: string = ACCENT) {
+  function tableau(articles: Article[], couleurFixe: string | ((a: Article) => string) = ACCENT) {
+    const couleur = (a: Article) => (typeof couleurFixe === "string" ? couleurFixe : couleurFixe(a));
     const TH: React.CSSProperties = { background: "#faf7f1", textAlign: "left", fontSize: 10.5, letterSpacing: ".08em", textTransform: "uppercase", color: "#a39d92", padding: "8px 14px", borderBottom: "1px solid #ddd6c8", fontWeight: 600, whiteSpace: "nowrap" };
     if (!large) return (
       <TableauMobile sansCadre colonnes={[{ libelle: "Produit" }, { libelle: "Quantité", align: "right", largeur: 132 }, { largeur: 30 }]}>
-        {articles.map((a) => ligneMobile(a, couleur))}
+        {articles.map((a) => ligneMobile(a, couleur(a)))}
       </TableauMobile>
     );
     return (
@@ -531,7 +540,7 @@ export function CommandeSimplifiee({ supplierId, onChange, onNbArticles, onEnvoy
             <th style={{ ...TH, padding: 0, width: 4 }} /><th style={TH}>Produit</th><th style={TH}>Conditionnement</th>{voirMontants && <th style={{ ...TH, textAlign: "right" }}>Prix</th>}
             <th style={TH}>Zones</th><th style={TH}>Repère</th><th style={TH}>Unité</th><th style={{ ...TH, textAlign: "right" }}>Quantité</th>{voirMontants && <th style={{ ...TH, textAlign: "right" }}>Total HT</th>}<th style={TH} />
           </tr></thead>
-          <tbody>{articles.map((a) => ligne(a, couleur))}</tbody>
+          <tbody>{articles.map((a) => ligne(a, couleur(a)))}</tbody>
         </table>
       </div>
     );
@@ -609,6 +618,8 @@ export function CommandeSimplifiee({ supplierId, onChange, onNbArticles, onEnvoy
         </div>
       )}
 
+      {recherche.trim().length < 2 && sections.length > 0 && <SelecteurTri tri={tri} onChange={setTri} />}
+
       {onglet === "jour" && recherche.trim().length >= 2 ? (
         <div>
           {resultats.length === 0 && <div style={{ color: "#999", fontSize: 14, padding: 12 }}>Aucun produit trouvé.</div>}
@@ -617,6 +628,10 @@ export function CommandeSimplifiee({ supplierId, onChange, onNbArticles, onEnvoy
       ) : sections.length === 0 ? (
         <div style={{ color: "#999", fontSize: 14, padding: 12 }}>
           Aucun produit acheté au moins {SEUIL_HABITUEL} fois ces 90 derniers jours. Utilise la recherche pour ajouter un produit.
+        </div>
+      ) : tri !== "rayon" ? (
+        <div style={{ background: "#fff", border: "1px solid #ddd6c8", borderRadius: 14, overflow: "hidden", marginBottom: 10 }}>
+          {tableau(aPlat, (a) => couleurRayon(a.rayon ?? "__autres"))}
         </div>
       ) : (
         sections.map((r) => {

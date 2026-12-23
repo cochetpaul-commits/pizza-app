@@ -24,6 +24,8 @@ export type Reglages = {
   /** Charges d'emprunt mensuelles (intérêts + capital) et taux d'IS, pour la capacité d'investissement */
   emprunts: number;
   tauxIs: number;
+  /** Objectif de productivité de l'équipe : ventes hors taxe par heure travaillée (€/h) */
+  productivite: number;
   /** Dernières hypothèses du simulateur */
   simulateur?: Partial<EntreesSimulateur>;
 };
@@ -45,6 +47,7 @@ export const REGLAGES_DEFAUT: Reglages = {
   ttcHt: 1.117,
   emprunts: 5150,
   tauxIs: 25,
+  productivite: 60,
 };
 
 export function fusionnerReglages(p: Partial<Reglages> | null | undefined): Reglages {
@@ -55,6 +58,7 @@ export function fusionnerReglages(p: Partial<Reglages> | null | undefined): Regl
     ttcHt: p?.ttcHt && p.ttcHt > 1 ? p.ttcHt : REGLAGES_DEFAUT.ttcHt,
     emprunts: p?.emprunts ?? REGLAGES_DEFAUT.emprunts,
     tauxIs: p?.tauxIs ?? REGLAGES_DEFAUT.tauxIs,
+    productivite: p?.productivite && p.productivite > 0 ? p.productivite : REGLAGES_DEFAUT.productivite,
     simulateur: p?.simulateur,
   };
 }

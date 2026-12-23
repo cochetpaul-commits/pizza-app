@@ -14,7 +14,7 @@ export async function creerFichesManquantes(etabId: string, contrats: ComboContr
   const { data: fiches } = await supabaseAdmin.from("employes").select("id, prenom, nom, matricule, combo_id, combo_contract_id")
     .or(`etablissement_id.eq.${etabId},etablissements_ids.cs.{${etabId}}`);
   const existantes = (fiches ?? []) as FicheExistante[];
-  const { data: postes } = await supabaseAdmin.from("postes").select("id, nom, equipe").eq("etablissement_id", etabId).eq("actif", true);
+  const { data: postes } = await supabaseAdmin.from("postes").select("id, nom, equipe").eq("etablissement_id", etabId).eq("actif", true).eq("type", "metier");
   const posteDe = (fonction: string | null) => {
     const f = normNom(fonction);
     const p = (postes ?? []).find((x) => f && normNom(x.nom) === f) ?? (postes ?? []).find((x) => f && (f.includes(normNom(x.nom)) || normNom(x.nom).includes(f)));

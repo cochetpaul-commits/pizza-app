@@ -1,4 +1,5 @@
 import { estHorsAccords } from "@/lib/cave/horsAccords";
+import { conseilsDuPlat, prixDuConseil } from "@/lib/cave/accords";
 import { analyserTarif, CLE_GRILLE_VINS, lireGrille, prixBouteilleOffre, type PrixVin, type TarifVin } from "@/lib/cave/grilleTarifs";
 import { calculerStock } from "@/lib/stock/calculStock";
 import { NextRequest, NextResponse } from "next/server";
@@ -14,6 +15,8 @@ export const dynamic = "force-dynamic";
  * Cave Bello Mio (27/10/2026) : les fiches vin pour la salle, les accords avec la carte, le stock à J-1.
  * GET : vins de la carte (?tous=1 : aussi l'archive), accords, plats de la carte, stock par vin ; les prix
  *      d'achat et la marge seulement avec « Voir les valeurs monétaires ». ?plat=NOM : les vins d'un plat.
+ *      Accords Inverno 27 (21/12/2026) : chaque accord dit « verre » ou « bouteille » ; ?plat= renvoie aussi les conseils
+ *      dans l'ordre, le remplaçant à la place d'un vin en rupture.
  *      Grille des vins (08/12/2026) : avec les montants, chaque vin porte son tarif (prix conseillé, prix fixé, alertes).
  * PUT { id, ...champs } : modifie une fiche (« Créer et modifier les recettes ») ; { id, valider: true } la valide.
  * POST { vin_id, plat_nom, raison } : ajoute un accord ; DELETE ?accord= : le retire.
@@ -34,10 +37,12 @@ export type VinCave = {
   achat: { prix_ht: number | null; coefficient: number | null } | null;
   /** Direction seulement : prix conseillés par la grille, écarts avec la carte, prix d'achat manquant ou ancien */
   tarif: TarifVin | null;
-  accords: { id: string; plat_nom: string; plat_popina_id: string | null; raison: string | null; ordre: number; source: string }[];
+  /** Rupture chez nous ou chez le fournisseur ; le remplaçant est conseillé à sa place */
+  en_rupture: boolean; remplacant_id: string | null;
+  accords: { id: string; plat_nom: string; plat_popina_id: string | null; raison: string | null; ordre: number; source: string; type: string | null }[];
 };
 
-const CHAMPS = ["nom", "couleur", "nom_complet", "domaine", "region", "appellation", "cepages", "vinification", "degre", "millesime", "profil", "oeil", "nez", "bouche", "garde", "service", "carafage", "histoire", "anecdote", "accords_generiques", "pitch", "astuce", "note", "sur_carte", "carte_popina", "ingredient_id", "prix", "prix_fixe"] as const;
+const CHAMPS = ["nom", "couleur", "nom_complet", "domaine", "region", "appellation", "cepages", "vinification", "degre", "millesime", "profil", "oeil", "nez", "bouche", "garde", "service", "carafage", "histoire", "anecdote", "accords_generiques", "pitch", "astuce", "note", "sur_carte", "en_rupture", "remplacant_id", "carte_popina", "ingredient_id", "prix", "prix_fixe"] as const;
 const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
 
 async function acces(req: NextRequest) {
@@ -69,7 +74,7 @@ export async function GET(req: NextRequest) {
   if (!tous) q = q.eq("sur_carte", true);
   const [{ data: vins, error }, { data: accords }, { data: plats }, { data: touches }] = await Promise.all([
     q,
-    supabaseAdmin.from("vins_accords").select("id, vin_id, plat_nom, plat_popina_id, raison, ordre, source").order("ordre"),
+    supabaseAdmin.from("vins_accords").select("id, vin_id, plat_nom, plat_popina_id, raison, ordre, source, type").order("ordre"),
     supabaseAdmin.from("popina_products").select("id, name, category, sub_category, price_ttc").eq("active", true).in("category", ["ANTIPASTI", "PIZZE", "CUCINA", "DOLCI"]).order("category").order("name"),
     supabaseAdmin.from("popina_products").select("id, name, ingredient_id").eq("active", true).eq("category", "VINI"),
   ]);
@@ -110,14 +115,15 @@ export async function GET(req: NextRequest) {
       stock: ingredientId && stock.has(ingredientId) ? Math.round(stock.get(ingredientId)! * 100) / 100 : null,
       achat: a.argent ? { prix_ht: prixHt, coefficient: prixHt && prixB ? Math.round((prixB / 1.2 / prixHt) * 10) / 10 : null } : null,
       tarif: a.argent ? analyserTarif({ achatHt: prixHt, achatDate: achat?.date ?? null, formatMl: prod ? Number(prod.piece_volume_ml) || null : null, carte: v.prix as PrixVin | null, fixe: v.prix_fixe as PrixVin | null, aujourdhui }, grille) : null,
-      accords: (accords ?? []).filter((x, i, l) => x.vin_id === v.id && l.findIndex((y) => y.vin_id === v.id && norm(y.plat_nom) === norm(x.plat_nom)) === i).map((x) => ({ id: x.id, plat_nom: x.plat_nom, plat_popina_id: x.plat_popina_id ?? platPar.get(norm(x.plat_nom))?.id ?? null, raison: x.raison, ordre: x.ordre, source: x.source })),
+      accords: (accords ?? []).filter((x, i, l) => x.vin_id === v.id && l.findIndex((y) => y.vin_id === v.id && norm(y.plat_nom) === norm(x.plat_nom) && (y.type ?? null) === (x.type ?? null)) === i).map((x) => ({ id: x.id, plat_nom: x.plat_nom, plat_popina_id: x.plat_popina_id ?? platPar.get(norm(x.plat_nom))?.id ?? null, raison: x.raison, ordre: x.ordre, source: x.source, type: (x.type as string | null) ?? null })),
     };
   });
   if (plat) {
     const n = norm(plat);
     const pour = sortie.filter((v) => v.sur_carte && v.accords.some((x) => norm(x.plat_nom) === n || (x.plat_popina_id && platPar.get(n)?.id === x.plat_popina_id)))
       .map((v) => ({ id: v.id, nom: v.nom, couleur: v.couleur, pitch: v.pitch, prix: v.prix, stock: v.stock, raison: v.accords.find((x) => norm(x.plat_nom) === n)?.raison ?? null }));
-    return NextResponse.json({ plat, vins: pour });
+    const conseils = conseilsDuPlat(sortie, { id: platPar.get(n)?.id as string | undefined, nom: plat }).map((c) => ({ ...c, prix_texte: prixDuConseil(c) }));
+    return NextResponse.json({ plat, vins: pour, conseils });
   }
   return NextResponse.json({
     vins: sortie, edition: a.edition, argent: a.argent, grille: a.argent ? grille : null,
@@ -147,9 +153,9 @@ export async function POST(req: NextRequest) {
   const a = await acces(req);
   if ("erreur" in a) return a.erreur;
   if (!a.edition) return NextResponse.json({ error: "Réservé : « Créer et modifier les recettes »." }, { status: 403 });
-  const body = await req.json().catch(() => null) as { vin_id?: string; plat_nom?: string; plat_popina_id?: string | null; raison?: string } | null;
+  const body = await req.json().catch(() => null) as { vin_id?: string; plat_nom?: string; plat_popina_id?: string | null; raison?: string; type?: string } | null;
   if (!body?.vin_id || !body.plat_nom?.trim()) return NextResponse.json({ error: "vin_id et plat_nom requis" }, { status: 400 });
-  const { data, error } = await supabaseAdmin.from("vins_accords").insert({ vin_id: body.vin_id, plat_nom: body.plat_nom.trim(), plat_popina_id: body.plat_popina_id ?? null, raison: body.raison?.trim() || null, ordre: 9, source: "main" }).select("id").single();
+  const { data, error } = await supabaseAdmin.from("vins_accords").insert({ vin_id: body.vin_id, plat_nom: body.plat_nom.trim(), plat_popina_id: body.plat_popina_id ?? null, raison: body.raison?.trim() || null, ordre: body.type === "verre" ? 0 : body.type === "bouteille" ? 1 : 9, source: "main", type: body.type === "verre" || body.type === "bouteille" ? body.type : null }).select("id").single();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json({ id: data.id });
 }

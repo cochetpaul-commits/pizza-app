@@ -169,8 +169,17 @@ select {
 }
 /* Barres d'accordéon (Base produits, Commandes, Carte) : échappent au 10px ci-dessus ;
    ouvertes, leurs coins du bas sont droits pour se coller au tableau */
+/* Boutons ronds (bouton d'ajout flottant, pastilles de couleur) : échappent aussi au 10px */
+button.bouton-rond { border-radius: 999px !important; }
+/* iPhone : un champ d'heure ou de date vide grossit et déborde de sa colonne */
+input[type="time"], input[type="date"] { -webkit-appearance: none; appearance: none; min-width: 0; max-width: 100%; min-height: 36px; }
+input[type="time"]::-webkit-date-and-time-value, input[type="date"]::-webkit-date-and-time-value { text-align: left; }
 button.barre-categorie { border-radius: 14px !important; }
 button.barre-categorie.ouverte { border-radius: 14px 14px 0 0 !important; }
+/* Barre de sous-catégorie : bande carrée collée aux lignes */
+button.barre-sous-categorie { border-radius: 0 !important; }
+/* Cases du planning : coins presque droits, comme une grille */
+button.case-planning { border-radius: 3px !important; }
 
 /* Tableaux (maquette Carte validée le 09/10/2026, appliquée partout) : en-tête en petites
    capitales espacées et discrètes, filets légers entre les lignes, pas de filet sous la dernière */

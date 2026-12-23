@@ -17,7 +17,7 @@ import { EtatVide } from "@/components/ui/EtatVide";
 
 /**
  * Analyse › CA / personne (10/10/2026) : « L'équipe est-elle bien dimensionnée ? »
- * CA HT par heure planifiée (Combo), par jour, par jour de semaine et par équipe ; les journées
+ * CA HT par heure planifiée (planning de l'appli), par jour, par jour de semaine et par équipe ; les journées
  * sur-staffées et sous-staffées. Sert à construire le planning de la semaine suivante.
  */
 const COULEURS_EQUIPE: Record<string, string> = { Cuisine: "#D97706", Salle: "#5e8278", Bar: "#8a6b3e", Autre: "#b0a894" };
@@ -98,7 +98,7 @@ export function CaPersonne() {
       <EnteteAnalyse titre="CA / personne" question="L'équipe est-elle bien dimensionnée ? Le CA produit par heure planifiée, jour par jour, pour caler le prochain planning." range={range} onRange={setRange} />
 
       {(erreurVentes || etat.erreur) && <div style={{ padding: "10px 14px", borderRadius: 10, background: "rgba(180,68,58,0.08)", color: ROUGE, fontSize: 13 }}>{erreurVentes ?? etat.erreur}</div>}
-      {chargement && jours.length === 0 && <Chargement texte="Lecture du planning Combo et des ventes…" />}
+      {chargement && jours.length === 0 && <Chargement texte="Lecture du planning et des ventes…" />}
       {!chargement && jours.length === 0 && !etat.erreur && <Cadre><EtatVide icone="equipe" titre="Aucune donnée sur cette période" texte={etab?.slug?.includes("piccola") ? "À Piccola Mia, la caisse Kezia ne donne ni les services ni les opérateurs : le CA par personne n'est pas calculable. Le coût de l'équipe est dans Masse salariale." : "Il faut des ventes Popina et un planning Combo sur ces jours."} /></Cadre>}
 
       {jours.length > 0 && (
@@ -134,7 +134,7 @@ export function CaPersonne() {
                   </tbody>
                 </table>
               </div>
-              <div style={{ padding: "10px 16px 14px" }}><Note>Vert : au moins 10 % au-dessus de la moyenne de la période ({euros(caH)} / h) ; rouge : 15 % en dessous. Heures : planning Combo (planifié, pas pointé), pauses déduites.</Note></div>
+              <div style={{ padding: "10px 16px 14px" }}><Note>Vert : au moins 10 % au-dessus de la moyenne de la période ({euros(caH)} / h) ; rouge : 15 % en dessous. Heures : planning (planifié, pas pointé), pauses déduites.</Note></div>
             </Cadre>
             <Cadre titre="Par équipe" sous="Répartition des heures planifiées et CA produit par heure de chaque équipe.">
               {equipes.map((e) => (
@@ -146,7 +146,7 @@ export function CaPersonne() {
                   <div style={{ height: 6, borderRadius: 3, background: "#f0ebe3", marginTop: 5, overflow: "hidden" }}><div style={{ width: `${e.part}%`, height: "100%", background: COULEURS_EQUIPE[e.equipe] ?? "#b0a894", borderRadius: 3 }} /></div>
                 </div>
               ))}
-              {equipes.length === 0 && <div style={{ color: FAIBLE, fontSize: 13 }}>Pas d&apos;heures planifiées dans Combo sur la période.</div>}
+              {equipes.length === 0 && <div style={{ color: FAIBLE, fontSize: 13 }}>Pas d&apos;heures planifiées sur la période.</div>}
             </Cadre>
           </div>
 

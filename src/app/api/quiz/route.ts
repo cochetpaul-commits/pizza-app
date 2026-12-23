@@ -20,6 +20,10 @@ type Theme = (typeof THEMES)[number];
 const NB = 10;
 /** Les familles de la caisse posées dans le quiz carte : les plats, ceux qui ont une fiche technique */
 const CUISINE = ["ANTIPASTI", "PIZZE", "CUCINA", "DOLCI"];
+/** Accords d'une carte précédente : décalés à cet ordre quand une nouvelle carte arrive (17/12/2026) */
+const ORDRE_ANCIENNE_CARTE = 10;
+/** Famille de caisse d'une fiche publiée qui n'a pas encore sa touche */
+const FAMILLE_FICHE: Record<string, string> = { antipasti: "ANTIPASTI", pizza: "PIZZE", plat_cuisine: "CUCINA", accompagnement: "CUCINA", dessert: "DOLCI" };
 
 async function auth(req: NextRequest) {
   try { return await getEtablissement(req); } catch (e) {
@@ -32,10 +36,14 @@ const cleDe = (employeId: string | null, userId: string | null, nom: string) => 
 async function vinsDeLaCarte(couleur: string | null): Promise<VinQuiz[]> {
   const [{ data: vins }, { data: accords }] = await Promise.all([
     supabaseAdmin.from("vins").select("id, nom, couleur, cepages, region, appellation, domaine, bouche, pitch, prix").eq("sur_carte", true),
-    supabaseAdmin.from("vins_accords").select("vin_id, plat_nom"),
+    // Les accords de la carte du moment seulement : ceux des cartes précédentes sont gardés derrière (ordre 10 et plus)
+    supabaseAdmin.from("vins_accords").select("vin_id, plat_nom").lt("ordre", ORDRE_ANCIENNE_CARTE).order("ordre"),
   ]);
   const accordsDe = new Map<string, string[]>();
-  for (const x of accords ?? []) accordsDe.set(x.vin_id as string, [...(accordsDe.get(x.vin_id as string) ?? []), String(x.plat_nom)]);
+  for (const x of accords ?? []) {
+    const liste = accordsDe.get(x.vin_id as string) ?? [];
+    if (!liste.some((p) => p.toLowerCase() === String(x.plat_nom).toLowerCase())) accordsDe.set(x.vin_id as string, [...liste, String(x.plat_nom)]);
+  }
   const liste: VinQuiz[] = (vins ?? []).map((v) => ({
     id: v.id as string, nom: String(v.nom), couleur: String(v.couleur ?? ""), cepages: v.cepages as string | null, region: v.region as string | null,
     appellation: v.appellation as string | null, domaine: v.domaine as string | null, bouche: v.bouche as string | null, pitch: v.pitch as string | null,
@@ -54,10 +62,11 @@ function lireAllergenes(brut: unknown): string[] {
  * Les allergènes sont ceux de la fiche, préparations comprises (comme dans la Carte) ; une pizza porte le gluten
  * de sa pâte, qui n'est pas une ligne de la fiche.
  */
-async function fichesDeLaCarte(filtre: string | null): Promise<PlatQuiz[]> {
-  const [{ data: touches }, { data: fiches }, { data: lignes }] = await Promise.all([
+async function fichesDeLaCarte(filtre: string | null, etabId: string): Promise<PlatQuiz[]> {
+  const [{ data: etabRow }, { data: touches }, { data: fiches }, { data: lignes }] = await Promise.all([
+    supabaseAdmin.from("etablissements").select("slug").eq("id", etabId).maybeSingle(),
     supabaseAdmin.from("popina_products").select("id, name, category, kitchen_recipe_id").eq("active", true).in("category", CUISINE).not("kitchen_recipe_id", "is", null),
-    supabaseAdmin.from("kitchen_recipes").select("id, name, category, output_ingredient_id"),
+    supabaseAdmin.from("kitchen_recipes").select("id, name, category, output_ingredient_id, statut, establishments, is_active"),
     supabaseAdmin.from("kitchen_recipe_lines").select("recipe_id, ingredient_id, sort_order, ingredients(name, allergens)").order("sort_order").limit(5000),
   ]);
   type Ligne = { recipe_id: string; ingredient_id: string | null; nom: string; allergenes: string[] };
@@ -92,6 +101,19 @@ async function fichesDeLaCarte(filtre: string | null): Promise<PlatQuiz[]> {
     if (!nom || vus.has(cle) || !(lignesDe.get(ficheId)?.length)) continue;
     vus.add(cle); fichesDesPlats.push(ficheId);
     plats.push({ id: t.id as string, nom, categorie: String(t.category ?? ""), ...contenu(ficheId) });
+  }
+  // Les plats publiés qui n'ont pas encore leur touche de caisse (17/12/2026) : une nouvelle carte entre dans le
+  // quiz dès que ses fiches sont publiées, comme dans la Carte de la salle, sans attendre la caisse.
+  const slug = (etabRow?.slug as string | undefined) ?? "";
+  const dejaFiche = new Set(fichesDesPlats);
+  for (const f of fiches ?? []) {
+    const famille = FAMILLE_FICHE[String(f.category ?? "")];
+    const etabs = f.establishments as unknown;
+    if (!famille || f.statut !== "publiee" || f.is_active === false || (Array.isArray(etabs) && etabs.length > 0 && !etabs.includes(slug))) continue;
+    const nom = String(f.name ?? "").trim(); const cle = nom.toLowerCase(); const ficheId = f.id as string;
+    if (!nom || dejaFiche.has(ficheId) || vus.has(cle) || !(lignesDe.get(ficheId)?.length)) continue;
+    vus.add(cle); dejaFiche.add(ficheId); fichesDesPlats.push(ficheId);
+    plats.push({ id: ficheId, nom, categorie: famille, ...contenu(ficheId) });
   }
   // Les préparations maison qui entrent dans ces plats (et celles qui entrent dans ces préparations)
   const preps = new Map<string, PlatQuiz>();
@@ -166,13 +188,13 @@ export async function GET(req: NextRequest) {
   let questions: Question[] = [];
   if (theme === "vins") questions = genererQuiz(await vinsDeLaCarte(filtre), NB);
   else if (theme === "carte") {
-    questions = genererQuizCarte(await fichesDeLaCarte(filtre), NB);
+    questions = genererQuizCarte(await fichesDeLaCarte(filtre, a.etabId), NB);
   } else {
     const acteur = await acteurAction(req, a.userId, a.etabId);
     const faite = await maSemaine(a.etabId, cleDe(acteur.employeId, a.userId, acteur.nom));
     if (faite) return NextResponse.json({ error: `Quiz de la semaine déjà fait : ${faite.score} / ${faite.nb_questions}. Le prochain ouvre lundi.` }, { status: 409 });
     // Six questions sur la carte, quatre sur les vins ; si l'un des deux manque, l'autre complète
-    const [plats, vins] = await Promise.all([fichesDeLaCarte(null), vinsDeLaCarte(null)]);
+    const [plats, vins] = await Promise.all([fichesDeLaCarte(null, a.etabId), vinsDeLaCarte(null)]);
     const qv = genererQuiz(vins, 4);
     const qc = genererQuizCarte(plats, NB - qv.length);
     questions = melanger([...qc, ...(qc.length + qv.length < NB ? genererQuiz(vins, NB - qc.length) : qv)]);

@@ -44,15 +44,25 @@ export type PlanSync = {
   lieesDesactivees: number;
   /** message si la synchro est refusée */
   refus: string | null;
+  /** vrai si le refus peut être levé par une confirmation (changement de carte), faux s'il est définitif */
+  confirmable: boolean;
+  /** noms des fiches reliées qui seraient désactivées, de A à Z */
+  nomsLieesDesactivees: string[];
 };
 
 export const MAX_DESACTIVATION_LIEES = 10;
+/** Au-delà de cette part des fiches reliées actives, le catalogue est jugé méconnaissable : refus définitif. */
+export const PART_MAX_LIEES_PERDUES = 0.4;
 
 export function cleNom(nom: string): string {
   return (nom ?? "").trim().toLowerCase();
 }
 
-export function planifierSync(catalogue: ArticleCatalogue[], existantes: FicheExistante[]): PlanSync {
+/**
+ * `confirme` : un responsable a vu la liste des touches reliées qui disparaissent (changement de carte)
+ * et l'accepte. Le refus définitif (catalogue méconnaissable) reste en place.
+ */
+export function planifierSync(catalogue: ArticleCatalogue[], existantes: FicheExistante[], confirme = false): PlanSync {
   const parPopinaId = new Map(existantes.map((f) => [f.popina_id, f]));
   const parNom = new Map<string, FicheExistante[]>();
   for (const f of existantes) {
@@ -91,12 +101,17 @@ export function planifierSync(catalogue: ArticleCatalogue[], existantes: FicheEx
   }
 
   const desactivations = existantes.filter((f) => f.active && !utilisees.has(f.id)).map((f) => f.id);
-  const lieesDesactivees = existantes.filter((f) => f.active && f.liee && !utilisees.has(f.id)).length;
+  const perdues = existantes.filter((f) => f.active && f.liee && !utilisees.has(f.id));
+  const lieesDesactivees = perdues.length;
+  const nomsLieesDesactivees = perdues.map((f) => f.name).sort((x, y) => x.localeCompare(y, "fr"));
+  const lieesActives = existantes.filter((f) => f.active && f.liee).length;
 
-  const refus =
-    lieesDesactivees > MAX_DESACTIVATION_LIEES
-      ? `Synchro refusée : ${lieesDesactivees} fiches reliées à une recette ou un produit disparaîtraient du catalogue Popina (${catalogue.length} articles reçus). Vérifie la clé API et le catalogue Popina avant de relancer.`
+  const meconnaissable = lieesDesactivees > MAX_DESACTIVATION_LIEES && lieesDesactivees > lieesActives * PART_MAX_LIEES_PERDUES;
+  const refus = meconnaissable
+    ? `Synchro refusée : ${lieesDesactivees} fiches reliées sur ${lieesActives} disparaîtraient du catalogue Popina (${catalogue.length} articles reçus). Vérifie la clé API et le catalogue Popina avant de relancer.`
+    : lieesDesactivees > MAX_DESACTIVATION_LIEES && !confirme
+      ? `${lieesDesactivees} touches reliées à une fiche ou à un produit ne sont plus dans le catalogue Popina et seraient désactivées.`
       : null;
 
-  return { misesAJour, insertions, desactivations, rapprochesParNom, lieesDesactivees, refus };
+  return { misesAJour, insertions, desactivations, rapprochesParNom, lieesDesactivees, refus, confirmable: !!refus && !meconnaissable, nomsLieesDesactivees };
 }

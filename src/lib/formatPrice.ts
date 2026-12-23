@@ -18,15 +18,17 @@ function unitLabel(ingredient?: { purchase_unit_label?: string | null } | null):
   if (l.includes("pot")) return "pot";
   if (l.includes("fut") || l.includes("fût")) return "fût";
   if (l.includes("bac")) return "bac";
+  if (l === "piece" || l === "pièce" || l === "pieces" || l === "pièces") return "pc";
   if (l) return l.slice(0, 4);
   return "pc";
 }
 
-/** Format volume/weight info: "75cl", "1kg", "500g", etc. */
-function fmtContent(volMl: number | null | undefined, weightG: number | null | undefined): string {
+/** Format volume/weight info: "75 cl", "1kg", "500g", etc. */
+export function fmtContent(volMl: number | null | undefined, weightG: number | null | undefined): string {
   if (volMl != null && volMl > 0) {
     if (volMl >= 1000) return `${n2(volMl / 1000)}L`;
-    return `${Math.round(volMl)}cl`;
+    // Le volume est en millilitres : 750 ml s'écrit 75 cl (et non « 750cl », 17/12/2026)
+    return `${n2(volMl / 10)} cl`;
   }
   if (weightG != null && weightG > 0) {
     if (weightG >= 1000) return `${n2(weightG / 1000)}kg`;
