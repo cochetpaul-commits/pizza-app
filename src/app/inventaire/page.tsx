@@ -19,6 +19,7 @@ import { fermerOffresActives } from "@/lib/offerClosing";
 import { ZONES_EMBED, appliquerZonesEtab, type ZoneEtabRow } from "@/lib/zonesEtablissement";
 import { couleurTexte, couleurTexteSur as couleurTexteSurBarre, styleBarreCategorie, styleChevronBarre, stylePastilleBarre, styleTitreCategorie } from "@/lib/styleCategories";
 import { useBureau } from "@/hooks/useBureau";
+import { useReglageDemande } from "@/hooks/useReglageDemande";
 import { Tuile } from "@/components/ui/Tuile";
 import { EtatVide } from "@/components/ui/EtatVide";
 import { ACCENT, ATTENTION, BON, BORD, BTN, CADRE, CHAMP, MAUVAIS, MUTED, TD, TH, filtre as styleFiltre, h1, liseret, pastille } from "@/components/ui/charte";
@@ -797,6 +798,15 @@ export default function InventairePage() {
   const isPaused = isActive && session?.statut === "en_pause";
   const isViewing = !!viewingId;
   const readOnly = isViewing || isPaused;
+
+  // Paramètres (23/12/2026) : `?reglage=zones` ouvre la gestion des zones (ou l'ajout s'il n'y en a aucune).
+  // Les zones ne s'affichent que sur un inventaire ouvert : la demande attend la fin du chargement et cet écran.
+  const demandeZones = useReglageDemande("zones");
+  if (demandeZones.aOuvrir && !loading && (isActive || isViewing)) {
+    demandeZones.vu();
+    if (zones.length > 0) setShowManageZones(true);
+    else setShowAddZone(true);
+  }
 
   // Summary per zone
   const zoneSummary = useMemo(() => {

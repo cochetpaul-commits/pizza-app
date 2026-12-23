@@ -48,6 +48,7 @@ import { BaseProduits, VoletDroit } from "@/components/produits/BaseProduits";
 import { BlocStock } from "@/components/produits/BlocStock";
 import type { StockItem } from "@/lib/stockTypes";
 import { useBureau } from "@/hooks/useBureau";
+import { useReglageDemande } from "@/hooks/useReglageDemande";
 import { useProfile } from "@/lib/ProfileContext";
 import { useVoirMontants } from "@/lib/useVoirMontants";
 import { cachedSupplierColor, loadSupplierColors } from "@/lib/supplierColors";
@@ -389,6 +390,9 @@ export function PageProduits({ volet }: { volet?: VoletProduit }) {
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [showRecover, setShowRecover] = useState(false);
   const [showImportExport, setShowImportExport] = useState(false);
+  // Paramètres : /ingredients?reglage=excel ouvre la fenêtre Import / Export, une fois le droit d'écriture connu (jamais dans le volet seul)
+  const demandeExcel = useReglageDemande("excel");
+  if (demandeExcel.aOuvrir && !volet && userCanWrite) { demandeExcel.vu(); setShowImportExport(true); }
   const [showDuplicates, setShowDuplicates] = useState(false);
 
   // Supplier modal

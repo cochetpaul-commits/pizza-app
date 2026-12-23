@@ -9,6 +9,7 @@ import { fetchApi } from "@/lib/fetchApi";
 import CongesAnnee from "@/components/conges/CongesAnnee";
 import { libelleAbsence } from "@/lib/planning/absences";
 import { SoldesConges, type LigneSolde } from "@/components/planning/SoldesConges";
+import { useReglageNomme } from "@/hooks/useReglageDemande";
 
 /* ── Types ─────────────────────────────────────────────────────── */
 
@@ -317,6 +318,26 @@ export default function CongesPage() {
   // Vue groupe : sans etablissement selectionne, les managers voient les
   // deux restos d'un coup (calendrier fusionne, compteurs avec badge etab)
   const vueGroupe = !etab && !isEquipier;
+
+  /* ── Paramètres (23/12/2026) : ?reglage=soldes | fermetures | regles fait défiler jusqu'au cadre, une seule fois,
+     quand les cadres sont affichés (données chargées, pas pour un équipier). Sans règle enregistrée, le cadre des
+     règles n'existe pas : on retombe sur celui des fermetures, juste au-dessus. ── */
+  const reglageDemande = useReglageNomme();
+  const reglageTraite = useRef<string | null>(null);
+  const cadresAffiches = !loading && !isEquipier;
+  useEffect(() => {
+    if (!cadresAffiches || !reglageDemande || reglageTraite.current === reglageDemande) return;
+    if (!["soldes", "fermetures", "regles"].includes(reglageDemande)) return;
+    const cadre = () => document.getElementById(`reglage-${reglageDemande}`) ?? (reglageDemande === "regles" ? document.getElementById("reglage-fermetures") : null);
+    if (!cadre()) return;
+    reglageTraite.current = reglageDemande;
+    cadre()?.scrollIntoView({ behavior: "smooth", block: "start" });
+    // Les soldes au-dessus se chargent à part et poussent la page : on recale une fois, sauf si l'utilisateur a déjà pris la main
+    const lacher = () => { window.clearTimeout(recalage); window.removeEventListener("wheel", lacher); window.removeEventListener("touchmove", lacher); };
+    const recalage = window.setTimeout(() => { lacher(); cadre()?.scrollIntoView({ behavior: "smooth", block: "start" }); }, 900);
+    window.addEventListener("wheel", lacher, { passive: true });
+    window.addEventListener("touchmove", lacher, { passive: true });
+  }, [cadresAffiches, reglageDemande]);
 
   const loadData = useCallback(async () => {
     if (!etab && isEquipier) return;
@@ -1666,7 +1687,7 @@ export default function CongesPage() {
             )}
 
             {/* ── Soldes de congés payés (18/12/2026) : calcul partagé, calé sur les bulletins de paie ── */}
-            {!isEquipier && <div style={{ marginBottom: 24 }}><SoldesConges /></div>}
+            {!isEquipier && <div id="reglage-soldes" style={{ marginBottom: 24, scrollMarginTop: 16 }}><SoldesConges /></div>}
 
             {/* ── All Absences ────────────────────────────────── */}
             <div>
@@ -1808,7 +1829,7 @@ export default function CongesPage() {
 
             {/* ── Périodes bloquées & fermetures ────────────────── */}
             {!isEquipier && (
-              <div style={{ background: "#fff", border: "1px solid #ddd6c8", borderRadius: 16, padding: "18px 20px", marginTop: 24 }}>
+              <div id="reglage-fermetures" style={{ background: "#fff", border: "1px solid #ddd6c8", borderRadius: 16, padding: "18px 20px", marginTop: 24, scrollMarginTop: 16 }}>
                 <h2 style={{ ...sectionTitleStyle, marginBottom: 4 }}>Fermetures & périodes bloquées</h2>
                 <div style={{ fontSize: 11, color: "#999", marginBottom: 14 }}>
                   🔒 Fermeture : le restaurant est fermé, tout le monde est en congé — aucune demande à poser.{" "}
@@ -1880,7 +1901,7 @@ export default function CongesPage() {
 
             {/* ── Règles d'absences simultanées ─────────────────── */}
             {!isEquipier && regles.length > 0 && (
-              <div style={{ background: "#fff", border: "1px solid #ddd6c8", borderRadius: 16, padding: "18px 20px", marginTop: 24 }}>
+              <div id="reglage-regles" style={{ background: "#fff", border: "1px solid #ddd6c8", borderRadius: 16, padding: "18px 20px", marginTop: 24, scrollMarginTop: 16 }}>
                 <h2 style={{ ...sectionTitleStyle, marginBottom: 4 }}>Règles d&apos;absences</h2>
                 <div style={{ fontSize: 11, color: "#999", marginBottom: 14 }}>
                   Nombre maximum d&apos;absents en même temps par équipe. Une demande qui dépasse la

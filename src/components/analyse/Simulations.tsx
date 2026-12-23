@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useEtabAuto } from "@/lib/useEtabAuto";
 import { useEtablissement } from "@/lib/EtablissementContext";
 import { useBureau } from "@/hooks/useBureau";
+import { useReglageDemande } from "@/hooks/useReglageDemande";
 import { SimulationContent } from "@/components/rh/SimulationContent";
 import { CroisiereSimulateur } from "@/components/rh/CroisiereSimulateur";
 import { MUTED, OSWALD } from "@/components/analyse/gabarit";
@@ -24,6 +25,9 @@ export function Simulations() {
   const bureau = useBureau();
   const { current: etab } = useEtablissement();
   const [onglet, setOnglet] = useState<Onglet>("simulateur");
+  // Paramètres : /analyse/simulations?reglage=croisiere arrive droit sur l'onglet « Croisière »
+  const demandeCroisiere = useReglageDemande("croisiere");
+  if (demandeCroisiere.aOuvrir) { demandeCroisiere.vu(); setOnglet("croisiere"); }
   return (
     <div style={{ maxWidth: 1100, margin: "0 auto", padding: bureau ? "18px 28px 60px" : "12px 14px 60px", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14, alignContent: "start" }}>
       <div>

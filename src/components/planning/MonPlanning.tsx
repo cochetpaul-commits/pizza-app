@@ -1,10 +1,11 @@
 "use client";
 
 import { ActiverNotifications } from "@/components/ActiverNotifications";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { fetchApi } from "@/lib/fetchApi";
 import { useBureau } from "@/hooks/useBureau";
+import { useReglageDemande } from "@/hooks/useReglageDemande";
 import { Tuile } from "@/components/ui/Tuile";
 import { EtatVide } from "@/components/ui/EtatVide";
 import { MesIndisponibilites } from "@/components/planning/MesIndisponibilites";
@@ -109,6 +110,16 @@ export function MonPlanning() {
   const enEchange = new Set([...echanges.recus, ...echanges.envoyes].filter((e) => e.statut === "propose" || e.statut === "accepte").flatMap((e) => [e.service?.id, e.retour?.id]).filter(Boolean) as string[]);
 
   const chargement = charge !== lundi;
+
+  // Paramètres : `?reglage=indisponibilites` fait défiler jusqu'aux indisponibilités, dès que la fiche du salarié est connue
+  const indisposDemandees = useReglageDemande("indisponibilites").aOuvrir;
+  const indisposVisibles = Boolean(donnees?.fiche?.etablissement_id);
+  const indisposMontrees = useRef(false);
+  useEffect(() => {
+    if (!indisposDemandees || !indisposVisibles || indisposMontrees.current) return;
+    indisposMontrees.current = true;
+    document.getElementById("reglage-indisponibilites")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [indisposDemandees, indisposVisibles]);
   const jours = useMemo(() => joursSemaine(lundi), [lundi]);
   const ceJour = aujourdhui();
   const cetteSemaine = lundi === lundiDe(ceJour);
@@ -207,7 +218,7 @@ export function MonPlanning() {
             <p style={{ margin: 0, fontSize: 12, color: MUTED, lineHeight: 1.6 }}>Seuls les shifts publiés par ton responsable apparaissent ici. Un changement te sera signalé par une notification.</p>
           </>
         )}
-      {donnees?.fiche?.etablissement_id && <MesIndisponibilites employeId={donnees.fiche.id} etablissementId={donnees.fiche.etablissement_id} />}
+      {donnees?.fiche?.etablissement_id && <div id="reglage-indisponibilites" style={{ minWidth: 0, scrollMarginTop: 16 }}><MesIndisponibilites employeId={donnees.fiche.id} etablissementId={donnees.fiche.etablissement_id} /></div>}
     </div>
   );
 }

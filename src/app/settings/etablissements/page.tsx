@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
+import { useReglageNomme } from "@/hooks/useReglageDemande";
+import { useEtablissement } from "@/lib/EtablissementContext";
 import { RequireRole } from "@/components/RequireRole";
 import { supabase } from "@/lib/supabaseClient";
 
@@ -24,6 +26,15 @@ export default function EtablissementsListPage() {
   const [etabs, setEtabs] = useState<Etab[]>([]);
   const [postes, setPostes] = useState<Poste[]>([]);
   const [loading, setLoading] = useState(true);
+  // Arrivée depuis Paramètres pour un réglage de la fiche : on va droit à la fiche de l'établissement en cours,
+  // et sinon la clé suit jusqu'à la fiche choisie dans la liste.
+  const reglage = useReglageNomme();
+  const suite = reglage ? `?reglage=${encodeURIComponent(reglage)}` : "";
+  const { current, isGroupView } = useEtablissement();
+  const enCours = !isGroupView && current?.id ? current.id : null;
+  useEffect(() => {
+    if (reglage && enCours) router.replace(`/settings/etablissements/${enCours}${suite}`);
+  }, [reglage, enCours, suite, router]);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"actifs" | "inactifs" | "tous">("actifs");
 
@@ -129,7 +140,7 @@ export default function EtablissementsListPage() {
                 {filtered.map(etab => (
                   <tr
                     key={etab.id}
-                    onClick={() => router.push(`/settings/etablissements/${etab.id}`)}
+                    onClick={() => router.push(`/settings/etablissements/${etab.id}${suite}`)}
                     style={{ cursor: "pointer" }}
                     onMouseOver={e => (e.currentTarget.style.background = "#f5f0e8")}
                     onMouseOut={e => (e.currentTarget.style.background = "transparent")}

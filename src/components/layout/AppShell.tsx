@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect } from "react";
+import React, { Suspense, useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useProfile } from "@/lib/ProfileContext";
 import { canAccess } from "@/lib/rbac";
@@ -52,7 +52,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [loading, role, excluded, pathname, router]);
 
   if (excluded || loading || !role) {
-    return <>{children}</>;
+    // La même limite que plus bas : une page qui lit l'adresse (useSearchParams) en a besoin dès le rendu statique
+    return <Suspense fallback={null}>{children}</Suspense>;
   }
 
   // Global route guard — enforce RBAC on every page
@@ -67,7 +68,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <div className="app-main">
         <TopBarDesktop />
         <MobileHeader />
-        <main>{allowed ? <><OngletsPilotage />{children}</> : <AccessDenied />}</main>
+        <main>{allowed ? <><OngletsPilotage /><Suspense fallback={null}>{children}</Suspense></> : <AccessDenied />}</main>
       </div>
     </>
   );

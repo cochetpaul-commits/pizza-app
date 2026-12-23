@@ -9,6 +9,7 @@ import { useEtablissement } from "@/lib/EtablissementContext";
 import { useProfile } from "@/lib/ProfileContext";
 import { gereesDuCompte, peutGerer, phraseGerees } from "@/lib/planning/equipesGerees";
 import { useBureau, useLarge } from "@/hooks/useBureau";
+import { useReglageDemande } from "@/hooks/useReglageDemande";
 import { useVoirMontants } from "@/lib/useVoirMontants";
 import { Tuile } from "@/components/ui/Tuile";
 import { EtatVide } from "@/components/ui/EtatVide";
@@ -174,6 +175,16 @@ export function Planning() {
   const [vue, setVue] = useState<Vue>(() => (lireLocal(CLE_VUE) === "semaine" ? "semaine" : "jour"));
   const [tri, setTri] = useState<Tri>(() => { const v = lireLocal(CLE_TRI); return estTri(v) ? v : "heure"; });
   const [ouvert, setOuvert] = useState<string | null>(null);
+
+  // Paramètres : ?reglage=affichage, ordre ou semaines ouvre le réglage dès l'arrivée
+  const demandeAffichage = useReglageDemande("affichage");
+  const demandeOrdre = useReglageDemande("ordre");
+  const demandeSemaines = useReglageDemande("semaines");
+  // Les options d'affichage n'existent qu'en vue Jour, hors grand écran
+  if (demandeAffichage.aOuvrir) { demandeAffichage.vu(); if (!large) { setVue("jour"); setVoletAffichage(true); } }
+  // L'ordre des personnes ne se change que sur la grille du grand écran
+  if (demandeOrdre.aOuvrir) { demandeOrdre.vu(); if (large) setModeOrdre(true); }
+  if (demandeSemaines.aOuvrir) { demandeSemaines.vu(); setVoletSemaines(true); }
 
   const jours = useMemo(() => joursSemaine(lundi), [lundi]);
   const veille = ajouterJours(lundi, -1);

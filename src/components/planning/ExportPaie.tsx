@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchApi, openApiFile } from "@/lib/fetchApi";
 import { useBureau } from "@/hooks/useBureau";
+import { useReglageNomme } from "@/hooks/useReglageDemande";
 import { useEtablissement } from "@/lib/EtablissementContext";
 import { Tuile } from "@/components/ui/Tuile";
 import { ACCENT, ATTENTION, BON, BORD, BTN, CADRE, CHAMP, INTERTITRE, MAUVAIS, MUTED, SOMBRE, TD, TH, h1, pastille } from "@/components/ui/charte";
@@ -36,6 +37,18 @@ export function ExportPaie() {
     setErreur(null); setDonnees(j as Donnees);
   }, [etab?.id, periode.debut, periode.fin]);
   useEffect(() => { (async () => { await charger(); })(); }, [charger]);
+
+  // Paramètres (23/12/2026) : ?reglage=codes fait défiler jusqu'aux codes d'absence SILAE, une seule fois, quand le cadre est affiché
+  const codesDemandes = useReglageNomme() === "codes";
+  const codesMontres = useRef(false);
+  const cadreCodesAffiche = !!etab?.id && !!donnees;
+  useEffect(() => {
+    if (!codesDemandes || !cadreCodesAffiche || codesMontres.current) return;
+    const cadre = document.getElementById("reglage-codes");
+    if (!cadre) return;
+    codesMontres.current = true;
+    cadre.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [codesDemandes, cadreCodesAffiche]);
 
   const depuisCombo = async () => {
     setOccupe(true); setInfo(null);
@@ -161,7 +174,7 @@ export function ExportPaie() {
       {v.some((x) => x.repasEstimes) && <div style={{ color: MUTED, fontSize: 12, marginTop: 8 }}>* Aucun repas saisi sur les services : un repas en avantage en nature compté par service, comme dans Combo.</div>}
 
       {donnees && (
-        <div style={{ ...CADRE, marginTop: 22, padding: bureau ? "16px 18px" : "14px" }}>
+        <div id="reglage-codes" style={{ ...CADRE, marginTop: 22, padding: bureau ? "16px 18px" : "14px", scrollMarginTop: 16 }}>
           <div style={INTERTITRE}>Codes d&apos;absence SILAE</div>
           <div style={{ color: MUTED, fontSize: 12.5, marginTop: 6, lineHeight: 1.5 }}>Une absence n&apos;entre dans le fichier que si son motif a un code. Seul le congé payé (AB-300) est repris de l&apos;export Combo : les autres codes sont à demander au cabinet.</div>
           <div style={{ display: "grid", gridTemplateColumns: bureau ? "repeat(3, 1fr)" : "1fr", gap: "8px 16px", marginTop: 12 }}>

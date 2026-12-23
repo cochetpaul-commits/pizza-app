@@ -111,6 +111,9 @@ export const ROUTE_ACCESS: Record<string, Role[]> = {
   "/rh/journal":   MANAGERS,
   "/rh/suivi":     MANAGERS,
   "/rh":           MANAGERS,
+  // Même garde que la page : la configuration du planning est réservée aux administrateurs
+  "/rh/planning/configuration": ["group_admin"],
+  "/achats/en-attente": MANAGERS,
   "/personnel":    MANAGERS,
   // Manager + Admin: pilotage, ventes, RH, événements
   "/pilotage":        ALL, // redirection (page supprimee le 15/08)
@@ -124,7 +127,7 @@ export const ROUTE_ACCESS: Record<string, Role[]> = {
   "/evenementiel":    MANAGERS,
   "/clients":         MANAGERS,
   "/devis":           MANAGERS,
-  "/epicerie":        MANAGERS,
+  "/epicerie":        ["group_admin"],
   // Admin only: settings, imports, groupe, admin
   "/haccp/admin":  ["group_admin"],
   "/groupe":       ["group_admin"],
@@ -153,6 +156,8 @@ export function canAccess(role: Role, path: string, can?: (permission: string) =
   // Public routes are always accessible
   if (PUBLIC_ROUTES.some(r => path === r || path.startsWith(r + "/"))) return true;
   if (role === "group_admin") return true;
+  // L'accueil des paramètres est ouvert à tous : il ne montre à chacun que les réglages qu'il peut ouvrir
+  if (path === "/settings") return true;
 
   const permPrefix = longestPrefix(path, Object.keys(ROUTE_PERMISSION));
   const rolePrefix = longestPrefix(path, Object.keys(ROUTE_ACCESS));

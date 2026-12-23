@@ -18,6 +18,7 @@ import type { DonneesCarte, EditionFiche } from "./Carte";
 import { calculKilo } from "@/lib/fiche/modeVente";
 import { useEtablissement } from "@/lib/EtablissementContext";
 import { RecalculCouts } from "./RecalculCouts";
+import { useReglageDemande } from "@/hooks/useReglageDemande";
 import { ouvrirVoletProduit, quandProduitEnregistre } from "@/lib/voletProduit";
 import type { FicheCarte, ReponseCarte } from "@/app/api/carte/route";
 import { couleurFamillePrep, nomLisible, paletteDepuis } from "@/lib/ficheTechnique";
@@ -383,6 +384,9 @@ export function VueFiches({ bureau, peutEcrire, onEditer, editionOuverte, source
   const [ouvertId, setOuvertId] = useState<string | null>(ficheInitiale ?? null);
   const [sectionsOuvertes, setSectionsOuvertes] = useState<Set<string>>(() => new Set());
   const [recalcul, setRecalcul] = useState(false);
+  // Paramètres : `?reglage=recalcul` ouvre la fenêtre de recalcul, aux mêmes conditions que le bouton
+  const demandeRecalcul = useReglageDemande("recalcul");
+  if (demandeRecalcul.aOuvrir && voir && peutEcrire) { demandeRecalcul.vu(); setRecalcul(true); }
   const [famille, setFamille] = useState("toutes");
   // Un produit corrigé dans le volet : la pastille « sans prix » se relit
   const { recharger } = source;
