@@ -11,7 +11,8 @@ import { TopBarDesktop } from "./TopBarDesktop";
 import { useTablette } from "@/lib/tablette/store";
 import { TabletteVerrou } from "@/components/tablette/TabletteVerrou";
 
-const EXCLUDED_PATHS = ["/login", "/auth", "/installer"];
+// /reserver : la page publique de réservation du site, sans menu ni connexion
+const EXCLUDED_PATHS = ["/login", "/auth", "/installer", "/reserver"];
 
 function isExcluded(pathname: string): boolean {
   return EXCLUDED_PATHS.some(p => pathname === p || pathname.startsWith(p + "/"));

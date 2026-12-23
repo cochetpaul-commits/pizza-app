@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useState, type CSSProperties } from "react";
+import React, { useEffect, useRef, useState, type CSSProperties } from "react";
 import { ACCENT, BORD, BTN, CHAMP, INTERTITRE, MAUVAIS, MUTED, TD, TH, filtre } from "@/components/ui/charte";
 import { VoletDroit } from "@/components/produits/BaseProduits";
 import { fetchApi } from "@/lib/fetchApi";
+import { useEtablissement } from "@/lib/EtablissementContext";
 import { ETATS_ZONE, LIBELLE_ETAT_ZONE, LIBELLE_ZONE, ZONES, type EtatZone, LIBELLE_OBLIGATOIRE, type Obligatoires, DUREES_DEFAUT, PAS_POSSIBLES, PLAFOND, TRANCHES, creneaux, dureeTexte, lireHeure, type Capacites, type ReglageCreneau, type ExceptionResa, type Fermeture, type ReglagesResa, type ServiceResa } from "@/lib/reservations";
 
 /**
@@ -13,6 +14,16 @@ import { ETATS_ZONE, LIBELLE_ETAT_ZONE, LIBELLE_ZONE, ZONES, type EtatZone, LIBE
  * Le cahier prévient quand une réservation sort de ces règles, il ne la refuse pas.
  */
 const SERVICES: ServiceResa[] = ["midi", "soir"];
+/**
+ * Le code à coller dans le site : le cadre, et quelques lignes qui lui donnent la hauteur que la page annonce
+ * (message { reserverHauteur } envoyé par ReserverEnLigne), pour qu'il n'y ait qu'un seul défilement. Seuls les
+ * messages venus de ce cadre sont écoutés. Si le site retire le script, le cadre garde 1400 px de haut.
+ */
+const codeIntegration = (adresse: string, slug: string): string => {
+  const id = `reserver-${slug.replace(/[^a-z0-9]+/gi, "-")}`;
+  return `<iframe id="${id}" src="${adresse}" title="Réserver une table" style="width:100%;max-width:560px;height:1400px;border:0;" loading="lazy"></iframe>
+<script>window.addEventListener("message",function(e){var f=document.getElementById("${id}");if(f&&e.source===f.contentWindow&&e.data&&e.data.reserverHauteur>0){f.style.height=Math.ceil(e.data.reserverHauteur)+"px";}});</script>`;
+};
 const LIBELLE: Record<ServiceResa, string> = { midi: "Midi", soir: "Soir" };
 // Du lundi au dimanche à l'écran ; l'indice est celui du calendrier (0 = dimanche)
 const JOURS: { indice: number; nom: string }[] = [
@@ -33,7 +44,9 @@ const saisieDesCreneaux = (m: Record<string, ReglageCreneau>) => Object.fromEntr
 type Saisie = { du: string; au: string; service: ServiceResa; ferme: boolean; debut: string; fin: string; max: string; motif: string };
 const enSaisie = (e: ExceptionResa): Saisie => ({ du: e.du, au: e.au, service: e.service, ferme: e.ferme, debut: e.debut ?? "", fin: e.fin ?? "", max: nombre(e.maxParCreneau), motif: e.motif });
 
-export function Reglages({ reglages, capacites, fermer, enregistres, ouvrirPlans }: {
+export function Reglages({ reglages, capacites, fermer, enregistres, ouvrirPlans, section }: {
+  /** « en-ligne » : le volet s'ouvre sur la réservation en ligne (Paramètres, ?reglage=en-ligne) */
+  section?: "en-ligne";
   /** Ouvre l'atelier des plans de salle ; absent si les plans n'ont pas pu être lus */
   ouvrirPlans?: () => void;
   reglages: ReglagesResa;
@@ -60,6 +73,16 @@ export function Reglages({ reglages, capacites, fermer, enregistres, ouvrirPlans
   const [confirmationAuto, setConfirmationAuto] = useState(nombre(reglages.enLigne.confirmationAuto));
   const [avanceMax, setAvanceMax] = useState(String(reglages.enLigne.avanceMaxJours));
   const [delai, setDelai] = useState(String(reglages.enLigne.delaiMinutes));
+  const [enLigneOuvert, setEnLigneOuvert] = useState(reglages.enLigne.ouvert);
+  const [emails, setEmails] = useState(reglages.enLigne.emails);
+  const [copie, setCopie] = useState<"adresse" | "code" | null>(null);
+  const { current: etab } = useEtablissement();
+  const blocEnLigne = useRef<HTMLElement | null>(null);
+  useEffect(() => { if (section === "en-ligne") blocEnLigne.current?.scrollIntoView({ block: "start" }); }, [section]);
+  // La page publique de cet établissement, à l'adresse où l'application est ouverte
+  const adressePage = etab?.slug && typeof window !== "undefined" ? `${window.location.origin}/reserver?etab=${encodeURIComponent(etab.slug)}` : "";
+  const codeIframe = adressePage ? codeIntegration(adressePage, etab?.slug ?? "") : "";
+  const copier = (quoi: "adresse" | "code", texte: string) => { void navigator.clipboard?.writeText(texte).then(() => setCopie(quoi)).catch(() => setCopie(null)); };
   const changerZone = (sv: ServiceResa, z: (typeof ZONES)[number], e: EtatZone) => setZonesService((p) => ({ ...p, [sv]: { ...p[sv], [z]: e } }));
   const [parCreneau, setParCreneau] = useState<Record<ServiceResa, Record<string, SaisieCreneau>>>(() => ({ midi: saisieDesCreneaux(reglages.creneaux.midi), soir: saisieDesCreneaux(reglages.creneaux.soir) }));
   const [serviceVu, setServiceVu] = useState<ServiceResa>("soir");
@@ -131,7 +154,10 @@ export function Reglages({ reglages, capacites, fermer, enregistres, ouvrirPlans
     const corps = {
       reglages: { horaires, ouverture, pas, maxParCreneau: maxParCreneau.trim() ? Number(maxParCreneau) : null, groupeMax: groupeMax.trim() ? Number(groupeMax) : null, fermetures,
         obligatoires, jardinOuvert, durees,
-        enLigne: { zones: zonesService, confirmationAuto: confirmationAuto.trim() ? Number(confirmationAuto) : null, avanceMaxJours: Number(avanceMax), delaiMinutes: Number(delai) }, maxParReservation: maxParReservation.trim() ? Number(maxParReservation) : null, retardMinutes: retard.trim() ? Number(retard) : null,
+        enLigne: { zones: zonesService, confirmationAuto: confirmationAuto.trim() ? Number(confirmationAuto) : null, avanceMaxJours: Number(avanceMax), delaiMinutes: Number(delai),
+          // L'ouverture au public et les e-mails ne partent que s'ils ont été changés dans ce volet : un volet resté ouvert
+          // sur un autre poste ne rouvre pas (et ne referme pas) la réservation en ligne en enregistrant autre chose
+          ...(enLigneOuvert !== reglages.enLigne.ouvert ? { ouvert: enLigneOuvert } : {}), ...(emails !== reglages.enLigne.emails ? { emails } : {}) }, maxParReservation: maxParReservation.trim() ? Number(maxParReservation) : null, retardMinutes: retard.trim() ? Number(retard) : null,
         // Seuls les créneaux encore proposés partent : changer les horaires ou l'écart ne laisse pas de réglage orphelin
         creneaux: Object.fromEntries(SERVICES.map((s) => [s, Object.fromEntries(listeCreneaux(s).filter((h) => parCreneau[s][h]).map((h) => {
           const c = parCreneau[s][h];
@@ -279,9 +305,45 @@ export function Reglages({ reglages, capacites, fermer, enregistres, ouvrirPlans
           </div>
         </section>
 
-        <section style={{ minWidth: 0 }}>
+        <section ref={blocEnLigne} style={{ minWidth: 0 }}>
           <div style={INTERTITRE}>Réservation en ligne</div>
-          <div style={{ display: "flex", gap: 16, flexWrap: "wrap", marginTop: 8 }}>
+          <div style={{ display: "grid", gap: 4, fontSize: 13, marginTop: 8 }}>Réservation en ligne ouverte au public
+            <div style={{ display: "flex", gap: 6 }}>
+              <button type="button" aria-pressed={enLigneOuvert} style={filtre(enLigneOuvert)} onClick={() => setEnLigneOuvert(true)}>Ouverte</button>
+              <button type="button" style={filtre(!enLigneOuvert)} onClick={() => setEnLigneOuvert(false)}>Fermée</button>
+            </div>
+          </div>
+          <div style={AIDE}>
+            Ouverte : n&apos;importe qui peut réserver depuis la page du site, sans compte, selon les règles ci-dessous. La demande arrive dans le cahier, d&apos;origine « En ligne ».
+            Fermée : la page dit seulement que la réservation en ligne n&apos;est pas encore ouverte. Le choix compte une fois les réglages enregistrés.
+          </div>
+          <div style={{ display: "grid", gap: 4, fontSize: 13, marginTop: 12 }}>Envoyer un e-mail de confirmation au client
+            <div style={{ display: "flex", gap: 6 }}>
+              <button type="button" aria-pressed={emails} style={filtre(emails)} onClick={() => setEmails(true)}>Oui</button>
+              <button type="button" style={filtre(!emails)} onClick={() => setEmails(false)}>Non</button>
+            </div>
+          </div>
+          <div style={AIDE}>
+            Après une demande faite sur le site, le client reçoit un e-mail : réservation confirmée, ou demande reçue qui attend votre réponse.
+            Quand vous confirmez ensuite une demande en attente dans le cahier, aucun e-mail ne part : prévenez le client.
+          </div>
+          {adressePage && (
+            <div style={{ display: "grid", gap: 10, marginTop: 12 }}>
+              <div style={{ display: "grid", gap: 4, fontSize: 13 }}>Adresse de la page
+                <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                  <input readOnly value={adressePage} onFocus={(e) => e.target.select()} style={{ ...CHAMP, flex: 1 }} aria-label="Adresse de la page de réservation" />
+                  <button type="button" style={BTN} onClick={() => copier("adresse", adressePage)}>{copie === "adresse" ? "Copié" : "Copier"}</button>
+                </div>
+              </div>
+              <div style={{ display: "grid", gap: 4, fontSize: 13 }}>Code à coller dans le site
+                <div style={{ display: "flex", gap: 6, alignItems: "flex-start" }}>
+                  <textarea readOnly value={codeIframe} onFocus={(e) => e.target.select()} style={{ ...CHAMP, flex: 1, height: 132, fontSize: 12.5, fontFamily: "ui-monospace, Menlo, monospace", resize: "vertical" }} aria-label="Code à coller dans le site" />
+                  <button type="button" style={BTN} onClick={() => copier("code", codeIframe)}>{copie === "code" ? "Copié" : "Copier"}</button>
+                </div>
+              </div>
+            </div>
+          )}
+          <div style={{ display: "flex", gap: 16, flexWrap: "wrap", marginTop: 14 }}>
             <label style={{ display: "grid", gap: 4, fontSize: 13 }}>Confirmée d&apos;office jusqu&apos;à (couverts)
               <input inputMode="numeric" value={confirmationAuto} onChange={(e) => setConfirmationAuto(e.target.value)} placeholder="Toujours" style={court} />
             </label>
@@ -293,7 +355,7 @@ export function Reglages({ reglages, capacites, fermer, enregistres, ouvrirPlans
             </label>
           </div>
           <div style={AIDE}>
-            Ces règles serviront au module de réservation du site, pas encore ouvert. Au-delà du nombre de couverts indiqué, une demande en ligne attend votre réponse.
+            Ces règles sont celles de la page de réservation du site. Au-delà du nombre de couverts indiqué, une demande en ligne attend votre réponse dans le cahier.
           </div>
         </section>
 
