@@ -795,16 +795,22 @@ export function Planning() {
       >
         <span style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, minWidth: 0 }}>
           <span style={{ fontSize: 15.5, fontWeight: 600, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{l.nom}</span>
-          <span style={{ display: "flex", flexShrink: 0, borderRadius: 8, overflow: "hidden", fontSize: 14.5, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
-            <span style={{ background: "#fff", padding: "3px 8px" }}>{hhmm(valide ? s.heures_reelles_debut ?? s.heure_debut : s.heure_debut)} – <b style={{ color: valide ? BON : SOMBRE }}>{hhmm(valide ? s.heures_reelles_fin ?? s.heure_fin : s.heure_fin)}</b></span>
-            {ecart ? <span style={{ background: SOMBRE, color: "#fff", padding: "3px 7px", fontWeight: 600 }}>{formatEcartMinutes(ecart)}</span> : null}
-          </span>
+          {ecart === null ? (
+            // Prévu : horaires et pause, sans fond (même écriture que la grille)
+            <span style={{ flexShrink: 0, fontSize: 14.5, fontWeight: 600, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{hCourt(s.heure_debut)}–{hCourt(s.heure_fin)}{(s.pause_minutes ?? 0) > 0 && <span style={{ fontWeight: 400 }}> ({s.pause_minutes}mn)</span>}</span>
+          ) : (
+            // Heures réelles : fond blanc, écart au prévu en pastille sombre
+            <span style={{ display: "flex", flexShrink: 0, gap: 3, fontSize: 14.5, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
+              <span style={{ background: "#fff", borderRadius: 4, padding: "2px 7px", fontWeight: 600 }}>{hCourt(s.heures_reelles_debut ?? s.heure_debut)}–{hCourt(s.heures_reelles_fin ?? s.heure_fin)}</span>
+              {ecart !== 0 && <span style={{ background: SOMBRE, color: "#fff", borderRadius: 4, padding: "2px 6px", fontWeight: 700 }}>{formatEcartMinutes(ecart).replace(" mn", "mn")}</span>}
+            </span>
+          )}
         </span>
         {valide && <span aria-hidden style={{ position: "absolute", top: -7, right: -5, width: 24, height: 24, borderRadius: 12, background: BON, color: "#fff", display: "grid", placeItems: "center", boxShadow: "0 0 0 2px #f2ede4" }}><Check size={15} strokeWidth={3} /></span>}
         <span style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", minWidth: 0 }}>
-          {nom && <span style={{ background: fonce(couleur), color: "#fff", borderRadius: 14, padding: "4px 12px", fontSize: 13, fontWeight: 600 }}>{nom}</span>}
+          {nom && <span style={{ fontSize: 13.5, fontWeight: 700, color: fonce(couleur, 0.38) }}>{nom}</span>}
           {brouillon && <span style={{ fontSize: 12, color: MUTED, fontWeight: 600 }}>Brouillon</span>}
-          {normaliserRepas(s.repas).length > 0 && <span style={{ fontSize: 12, color: MUTED, fontWeight: 600 }}>{normaliserRepas(s.repas).length} repas</span>}
+          {normaliserRepas(s.repas).length > 0 && <Utensils size={14} strokeWidth={2.2} aria-label={`${normaliserRepas(s.repas).length} repas`} style={{ flexShrink: 0, color: fonce(couleur, 0.38) }} />}
           <span style={{ marginLeft: "auto", fontSize: 12, color: valide ? SOMBRE : MUTED, fontWeight: valide ? 600 : 400, whiteSpace: "nowrap" }}>{valide ? "Validé · " : ""}{formatDuree(heuresComptees(s))}</span>
         </span>
       </button>
