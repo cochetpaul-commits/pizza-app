@@ -25,8 +25,9 @@ function useModulesPermis(): ModuleParametres[] | null {
   const tablette = useTablette();
   const { current } = useEtablissement();
   // La caisse Popina ne concerne ni Piccola Mia ni le mode tablette
-  const caisse = !tablette.actif && !(current?.slug ?? "").includes("piccola");
-  return useMemo(() => (role ? modulesVisibles(MODULES_PARAMETRES, (href) => canAccess(role, href, can), { role, can, large, caisse }) : null), [role, can, large, caisse]);
+  const piccola = (current?.slug ?? "").includes("piccola");
+  const caisse = !tablette.actif && !piccola;
+  return useMemo(() => (role ? modulesVisibles(MODULES_PARAMETRES, (href) => canAccess(role, href, can), { role, can, large, caisse, piccola }) : null), [role, can, large, caisse, piccola]);
 }
 
 const page = (bureau: boolean) => ({ maxWidth: 900, margin: "0 auto", padding: bureau ? "18px 28px 60px" : "12px 14px 60px" });

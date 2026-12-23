@@ -166,4 +166,10 @@ describe("modulesVisibles", () => {
     const de = (id: string) => sectionDe(MODULES_PARAMETRES.find((m) => m.id === id)!);
     expect([de("carte"), de("fiches-techniques")]).toEqual(["Service", "Cuisine"]);
   });
+
+  it("l'événementiel n'est proposé qu'à Piccola Mia, comme dans le menu", () => {
+    const ids = (piccola: boolean) => modulesVisibles(MODULES_PARAMETRES, () => true, { role: "group_admin", can: () => true, large: true, caisse: !piccola, piccola }).map((m) => m.id);
+    expect(ids(false)).not.toContain("evenementiel");
+    expect(ids(true)).toContain("evenementiel");
+  });
 });

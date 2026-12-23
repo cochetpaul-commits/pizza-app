@@ -29,6 +29,8 @@ export type ReglageCatalogue = {
   ecran?: "large" | "etroit";
   /** Le réglage n'existe pas à Piccola Mia (pas de caisse Popina) ni en mode tablette */
   caisse?: boolean;
+  /** Réservé à Piccola Mia (l'événementiel) */
+  piccola?: boolean;
 };
 
 export type ModuleParametres = { id: string; nom: string; detail: string; reglages: ReglageCatalogue[] };
@@ -365,6 +367,8 @@ const CATALOGUE: ModuleParametres[] = [
         intitule: "Devis et factures relus depuis Pennylane",
         detail: "Relancer la lecture des devis et des factures clients faits dans Pennylane.",
         href: "/evenementiel",
+        // Comme dans le menu : l'événementiel n'existe qu'à Piccola Mia
+        piccola: true,
         motsCles: ["pennylane", "synchroniser", "relire", "devis", "factures clients"],
         parEtablissement: true,
       },
@@ -777,12 +781,12 @@ export function chercherReglages(modules: ModuleParametres[], texte: string): Mo
 const adresseNue = (href: string) => href.split(/[?#]/)[0];
 
 /** Ne garde que les réglages dont l'adresse est permise, puis les modules qui en ont encore */
-export type ContexteParametres = { role: "group_admin" | "manager" | "equipier"; can: (permission: string) => boolean; large: boolean; caisse: boolean };
+export type ContexteParametres = { role: "group_admin" | "manager" | "equipier"; can: (permission: string) => boolean; large: boolean; caisse: boolean; piccola?: boolean };
 export function modulesVisibles(modules: ModuleParametres[], peutOuvrir: (href: string) => boolean, c?: ContexteParametres): ModuleParametres[] {
   // Le droit d'ouvrir la page ne suffit pas toujours : certains écrans de réglage sont plus stricts que leur page
   const utilisable = (r: ReglageCatalogue) => !c || (
     (!r.roles || r.roles.includes(c.role)) && (r.permissions ?? []).every(c.can)
-    && (!r.ecran || (r.ecran === "large") === c.large) && (!r.caisse || c.caisse));
+    && (!r.ecran || (r.ecran === "large") === c.large) && (!r.caisse || c.caisse) && (!r.piccola || !!c.piccola));
   return modules
     .map((m) => ({ ...m, reglages: m.reglages.filter((r) => peutOuvrir(adresseNue(r.href)) && utilisable(r)) }))
     .filter((m) => m.reglages.length > 0);
