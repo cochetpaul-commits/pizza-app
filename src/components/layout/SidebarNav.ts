@@ -119,6 +119,8 @@ export function navEtablissement(accueil: string, piccola: boolean): NavEntry[] 
     { kind: "divider", label: "Service" },
     // Piccola Mia (30/10/2026) : la caisse est Kezia, pas reliée ; la page ne sert qu'aux fiches techniques et préparations
     // La Carte est celle de la salle (13/12/2026) : les plats publiés, ingrédients et allergènes. Piccola Mia n'en a pas.
+    // Cahier de réservations (23/12/2026) : Bello Mio d'abord, en remplacement de Zenchef
+    ...(piccola ? [] : [{ kind: "page", label: "Réservations", href: "/reservations", icon: "calendarEvent", permission: "salle.reservations" } as NavEntry]),
     ...(piccola ? [] : [{ kind: "page", label: "Carte", href: "/carte", icon: "book", permission: "operations.recettes" } as NavEntry]),
     ...(piccola ? [] : [{ kind: "page", label: "Cave", href: "/cave", icon: "tag", permission: "operations.recettes" } as NavEntry]),
     // Quiz carte et vins, avec le quiz de la semaine et le classement du mois (12/11/2026)
@@ -164,6 +166,7 @@ export function navEtablissement(accueil: string, piccola: boolean): NavEntry[] 
 export const NAV_EQUIPIER: NavEntry[] = [
   { kind: "page", label: "Mon tableau", href: "/mon-tableau", icon: "dashboard" },
   { kind: "divider", label: "Service" },
+  { kind: "page", label: "Réservations", href: "/reservations", icon: "calendarEvent", permission: "salle.reservations" },
   { kind: "page", label: "Carte", href: "/carte", icon: "book", permission: "operations.recettes" },
   { kind: "page", label: "Cave", href: "/cave", icon: "tag", permission: "operations.recettes" },
   { kind: "page", label: "Quiz", href: "/quiz", icon: "clipboard", permission: "operations.recettes" },
