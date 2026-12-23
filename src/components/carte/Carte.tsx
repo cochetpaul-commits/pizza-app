@@ -1,6 +1,7 @@
 "use client";
 
 import { getCategoryColor } from "@/lib/categoryColors";
+import { BlocAllergenes } from "./BlocAllergenes";
 import { triParLibelle } from "@/lib/tri";
 
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
@@ -303,6 +304,7 @@ function VoletArticle({ article, peutEcrire, periode, onFermer, onRecharger, rel
   const creation: EditionFiche = { nom: article.nom, popina: article.id, prix: article.prix_ttc, cat: CAT_FICHE[article.categorie] };
   const sousTitre = [c.libelle, article.fiche ? `${libelleLien(article).toLowerCase()}${article.fiche.statut ? ` ${STATUTS[article.fiche.statut] ?? article.fiche.statut}` : ""}` : article.produit ? `produit « ${article.produit.nom} »` : "touche non reliée"].join(" · ");
   const allergenes = article.fiche?.allergenes ?? article.produit?.allergenes ?? [];
+  const allergenesComplets = article.fiche ? article.fiche.allergenes_complets : article.produit ? article.produit.allergenes_complets : true;
 
   const pied = (
     <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", width: "100%" }}>
@@ -351,10 +353,10 @@ function VoletArticle({ article, peutEcrire, periode, onFermer, onRecharger, rel
 
         {article.fiche?.description && (<><Titre>Description (carte du restaurant)</Titre><div style={{ fontSize: 13.5 }}>{article.fiche.description}</div></>)}
         {article.fiche?.resume_salle && (<><Titre>Résumé pour la salle</Titre><div style={{ fontSize: 13.5 }}>{article.fiche.resume_salle}</div></>)}
-        {allergenes.length > 0 && (
+        {(article.fiche || article.produit) && (
           <>
             <Titre>Allergènes (depuis les ingrédients)</Titre>
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{allergenes.map((a) => <span key={a} style={{ fontSize: 11, fontWeight: 700, padding: "3px 8px", borderRadius: 8, background: "rgba(180,68,58,0.12)", color: MAUVAIS }}>{a}</span>)}</div>
+            <BlocAllergenes allergenes={allergenes} aVerifier={article.fiche?.allergenes_a_verifier ?? []} complets={allergenesComplets} />
           </>
         )}
 
