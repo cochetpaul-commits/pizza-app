@@ -1,3 +1,4 @@
+import { PLAN_BELLO_MIO, lirePlan, type PlanSalle } from "@/lib/reservationsPlan";
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { getEtablissement, EtabError } from "@/lib/getEtablissement";
@@ -43,6 +44,21 @@ export async function lireCapacites(etabId: string, reglages: ReglagesResa): Pro
  * Réglages du cahier ; sans réglage enregistré, les horaires habituels et les jours de fermeture de l'établissement.
  * Une lecture en échec lève une erreur : des valeurs de départ rendues à sa place finiraient réenregistrées par l'écran.
  */
+export const CLE_PLAN = "reservations_plan";
+/**
+ * Les plans de salle de l'établissement. Jamais enregistrés : les tables relevées pour Bello Mio, en lignes,
+ * que l'atelier propose de disposer. Une lecture en échec lève une erreur, comme pour les réglages.
+ */
+export async function lirePlanEtab(etabId: string): Promise<{ plan: PlanSalle; enregistre: boolean; version: string | null }> {
+  const { data, error } = await supabaseAdmin.from("etablissement_params").select("valeur, updated_at").eq("etablissement_id", etabId).eq("cle", CLE_PLAN).maybeSingle();
+  if (error) throw new Error(error.message);
+  // Un plan enregistré dans un format illisible (aucune salle) retombe sur le plan de départ
+  const lu = data?.valeur ? lirePlan(data.valeur) : null;
+  // La version sert à refuser un enregistrement parti d'un plan qu'un autre poste a changé entre-temps
+  const version = (data?.updated_at as string | null | undefined) ?? null;
+  return lu && lu.salles.length > 0 ? { plan: lu, enregistre: true, version } : { plan: PLAN_BELLO_MIO, enregistre: false, version };
+}
+
 export async function lireReglagesEtab(etabId: string): Promise<ReglagesResa> {
   const [{ data: param, error: e1 }, { data: etab, error: e2 }] = await Promise.all([
     supabaseAdmin.from("etablissement_params").select("valeur").eq("etablissement_id", etabId).eq("cle", CLE_REGLAGES).maybeSingle(),

@@ -51,7 +51,7 @@ OPENWEATHER_API_KEY
 | `/fournisseurs` | Fiches fournisseurs |
 | `/invoices/{supplier}` | Import factures (9 fournisseurs) |
 | `/commandes` | Commandes fournisseurs |
-| `/reservations` | Cahier de reservations (Bello Mio) : journee midi/soir, fichier clients reconnus par leur numero. Tables `reservations`, `reservation_clients` lues et ecrites par `/api/reservations` uniquement (pas d'acces navigateur). Regles dans `src/lib/reservations.ts` |
+| `/reservations` | Cahier de reservations (Bello Mio) : journee midi/soir, fichier clients reconnus par leur numero. Tables `reservations`, `reservation_clients` lues et ecrites par `/api/reservations` uniquement (pas d'acces navigateur). Regles dans `src/lib/reservations.ts`. Plans de salle (salles en metres, tables rondes/carrees/rectangles en cm, decor) dans `src/lib/reservationsPlan.ts`, ranges dans `etablissement_params` (cle `reservations_plan`), ecrits par `/api/reservations/plan` ; atelier de dessin `AtelierPlan.tsx` ouvert depuis les reglages, vue de service `PlanSalle.tsx` |
 | `/evenements` | Evenements (mariage, seminaire...) |
 | `/pilotage` | KPIs, CA, marges |
 | `/finances` | P&L, food cost |

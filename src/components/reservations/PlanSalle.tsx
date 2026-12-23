@@ -1,0 +1,153 @@
+"use client";
+
+import React, { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { ATTENTION, BON, BORD, BTN, CADRE, FAIBLE, INFO, INTERTITRE, MAUVAIS, MUTED, filtre } from "@/components/ui/charte";
+import { LIBELLE_STATUT, nomComplet, type Reservation, type ServiceResa, type StatutResa } from "@/lib/reservations";
+import { aMontrer, cleNom, occupationTables, sansTable, tablesDe, type PlanSalle as Plan, type SallePlan, type TablePlan, type TableSituee } from "@/lib/reservationsPlan";
+
+/**
+ * Plan de salle du cahier de réservations (23/12/2026) : les tables d'une salle, à l'échelle, colorées par l'état
+ * de la réservation qui les occupe sur le service choisi. Survoler une table allume sa réservation dans la liste,
+ * et l'inverse. Les salles et leurs tables se dessinent dans l'atelier (Réglages, « Plans de salle »).
+ */
+const SERVICES: ServiceResa[] = ["midi", "soir"];
+const LIBELLE_SERVICE: Record<ServiceResa, string> = { midi: "Midi", soir: "Soir" };
+const OSWALD = "var(--font-oswald), 'Oswald', sans-serif";
+export const COULEUR_TABLE: Record<StatutResa, string> = {
+  en_attente: ATTENTION, liste_attente: ATTENTION, a_reconfirmer: ATTENTION, confirmee: INFO, reconfirmee: INFO,
+  arrivee: BON, assise: BON, addition: BON, terminee: MUTED, annulee: FAIBLE, no_show: MAUVAIS,
+};
+const places = (t: TablePlan) => (t.min === t.max ? `${t.max} p` : `${t.min}-${t.max} p`);
+
+/** La largeur d'un cadre en pixels, suivie quand la fenêtre change : sert à dessiner la salle à l'échelle */
+export function useLargeur<T extends HTMLElement>(): [React.RefObject<T | null>, number] {
+  const ref = useRef<T | null>(null);
+  const [largeur, setLargeur] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const o = new ResizeObserver(([e]) => setLargeur(e.contentRect.width));
+    o.observe(el);
+    return () => o.disconnect();
+  }, []);
+  return [ref, largeur];
+}
+
+/** Le rectangle d'un élément dans sa salle, en pourcentage : la salle se dessine à l'échelle quelle que soit sa largeur à l'écran */
+export function boite(e: { x: number; y: number; l: number; p: number }, salle: SallePlan): CSSProperties {
+  return {
+    position: "absolute", left: `${((e.x - e.l / 200) / salle.largeur) * 100}%`, top: `${((e.y - e.p / 200) / salle.profondeur) * 100}%`,
+    width: `${(e.l / 100 / salle.largeur) * 100}%`, height: `${(e.p / 100 / salle.profondeur) * 100}%`,
+  };
+}
+export const FOND_SALLE: CSSProperties = { ...CADRE, position: "relative", background: "#faf7f1", overflow: "hidden" };
+export const DECOR: CSSProperties = { background: "#e6dfd2", borderRadius: 4, display: "grid", placeItems: "center", color: MUTED, fontSize: 10, overflow: "hidden", whiteSpace: "nowrap" };
+
+export function PlanSalle({ plan, dispose, modifiable, liste, jour, service, changerService, survol, surSurvol, ouvrirResa, nouvelleSur, ouvrirAtelier }: {
+  plan: Plan;
+  /** Faux tant que les plans n'ont jamais été dessinés dans l'atelier */
+  dispose: boolean;
+  modifiable: boolean;
+  liste: Reservation[];
+  jour: string;
+  service: ServiceResa;
+  changerService: (s: ServiceResa) => void;
+  /** La réservation survolée dans la liste, ou sur le plan */
+  survol: string | null;
+  surSurvol: (id: string | null) => void;
+  ouvrirResa: (r: Reservation) => void;
+  /** Appui sur une table libre : nouvelle réservation à cette table */
+  nouvelleSur: (t: TableSituee) => void;
+  ouvrirAtelier: () => void;
+}) {
+  const [salleId, setSalleId] = useState<string | null>(null);
+  const [detail, setDetail] = useState<string | null>(null);
+  const [cadre, largeurPx] = useLargeur<HTMLDivElement>();
+  const salle = plan.salles.find((s) => s.id === salleId) ?? plan.salles[0] ?? null;
+
+  const occupees = useMemo(() => occupationTables(liste, jour, service), [liste, jour, service]);
+  const aPlacer = useMemo(() => sansTable(liste, jour, service, plan), [liste, jour, service, plan]);
+  const allumees = useMemo(() => {
+    // Seulement si la réservation survolée est du service affiché : sinon la table s'allumerait pour un autre service
+    const r = survol ? liste.find((x) => x.id === survol && x.jour === jour && x.service === service) : null;
+    return new Set(r ? tablesDe(r.table_label).map(cleNom) : []);
+  }, [survol, liste, jour, service]);
+  // Seule la souris survole : au doigt, un appui laisserait la ligne allumée
+  const entre = (id: string | null) => (e: React.PointerEvent) => { if (e.pointerType === "mouse" && id) surSurvol(id); };
+
+  if (!salle) return null;
+  const pxParMetre = largeurPx / salle.largeur;
+  const tableDetail = detail ? salle.tables.find((t) => t.id === detail) ?? null : null;
+  const resasDetail = tableDetail ? occupees.get(cleNom(tableDetail.nom)) ?? [] : [];
+
+  return (
+    <div style={{ display: "grid", gap: 10 }}>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+        {plan.salles.map((s) => <button key={s.id} type="button" style={filtre(salle.id === s.id)} onClick={() => { setSalleId(s.id); setDetail(null); }}>{s.nom}</button>)}
+        <span style={{ flex: 1 }} />
+        {SERVICES.map((s) => <button key={s} type="button" style={filtre(service === s)} onClick={() => changerService(s)}>{LIBELLE_SERVICE[s]}</button>)}
+        {modifiable && <button type="button" style={BTN} onClick={ouvrirAtelier}>Modifier les plans</button>}
+      </div>
+
+      {!dispose && (
+        <div style={{ fontSize: 13, color: MUTED }}>
+          Les tables sont rangées en lignes : la salle n&apos;a pas encore été dessinée.
+          {modifiable ? " « Modifier les plans » ouvre l'atelier : taille de la salle, tables rondes, carrées ou rectangles, à placer." : " Un manager peut la dessiner dans les réglages."}
+        </div>
+      )}
+
+      <div ref={cadre} style={{ ...FOND_SALLE, aspectRatio: `${salle.largeur} / ${salle.profondeur}` }}>
+        {salle.tables.length === 0 && <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", color: MUTED, fontSize: 13 }}>Aucune table dans cette salle.</div>}
+        {salle.decors.map((d) => <div key={d.id} style={{ ...boite(d, salle), ...DECOR }}>{d.nom}</div>)}
+        {salle.tables.map((t) => {
+          const resas = occupees.get(cleNom(t.nom)) ?? [];
+          const r = aMontrer(resas);
+          const c = r ? COULEUR_TABLE[r.statut] : null;
+          const allumee = (r && survol === r.id) || allumees.has(cleNom(t.nom));
+          const cote = (Math.min(t.l, t.p) / 100) * pxParMetre;
+          const style: CSSProperties = {
+            ...boite(t, salle), padding: 0, borderRadius: t.forme === "rond" ? "50%" : Math.max(3, cote * 0.12), border: `1px solid ${c ?? BORD}`,
+            background: c ? `color-mix(in srgb, ${c} 16%, #fff)` : "#fff", color: "#1a1a1a", display: "grid", placeContent: "center", justifyItems: "center",
+            cursor: "pointer", fontFamily: "inherit", lineHeight: 1.1, overflow: "hidden",
+            boxShadow: allumee || detail === t.id ? "0 0 0 3px #1a1a1a" : "none", zIndex: allumee ? 2 : 1,
+          };
+          const liberee = resas.length > 0 && !r;
+          return (
+            <button key={t.id} type="button" style={style}
+              title={r ? `${t.nom} · ${nomComplet(r)} · ${r.couverts} couverts · ${r.heure} · ${LIBELLE_STATUT[r.statut]}` : `Table ${t.nom} · ${places(t)}${liberee ? " · libérée" : ""}`}
+              onPointerEnter={entre(r?.id ?? null)} onPointerLeave={() => surSurvol(null)}
+              onClick={() => { if (resas.length > 1) setDetail(detail === t.id ? null : t.id); else if (r) ouvrirResa(r); else nouvelleSur({ ...t, salle: salle.nom, zone: salle.zone }); }}>
+              <span style={{ fontFamily: OSWALD, fontWeight: 700, fontSize: Math.max(9, Math.min(16, cote * 0.3)) }}>{t.nom}</span>
+              {cote >= 34 && (r
+                ? <span style={{ fontSize: Math.max(8, Math.min(11, cote * 0.19)), fontWeight: 700, color: c ?? MUTED }}>{r.heure}{cote >= 44 ? ` · ${r.couverts} p` : ""}{resas.length > 1 ? " +" : ""}</span>
+                : <span style={{ fontSize: Math.max(8, Math.min(11, cote * 0.19)), color: MUTED }}>{liberee ? "libérée" : places(t)}</span>)}
+            </button>
+          );
+        })}
+      </div>
+      <div style={{ fontSize: 12, color: FAIBLE }}>{salle.nom} · {String(salle.largeur).replace(".", ",")} m sur {String(salle.profondeur).replace(".", ",")} m · {salle.tables.length} tables · {salle.tables.reduce((n, t) => n + t.max, 0)} places</div>
+
+      {tableDetail && (
+        <div style={{ ...CADRE, padding: 12, display: "grid", gap: 8 }}>
+          <span style={INTERTITRE}>Table {tableDetail.nom} · {LIBELLE_SERVICE[service].toLowerCase()}</span>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {resasDetail.map((r) => <button key={r.id} type="button" style={{ ...BTN, fontWeight: 500, borderColor: COULEUR_TABLE[r.statut] }} onClick={() => ouvrirResa(r)}>{r.heure} · {nomComplet(r)} · {r.couverts} p · {LIBELLE_STATUT[r.statut]}</button>)}
+            <button type="button" style={BTN} onClick={() => { nouvelleSur({ ...tableDetail, salle: salle.nom, zone: salle.zone }); setDetail(null); }}>Nouvelle réservation à cette table</button>
+          </div>
+        </div>
+      )}
+
+      {aPlacer.length > 0 && (
+        <div style={{ display: "grid", gap: 6 }}>
+          <span style={INTERTITRE}>Sans table · {LIBELLE_SERVICE[service].toLowerCase()}</span>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {aPlacer.map((r) => (
+              <button key={r.id} type="button" style={{ ...BTN, fontWeight: 500, boxShadow: survol === r.id ? "0 0 0 2px #1a1a1a" : "none" }} onClick={() => ouvrirResa(r)}
+                onPointerEnter={entre(r.id)} onPointerLeave={() => surSurvol(null)}>{r.heure} · {r.nom} · {r.couverts} p{r.table_label ? ` · ${r.table_label} ?` : ""}</button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

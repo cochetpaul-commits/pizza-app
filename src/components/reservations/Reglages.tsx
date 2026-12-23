@@ -33,7 +33,9 @@ const saisieDesCreneaux = (m: Record<string, ReglageCreneau>) => Object.fromEntr
 type Saisie = { du: string; au: string; service: ServiceResa; ferme: boolean; debut: string; fin: string; max: string; motif: string };
 const enSaisie = (e: ExceptionResa): Saisie => ({ du: e.du, au: e.au, service: e.service, ferme: e.ferme, debut: e.debut ?? "", fin: e.fin ?? "", max: nombre(e.maxParCreneau), motif: e.motif });
 
-export function Reglages({ reglages, capacites, fermer, enregistres }: {
+export function Reglages({ reglages, capacites, fermer, enregistres, ouvrirPlans }: {
+  /** Ouvre l'atelier des plans de salle ; absent si les plans n'ont pas pu être lus */
+  ouvrirPlans?: () => void;
   reglages: ReglagesResa;
   capacites: Capacites;
   fermer: () => void;
@@ -162,6 +164,15 @@ export function Reglages({ reglages, capacites, fermer, enregistres }: {
           <button type="button" style={{ ...BTN, background: ACCENT, border: `1px solid ${ACCENT}`, color: "#fff", opacity: envoi ? 0.6 : 1 }} disabled={envoi} onClick={enregistrer}>{envoi ? "Enregistrement…" : "Enregistrer"}</button>
         </>
       )}>
+      {ouvrirPlans && (
+        <section style={{ minWidth: 0, display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", paddingBottom: 14, borderBottom: `1px solid ${BORD}` }}>
+          <div style={{ flex: 1, minWidth: 200 }}>
+            <div style={{ fontWeight: 600, fontSize: 14 }}>Plans de salle</div>
+            <div style={{ color: MUTED, fontSize: 12.5 }}>Créer les salles, choisir leur taille, poser et placer les tables rondes, carrées ou rectangles.</div>
+          </div>
+          <button type="button" style={BTN} onClick={ouvrirPlans}>Ouvrir l&apos;atelier</button>
+        </section>
+      )}
       <div style={{ display: "grid", gap: 22 }}>
         <section style={{ minWidth: 0 }}>
           <span style={ETIQUETTE}>Horaires de réservation</span>
