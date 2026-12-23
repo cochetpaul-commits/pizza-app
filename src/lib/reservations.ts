@@ -38,6 +38,17 @@ export const LIBELLE_ORIGINE: Record<OrigineResa, string> = { telephone: "Télé
  * Le cahier prévient quand une réservation sort de ces règles, il ne bloque pas : l'équipe décide.
  */
 export type Fermeture = { du: string; au: string; motif: string };
+/**
+ * Exception sur un service, pour un jour ou une période (bornes comprises) : le service est fermé, ou ouvert
+ * avec d'autres horaires ou une autre limite par créneau. Une exception « ouvert » ouvre aussi un jour
+ * habituellement fermé. Ce qui vaut null reprend le réglage habituel.
+ */
+export type ExceptionResa = {
+  du: string; au: string; service: ServiceResa; ferme: boolean;
+  debut: string | null; fin: string | null; maxParCreneau: number | null; motif: string;
+};
+/** Places par zone ; pergolas à null = elles ne sont pas comptées à part et font partie de la salle */
+export type Capacites = { salle: number | null; pergolas: number | null; jardin: number | null };
 export type ReglagesResa = {
   /** Premier et dernier créneau de chaque service */
   horaires: Record<ServiceResa, { debut: string; fin: string }>;
@@ -51,6 +62,10 @@ export type ReglagesResa = {
   groupeMax: number | null;
   /** Fermetures exceptionnelles (congés, privatisation), bornes comprises */
   fermetures: Fermeture[];
+  /** Exceptions par date sur un service */
+  exceptions: ExceptionResa[];
+  /** Places sous les pergolas, comptées à part de la salle ; null = comprises dans la salle */
+  placesPergolas: number | null;
 };
 
 export const PAS_POSSIBLES = [15, 30];
@@ -68,7 +83,7 @@ export function reglagesDefaut(joursFermeture: number[] = []): ReglagesResa {
   return {
     horaires: { midi: { ...HORAIRES.midi }, soir: { ...HORAIRES.soir } },
     ouverture: Array.from({ length: 7 }, (_, j) => ({ midi: !joursFermeture.includes(j), soir: !joursFermeture.includes(j) })),
-    pas: PAS_MINUTES, maxParCreneau: null, groupeMax: null, fermetures: [],
+    pas: PAS_MINUTES, maxParCreneau: null, groupeMax: null, fermetures: [], exceptions: [], placesPergolas: null,
   };
 }
 
@@ -96,9 +111,9 @@ export const serviceDe = (heure: string): ServiceResa => (Number(heure.slice(0, 
 const minutes = (heure: string) => Number(heure.slice(0, 2)) * 60 + Number(heure.slice(3, 5));
 const enHeure = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 
-/** Les créneaux proposés pour un service : 12:00, 12:15, … 14:00 */
-export function creneaux(service: ServiceResa, reglages?: ReglagesResa): string[] {
-  const { debut, fin } = (reglages?.horaires ?? HORAIRES)[service];
+/** Les créneaux proposés pour un service : 12:00, 12:15, … 14:00. Avec un jour, les horaires d'une exception s'appliquent. */
+export function creneaux(service: ServiceResa, reglages?: ReglagesResa, jour?: string): string[] {
+  const { debut, fin } = reglages && jour ? reglesDu(jour, service, reglages) : (reglages?.horaires ?? HORAIRES)[service];
   const pas = reglages?.pas ?? PAS_MINUTES;
   const sortie: string[] = [];
   for (let m = minutes(debut); m <= minutes(fin); m += pas) sortie.push(enHeure(m));
@@ -120,10 +135,14 @@ export function lireReglages(brut: unknown, joursFermeture: number[] = []): Regl
   const b = brut as Record<string, unknown>;
   const horaires = (b.horaires ?? {}) as Record<string, { debut?: unknown; fin?: unknown } | undefined>;
   const borne: Record<ServiceResa, [string, string]> = { midi: ["00:00", "15:59"], soir: ["16:00", "23:59"] };
+  // Chaque service reste de son côté de 16 h : c'est l'heure qui dit si une réservation est du midi ou du soir
+  const plage = (s: ServiceResa, a: unknown, z: unknown): { debut: string; fin: string } | null => {
+    const debut = lireHeure(a), fin = lireHeure(z);
+    return debut && fin && debut <= fin && debut >= borne[s][0] && fin <= borne[s][1] ? { debut, fin } : null;
+  };
   for (const s of ["midi", "soir"] as ServiceResa[]) {
-    const debut = lireHeure(horaires[s]?.debut), fin = lireHeure(horaires[s]?.fin);
-    // Chaque service reste de son côté de 16 h : c'est l'heure qui dit si une réservation est du midi ou du soir
-    if (debut && fin && debut <= fin && debut >= borne[s][0] && fin <= borne[s][1]) d.horaires[s] = { debut, fin };
+    const p = plage(s, horaires[s]?.debut, horaires[s]?.fin);
+    if (p) d.horaires[s] = p;
   }
   if (Array.isArray(b.ouverture) && b.ouverture.length === 7) {
     d.ouverture = b.ouverture.map((o, j) => {
@@ -142,7 +161,54 @@ export function lireReglages(brut: unknown, joursFermeture: number[] = []): Regl
       .sort((x, y) => x.du.localeCompare(y.du))
       .slice(0, 60);
   }
+  if (Array.isArray(b.exceptions)) {
+    d.exceptions = b.exceptions
+      .map((e) => (e ?? {}) as Record<string, unknown>)
+      .filter((e) => estJour(e.du) && estJour(e.au) && (e.du as string) <= (e.au as string) && (e.service === "midi" || e.service === "soir"))
+      .map((e) => {
+        const service = e.service as ServiceResa, ferme = e.ferme === true;
+        const p = ferme ? null : plage(service, e.debut, e.fin);
+        return {
+          du: e.du as string, au: e.au as string, service, ferme, debut: p?.debut ?? null, fin: p?.fin ?? null,
+          maxParCreneau: ferme ? null : entierOuNul(e.maxParCreneau, 1, PLAFOND.maxParCreneau),
+          motif: typeof e.motif === "string" ? e.motif.trim().slice(0, 80) : "",
+        };
+      })
+      .sort((x, y) => x.du.localeCompare(y.du) || x.service.localeCompare(y.service))
+      .slice(0, 100);
+  }
+  d.placesPergolas = entierOuNul(b.placesPergolas, 1, PLAFOND.places);
   return d;
+}
+
+/** L'exception qui vaut pour ce service ce jour-là ; si plusieurs se recouvrent, la période la plus courte l'emporte */
+export function exceptionDu(jour: string, service: ServiceResa, r: ReglagesResa): ExceptionResa | null {
+  const duree = (e: ExceptionResa) => Date.parse(`${e.au}T12:00:00Z`) - Date.parse(`${e.du}T12:00:00Z`);
+  let trouvee: ExceptionResa | null = null;
+  for (const e of r.exceptions) {
+    if (e.service !== service || jour < e.du || jour > e.au) continue;
+    if (!trouvee || duree(e) <= duree(trouvee)) trouvee = e;
+  }
+  return trouvee;
+}
+
+export type ReglesService = { ouvert: boolean; motif: string; debut: string; fin: string; maxParCreneau: number | null; exception: ExceptionResa | null };
+
+/**
+ * Ce qui vaut pour un service un jour donné. Dans l'ordre : la fermeture exceptionnelle (tout le restaurant),
+ * puis l'exception sur ce service, puis la semaine type.
+ */
+export function reglesDu(jour: string, service: ServiceResa, r: ReglagesResa): ReglesService {
+  const base = { ...r.horaires[service], maxParCreneau: r.maxParCreneau };
+  const f = fermetureDu(jour, r);
+  if (f) return { ...base, ouvert: false, motif: f.motif ? `fermeture exceptionnelle (${f.motif})` : "fermeture exceptionnelle", exception: null };
+  const e = exceptionDu(jour, service, r);
+  const nom = service === "midi" ? "le midi" : "le soir";
+  if (e?.ferme) return { ...base, ouvert: false, motif: `fermé ${nom} ce jour-là${e.motif ? ` (${e.motif})` : ""}`, exception: e };
+  if (e) return { ouvert: true, motif: "", debut: e.debut ?? base.debut, fin: e.fin ?? base.fin, maxParCreneau: e.maxParCreneau ?? base.maxParCreneau, exception: e };
+  const jourSemaine = new Date(`${jour}T12:00:00Z`).getUTCDay();
+  if (!r.ouverture[jourSemaine]?.[service]) return { ...base, ouvert: false, motif: `fermé ${nom} ce jour-là`, exception: null };
+  return { ...base, ouvert: true, motif: "", exception: null };
 }
 
 /** La fermeture exceptionnelle qui couvre ce jour, s'il y en a une */
@@ -150,11 +216,8 @@ export const fermetureDu = (jour: string, r: ReglagesResa): Fermeture | null => 
 
 /** Le service est-il ouvert ce jour-là ? Sinon, la raison à afficher. */
 export function ouverture(jour: string, service: ServiceResa, r: ReglagesResa): { ouvert: true } | { ouvert: false; motif: string } {
-  const f = fermetureDu(jour, r);
-  if (f) return { ouvert: false, motif: f.motif ? `fermeture exceptionnelle (${f.motif})` : "fermeture exceptionnelle" };
-  const jourSemaine = new Date(`${jour}T12:00:00Z`).getUTCDay();
-  if (!r.ouverture[jourSemaine]?.[service]) return { ouvert: false, motif: service === "midi" ? "fermé le midi ce jour-là" : "fermé le soir ce jour-là" };
-  return { ouvert: true };
+  const regles = reglesDu(jour, service, r);
+  return regles.ouvert ? { ouvert: true } : { ouvert: false, motif: regles.motif };
 }
 
 /** Fermé toute la journée (aucun service, ou fermeture exceptionnelle) */
@@ -202,21 +265,41 @@ export function afficherTelephone(tel: string | null | undefined): string {
 /** Une réservation annulée ou pas venue ne prend pas de place */
 export const compte = (r: Pick<Reservation, "statut">) => r.statut === "confirmee" || r.statut === "arrivee";
 
-export type TotalService = { reservations: number; couverts: number; attendus: number; arrives: number; salle: number; jardin: number };
+export type TotalService = { reservations: number; couverts: number; attendus: number; arrives: number; salle: number; pergolas: number; jardin: number };
 
-/** Couverts d'un service : ceux qui comptent, ceux encore attendus, ceux déjà là, et la part au jardin */
+/** Couverts d'un service : ceux qui comptent, ceux encore attendus, ceux déjà là, et leur répartition par zone (sans zone = salle) */
 export function totalService(liste: Reservation[], service: ServiceResa): TotalService {
-  const t: TotalService = { reservations: 0, couverts: 0, attendus: 0, arrives: 0, salle: 0, jardin: 0 };
+  const t: TotalService = { reservations: 0, couverts: 0, attendus: 0, arrives: 0, salle: 0, pergolas: 0, jardin: 0 };
   for (const r of liste) {
     if (r.service !== service || !compte(r)) continue;
     t.reservations += 1;
     t.couverts += r.couverts;
     if (r.statut === "arrivee") t.arrives += r.couverts; else t.attendus += r.couverts;
-    // Les pergolas font partie des 67 places de la salle ; seul le jardin s'ajoute
-    if (r.zone === "jardin") t.jardin += r.couverts; else t.salle += r.couverts;
+    if (r.zone === "jardin") t.jardin += r.couverts; else if (r.zone === "pergolas") t.pergolas += r.couverts; else t.salle += r.couverts;
   }
   return t;
 }
+
+/**
+ * Places par zone à partir des places à l'abri (salle et pergolas ensemble, la valeur d'Objectifs) et du réglage
+ * des pergolas. Tant que les pergolas ne sont pas comptées à part, tout l'abri est « la salle ».
+ */
+export function repartirPlaces(abri: number | null, jardin: number | null, pergolas: number | null): Capacites {
+  const separe = abri != null && pergolas != null && pergolas < abri;
+  return { salle: separe ? abri - pergolas : abri, pergolas: separe ? pergolas : null, jardin };
+}
+
+export type Occupation = { zone: ZoneResa; pris: number; places: number | null };
+/** Couverts face aux places, zone par zone ; sans places propres, les pergolas se comptent avec la salle */
+export function occupation(t: TotalService, cap: Capacites): Occupation[] {
+  const separe = cap.pergolas != null;
+  const zones: Occupation[] = [{ zone: "salle", pris: separe ? t.salle : t.salle + t.pergolas, places: cap.salle }];
+  if (separe) zones.push({ zone: "pergolas", pris: t.pergolas, places: cap.pergolas });
+  zones.push({ zone: "jardin", pris: t.jardin, places: cap.jardin });
+  return zones;
+}
+/** La ligne d'occupation où tombe une réservation de cette zone */
+export const zoneComptee = (zone: ZoneResa | null, cap: Capacites): ZoneResa => (zone === "jardin" ? "jardin" : zone === "pergolas" && cap.pergolas != null ? "pergolas" : "salle");
 
 /** Du plus tôt au plus tard, puis par nom */
 export const trier = (liste: Reservation[]): Reservation[] =>

@@ -4,12 +4,12 @@ import React, { useState, type CSSProperties } from "react";
 import { ACCENT, BORD, BTN, CHAMP, INTERTITRE, MAUVAIS, MUTED, TD, TH, filtre } from "@/components/ui/charte";
 import { VoletDroit } from "@/components/produits/BaseProduits";
 import { fetchApi } from "@/lib/fetchApi";
-import { PAS_POSSIBLES, PLAFOND, creneaux, lireHeure, type Fermeture, type ReglagesResa, type ServiceResa } from "@/lib/reservations";
-import type { Capacites } from "@/components/reservations/Cahier";
+import { PAS_POSSIBLES, PLAFOND, creneaux, lireHeure, type Capacites, type ExceptionResa, type Fermeture, type ReglagesResa, type ServiceResa } from "@/lib/reservations";
 
 /**
  * Réglages du cahier de réservations (23/12/2026), managers et direction : horaires de chaque service, jours
- * d'ouverture, écart entre les créneaux, places, limites qui déclenchent une alerte, fermetures exceptionnelles.
+ * d'ouverture, écart entre les créneaux, places par zone, limites qui déclenchent une alerte, exceptions par date
+ * sur un service, fermetures exceptionnelles.
  * Le cahier prévient quand une réservation sort de ces règles, il ne la refuse pas.
  */
 const SERVICES: ServiceResa[] = ["midi", "soir"];
@@ -22,6 +22,9 @@ const JOURS: { indice: number; nom: string }[] = [
 const ETIQUETTE: CSSProperties = { ...INTERTITRE, display: "block", marginBottom: 6 };
 const AIDE: CSSProperties = { fontSize: 12.5, color: MUTED, lineHeight: 1.45, marginTop: 6 };
 const nombre = (v: number | null) => (v == null ? "" : String(v));
+/** Une exception en cours de saisie : les champs chiffrés restent du texte tant qu'on tape */
+type Saisie = { du: string; au: string; service: ServiceResa; ferme: boolean; debut: string; fin: string; max: string; motif: string };
+const enSaisie = (e: ExceptionResa): Saisie => ({ du: e.du, au: e.au, service: e.service, ferme: e.ferme, debut: e.debut ?? "", fin: e.fin ?? "", max: nombre(e.maxParCreneau), motif: e.motif });
 
 export function Reglages({ reglages, capacites, fermer, enregistres }: {
   reglages: ReglagesResa;
@@ -35,7 +38,9 @@ export function Reglages({ reglages, capacites, fermer, enregistres }: {
   const [maxParCreneau, setMaxParCreneau] = useState(nombre(reglages.maxParCreneau));
   const [groupeMax, setGroupeMax] = useState(nombre(reglages.groupeMax));
   const [salle, setSalle] = useState(nombre(capacites.salle));
+  const [pergolas, setPergolas] = useState(nombre(capacites.pergolas));
   const [jardin, setJardin] = useState(nombre(capacites.jardin));
+  const [exceptions, setExceptions] = useState<Saisie[]>(() => reglages.exceptions.map(enSaisie));
   const [fermetures, setFermetures] = useState<Fermeture[]>(reglages.fermetures);
   const [envoi, setEnvoi] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
@@ -43,6 +48,8 @@ export function Reglages({ reglages, capacites, fermer, enregistres }: {
   const changerHeure = (s: ServiceResa, borne: "debut" | "fin", v: string) => setHoraires((h) => ({ ...h, [s]: { ...h[s], [borne]: v } }));
   const basculer = (indice: number, s: ServiceResa) => setOuverture((o) => o.map((j, i) => (i === indice ? { ...j, [s]: !j[s] } : j)));
   const changerFermeture = (i: number, champ: keyof Fermeture, v: string) => setFermetures((f) => f.map((x, k) => (k === i ? { ...x, [champ]: v, ...(champ === "du" && (!x.au || x.au < v) ? { au: v } : {}) } : x)));
+
+  const changerException = (i: number, maj: Partial<Saisie>) => setExceptions((x) => x.map((e, k) => (k === i ? { ...e, ...maj, ...(maj.du && (!e.au || e.au < maj.du) ? { au: maj.du } : {}) } : e)));
 
   /** Ce qui ne tient pas debout est dit ici, avant l'envoi : le serveur, lui, remettrait la valeur de départ sans prévenir */
   const controler = (): string | null => {
@@ -55,7 +62,7 @@ export function Reglages({ reglages, capacites, fermer, enregistres }: {
     }
     const chiffres: [string, string, number, number][] = [
       ["Couverts par créneau", maxParCreneau, 1, PLAFOND.maxParCreneau], ["Seuil de groupe", groupeMax, 2, PLAFOND.groupeMax],
-      ["Places en salle", salle, 1, PLAFOND.places], ["Places au jardin", jardin, 1, PLAFOND.places],
+      ["Places en salle", salle, 1, PLAFOND.places], ["Places sous les pergolas", pergolas, 1, PLAFOND.places], ["Places au jardin", jardin, 1, PLAFOND.places],
     ];
     for (const [libelle, v, min, max] of chiffres) {
       if (v.trim() && (!/^\d+$/.test(v.trim()) || Number(v) < min || Number(v) > max)) return `${libelle} : un nombre entier entre ${min} et ${max}.`;
@@ -63,6 +70,19 @@ export function Reglages({ reglages, capacites, fermer, enregistres }: {
     // Les places servent aussi au taux de remplissage des analyses : elles se changent, elles ne s'effacent pas d'ici
     if (capacites.salle != null && !salle.trim()) return "Indiquez le nombre de places en salle.";
     if (capacites.jardin != null && !jardin.trim()) return "Indiquez le nombre de places au jardin.";
+    if (pergolas.trim() && !salle.trim()) return "Indiquez aussi les places en salle, sans celles des pergolas.";
+    for (const e of exceptions) {
+      const nom = `L'exception du ${LIBELLE[e.service].toLowerCase()}${e.du ? ` du ${e.du.slice(8)}/${e.du.slice(5, 7)}` : ""}`;
+      if (!e.du || !e.au) return "Une exception n'a pas ses deux dates.";
+      if (e.au < e.du) return `${nom} finit avant de commencer.`;
+      if (e.ferme) continue;
+      if (!!e.debut !== !!e.fin) return `${nom} : indiquez le premier et le dernier créneau, ou aucun des deux.`;
+      if (e.debut && e.fin) {
+        if (e.debut > e.fin) return `${nom} : le dernier créneau est avant le premier.`;
+        if (e.service === "midi" ? e.fin >= "16:00" : e.debut < "16:00") return `${nom} : le midi s'arrête avant 16 h, le soir commence à partir de 16 h.`;
+      }
+      if (e.max.trim() && (!/^\d+$/.test(e.max.trim()) || Number(e.max) < 1 || Number(e.max) > PLAFOND.maxParCreneau)) return `${nom} : couverts par créneau entre 1 et ${PLAFOND.maxParCreneau}.`;
+    }
     for (const f of fermetures) {
       if (!f.du || !f.au) return "Une fermeture exceptionnelle n'a pas ses deux dates.";
       if (f.au < f.du) return "Une fermeture exceptionnelle finit avant de commencer.";
@@ -75,8 +95,9 @@ export function Reglages({ reglages, capacites, fermer, enregistres }: {
     if (probleme) { setErreur(probleme); return; }
     setEnvoi(true); setErreur(null);
     const corps = {
-      reglages: { horaires, ouverture, pas, maxParCreneau: maxParCreneau.trim() ? Number(maxParCreneau) : null, groupeMax: groupeMax.trim() ? Number(groupeMax) : null, fermetures },
-      capacites: { salle: salle.trim() ? Number(salle) : null, jardin: jardin.trim() ? Number(jardin) : null },
+      reglages: { horaires, ouverture, pas, maxParCreneau: maxParCreneau.trim() ? Number(maxParCreneau) : null, groupeMax: groupeMax.trim() ? Number(groupeMax) : null, fermetures,
+        exceptions: exceptions.map((e) => ({ du: e.du, au: e.au, service: e.service, ferme: e.ferme, debut: e.ferme ? null : e.debut || null, fin: e.ferme ? null : e.fin || null, maxParCreneau: !e.ferme && e.max.trim() ? Number(e.max) : null, motif: e.motif })) },
+      capacites: { salle: salle.trim() ? Number(salle) : null, pergolas: pergolas.trim() ? Number(pergolas) : null, jardin: jardin.trim() ? Number(jardin) : null },
     };
     const res = await fetchApi("/api/reservations/reglages", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corps) }).catch(() => null);
     setEnvoi(false);
@@ -159,14 +180,20 @@ export function Reglages({ reglages, capacites, fermer, enregistres }: {
         <section>
           <span style={ETIQUETTE}>Places</span>
           <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-            <label style={{ display: "grid", gap: 4, fontSize: 13 }}>Salle, pergolas comprises
+            <label style={{ display: "grid", gap: 4, fontSize: 13 }}>{pergolas.trim() ? "Salle" : "Salle, pergolas comprises"}
               <input inputMode="numeric" value={salle} onChange={(e) => setSalle(e.target.value)} style={court} />
+            </label>
+            <label style={{ display: "grid", gap: 4, fontSize: 13 }}>Pergolas
+              <input inputMode="numeric" value={pergolas} onChange={(e) => setPergolas(e.target.value)} placeholder="Avec la salle" style={court} />
             </label>
             <label style={{ display: "grid", gap: 4, fontSize: 13 }}>Jardin
               <input inputMode="numeric" value={jardin} onChange={(e) => setJardin(e.target.value)} style={court} />
             </label>
           </div>
-          <div style={AIDE}>Ce sont les mêmes places que dans Objectifs : les changer ici change aussi le taux de remplissage des analyses.</div>
+          <div style={AIDE}>
+            {/^\d+$/.test(salle.trim()) && /^\d+$/.test(pergolas.trim()) ? `${Number(salle) + Number(pergolas)} places à l'abri, salle et pergolas ensemble. ` : "Pour compter les pergolas à part, indiquez leurs places et retirez-les de la salle. "}
+            Les places à l&apos;abri et celles du jardin sont les mêmes que dans Objectifs : les changer ici change aussi le taux de remplissage des analyses.
+          </div>
         </section>
 
         <section>
@@ -180,6 +207,43 @@ export function Reglages({ reglages, capacites, fermer, enregistres }: {
             </label>
           </div>
           <div style={AIDE}>La limite par créneau étale les arrivées pour la cuisine. Au-delà du seuil de groupe, la réservation est signalée à valider par un responsable.</div>
+        </section>
+
+        <section>
+          <span style={ETIQUETTE}>Exceptions sur un service</span>
+          <div style={{ display: "grid", gap: 10 }}>
+            {exceptions.length === 0 && <span style={{ fontSize: 13, color: MUTED }}>Aucune exception prévue.</span>}
+            {exceptions.map((e, i) => (
+              <div key={i} style={{ display: "grid", gap: 8, background: "#f7f3ec", borderRadius: 10, padding: "10px 12px" }}>
+                <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                  <input type="date" value={e.du} onChange={(x) => changerException(i, { du: x.target.value })} style={{ ...CHAMP, width: 150 }} aria-label="Premier jour de l'exception" />
+                  <span style={{ color: MUTED, fontSize: 13 }}>au</span>
+                  <input type="date" value={e.au} min={e.du || undefined} onChange={(x) => changerException(i, { au: x.target.value })} style={{ ...CHAMP, width: 150 }} aria-label="Dernier jour de l'exception" />
+                  <span style={{ flex: 1 }} />
+                  <button type="button" style={{ ...BTN, border: "none", background: "transparent", color: MAUVAIS, padding: "6px 4px" }} onClick={() => setExceptions((x) => x.filter((_, k) => k !== i))}>Retirer</button>
+                </div>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  {SERVICES.map((s) => <button key={s} type="button" style={filtre(e.service === s)} onClick={() => changerException(i, { service: s, debut: "", fin: "" })}>{LIBELLE[s]}</button>)}
+                  <span style={{ width: 8 }} />
+                  <button type="button" style={filtre(e.ferme)} onClick={() => changerException(i, { ferme: true })}>Fermé</button>
+                  <button type="button" style={filtre(!e.ferme)} onClick={() => changerException(i, { ferme: false })}>Ouvert autrement</button>
+                </div>
+                {!e.ferme && (
+                  <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 13 }}>
+                    <span style={{ color: MUTED }}>Créneaux de</span>
+                    <input type="time" value={e.debut} onChange={(x) => changerException(i, { debut: x.target.value })} style={court} aria-label="Premier créneau ce jour-là" />
+                    <span style={{ color: MUTED }}>à</span>
+                    <input type="time" value={e.fin} onChange={(x) => changerException(i, { fin: x.target.value })} style={court} aria-label="Dernier créneau ce jour-là" />
+                    <input inputMode="numeric" value={e.max} onChange={(x) => changerException(i, { max: x.target.value })} placeholder="Habituel" style={{ ...CHAMP, width: 96 }} aria-label="Couverts par créneau ce jour-là" />
+                    <span style={{ color: MUTED }}>couverts par créneau</span>
+                  </div>
+                )}
+                <input value={e.motif} onChange={(x) => changerException(i, { motif: x.target.value })} placeholder="Motif (réveillon, privatisation, jour férié…)" style={{ ...CHAMP, width: "100%" }} />
+              </div>
+            ))}
+            <div><button type="button" style={BTN} onClick={() => setExceptions((x) => [...x, { du: "", au: "", service: "soir", ferme: false, debut: "", fin: "", max: "", motif: "" }])}>Ajouter une exception</button></div>
+          </div>
+          <div style={AIDE}>Pour un jour ou une période : un service fermé, ou ouvert avec d&apos;autres horaires ou une autre limite par créneau. Ce qui est laissé vide garde le réglage habituel. Une exception « ouvert » ouvre aussi un jour habituellement fermé.</div>
         </section>
 
         <section>

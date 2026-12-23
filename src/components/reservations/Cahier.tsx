@@ -14,8 +14,8 @@ import { fetchApi } from "@/lib/fetchApi";
 import { getParisDate } from "@/lib/dateHelpers";
 import {
   LIBELLE_ORIGINE, LIBELLE_STATUT, LIBELLE_ZONE, ORIGINES, STATUTS, ZONES, afficherTelephone, compte, couvertsParCreneau, creneaux, decalerJour, fermetureDu,
-  jourFerme, lireHeure, normaliserTelephone, ouverture, reglagesDefaut, semaineDe, serviceDe, totalService, trier,
-  type OrigineResa, type ReglagesResa, type Reservation, type ServiceResa, type StatutResa, type ZoneResa,
+  jourFerme, lireHeure, normaliserTelephone, occupation, reglagesDefaut, reglesDu, semaineDe, serviceDe, totalService, trier, zoneComptee,
+  type Capacites, type OrigineResa, type ReglagesResa, type Reservation, type ServiceResa, type StatutResa, type ZoneResa,
 } from "@/lib/reservations";
 
 /**
@@ -24,7 +24,6 @@ import {
  * connu ramène le nom du client, ses venues et sa note. L'écran se rafraîchit seul toutes les 30 secondes
  * pour que l'iPad de l'accueil et le bureau voient la même chose.
  */
-export type Capacites = { salle: number | null; jardin: number | null };
 type ClientConnu = { id: string; nom: string; telephone: string; email: string | null; notes: string | null; visites: number; derniere: string | null; absences: number };
 type Donnees = { cle: string; liste: Reservation[]; capacites: Capacites; reglages: ReglagesResa | null; modifiable: boolean };
 
@@ -36,6 +35,8 @@ const plein = (couleur: string): CSSProperties => ({ ...BTN, background: couleur
 const PRINCIPAL: CSSProperties = plein(ACCENT);
 /** Message d'état : fond neutre et liseré de couleur (un cadre blanc à bord perdrait son liseré, une règle globale lui pose une ombre) */
 const message = (couleur: string): CSSProperties => ({ borderRadius: 10, background: "#f7f3ec", boxShadow: `inset 6px 0 0 ${couleur}`, padding: "10px 14px 10px 18px", fontSize: 13, lineHeight: 1.45 });
+const SANS_PLACES: Capacites = { salle: null, pergolas: null, jardin: null };
+const OU_ZONE: Record<ZoneResa, string> = { salle: "en salle", pergolas: "sous les pergolas", jardin: "au jardin" };
 /** Gros boutons de la prise de réservation : faits pour le doigt, au téléphone en plein service */
 const GROS: CSSProperties = { padding: "10px 6px", fontSize: 14.5, borderRadius: 12, minHeight: 44, whiteSpace: "normal" };
 /** Heure qu'il est à Paris, HH:MM */
@@ -65,7 +66,7 @@ export function Cahier() {
   const aujourdhui = getParisDate();
   const [jour, setJour] = useState(aujourdhui);
   const [service, setService] = useState<ServiceResa | null>(null);
-  const [donnees, setDonnees] = useState<Donnees>({ cle: "", liste: [], capacites: { salle: null, jardin: null }, reglages: null, modifiable: false });
+  const [donnees, setDonnees] = useState<Donnees>({ cle: "", liste: [], capacites: SANS_PLACES, reglages: null, modifiable: false });
   const [reglagesOuverts, setReglagesOuverts] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
   const [fiche, setFiche] = useState<{ resa: Reservation | null; service?: ServiceResa; passage?: boolean } | null>(null);
@@ -98,7 +99,7 @@ export function Cahier() {
       const j = (await res.json()) as { reservations: Reservation[]; capacites: Capacites; reglages?: ReglagesResa; modifiable?: boolean };
       if (annule) return;
       setErreur(null);
-      setDonnees({ cle: `${etabId}|${lundi}`, liste: j.reservations ?? [], capacites: j.capacites ?? { salle: null, jardin: null }, reglages: j.reglages ?? null, modifiable: !!j.modifiable });
+      setDonnees({ cle: `${etabId}|${lundi}`, liste: j.reservations ?? [], capacites: { ...SANS_PLACES, ...j.capacites }, reglages: j.reglages ?? null, modifiable: !!j.modifiable });
     })();
     return () => { annule = true; };
   }, [etabId, lundi, piccola, tic]);
@@ -144,13 +145,27 @@ export function Cahier() {
   const ferme = (j: string) => jourFerme(j, reglages);
   const exceptionnelle = fermetureDu(jour, reglages);
   const etatJour = exceptionnelle ? ` · fermeture exceptionnelle${exceptionnelle.motif ? ` (${exceptionnelle.motif})` : ""}` : ferme(jour) ? " · jour de fermeture" : "";
+  /** Ce qui sort de l'ordinaire pour ce service aujourd'hui : fermé, ou ouvert sur d'autres horaires */
+  const noteService = (s: ServiceResa) => {
+    const regles = reglesDu(jour, s, reglages), e = regles.exception;
+    if (!regles.ouvert) return ` · fermé${e?.motif ? ` (${e.motif})` : ""}`;
+    if (!e) return "";
+    const partout = e.debut == null && e.maxParCreneau == null ? "ouverture exceptionnelle" : [e.debut != null ? `de ${regles.debut} à ${regles.fin}` : null, e.maxParCreneau != null ? `${e.maxParCreneau} couverts par créneau` : null].filter(Boolean).join(", ");
+    return ` · ce jour-là : ${partout}${e.motif ? ` (${e.motif})` : ""}`;
+  };
+  // Les exceptions du jour se lisent dès l'en-tête, même sans aucune réservation
+  const exceptionsDuJour = exceptionnelle ? [] : SERVICES.filter((s) => reglesDu(jour, s, reglages).exception).map((s) => `${LIBELLE_SERVICE[s]}${noteService(s).replace(/^ · (ce jour-là : )?/, " ")}`);
   const places = (s: ServiceResa) => {
     const t = totaux[s], cap = donnees.capacites;
-    const detail = [`${t.reservations} réservation${t.reservations > 1 ? "s" : ""}`];
-    if (t.jardin > 0) detail.push(`plus ${t.jardin} au jardin`);
-    const plein = cap.salle != null && t.salle > cap.salle;
-    // Face aux places de la salle, seuls les couverts de la salle : le jardin a les siennes
-    return { valeur: cap.salle != null ? `${t.salle} / ${cap.salle}` : String(t.couverts), sous: detail.join(" · "), couleur: plein ? MAUVAIS : SOMBRE };
+    const zones = occupation(t, cap);
+    // Le chiffre : les couverts à l'abri face aux places à l'abri ; le jardin, qui dépend du temps, est donné à part
+    const abri = zones.filter((z) => z.zone !== "jardin"), aLAbri = abri.reduce((n, z) => n + z.pris, 0);
+    const placesAbri = abri.every((z) => z.places != null) ? abri.reduce((n, z) => n + (z.places ?? 0), 0) : null;
+    const detail = cap.pergolas != null
+      ? zones.filter((z) => z.zone !== "jardin" || z.pris > 0).map((z) => `${LIBELLE_ZONE[z.zone]} ${z.pris}${z.places != null ? ` / ${z.places}` : ""}`)
+      : [`${t.reservations} réservation${t.reservations > 1 ? "s" : ""}`, ...(t.jardin > 0 ? [`plus ${t.jardin} au jardin`] : [])];
+    const plein = zones.some((z) => z.places != null && z.pris > z.places);
+    return { valeur: placesAbri != null ? `${aLAbri} / ${placesAbri}` : String(t.couverts), sous: detail.join(" · "), couleur: plein ? MAUVAIS : SOMBRE };
   };
   const attendus = totaux.midi.attendus + totaux.soir.attendus;
   const arrives = totaux.midi.arrives + totaux.soir.arrives;
@@ -162,6 +177,7 @@ export function Cahier() {
         <div>
           <h1 style={h1(bureau)}>Réservations</h1>
           <div style={{ color: MUTED, fontSize: 13, marginTop: 4 }}>{jourLong(jour)}{etatJour}</div>
+          {exceptionsDuJour.map((e) => <div key={e} style={{ color: ATTENTION, fontSize: 13, fontWeight: 600, marginTop: 2 }}>{e}</div>)}
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {donnees.modifiable && !chargement && <button type="button" style={BTN} onClick={() => setReglagesOuverts(true)}>Réglages</button>}
@@ -213,7 +229,7 @@ export function Cahier() {
         return (
           <div key={s} style={{ display: "grid", gap: 8 }}>
             <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8 }}>
-              <span style={INTERTITRE}>{LIBELLE_SERVICE[s]} · {couvertsTexte(totaux[s].couverts)}{ouverture(jour, s, reglages).ouvert ? "" : " · fermé"}</span>
+              <span style={INTERTITRE}>{LIBELLE_SERVICE[s]} · {couvertsTexte(totaux[s].couverts)}{noteService(s)}</span>
               <button type="button" style={{ ...BTN, padding: "4px 10px", fontSize: 12.5 }} onClick={() => setFiche({ resa: null, service: s })}>Ajouter</button>
             </div>
             {lignes.length === 0 ? (
@@ -235,7 +251,7 @@ export function Cahier() {
                   <tbody>
                     {parCreneau(lignes).map((g) => (
                       <React.Fragment key={g.heure}>
-                        <tr><td colSpan={7} style={ENTETE_CRENEAU}><Creneau g={g} max={reglages.maxParCreneau} /></td></tr>
+                        <tr><td colSpan={7} style={ENTETE_CRENEAU}><Creneau g={g} max={reglesDu(jour, s, reglages).maxParCreneau} /></td></tr>
                         {g.lignes.map((r) => <LigneBureau key={r.id} r={r} ouvrir={() => setFiche({ resa: r })} changerStatut={changerStatut} />)}
                       </React.Fragment>
                     ))}
@@ -246,7 +262,7 @@ export function Cahier() {
               <TableauMobile entete={false} colonnes={[{ largeur: 44 }, {}, { largeur: 92, align: "right" }]}>
                 {parCreneau(lignes).map((g) => (
                   <React.Fragment key={g.heure}>
-                    <tr><td colSpan={4} style={{ ...ENTETE_CRENEAU, padding: "7px 10px" }}><Creneau g={g} max={reglages.maxParCreneau} /></td></tr>
+                    <tr><td colSpan={4} style={{ ...ENTETE_CRENEAU, padding: "7px 10px" }}><Creneau g={g} max={reglesDu(jour, s, reglages).maxParCreneau} /></td></tr>
                     {g.lignes.map((r) => <LigneMobile key={r.id} r={r} ouvrir={() => setFiche({ resa: r })} changerStatut={changerStatut} />)}
                   </React.Fragment>
                 ))}
@@ -429,20 +445,21 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
   const alertes = useMemo(() => {
     const liste: string[] = [];
     if (!svc || statut === "annulee" || statut === "no_show") return liste;
-    const o = ouverture(date, svc, reglages);
-    if (!o.ouvert) liste.push(`Le restaurant n'est pas ouvert à ce moment-là : ${o.motif}.`);
+    const regles = reglesDu(date, svc, reglages);
+    if (!regles.ouvert) liste.push(`Le restaurant n'est pas ouvert à ce moment-là : ${regles.motif}.`);
+    else if (heureLue && (heureLue < regles.debut || heureLue > regles.fin)) liste.push(`${heureLue} est en dehors des horaires de réservation ce jour-là (${regles.debut} à ${regles.fin}).`);
     if (typeof couverts !== "number") return liste;
     if (reglages.groupeMax != null && couverts > reglages.groupeMax) liste.push(`Groupe de ${couverts} : au-delà de ${reglages.groupeMax} couverts, à valider avec un responsable.`);
     if (!connu) return liste;
-    if (heureLue && reglages.maxParCreneau != null) {
+    if (heureLue && regles.maxParCreneau != null) {
       const surCreneau = (pris.get(heureLue) ?? 0) + couverts;
-      if (surCreneau > reglages.maxParCreneau) liste.push(`${surCreneau} couverts arriveraient à ${heureLue}, pour ${reglages.maxParCreneau} au plus par créneau.`);
+      if (surCreneau > regles.maxParCreneau) liste.push(`${surCreneau} couverts arriveraient à ${heureLue}, pour ${regles.maxParCreneau} au plus par créneau.`);
     }
     const autres = duJour.filter((r) => r.jour === date && r.id !== resa?.id);
     const t = totalService(autres, svc);
-    const auJardin = zone === "jardin";
-    const total = (auJardin ? t.jardin : t.salle) + couverts, cap = auJardin ? capacites.jardin : capacites.salle;
-    if (cap != null && total > cap) liste.push(`Avec cette réservation, le ${LIBELLE_SERVICE[svc].toLowerCase()} passe à ${total} couverts ${auJardin ? "au jardin" : "en salle"} pour ${cap} places.`);
+    const ou = zoneComptee(zone || null, capacites), z = occupation(t, capacites).find((x) => x.zone === ou)!;
+    const total = z.pris + couverts;
+    if (z.places != null && total > z.places) liste.push(`Avec cette réservation, le ${LIBELLE_SERVICE[svc].toLowerCase()} passe à ${total} couverts ${OU_ZONE[ou]} pour ${z.places} places.`);
     return liste;
   }, [svc, couverts, statut, duJour, date, resa, zone, capacites, reglages, heureLue, pris, connu]);
 
@@ -530,13 +547,13 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
             <span style={ETIQUETTE}>Service</span>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 6 }}>
               {SERVICES.map((s) => {
-                const o = ouverture(date, s, reglages), t = connu ? totalService(duJour.filter((r) => r.jour === date && r.id !== resa?.id), s) : null;
+                const o = reglesDu(date, s, reglages), t = connu ? occupation(totalService(duJour.filter((r) => r.jour === date && r.id !== resa?.id), s), capacites) : null;
                 return (
                   <button key={s} type="button" style={{ ...filtre(svc === s), ...GROS, display: "grid", justifyItems: "center", lineHeight: 1.25 }}
                     onClick={() => { setSvcChoisi(s); if (heureLue && serviceDe(heureLue) !== s) setHeure(""); }}>
                     <span>{LIBELLE_SERVICE[s]}</span>
                     <span style={{ fontSize: 11, fontWeight: 600, color: o.ouvert ? MUTED : MAUVAIS }}>
-                      {!o.ouvert ? "Fermé" : t ? `${t.salle}${capacites.salle != null ? ` / ${capacites.salle}` : ""} en salle${t.jardin > 0 ? ` · ${t.jardin} au jardin` : ""}` : ""}
+                      {!o.ouvert ? "Fermé" : t ? t.filter((z) => z.zone !== "jardin" || z.pris > 0).map((z) => `${LIBELLE_ZONE[z.zone]} ${z.pris}${z.places != null ? ` / ${z.places}` : ""}`).join(" · ") : o.exception ? "Horaires particuliers" : ""}
                     </span>
                   </button>
                 );
@@ -550,8 +567,8 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
           <div style={{ display: "grid", gap: 8 }}>
             {!passage && svc && (
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(84px, 1fr))", gap: 6 }}>
-                {creneaux(svc, reglages).map((c) => {
-                  const n = pris.get(c) ?? 0, max = reglages.maxParCreneau, complet = max != null && n >= max;
+                {creneaux(svc, reglages, date).map((c) => {
+                  const n = pris.get(c) ?? 0, max = reglesDu(date, svc, reglages).maxParCreneau, complet = max != null && n >= max;
                   return (
                     <button key={c} type="button" style={{ ...filtre(heureLue === c), padding: "6px 4px", fontVariantNumeric: "tabular-nums", display: "grid", justifyItems: "center", lineHeight: 1.25 }} onClick={() => setHeure(c)}>
                       <span style={{ fontSize: 14 }}>{c}</span>

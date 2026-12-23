@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { estJour } from "@/lib/reservations";
+import { estJour, occupation, reglesDu, repartirPlaces, zoneComptee } from "@/lib/reservations";
 import { afficherTelephone, couvertsParCreneau, creneaux, fermetureDu, jourFerme, lireReglages, ouverture, reglagesDefaut, decalerJour, lireHeure, normaliserTelephone, semaineDe, serviceDe, totalService, trier, validerSaisie, type Reservation } from "@/lib/reservations";
 
 const resa = (p: Partial<Reservation>): Reservation => ({
@@ -42,7 +42,7 @@ describe("cahier de réservations", () => {
       resa({ couverts: 4 }), resa({ couverts: 2, statut: "arrivee", zone: "jardin" }), resa({ couverts: 6, statut: "annulee" }),
       resa({ couverts: 3, statut: "no_show" }), resa({ couverts: 5, zone: "pergolas" }), resa({ couverts: 8, service: "soir", heure: "20:00" }),
     ];
-    expect(totalService(liste, "midi")).toEqual({ reservations: 3, couverts: 11, attendus: 9, arrives: 2, salle: 9, jardin: 2 });
+    expect(totalService(liste, "midi")).toEqual({ reservations: 3, couverts: 11, attendus: 9, arrives: 2, salle: 4, pergolas: 5, jardin: 2 });
     expect(totalService(liste, "soir").couverts).toBe(8);
   });
 
@@ -59,6 +59,53 @@ describe("cahier de réservations", () => {
     expect(estJour("2026-13-01")).toBe(false);
     expect(estJour("23/12/2026")).toBe(false);
     expect(validerSaisie({ jour: "2026-02-30", heure: "20:00", couverts: 2, nom: "D" }, true)).toEqual({ erreur: "La date n'est pas valide." });
+  });
+
+  it("les pergolas se comptent à part seulement quand elles ont leurs places", () => {
+    const liste = [resa({ couverts: 4 }), resa({ couverts: 5, zone: "pergolas" }), resa({ couverts: 2, zone: "jardin" })];
+    const t = totalService(liste, "midi");
+    const ensemble = repartirPlaces(67, 50, null), apart = repartirPlaces(67, 50, 20);
+    expect(ensemble).toEqual({ salle: 67, pergolas: null, jardin: 50 });
+    expect(apart).toEqual({ salle: 47, pergolas: 20, jardin: 50 });
+    expect(repartirPlaces(67, 50, 80)).toEqual(ensemble);
+    expect(occupation(t, ensemble)).toEqual([{ zone: "salle", pris: 9, places: 67 }, { zone: "jardin", pris: 2, places: 50 }]);
+    expect(occupation(t, apart)).toEqual([{ zone: "salle", pris: 4, places: 47 }, { zone: "pergolas", pris: 5, places: 20 }, { zone: "jardin", pris: 2, places: 50 }]);
+    expect(zoneComptee("pergolas", ensemble)).toBe("salle");
+    expect(zoneComptee("pergolas", apart)).toBe("pergolas");
+    expect(zoneComptee(null, apart)).toBe("salle");
+  });
+
+  it("une exception change un service pour un jour ou une période", () => {
+    const r = lireReglages({
+      maxParCreneau: 12,
+      ouverture: [{ midi: false, soir: false }, {}, {}, {}, {}, {}, {}],
+      fermetures: [{ du: "2026-12-25", au: "2026-12-27", motif: "Noël" }],
+      exceptions: [
+        { du: "2026-12-24", au: "2026-12-24", service: "soir", ferme: false, debut: "19:00", fin: "20:30", maxParCreneau: 30, motif: "Réveillon" },
+        { du: "2026-12-28", au: "2027-01-03", service: "midi", ferme: true, motif: "Travaux" },
+        { du: "2026-12-31", au: "2026-12-31", service: "midi", ferme: false, debut: "12:00", fin: "17:00" },
+        { du: "2027-01-03", au: "2027-01-03", service: "soir", ferme: false },
+        { du: "2026-12-26", au: "2026-12-26", service: "soir", ferme: false },
+        { du: "2026-12-30", au: "2026-12-29", service: "soir", ferme: true },
+        { du: "2026-12-30", au: "2026-12-30", service: "brunch", ferme: true },
+      ],
+    });
+    expect(r.exceptions).toHaveLength(5);
+    // Le soir du 24 : autres horaires, autre limite
+    expect(reglesDu("2026-12-24", "soir", r)).toMatchObject({ ouvert: true, debut: "19:00", fin: "20:30", maxParCreneau: 30 });
+    expect(creneaux("soir", r, "2026-12-24")).toEqual(["19:00", "19:15", "19:30", "19:45", "20:00", "20:15", "20:30"]);
+    expect(creneaux("soir", r, "2026-12-23")[12]).toBe("22:00");
+    expect(reglesDu("2026-12-24", "midi", r)).toMatchObject({ ouvert: true, debut: "12:00", fin: "14:00", maxParCreneau: 12, exception: null });
+    // Période fermée le midi, le soir reste ouvert
+    expect(ouverture("2026-12-29", "midi", r)).toEqual({ ouvert: false, motif: "fermé le midi ce jour-là (Travaux)" });
+    expect(ouverture("2026-12-29", "soir", r)).toEqual({ ouvert: true });
+    // Dans la période, l'exception d'un seul jour l'emporte ; ses horaires hors du midi sont écartés
+    expect(reglesDu("2026-12-31", "midi", r)).toMatchObject({ ouvert: true, debut: "12:00", fin: "14:00" });
+    // Un dimanche habituellement fermé, ouvert le soir par exception
+    expect(ouverture("2027-01-03", "soir", r)).toEqual({ ouvert: true });
+    expect(jourFerme("2027-01-03", r)).toBe(false);
+    // La fermeture de tout le restaurant passe avant une exception
+    expect(ouverture("2026-12-26", "soir", r).ouvert).toBe(false);
   });
 
   it("la semaine va du lundi au dimanche", () => {

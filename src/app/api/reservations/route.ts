@@ -74,14 +74,13 @@ export async function GET(req: NextRequest) {
   try {
     lu = await Promise.all([
       supabaseAdmin.from("reservations").select(COLONNES).eq("etablissement_id", a.etabId).gte("jour", du).lte("jour", au).order("jour").order("heure").limit(5000),
-      lireCapacites(a.etabId),
-      lireReglagesEtab(a.etabId),
+      lireReglagesEtab(a.etabId).then(async (reglages) => ({ reglages, places: await lireCapacites(a.etabId, reglages) })),
     ]);
   } catch {
     // Réglages ou places illisibles : mieux vaut une erreur que des valeurs de départ prises pour les vraies
     return NextResponse.json({ error: "Les réglages du cahier n'ont pas pu être lus. Réessayez." }, { status: 500 });
   }
-  const [{ data, error }, places, reglages] = lu;
+  const [{ data, error }, { places, reglages }] = lu;
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json({ reservations: (data ?? []).map(heureCourte), capacites: places, reglages, modifiable: a.manager });
 }

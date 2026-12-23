@@ -4,7 +4,7 @@ import { getEtablissement, EtabError } from "@/lib/getEtablissement";
 import { hasPermission } from "@/lib/permissions";
 import { permissionsEmploye } from "@/lib/commandeEnvoi";
 import { normalizeRole } from "@/lib/rbac";
-import { lireReglages, type ReglagesResa } from "@/lib/reservations";
+import { lireReglages, repartirPlaces, type Capacites, type ReglagesResa } from "@/lib/reservations";
 
 export type AccesResa = { etabId: string; userId: string; manager: boolean };
 export const CLE_REGLAGES = "reservations";
@@ -27,15 +27,16 @@ export async function accesReservations(req: NextRequest): Promise<AccesResa | {
   return { etabId: a.etabId, userId: a.userId, manager: normalizeRole(role) !== "equipier" };
 }
 
-export type Capacites = { salle: number | null; jardin: number | null };
-
-/** Places de la salle et du jardin : les mêmes réglages que le taux de remplissage (Objectifs) */
-export async function lireCapacites(etabId: string): Promise<Capacites> {
+/**
+ * Places par zone. L'abri (salle et pergolas ensemble) et le jardin sont les réglages d'Objectifs, ceux du taux
+ * de remplissage ; la part des pergolas vient des réglages du cahier.
+ */
+export async function lireCapacites(etabId: string, reglages: ReglagesResa): Promise<Capacites> {
   const { data, error } = await supabaseAdmin.from("objectifs").select("cle, valeur").eq("etablissement_id", etabId).is("periode_debut", null).in("cle", ["capacite_salle", "capacite_midi", "capacite_jardin"]);
   if (error) throw new Error(error.message);
   const m = new Map((data ?? []).map((o) => [o.cle as string, Number(o.valeur)]));
   const nombre = (v: number | undefined) => (v != null && Number.isFinite(v) && v > 0 ? v : null);
-  return { salle: nombre(m.get("capacite_salle") ?? m.get("capacite_midi")), jardin: nombre(m.get("capacite_jardin")) };
+  return repartirPlaces(nombre(m.get("capacite_salle") ?? m.get("capacite_midi")), nombre(m.get("capacite_jardin")), reglages.placesPergolas);
 }
 
 /**
