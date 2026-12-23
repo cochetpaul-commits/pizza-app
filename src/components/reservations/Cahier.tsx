@@ -1,0 +1,477 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { ACCENT, ATTENTION, BON, BTN, CADRE, CHAMP, FAIBLE, FOND_SURVOL, INFO, INTERTITRE, MAUVAIS, MUTED, OSWALD, SOMBRE, TD, TH, filtre, h1, liseret, pastille } from "@/components/ui/charte";
+import { Tuile } from "@/components/ui/Tuile";
+import { EtatVide } from "@/components/ui/EtatVide";
+import { CelluleProduit, TableauMobile } from "@/components/ui/TableauMobile";
+import { VoletDroit } from "@/components/produits/BaseProduits";
+import { StepperInput } from "@/components/StepperInput";
+import { useBureau } from "@/hooks/useBureau";
+import { useEtablissement } from "@/lib/EtablissementContext";
+import { fetchApi } from "@/lib/fetchApi";
+import { getParisDate } from "@/lib/dateHelpers";
+import {
+  LIBELLE_ORIGINE, LIBELLE_STATUT, LIBELLE_ZONE, ORIGINES, STATUTS, ZONES, afficherTelephone, compte, creneaux, decalerJour, lireHeure,
+  normaliserTelephone, semaineDe, serviceDe, totalService, trier,
+  type OrigineResa, type Reservation, type ServiceResa, type StatutResa, type ZoneResa,
+} from "@/lib/reservations";
+
+/**
+ * Cahier de réservations (23/12/2026), Bello Mio. Une journée à l'écran, midi puis soir : qui vient, à
+ * quelle heure, combien, où. Les réservations se prennent ici au téléphone ou sur place ; un numéro déjà
+ * connu ramène le nom du client, ses venues et sa note. L'écran se rafraîchit seul toutes les 30 secondes
+ * pour que l'iPad de l'accueil et le bureau voient la même chose.
+ */
+type Capacites = { salle: number | null; jardin: number | null };
+type ClientConnu = { id: string; nom: string; telephone: string; email: string | null; notes: string | null; visites: number; derniere: string | null; absences: number };
+type Donnees = { cle: string; liste: Reservation[]; capacites: Capacites };
+
+const COULEUR_STATUT: Record<StatutResa, string> = { confirmee: INFO, arrivee: BON, annulee: FAIBLE, no_show: MAUVAIS };
+const SERVICES: ServiceResa[] = ["midi", "soir"];
+const LIBELLE_SERVICE: Record<ServiceResa, string> = { midi: "Midi", soir: "Soir" };
+/** Bouton plein : le bord s'écrit en une seule propriété, React se plaint sinon quand le bouton change d'état */
+const plein = (couleur: string): CSSProperties => ({ ...BTN, background: couleur, border: `1px solid ${couleur}`, color: "#fff" });
+const PRINCIPAL: CSSProperties = plein(ACCENT);
+/** Message d'état : fond neutre et liseré de couleur (un cadre blanc à bord perdrait son liseré, une règle globale lui pose une ombre) */
+const message = (couleur: string): CSSProperties => ({ borderRadius: 10, background: "#f7f3ec", boxShadow: `inset 6px 0 0 ${couleur}`, padding: "10px 14px 10px 18px", fontSize: 13, lineHeight: 1.45 });
+const ETIQUETTE: CSSProperties = { ...INTERTITRE, display: "block", marginBottom: 6 };
+
+const jourLong = (jour: string) => new Date(`${jour}T12:00:00`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+const jourCourt = (jour: string) => new Date(`${jour}T12:00:00`).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
+const couvertsTexte = (n: number) => `${n} couvert${n > 1 ? "s" : ""}`;
+
+async function lireErreur(res: Response): Promise<string> {
+  const j = (await res.json().catch(() => null)) as { error?: string } | null;
+  return j?.error ?? "L'enregistrement n'a pas abouti. Réessayez.";
+}
+
+async function lireClient(telephone: string): Promise<ClientConnu | null> {
+  const res = await fetchApi(`/api/reservations?telephone=${encodeURIComponent(telephone)}`).catch(() => null);
+  const j = res && res.ok ? ((await res.json()) as { client: ClientConnu | null }) : null;
+  return j?.client ?? null;
+}
+
+export function Cahier() {
+  const bureau = useBureau();
+  const { current: etab, isGroupView } = useEtablissement();
+  const etabId = etab?.id ?? "";
+  const piccola = !!etab?.slug?.includes("piccola");
+  const aujourdhui = getParisDate();
+  const [jour, setJour] = useState(aujourdhui);
+  const [service, setService] = useState<ServiceResa | null>(null);
+  const [donnees, setDonnees] = useState<Donnees>({ cle: "", liste: [], capacites: { salle: null, jardin: null } });
+  const [erreur, setErreur] = useState<string | null>(null);
+  const [fiche, setFiche] = useState<{ resa: Reservation | null; service?: ServiceResa } | null>(null);
+
+  const semaine = useMemo(() => semaineDe(jour), [jour]);
+  const lundi = semaine[0];
+  const cle = `${etabId}|${lundi}`;
+
+  // Relecture : à l'ouverture, au changement de semaine, toutes les 30 secondes et au retour sur l'onglet
+  const [tic, setTic] = useState(0);
+  const charger = useCallback(() => setTic((t) => t + 1), []);
+  useEffect(() => {
+    if (!etabId || piccola) return;
+    let annule = false;
+    (async () => {
+      const jours = semaineDe(lundi);
+      const res = await fetchApi(`/api/reservations?du=${jours[0]}&au=${jours[6]}`).catch(() => null);
+      if (annule) return;
+      if (!res || !res.ok) {
+        const message = res ? await lireErreur(res) : "Connexion perdue : le cahier affiché n'est peut-être plus à jour.";
+        if (!annule) setErreur(message);
+        return;
+      }
+      const j = (await res.json()) as { reservations: Reservation[]; capacites: Capacites };
+      if (annule) return;
+      setErreur(null);
+      setDonnees({ cle: `${etabId}|${lundi}`, liste: j.reservations ?? [], capacites: j.capacites ?? { salle: null, jardin: null } });
+    })();
+    return () => { annule = true; };
+  }, [etabId, lundi, piccola, tic]);
+  useEffect(() => {
+    const relire = () => { if (document.visibilityState === "visible") setTic((t) => t + 1); };
+    const minuteur = setInterval(relire, 30000);
+    document.addEventListener("visibilitychange", relire);
+    return () => { clearInterval(minuteur); document.removeEventListener("visibilitychange", relire); };
+  }, []);
+
+  const chargement = donnees.cle !== cle;
+  const duJour = useMemo(() => (chargement ? [] : trier(donnees.liste.filter((r) => r.jour === jour))), [donnees, jour, chargement]);
+  const totaux = useMemo(() => ({ midi: totalService(duJour, "midi"), soir: totalService(duJour, "soir") }), [duJour]);
+  const parJour = useMemo(() => {
+    const m = new Map<string, number>();
+    if (!chargement) for (const r of donnees.liste) if (compte(r)) m.set(r.jour, (m.get(r.jour) ?? 0) + r.couverts);
+    return m;
+  }, [donnees, chargement]);
+
+  /** Après un enregistrement : la ligne est remplacée tout de suite, puis le cahier est relu */
+  const appliquer = useCallback((r: Reservation | null, retiree?: string) => {
+    setDonnees((d) => ({ ...d, liste: [...d.liste.filter((x) => x.id !== (r?.id ?? retiree)), ...(r ? [r] : [])] }));
+    charger();
+  }, [charger]);
+
+  const changerStatut = useCallback(async (r: Reservation, statut: StatutResa) => {
+    const res = await fetchApi("/api/reservations", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: r.id, statut }) }).catch(() => null);
+    if (!res || !res.ok) { setErreur(res ? await lireErreur(res) : "Connexion perdue : le changement n'est pas enregistré."); return; }
+    appliquer(((await res.json()) as { reservation: Reservation }).reservation);
+  }, [appliquer]);
+
+  const marge = bureau ? "18px 28px 80px" : "12px 14px 80px";
+  if (isGroupView || !etab) {
+    return <div style={{ maxWidth: 900, margin: "0 auto", padding: marge }}><EtatVide titre="Choisissez un établissement" texte="Le cahier de réservations se tient par restaurant." /></div>;
+  }
+  if (piccola) {
+    return <div style={{ maxWidth: 900, margin: "0 auto", padding: marge }}><EtatVide titre="Cahier ouvert à Bello Mio" texte="Les réservations de Piccola Mia ne sont pas encore tenues ici." /></div>;
+  }
+
+  const ferme = (j: string) => (etab.jours_fermeture ?? []).includes(new Date(`${j}T12:00:00`).getDay());
+  const places = (s: ServiceResa) => {
+    const t = totaux[s], cap = donnees.capacites;
+    const detail = [`${t.reservations} réservation${t.reservations > 1 ? "s" : ""}`];
+    if (t.jardin > 0) detail.push(`dont ${t.jardin} au jardin`);
+    const plein = cap.salle != null && t.salle > cap.salle;
+    return { valeur: cap.salle != null ? `${t.couverts} / ${cap.salle}` : String(t.couverts), sous: detail.join(" · "), couleur: plein ? MAUVAIS : SOMBRE };
+  };
+  const attendus = totaux.midi.attendus + totaux.soir.attendus;
+  const arrives = totaux.midi.arrives + totaux.soir.arrives;
+  const affiches = SERVICES.filter((s) => !service || service === s);
+
+  return (
+    <div style={{ maxWidth: 900, margin: "0 auto", padding: marge, display: "grid", gap: 14, gridTemplateColumns: "minmax(0, 1fr)" }}>
+      <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+        <div>
+          <h1 style={h1(bureau)}>Réservations</h1>
+          <div style={{ color: MUTED, fontSize: 13, marginTop: 4 }}>{jourLong(jour)}{ferme(jour) ? " · jour de fermeture" : ""}</div>
+        </div>
+        <button type="button" style={PRINCIPAL} onClick={() => setFiche({ resa: null, service: service ?? undefined })}>Nouvelle réservation</button>
+      </div>
+
+      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+        <button type="button" style={BTN} aria-label="Jour précédent" onClick={() => setJour(decalerJour(jour, -1))}>‹</button>
+        <button type="button" style={filtre(jour === aujourdhui)} onClick={() => setJour(aujourdhui)}>Aujourd&apos;hui</button>
+        <button type="button" style={BTN} aria-label="Jour suivant" onClick={() => setJour(decalerJour(jour, 1))}>›</button>
+        <input type="date" value={jour} onChange={(e) => { if (e.target.value) setJour(e.target.value); }} style={{ ...CHAMP, width: 160 }} aria-label="Choisir une date" />
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", gap: bureau ? 8 : 4 }}>
+        {semaine.map((j) => {
+          const actif = j === jour, n = parJour.get(j) ?? 0, d = new Date(`${j}T12:00:00`);
+          return (
+            <button key={j} type="button" onClick={() => setJour(j)} style={{ ...filtre(actif), borderRadius: 12, padding: bureau ? "8px 6px" : "6px 2px", display: "grid", gap: 2, justifyItems: "center", whiteSpace: "normal", minWidth: 0 }}>
+              <span style={{ fontSize: 10.5, textTransform: "uppercase", letterSpacing: ".06em", color: j === aujourdhui ? ACCENT : MUTED, fontWeight: 700 }}>{d.toLocaleDateString("fr-FR", { weekday: "short" }).replace(".", "")}</span>
+              <span style={{ fontFamily: OSWALD, fontWeight: 700, fontSize: bureau ? 18 : 15, lineHeight: 1 }}>{d.getDate()}</span>
+              <span style={{ fontSize: 11, color: n > 0 ? SOMBRE : FAIBLE, fontWeight: n > 0 ? 700 : 500 }}>{n > 0 ? `${n} couv.` : ferme(j) ? "Fermé" : "Aucune"}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: bureau ? "repeat(4, minmax(0, 1fr))" : "repeat(2, minmax(0, 1fr))", gap: bureau ? 12 : 8 }}>
+        {SERVICES.map((s) => {
+          const p = places(s);
+          return <Tuile key={s} libelle={`Couverts du ${LIBELLE_SERVICE[s].toLowerCase()}`} valeur={p.valeur} sous={p.sous} couleur={p.couleur} icone="couverts" compacte={!bureau} active={service === s} onClick={() => setService(service === s ? null : s)} />;
+        })}
+        <Tuile libelle="Encore attendus" valeur={attendus} sous="couverts pas encore arrivés" couleur={INFO} icone="attente" compacte={!bureau} />
+        <Tuile libelle="Arrivés" valeur={arrives} sous="couverts installés" couleur={BON} icone="recu" compacte={!bureau} />
+      </div>
+
+      {erreur && <div style={message(MAUVAIS)}>{erreur}</div>}
+
+      {chargement ? (
+        <div style={{ textAlign: "center", color: MUTED, padding: 40 }}>Chargement…</div>
+      ) : duJour.length === 0 ? (
+        <div style={CADRE}>
+          <EtatVide titre="Aucune réservation ce jour" texte={ferme(jour) ? "Le restaurant est fermé ce jour-là." : "Les réservations prises au téléphone ou sur place apparaîtront ici."}
+            action={<button type="button" style={PRINCIPAL} onClick={() => setFiche({ resa: null })}>Nouvelle réservation</button>} />
+        </div>
+      ) : affiches.map((s) => {
+        const lignes = duJour.filter((r) => r.service === s);
+        return (
+          <div key={s} style={{ display: "grid", gap: 8 }}>
+            <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8 }}>
+              <span style={INTERTITRE}>{LIBELLE_SERVICE[s]} · {couvertsTexte(totaux[s].couverts)}</span>
+              <button type="button" style={{ ...BTN, padding: "4px 10px", fontSize: 12.5 }} onClick={() => setFiche({ resa: null, service: s })}>Ajouter</button>
+            </div>
+            {lignes.length === 0 ? (
+              <div style={{ ...CADRE, padding: "14px 16px", color: MUTED, fontSize: 13 }}>Aucune réservation pour le {LIBELLE_SERVICE[s].toLowerCase()}.</div>
+            ) : bureau ? (
+              <div style={CADRE}>
+                <table style={{ borderCollapse: "collapse", width: "100%" }}>
+                  <thead>
+                    <tr>
+                      <th style={{ ...TH, padding: 0, width: 6 }} />
+                      <th style={{ ...TH, width: 64 }}>Heure</th>
+                      <th style={TH}>Client</th>
+                      <th style={{ ...TH, textAlign: "right", width: 80 }}>Couverts</th>
+                      <th style={{ ...TH, width: 130 }}>Place</th>
+                      <th style={{ ...TH, width: 100 }}>État</th>
+                      <th style={{ ...TH, width: 110 }} />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {lignes.map((r) => <LigneBureau key={r.id} r={r} ouvrir={() => setFiche({ resa: r })} changerStatut={changerStatut} />)}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <TableauMobile colonnes={[{ libelle: "Heure", largeur: 52 }, { libelle: "Client" }, { libelle: "Couv.", largeur: 92, align: "right" }]}>
+                {lignes.map((r) => <LigneMobile key={r.id} r={r} ouvrir={() => setFiche({ resa: r })} changerStatut={changerStatut} />)}
+              </TableauMobile>
+            )}
+          </div>
+        );
+      })}
+
+      {fiche && (
+        <Fiche key={fiche.resa?.id ?? "nouvelle"} resa={fiche.resa} jour={jour} service={fiche.service} duJour={donnees.liste} capacites={donnees.capacites}
+          fermer={() => setFiche(null)} enregistree={(r, retiree) => { setFiche(null); appliquer(r, retiree); if (r && r.jour !== jour) setJour(r.jour); }} />
+      )}
+    </div>
+  );
+}
+
+function place(r: Reservation): string {
+  return [r.zone ? LIBELLE_ZONE[r.zone] : null, r.table_label ? `table ${r.table_label}` : null].filter(Boolean).join(" · ");
+}
+
+/** Le geste le plus fréquent en service, sans ouvrir la fiche */
+function ActionRapide({ r, changerStatut }: { r: Reservation; changerStatut: (r: Reservation, s: StatutResa) => void }) {
+  if (r.statut === "confirmee") {
+    return <button type="button" style={{ ...plein(BON), padding: "5px 12px" }} onClick={(e) => { e.stopPropagation(); changerStatut(r, "arrivee"); }}>Arrivée</button>;
+  }
+  if (r.statut === "arrivee") {
+    return <button type="button" style={{ ...BTN, padding: "5px 12px", fontWeight: 500 }} onClick={(e) => { e.stopPropagation(); changerStatut(r, "confirmee"); }}>Remettre</button>;
+  }
+  return null;
+}
+
+function LigneBureau({ r, ouvrir, changerStatut }: { r: Reservation; ouvrir: () => void; changerStatut: (r: Reservation, s: StatutResa) => void }) {
+  const [survol, setSurvol] = useState(false);
+  const efface = !compte(r);
+  return (
+    <tr onClick={ouvrir} onMouseEnter={() => setSurvol(true)} onMouseLeave={() => setSurvol(false)} style={{ cursor: "pointer", background: survol ? FOND_SURVOL : "#fff" }}>
+      <td style={liseret(COULEUR_STATUT[r.statut])} />
+      <td style={{ ...TD, fontFamily: OSWALD, fontWeight: 700, fontSize: 16, opacity: efface ? 0.5 : 1 }}>{r.heure}</td>
+      <td style={{ ...TD, opacity: efface ? 0.5 : 1 }}>
+        <div style={{ fontWeight: 600, fontSize: 14, textDecoration: r.statut === "annulee" ? "line-through" : "none" }}>{r.nom}</div>
+        {(r.telephone || r.notes) && <div style={{ color: MUTED, fontSize: 12.5, marginTop: 1 }}>{[afficherTelephone(r.telephone), r.notes].filter(Boolean).join(" · ")}</div>}
+      </td>
+      <td style={{ ...TD, textAlign: "right", fontFamily: OSWALD, fontWeight: 700, fontSize: 16, opacity: efface ? 0.5 : 1 }}>{r.couverts}</td>
+      <td style={{ ...TD, color: MUTED }}>{place(r)}</td>
+      <td style={TD}><span style={pastille(COULEUR_STATUT[r.statut])}>{LIBELLE_STATUT[r.statut]}</span></td>
+      <td style={{ ...TD, textAlign: "right" }}><ActionRapide r={r} changerStatut={changerStatut} /></td>
+    </tr>
+  );
+}
+
+function LigneMobile({ r, ouvrir, changerStatut }: { r: Reservation; ouvrir: () => void; changerStatut: (r: Reservation, s: StatutResa) => void }) {
+  const efface = !compte(r);
+  const cellule: CSSProperties = { padding: "9px 8px 9px 10px", borderBottom: "1px solid #ece6db", verticalAlign: "top" };
+  return (
+    <tr onClick={ouvrir} style={{ cursor: "pointer" }}>
+      <td style={{ padding: 0, background: COULEUR_STATUT[r.statut], borderBottom: "1px solid #ece6db" }} />
+      <td style={{ ...cellule, fontFamily: OSWALD, fontWeight: 700, fontSize: 15, opacity: efface ? 0.5 : 1 }}>{r.heure}</td>
+      <CelluleProduit style={cellule} titre={<span style={{ opacity: efface ? 0.5 : 1, textDecoration: r.statut === "annulee" ? "line-through" : "none" }}>{r.nom} · {r.couverts} p.</span>}
+        droite={compte(r) ? <ActionRapide r={r} changerStatut={changerStatut} /> : undefined}>
+        <div style={{ color: MUTED, fontSize: 12, lineHeight: 1.35 }}>
+          {r.statut !== "confirmee" && <span style={{ ...pastille(COULEUR_STATUT[r.statut]), marginRight: 6 }}>{LIBELLE_STATUT[r.statut]}</span>}
+          {[place(r), r.notes].filter(Boolean).join(" · ")}
+        </div>
+      </CelluleProduit>
+    </tr>
+  );
+}
+
+/** Volet de saisie : nouvelle réservation ou modification */
+function Fiche({ resa, jour, service, duJour, capacites, fermer, enregistree }: {
+  resa: Reservation | null;
+  jour: string;
+  service?: ServiceResa;
+  /** Les réservations déjà chargées (la semaine affichée), pour prévenir quand un service déborde */
+  duJour: Reservation[];
+  capacites: Capacites;
+  fermer: () => void;
+  enregistree: (r: Reservation | null, retiree?: string) => void;
+}) {
+  const [date, setDate] = useState(resa?.jour ?? jour);
+  const [heure, setHeure] = useState(resa?.heure ?? "");
+  const [couverts, setCouverts] = useState<number | "">(resa?.couverts ?? 2);
+  const [nom, setNom] = useState(resa?.nom ?? "");
+  const [telephone, setTelephone] = useState(afficherTelephone(resa?.telephone));
+  const [email, setEmail] = useState(resa?.email ?? "");
+  const [zone, setZone] = useState<ZoneResa | null>(resa?.zone ?? null);
+  const [table, setTable] = useState(resa?.table_label ?? "");
+  const [notes, setNotes] = useState(resa?.notes ?? "");
+  const [origine, setOrigine] = useState<OrigineResa>(resa?.origine ?? "telephone");
+  const [statut, setStatut] = useState<StatutResa>(resa?.statut ?? "confirmee");
+  const [client, setClient] = useState<ClientConnu | null>(null);
+  const [noteClient, setNoteClient] = useState<string | null>(null);
+  const [envoi, setEnvoi] = useState(false);
+  const [erreur, setErreur] = useState<string | null>(null);
+  const [aSupprimer, setASupprimer] = useState(false);
+  const cherche = useRef("");
+
+  /** Un numéro connu ramène le client : son nom si le champ est vide, ses venues, sa note */
+  const montrer = useCallback((c: ClientConnu | null) => {
+    setClient(c);
+    setNoteClient(c?.notes ?? null);
+    if (c) {
+      setNom((n) => n.trim() || c.nom);
+      setEmail((m) => m.trim() || (c.email ?? ""));
+    }
+  }, []);
+  const chercher = async (brut: string) => {
+    const tel = normaliserTelephone(brut);
+    if (!tel) { cherche.current = ""; setClient(null); return; }
+    if (cherche.current === tel) return;
+    cherche.current = tel;
+    const c = await lireClient(tel);
+    if (cherche.current === tel) montrer(c);
+  };
+  const telInitial = resa?.telephone ?? "";
+  useEffect(() => {
+    if (!telInitial) return;
+    let annule = false;
+    cherche.current = telInitial;
+    (async () => {
+      const c = await lireClient(telInitial);
+      if (!annule && cherche.current === telInitial) montrer(c);
+    })();
+    return () => { annule = true; };
+  }, [telInitial, montrer]);
+
+  const heureLue = lireHeure(heure);
+  const svc = heureLue ? serviceDe(heureLue) : service ?? null;
+  const telValide = !!normaliserTelephone(telephone);
+
+  // Prévenir sans bloquer : c'est l'équipe qui décide de prendre une table de plus
+  const alerte = useMemo(() => {
+    if (!svc || typeof couverts !== "number" || statut === "annulee" || statut === "no_show") return null;
+    const autres = duJour.filter((r) => r.jour === date && r.id !== resa?.id);
+    const t = totalService(autres, svc);
+    const auJardin = zone === "jardin";
+    const total = (auJardin ? t.jardin : t.salle) + couverts, cap = auJardin ? capacites.jardin : capacites.salle;
+    if (cap == null || total <= cap) return null;
+    return `Avec cette réservation, le ${LIBELLE_SERVICE[svc].toLowerCase()} passe à ${total} couverts ${auJardin ? "au jardin" : "en salle"} pour ${cap} places.`;
+  }, [svc, couverts, statut, duJour, date, resa, zone, capacites]);
+
+  const enregistrer = async () => {
+    if (!heureLue) { setErreur("Choisissez une heure."); return; }
+    if (typeof couverts !== "number" || couverts < 1) { setErreur("Indiquez le nombre de couverts."); return; }
+    if (!nom.trim()) { setErreur("Le nom est obligatoire."); return; }
+    if (telephone.trim() && !telValide) { setErreur("Le numéro de téléphone n'est pas reconnu."); return; }
+    setEnvoi(true); setErreur(null);
+    const corps: Record<string, unknown> = { jour: date, heure: heureLue, couverts, nom, telephone, email, zone, table_label: table, notes, origine, statut };
+    if (resa) corps.id = resa.id;
+    if (telValide && noteClient !== null) corps.note_client = noteClient;
+    const res = await fetchApi("/api/reservations", { method: resa ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corps) }).catch(() => null);
+    setEnvoi(false);
+    if (!res || !res.ok) { setErreur(res ? await lireErreur(res) : "Connexion perdue : la réservation n'est pas enregistrée."); return; }
+    enregistree(((await res.json()) as { reservation: Reservation }).reservation);
+  };
+
+  const supprimer = async () => {
+    if (!resa) return;
+    setEnvoi(true);
+    const res = await fetchApi(`/api/reservations?id=${resa.id}`, { method: "DELETE" }).catch(() => null);
+    setEnvoi(false);
+    if (!res || !res.ok) { setErreur(res ? await lireErreur(res) : "Connexion perdue : la réservation n'est pas supprimée."); return; }
+    enregistree(null, resa.id);
+  };
+
+  const large: CSSProperties = { ...CHAMP, width: "100%" };
+  const deuxColonnes: CSSProperties = { display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 12 };
+  const rangee: CSSProperties = { display: "flex", flexWrap: "wrap", gap: 6 };
+
+  return (
+    <VoletDroit titre={resa ? resa.nom : "Nouvelle réservation"} sousTitre={resa ? `${jourCourt(resa.jour)} à ${resa.heure}` : "Prise au téléphone ou sur place"} onFermer={fermer} largeur={520}
+      pied={aSupprimer ? (
+        <>
+          <span style={{ fontSize: 13, color: MUTED, flex: 1 }}>Supprimer cette réservation ?</span>
+          <button type="button" style={BTN} onClick={() => setASupprimer(false)}>Non</button>
+          <button type="button" style={plein(MAUVAIS)} disabled={envoi} onClick={supprimer}>Supprimer</button>
+        </>
+      ) : (
+        <>
+          {resa && <button type="button" style={{ ...BTN, border: "none", background: "transparent", color: MAUVAIS, padding: "6px 4px" }} onClick={() => setASupprimer(true)}>Supprimer</button>}
+          <span style={{ flex: 1 }} />
+          <button type="button" style={BTN} onClick={fermer}>Fermer</button>
+          <button type="button" style={{ ...PRINCIPAL, opacity: envoi ? 0.6 : 1 }} disabled={envoi} onClick={enregistrer}>{envoi ? "Enregistrement…" : "Enregistrer"}</button>
+        </>
+      )}>
+      <div style={{ display: "grid", gap: 16 }}>
+        <div style={deuxColonnes}>
+          <label><span style={ETIQUETTE}>Date</span><input type="date" value={date} onChange={(e) => { if (e.target.value) setDate(e.target.value); }} style={large} /></label>
+          <div><span style={ETIQUETTE}>Couverts</span><StepperInput value={couverts} onChange={setCouverts} step={1} min={1} max={200} placeholder="2" /></div>
+        </div>
+
+        <div>
+          <span style={ETIQUETTE}>Heure{heureLue ? ` · ${LIBELLE_SERVICE[serviceDe(heureLue)].toLowerCase()}` : ""}</span>
+          <div style={{ display: "grid", gap: 8 }}>
+            {SERVICES.filter((s) => heureLue || !service || s === service).map((s) => (
+              <div key={s} style={rangee}>
+                {creneaux(s).map((c) => <button key={c} type="button" style={{ ...filtre(heureLue === c), padding: "6px 10px", fontVariantNumeric: "tabular-nums" }} onClick={() => setHeure(c)}>{c}</button>)}
+              </div>
+            ))}
+            <input type="time" value={heureLue ?? ""} onChange={(e) => setHeure(e.target.value)} style={{ ...CHAMP, width: 130 }} aria-label="Autre heure" />
+          </div>
+        </div>
+
+        <div style={deuxColonnes}>
+          <label><span style={ETIQUETTE}>Téléphone</span>
+            <input type="tel" inputMode="tel" autoComplete="off" value={telephone} placeholder="06 12 34 56 78" style={large}
+              onChange={(e) => { setTelephone(e.target.value); if (normaliserTelephone(e.target.value)) void chercher(e.target.value); }} onBlur={() => void chercher(telephone)} />
+          </label>
+          <label><span style={ETIQUETTE}>Nom</span><input value={nom} onChange={(e) => setNom(e.target.value)} autoComplete="off" style={large} /></label>
+        </div>
+
+        {client && (
+          <div style={{ ...message(client.absences > 0 ? ATTENTION : BON), display: "grid", gap: 2 }}>
+            <b>Client connu : {client.nom}</b>
+            <span style={{ color: MUTED }}>
+              {client.visites > 0 ? `${client.visites} venue${client.visites > 1 ? "s" : ""}, la dernière le ${jourCourt(client.derniere!)}` : "Pas encore venu"}
+              {client.absences > 0 ? ` · ${client.absences} réservation${client.absences > 1 ? "s" : ""} non honorée${client.absences > 1 ? "s" : ""}` : ""}
+            </span>
+          </div>
+        )}
+
+        <label><span style={ETIQUETTE}>E-mail</span><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" style={large} /></label>
+
+        <div style={deuxColonnes}>
+          <div>
+            <span style={ETIQUETTE}>Zone</span>
+            <div style={rangee}>{ZONES.map((z) => <button key={z} type="button" style={filtre(zone === z)} onClick={() => setZone(zone === z ? null : z)}>{LIBELLE_ZONE[z]}</button>)}</div>
+          </div>
+          <label><span style={ETIQUETTE}>Table</span><input value={table} onChange={(e) => setTable(e.target.value)} placeholder="Numéro" style={large} /></label>
+        </div>
+
+        <label><span style={ETIQUETTE}>Note pour cette réservation</span>
+          <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} placeholder="Anniversaire, chaise haute, poussette…" style={{ ...large, height: "auto", resize: "vertical" }} />
+        </label>
+
+        {telValide && (
+          <label><span style={ETIQUETTE}>Note sur le client</span>
+            <textarea value={noteClient ?? ""} onChange={(e) => setNoteClient(e.target.value)} rows={2} placeholder="Allergies, habitudes, table préférée : gardée pour ses prochaines venues" style={{ ...large, height: "auto", resize: "vertical" }} />
+          </label>
+        )}
+
+        <div>
+          <span style={ETIQUETTE}>Prise</span>
+          <div style={rangee}>{ORIGINES.filter((o) => o !== "en_ligne" || origine === "en_ligne").map((o) => <button key={o} type="button" style={filtre(origine === o)} onClick={() => setOrigine(o)}>{LIBELLE_ORIGINE[o]}</button>)}</div>
+        </div>
+
+        {resa && (
+          <div>
+            <span style={ETIQUETTE}>État</span>
+            <div style={rangee}>{STATUTS.map((s) => <button key={s} type="button" style={filtre(statut === s)} onClick={() => setStatut(s)}>{LIBELLE_STATUT[s]}</button>)}</div>
+          </div>
+        )}
+
+        {alerte && <div style={message(ATTENTION)}>{alerte}</div>}
+        {erreur && <div style={message(MAUVAIS)}>{erreur}</div>}
+      </div>
+    </VoletDroit>
+  );
+}

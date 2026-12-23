@@ -68,6 +68,8 @@ export const ROUTE_PERMISSION: Record<string, string> = {
   "/rentabilite":     "performances.pilotage",
   // Caisse (Bello Mio) : saisie de la clôture du soir
   "/cloture":         "caisse.cloture",
+  // Salle : cahier de réservations (Bello Mio, 23/12/2026)
+  "/reservations":    "salle.reservations",
   // Personnel
   "/rh/equipe":       "profil.view_team",
   "/rh/employe":      "profil.view_team",
@@ -90,6 +92,7 @@ export const ROUTE_ACCESS: Record<string, Role[]> = {
   "/stock":        ALL,
   "/inventaire":   ALL,
   "/cloture":      ALL,
+  "/reservations": ALL,
   "/session":      ALL,
   "/settings/account": ALL,
   "/settings/stock": MANAGERS,
