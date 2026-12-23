@@ -1,19 +1,12 @@
 "use client";
 
-import { use, Suspense } from "react";
-import { useSearchParams } from "next/navigation";
-import CocktailFormV2 from "@/components/v2/CocktailFormV2";
+import { use, useEffect } from "react";
+import { useRouter } from "next/navigation";
 
-function EditCocktailV2Inner({ id }: { id: string }) {
-  const sp = useSearchParams();
-  return <CocktailFormV2 cocktailId={id} initialProdMode={sp.get("mode") === "production"} />;
-}
-
-export default function EditCocktailV2Page({ params }: { params: Promise<{ id: string }> }) {
+/** Ancien écran fermé (24/12/2026) : la fiche s'ouvre dans le formulaire unique. */
+export default function Redirection({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  return (
-    <Suspense fallback={null}>
-      <EditCocktailV2Inner id={id} />
-    </Suspense>
-  );
+  const router = useRouter();
+  useEffect(() => { router.replace(`/fiche/${id}`); }, [router, id]);
+  return null;
 }
