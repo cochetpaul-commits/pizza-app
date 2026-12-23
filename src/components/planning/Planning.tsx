@@ -28,6 +28,8 @@ import { AffichageJour, AlertesEtPublication, FicheShift, type OptionsAffichage 
 import { APourvoir } from "@/components/planning/APourvoir";
 import { EchangesAValider } from "@/components/planning/Echanges";
 import { EffectifsJour, type GroupeEffectifs } from "@/components/planning/EffectifsJour";
+import { FriseJour, type GroupeFrise } from "@/components/planning/FriseJour";
+import { bornesService, pausesApres, type ModeGlisse } from "@/lib/planning/frise";
 import { estHebdo, ALERTES_DEFAUT, CLE_ALERTES, normaliserAlertes, type ReglesAlertes } from "@/lib/planning/alertes";
 import { etiquetteProposee, etiquettesPour, nomEtiquettePropre, problemeNomEtiquette } from "@/lib/planning/etiquettes";
 import { CLE_HORAIRES, CLE_SHIFTS_TYPES, PALETTE, favorisPour, joursFermes, normaliserHoraires, normaliserShiftsTypes, type ShiftType } from "@/lib/planning/config";
@@ -803,6 +805,25 @@ export function Planning() {
     nom: g.nom, couleur: couleurEquipe(g.nom),
     personnes: g.lignes.map((l) => ({ nom: l.nom, services: l.shifts.filter((s) => s.date === jourEffectifs).map((s) => ({ heure_debut: s.heure_debut, heure_fin: s.heure_fin, pauses: normaliserPauses(s.pauses), couleur: couleurShift(s, l), brouillon: s.statut === "brouillon" })) })),
   }));
+  /** Frise du jour (ordinateur) : services à déplacer ou à étirer sur l'axe des heures */
+  const groupesFrise: GroupeFrise[] = groupes.map((g) => ({
+    nom: g.nom, couleur: couleurEquipe(g.nom),
+    personnes: g.lignes.map((l) => ({ id: l.employe.id, nom: l.nom, modifiable: peutGerer(gerees, l.equipe), services: l.shifts.filter((s) => s.date === jourEffectifs).map((s) => ({ id: s.id, heure_debut: s.heure_debut, heure_fin: s.heure_fin, pauses: normaliserPauses(s.pauses), couleur: couleurShift(s, l), brouillon: s.statut === "brouillon", valide: s.statut === "validé", libelle: (s.poste_id ? posteDe.get(s.poste_id)?.nom : null) ?? "" })) })),
+  }));
+  const changerHoraires = (id: string, debut: string, fin: string, mode: ModeGlisse) => {
+    const s = shifts.find((x) => x.id === id);
+    if (!s) return;
+    if (!gerable(s.employe_id)) { refusEquipe(); return; }
+    if (s.statut === "validé") { setInfo(null); setErreur("Ce service est validé : dévalide-le avant de changer ses horaires."); return; }
+    const nouveau = { heure_debut: debut, heure_fin: fin };
+    if (shiftsSemaine.some((x) => x.id !== id && x.employe_id === s.employe_id && x.date === s.date && seChevauchent(x, nouveau))) { setInfo(null); setErreur("Ces horaires chevauchent un autre service de la même personne."); return; }
+    const pauses = pausesApres(normaliserPauses(s.pauses), bornesService(s), bornesService(nouveau), mode);
+    if (!pauses) { setInfo(null); setErreur("Une pause à heure fixe sortirait du service : change les horaires depuis le volet du service."); return; }
+    void agir(() => supabase.from("shifts").update({ heure_debut: debut, heure_fin: fin, pauses, statut: "brouillon" }).eq("id", id), "Les horaires n'ont pas pu être changés.").then((ok) => { if (ok) setInfo(`Service passé à ${debut} – ${fin}${s.statut === "publié" ? " : il repasse en brouillon, à republier" : ""}.`); });
+  };
+  const titreJourEffectifs = `${JOURS_LONGS[jourSemaine(jourEffectifs)]} ${numeroJour(jourEffectifs)} ${nomMois(jourEffectifs)}`;
+  const choixJourEffectifs = jours.map((j) => ({ cle: j, libelle: `${JOURS_COURTS[jourSemaine(j)]} ${numeroJour(j)}`, actif: j === jourEffectifs, onChoisir: () => setJour(j) }));
+  const blocFrise = <FriseJour titre={titreJourEffectifs} groupes={groupesFrise} choixJour={choixJourEffectifs} occupe={occupe} onChanger={changerHoraires} onOuvrir={(id) => { const s = shifts.find((x) => x.id === id); if (s) setFiche(s); }} />;
   const blocEffectifs = (
     <EffectifsJour titre={`${JOURS_LONGS[jourSemaine(jourEffectifs)]} ${numeroJour(jourEffectifs)} ${nomMois(jourEffectifs)}`} groupes={groupesEffectifs}
       choixJour={large ? jours.map((j) => ({ cle: j, libelle: `${JOURS_COURTS[jourSemaine(j)]} ${numeroJour(j)}`, actif: j === jourEffectifs, onChoisir: () => setJour(j) })) : undefined} />
@@ -1067,7 +1088,7 @@ export function Planning() {
         : visibles.length === 0 ? <div style={CADRE}><EtatVide titre="Personne à planifier" texte="Aucun employé actif n'est rattaché à cet établissement, ou tous sont masqués du planning." /></div>
         : large ? grille : vue === "semaine" ? vueSemaine : vueJour}
 
-      {!chargement && visibles.length > 0 && (large || vue === "jour") && blocEffectifs}
+      {!chargement && visibles.length > 0 && (large ? blocFrise : vue === "jour" && blocEffectifs)}
 
       {!chargement && visibles.length > 0 && (
         <p style={{ margin: 0, fontSize: 12, color: MUTED, lineHeight: 1.6 }}>
