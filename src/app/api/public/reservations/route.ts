@@ -3,7 +3,7 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { compte, estJour, jardinDu, ouverture, type ReglagesResa, type Reservation, type ServiceResa, type StatutResa, type ZoneResa } from "@/lib/reservations";
 import { creneauxLibres, repondre, type ContexteDispo } from "@/lib/reservationsDispo";
 import {
-  ADRESSE_CONTACT, adresseVisiteur, couvertsMaxEnLigne, doitConfirmer, joursProposables, lienSuivi, maintenantParis, tropDEssais, validerDemandePublique,
+  ADRESSE_CONTACT, adresseVisiteur, avecTelephone, couvertsMaxEnLigne, doitConfirmer, joursProposables, lienSuivi, maintenantParis, tropDEssais, validerDemandePublique,
   type CleEssai, type DemandePublique,
 } from "@/lib/reservationsPublic";
 import { lirePlanEtab, lirePrevisions, lireReglagesEtab } from "../../reservations/acces";
@@ -20,12 +20,14 @@ export const maxDuration = 30;
  * Réservation en ligne (24/12/2026) : les deux seules routes du cahier ouvertes sans connexion, pour la page /reserver
  * intégrée au site. FERMÉES par défaut : tant que le réglage « ouvert » n'est pas activé dans le cahier, la lecture
  * répond { ouvert: false } et rien d'autre, et aucune demande n'est acceptée.
- * GET ?etab=<slug>&jour=AAAA-MM-JJ&couverts=N : les jours proposables et les horaires libres. Jamais une réservation,
+ * GET ?etab=<slug>&jour=AAAA-MM-JJ&couverts=N : les jours proposables et les horaires libres, et le téléphone du
+ *   restaurant s'il est réglé dans le cahier (`etablissement.telephone`, null sinon). Jamais une réservation,
  *   un nom, une table, un plan ni un nombre de couverts pris : seulement des horaires.
  * POST { etab, jour, heure, couverts, nom, prenom, telephone, email, civilite?, jardin_souhaite?, message?, site? } :
  *   une demande. Contrôlée, comptée (essais par adresse de connexion, numéro et e-mail), puis décidée et enregistrée
  *   sous verrou (voir verrou.ts) par le moteur de disponibilité.
- * Les messages d'erreur sont écrits ici : jamais celui de la base.
+ * Les messages d'erreur sont écrits ici : jamais celui de la base. Ceux qui disent « appelez-nous » donnent le numéro du
+ * restaurant quand il est réglé (avecTelephone) ; sans numéro, ils restent tels quels.
  */
 const SLUG = /^[a-z0-9_-]{1,40}$/;
 const FERME = "La réservation en ligne n'est pas encore ouverte.";
@@ -91,7 +93,7 @@ export async function GET(req: NextRequest) {
       creneaux = creneauxLibres(jour, couverts, contexte).map((c) => ({ service: c.service, heure: c.heure, statut: c.statut }));
     }
     return json({
-      ouvert: true, etablissement: { nom: o.nom }, couvertsMax, jours: joursProposables(o.reglages, maintenant), creneaux,
+      ouvert: true, etablissement: { nom: o.nom, telephone: o.reglages.telephoneRestaurant || null }, couvertsMax, jours: joursProposables(o.reglages, maintenant), creneaux,
       // Le jardin sert-il ce jour-là ? La page ne pose la question du jardin que pour un service où il est ouvert
       // (`jardinPropose` : sur un service ouvert au moins, pour une page restée sur une version d'avant)
       jardinPropose: (["midi", "soir"] as ServiceResa[]).some((s) => jardinParService[s] && ouverture(jourJardin, s, reglages).ouvert), jardinParService,
@@ -171,10 +173,13 @@ export async function POST(req: NextRequest) {
   const v = validerDemandePublique(corps);
   if ("erreur" in v) return json({ error: v.erreur }, 400);
   const d = v.valeurs;
+  // Le téléphone du restaurant, connu une fois ses réglages lus : les messages qui disent « appelez-nous » le donnent
+  let telephone = "";
   try {
     const o = await etablissementOuvert(corps?.etab);
     if (!o) return json({ error: FERME }, 403);
-    if (await essaisDepasses(o.etabId, req, d)) return json({ error: TROP }, 429);
+    telephone = o.reglages.telephoneRestaurant;
+    if (await essaisDepasses(o.etabId, req, d)) return json({ error: avecTelephone(TROP, telephone) }, 429);
     // Un seul bail pour la journée, midi et soir ensemble : le moteur compte les tables prises sur tout le jour
     // (un midi tardif peut chevaucher le début du soir), deux demandes du même jour passent donc l'une après l'autre
     const issue = await avecVerrou(o.etabId, d.jour, BAIL_JOURNEE, (bailTenu) => enregistrer(corps?.etab, d, bailTenu));
@@ -183,13 +188,13 @@ export async function POST(req: NextRequest) {
       const m = issue.mail;
       await envoyerConfirmation({
         etabNom: m.etabNom, email: m.demande.email, prenom: m.demande.prenom, jour: m.demande.jour, heure: m.demande.heure, couverts: m.demande.couverts,
-        statut: m.statut, jardinSouhaite: m.demande.jardin_souhaite, lien: lienSuivi(origineSuivi(), m.jeton), suivi: m.suivi,
+        statut: m.statut, jardinSouhaite: m.demande.jardin_souhaite, lien: lienSuivi(origineSuivi(), m.jeton), suivi: m.suivi, telephone,
       });
     }
-    return json(issue.corps, issue.status);
+    return json(typeof issue.corps.error === "string" ? { ...issue.corps, error: avecTelephone(issue.corps.error, telephone) } : issue.corps, issue.status);
   } catch (e) {
     if (e instanceof VerrouOccupe) return json({ error: e.message }, 503);
     console.error("[reservation en ligne] demande :", e);
-    return json({ error: "Votre demande n'a pas pu être enregistrée. Réessayez dans un instant ou appelez-nous." }, 500);
+    return json({ error: avecTelephone("Votre demande n'a pas pu être enregistrée. Réessayez dans un instant ou appelez-nous.", telephone) }, 500);
   }
 }

@@ -49,8 +49,8 @@ export async function GET(req: NextRequest) {
 
   for (const etab of etabs ?? []) {
     const etabId = etab.id as string, etabNom = String(etab.nom ?? "");
-    let rappelActif: boolean;
-    try { rappelActif = (await lireReglagesEtab(etabId)).enLigne.rappel === true; } catch { compte.echecs++; continue; }
+    let rappelActif: boolean, telephone: string;
+    try { const reglages = await lireReglagesEtab(etabId); rappelActif = reglages.enLigne.rappel === true; telephone = reglages.telephoneRestaurant; } catch { compte.echecs++; continue; }
     if (!rappelActif) continue;
     compte.etablissements++;
     if (!origine) { compte.motif = "L'adresse publique de l'application n'est pas réglée : le lien de suivi ne peut pas être fabriqué, aucun rappel n'est parti."; continue; }
@@ -72,7 +72,7 @@ export async function GET(req: NextRequest) {
       if (!lien) { compte.echecs++; compte.motif ??= "Le lien de suivi n'a pas pu être fabriqué pour une réservation au moins (migration « reservations_suivi » à appliquer ?)."; continue; }
       const issue = await envoyerSuivi({
         type: "rappel", journalExige: true, suivi: { reservationId: r.id, etabId }, etabNom, email: (r.email as string).trim(),
-        courriel: texteRappel({ etabNom, prenom: prenomPourCourriel(r.prenom), jour: r.jour, heure: String(r.heure).slice(0, 5), couverts: r.couverts, lien }),
+        courriel: texteRappel({ etabNom, prenom: prenomPourCourriel(r.prenom), jour: r.jour, heure: String(r.heure).slice(0, 5), couverts: r.couverts, lien, telephone }),
       });
       if (issue === "aucun") {
         // Le rappel est déjà parti à un passage précédent et la réservation est restée « confirmée » (état non écrit,

@@ -15,8 +15,8 @@ export const maxDuration = 30;
  * Suivi d'une réservation par le client (24/12/2026), pour la page /reserver/suivi : ouverte sans connexion, mais
  * seulement à qui tient le jeton secret reçu par e-mail. Elle vaut pour une réservation qui existe déjà : elle répond
  * donc même quand la réservation en ligne est fermée.
- * GET ?r=<jeton> : { etablissement: { nom }, prenom, jour, heure, couverts, etat, annulable, reconfirmable }.
- *   Rien d'autre : ni nom de famille, ni téléphone, ni e-mail, ni table, ni note. Jeton mal formé ou inconnu : même 404.
+ * GET ?r=<jeton> : { etablissement: { nom, telephone }, prenom, jour, heure, couverts, etat, annulable, reconfirmable }.
+ *   `telephone` est celui du restaurant (réglage du cahier), null tant qu'il n'est pas saisi. Rien d'autre : ni nom de famille, ni téléphone, ni e-mail, ni table, ni note. Jeton mal formé ou inconnu : même 404.
  *   Le lien ne vaut pas pour toujours : trente jours après le repas (JOURS_LIEN_SUIVI), il répond le même 404.
  *   L'état se lit « passée » dès que l'heure du repas est passée, sauf pour une réservation annulée.
  * POST { r, action: "annuler" | "reconfirmer" } : relit la réservation, vérifie ce qui est permis (actionsSuivi), écrit
@@ -58,10 +58,14 @@ export async function GET(req: NextRequest) {
     const maintenant = maintenantParis(new Date());
     if (!resa || lienPerime(resa.jour, maintenant.jour)) return json({ error: INCONNU }, 404);
     if (await tropDEssaisSuivi(resa.etablissement_id, req)) return json({ error: TROP }, 429);
-    const nom = await nomEtablissement(resa.etablissement_id);
+    // Le téléphone du restaurant accompagne la page s'il est réglé ; des réglages illisibles ne cassent pas le suivi
+    const [nom, telephone] = await Promise.all([
+      nomEtablissement(resa.etablissement_id),
+      lireReglagesEtab(resa.etablissement_id).then((r) => r.telephoneRestaurant || null, () => null),
+    ]);
     const quand = { statut: resa.statut, jour: resa.jour, heure: resa.heure, maintenant };
     return json({
-      etablissement: { nom }, prenom: prenomPourCourriel(resa.prenom), jour: resa.jour, heure: resa.heure, couverts: resa.couverts,
+      etablissement: { nom, telephone }, prenom: prenomPourCourriel(resa.prenom), jour: resa.jour, heure: resa.heure, couverts: resa.couverts,
       etat: etatSuivi(quand), ...actionsSuivi(quand),
     });
   } catch (e) {
@@ -109,7 +113,7 @@ export async function POST(req: NextRequest) {
         if (reglages.enLigne.emails === true) {
           await envoyerSuivi({
             type: "annulation", suivi, etabNom, email: resa.email.trim(),
-            courriel: texteAnnulation({ etabNom, prenom: prenomPourCourriel(resa.prenom), jour: resa.jour, heure: resa.heure, couverts: resa.couverts }),
+            courriel: texteAnnulation({ etabNom, prenom: prenomPourCourriel(resa.prenom), jour: resa.jour, heure: resa.heure, couverts: resa.couverts, telephone: reglages.telephoneRestaurant }),
           });
         }
       } catch (e) {

@@ -1,19 +1,26 @@
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { ecritureCahier, type FicheDuCahier } from "@/lib/reservationsImport";
 
 /**
  * Le client de ce numéro : créé s'il est nouveau, complété sinon (e-mail, note). Le nom d'une fiche existante
  * n'est pas touché : une réservation prise pour quelqu'un d'autre avec le même numéro ne renomme pas l'habitué.
+ * Seule exception : une fiche reprise de l'ancien outil sans aucun nom reçoit celui de la réservation.
+ * Quand l'adresse e-mail change, l'accord pour les e-mails d'information tombe ; une fiche importée que le cahier
+ * corrige perd sa marque d'import, pour qu'un nouvel import ne réécrive pas la correction (règle : ecritureCahier).
  * Renvoie son identifiant, ou null si la base n'a pas répondu (la réservation garde alors son rattachement).
  * Réservé au cahier, donc à un employé connecté : la réservation en ligne passe par clientConnu, qui n'écrit rien.
  */
 export async function rattacherClient(etabId: string, telephone: string, nom: string, email: string | null, noteClient: string | null | undefined): Promise<string | null> {
-  const { data: connu } = await supabaseAdmin.from("reservation_clients").select("id").eq("etablissement_id", etabId).eq("telephone", telephone).maybeSingle();
+  const lire = (colonnes: string) => supabaseAdmin.from("reservation_clients").select(colonnes).eq("etablissement_id", etabId).eq("telephone", telephone).maybeSingle();
+  // Avec les colonnes de l'import si elles existent ; tant que la migration n'est pas appliquée, la fiche se lit et s'écrit comme avant
+  let colonnesImport = true;
+  let lue = await lire("id, nom, email, notes, source, optin_email");
+  if (lue.error) { colonnesImport = false; lue = await lire("id, nom, email, notes"); }
+  const connu = lue.data as unknown as ({ id: string } & FicheDuCahier) | null;
   if (connu) {
-    const maj: Record<string, unknown> = { updated_at: new Date().toISOString() };
-    if (email) maj.email = email;
-    if (noteClient !== undefined) maj.notes = noteClient;
+    const maj = ecritureCahier(connu, { nom, email, noteClient }, new Date().toISOString(), colonnesImport);
     await supabaseAdmin.from("reservation_clients").update(maj).eq("id", connu.id);
-    return connu.id as string;
+    return connu.id;
   }
   const { data: cree } = await supabaseAdmin.from("reservation_clients")
     .insert({ etablissement_id: etabId, nom, telephone, email, notes: noteClient ?? null }).select("id").maybeSingle();

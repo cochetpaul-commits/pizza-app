@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState, type CSSProperties, type FormEvent 
 import { useSearchParams } from "next/navigation";
 import { ACCENT, BORD, CHAMP, FAIBLE, INTERTITRE, MAUVAIS, MUTED, OSWALD, SOMBRE } from "@/components/ui/charte";
 import type { CiviliteResa, ServiceResa } from "@/lib/reservations";
-import { ADRESSE_CONTACT, NOM_MAX, heureEnClair, jourEnClair } from "@/lib/reservationsPublic";
+import { ADRESSE_CONTACT, NOM_MAX, avecTelephone, heureEnClair, jourEnClair, telephonePublic } from "@/lib/reservationsPublic";
 
 /**
  * Réservation en ligne (24/12/2026) : la page publique /reserver, faite pour être posée en iframe dans le site.
@@ -20,7 +20,7 @@ const PANNE = "La réservation en ligne ne répond pas pour le moment. Réessaye
 const BOUTONS_MAX = 10;
 
 type Creneau = { service: ServiceResa; heure: string; statut: "confirmee" | "en_attente" };
-type Ouverte = { etablissement: { nom: string }; couvertsMax: number; jours: string[]; creneaux: Creneau[]; jardinPropose: boolean; jardinParService: Record<ServiceResa, boolean> | null };
+type Ouverte = { etablissement: { nom: string; /** Le téléphone du restaurant, s'il est réglé dans le cahier */ telephone?: string | null }; couvertsMax: number; jours: string[]; creneaux: Creneau[]; jardinPropose: boolean; jardinParService: Record<ServiceResa, boolean> | null };
 type Lecture = { etat: "ferme" } | { etat: "panne"; message: string } | ({ etat: "ouvert" } & Ouverte);
 type Etape = "choix" | "coordonnees" | "recap" | "fait";
 
@@ -32,7 +32,7 @@ async function lire(etab: string, jour?: string | null, couverts?: number | null
   if (!res || !res.ok || !j) return { etat: "panne", message: j?.error ?? PANNE };
   if (j.ouvert !== true) return { etat: "ferme" };
   return {
-    etat: "ouvert", etablissement: { nom: String(j.etablissement?.nom ?? "") }, couvertsMax: Number(j.couvertsMax) || 1,
+    etat: "ouvert", etablissement: { nom: String(j.etablissement?.nom ?? ""), telephone: typeof j.etablissement?.telephone === "string" ? j.etablissement.telephone : null }, couvertsMax: Number(j.couvertsMax) || 1,
     jours: Array.isArray(j.jours) ? j.jours : [], creneaux: Array.isArray(j.creneaux) ? j.creneaux : [], jardinPropose: j.jardinPropose === true, jardinParService: j.jardinParService && typeof j.jardinParService === "object" ? { midi: j.jardinParService.midi === true, soir: j.jardinParService.soir === true } : null,
   };
 }
@@ -184,6 +184,10 @@ export function ReserverEnLigne() {
   }
 
   const proposes = new Set(lecture.jours);
+  // Le téléphone du restaurant, quand il est réglé : « appelez-nous » devient « appelez-nous au … », avec un lien d'appel
+  const tel = telephonePublic(lecture.etablissement.telephone);
+  const appel = tel ? <> au <a href={tel.lien} style={{ color: SOMBRE, fontWeight: 600, whiteSpace: "nowrap" }}>{tel.lisible}</a></> : null;
+  const dire = (m: string) => avecTelephone(m, lecture.etablissement.telephone);
   // La question du jardin ne se pose que si le jardin sert sur le service de l'horaire choisi (réglage, saison, pluie annoncée)
   const jardinPropose = lecture.jardinPropose && (!creneau || !lecture.jardinParService || lecture.jardinParService[creneau.service]);
   const nbBoutons = Math.min(lecture.couvertsMax, BOUTONS_MAX);
@@ -203,7 +207,7 @@ export function ReserverEnLigne() {
       {etape === "choix" && (
         <div style={{ display: "grid", gap: 22 }}>
           {/* En haut de l'étape : après un horaire pris entre-temps, c'est là que le visiteur revient */}
-          {erreur && <p ref={alerte} role="alert" style={ERREUR}>{erreur}</p>}
+          {erreur && <p ref={alerte} role="alert" style={ERREUR}>{dire(erreur)}</p>}
           <section>
             <span style={TITRE}>Combien serez-vous ?</span>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 8 }}>
@@ -211,7 +215,7 @@ export function ReserverEnLigne() {
                 <button key={n} type="button" aria-pressed={couverts === n} style={choisi(couverts === n)} onClick={() => choisirCouverts(n)}>{n}</button>
               ))}
             </div>
-            <p style={{ margin: "8px 0 0", color: MUTED, fontSize: 13 }}>Plus de {nbBoutons} personnes : appelez-nous.</p>
+            <p style={{ margin: "8px 0 0", color: MUTED, fontSize: 13 }}>Plus de {nbBoutons} personnes : appelez-nous{appel}.</p>
           </section>
 
           {couverts != null && (
@@ -313,7 +317,7 @@ export function ReserverEnLigne() {
               <input name="confirmation_2" tabIndex={-1} autoComplete="off" value={site} onChange={(e) => setSite(e.target.value)} />
             </label>
           </div>
-          {erreur && <p ref={alerte} role="alert" style={ERREUR}>{erreur}</p>}
+          {erreur && <p ref={alerte} role="alert" style={ERREUR}>{dire(erreur)}</p>}
           <button type="submit" style={PRINCIPAL}>Continuer</button>
           <p style={{ margin: 0, color: MUTED, fontSize: 12.5 }}>Vos coordonnées servent à gérer votre réservation.</p>
         </form>
@@ -329,7 +333,7 @@ export function ReserverEnLigne() {
             ))}
           </div>
           {attente && <p style={{ margin: 0, color: MUTED, fontSize: 13.5 }}>Cet horaire est à confirmer : votre demande attend la réponse du restaurant.</p>}
-          {erreur && <p ref={alerte} role="alert" style={ERREUR}>{erreur}</p>}
+          {erreur && <p ref={alerte} role="alert" style={ERREUR}>{dire(erreur)}</p>}
           <button type="button" style={{ ...PRINCIPAL, opacity: envoi ? 0.6 : 1 }} disabled={envoi} onClick={envoyer}>{envoi ? "Envoi…" : attente ? "Envoyer la demande" : "Confirmer la réservation"}</button>
           <button type="button" style={{ ...GROS, width: "100%" }} disabled={envoi} onClick={() => { setErreur(null); setEtape("coordonnees"); }}>Modifier</button>
         </div>
@@ -341,7 +345,7 @@ export function ReserverEnLigne() {
             {statutFinal === "en_attente" ? "Votre demande est bien reçue. Elle attend la réponse du restaurant." : "Votre réservation est confirmée."}
           </p>
           {resume}
-          <p style={{ margin: 0 }}>Pour modifier ou annuler, écrivez à <a href={`mailto:${ADRESSE_CONTACT}`} style={{ color: SOMBRE, fontWeight: 600 }}>{ADRESSE_CONTACT}</a>.</p>
+          <p style={{ margin: 0 }}>Pour modifier ou annuler, écrivez à <a href={`mailto:${ADRESSE_CONTACT}`} style={{ color: SOMBRE, fontWeight: 600 }}>{ADRESSE_CONTACT}</a>{appel && <> ou appelez-nous{appel}</>}.</p>
           <p style={{ margin: 0 }}>A presto,<br />la squadra di {lecture.etablissement.nom}</p>
         </div>
       )}

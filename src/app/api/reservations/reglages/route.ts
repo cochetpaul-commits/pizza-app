@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { PLAFOND, POSITIONS_JARDIN, TYPES_PLUIE, estJourMois, lireJardin, lireReglages, type PositionJardin, type TypePluie } from "@/lib/reservations";
+import { PLAFOND, POSITIONS_JARDIN, TYPES_PLUIE, estJourMois, fusionnerTelephoneRestaurant, lireJardin, lireReglages, type PositionJardin, type TypePluie } from "@/lib/reservations";
 import { accesReservations, ecrireReglages, lireCapacites, lireReglagesEtab, lireReglagesVersion } from "../acces";
 import { origineSuivi } from "../courriel";
 
@@ -115,7 +115,12 @@ export async function PUT(req: NextRequest) {
     }
     jardin = lireJardin({ position: jr.position, saison: jr.saison ?? avant.jardin.saison, pluie: jr.pluie ?? avant.jardin.pluie, malgrePluie: avant.jardin.malgrePluie });
   }
-  let reglages = lireReglages({ exceptions: avant.exceptions, obligatoires: avant.obligatoires, durees: avant.durees, maxParReservation: avant.maxParReservation, retardMinutes: avant.retardMinutes, creneaux: avant.creneaux, ...corps.reglages, jardin, enLigne: fusion, placesPergolas: pergolas }, (etab?.jours_fermeture as number[] | null) ?? []);
+  // Le téléphone du restaurant : ce que l'écran n'envoie pas garde sa valeur ; vide l'efface ; un numéro illisible est
+  // refusé ici, pour qu'il ne disparaisse pas en silence des pages et des e-mails
+  const tel = fusionnerTelephoneRestaurant(avant.telephoneRestaurant, (corps.reglages as { telephoneRestaurant?: unknown }).telephoneRestaurant);
+  if ("erreur" in tel) return NextResponse.json({ error: tel.erreur }, { status: 400 });
+  const telephoneRestaurant = tel.valeur;
+  let reglages = lireReglages({ exceptions: avant.exceptions, obligatoires: avant.obligatoires, durees: avant.durees, maxParReservation: avant.maxParReservation, retardMinutes: avant.retardMinutes, creneaux: avant.creneaux, ...corps.reglages, jardin, enLigne: fusion, placesPergolas: pergolas, telephoneRestaurant }, (etab?.jours_fermeture as number[] | null) ?? []);
   // Les places d'abord : si elles échouent, rien n'est enregistré, et la part des pergolas ne se retrouve pas
   // appliquée à un ancien total.
   for (const [cle, n] of places) {

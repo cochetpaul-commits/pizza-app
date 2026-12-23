@@ -5,7 +5,7 @@ import { ACCENT, ATTENTION, BORD, BTN, CHAMP, INTERTITRE, MAUVAIS, MUTED, TD, TH
 import { VoletDroit } from "@/components/produits/BaseProduits";
 import { fetchApi } from "@/lib/fetchApi";
 import { useEtablissement } from "@/lib/EtablissementContext";
-import { LIBELLE_POSITION_JARDIN, LIBELLE_TYPE_PLUIE, POSITIONS_JARDIN, TYPES_PLUIE, estJourMois, jourMoisEnClair, type TypePluie, ETATS_ZONE, LIBELLE_ETAT_ZONE, LIBELLE_ZONE, ZONES, type EtatZone, LIBELLE_OBLIGATOIRE, type Obligatoires, DUREES_DEFAUT, PAS_POSSIBLES, PLAFOND, TRANCHES, creneaux, dureeTexte, lireHeure, type Capacites, type ReglageCreneau, type ExceptionResa, type Fermeture, type ReglagesResa, type ServiceResa } from "@/lib/reservations";
+import { LIBELLE_POSITION_JARDIN, LIBELLE_TYPE_PLUIE, POSITIONS_JARDIN, TYPES_PLUIE, estJourMois, jourMoisEnClair, type TypePluie, ETATS_ZONE, LIBELLE_ETAT_ZONE, LIBELLE_ZONE, ZONES, type EtatZone, LIBELLE_OBLIGATOIRE, type Obligatoires, DUREES_DEFAUT, PAS_POSSIBLES, PLAFOND, TRANCHES, afficherTelephone, creneaux, dureeTexte, lireHeure, normaliserTelephone, type Capacites, type ReglageCreneau, type ExceptionResa, type Fermeture, type ReglagesResa, type ServiceResa } from "@/lib/reservations";
 
 /**
  * Réglages du cahier de réservations (23/12/2026), managers et direction : horaires de chaque service, jours
@@ -110,6 +110,8 @@ export function Reglages({ reglages, capacites, fermer, enregistres, ouvrirPlans
   const [enLigneOuvert, setEnLigneOuvert] = useState(reglages.enLigne.ouvert);
   const [emails, setEmails] = useState(reglages.enLigne.emails);
   const [rappel, setRappel] = useState(reglages.enLigne.rappel === true);
+  // Le téléphone du restaurant, écrit comme on le lit (« 02 99 … ») ; il est enregistré sous une seule écriture
+  const [telRestaurant, setTelRestaurant] = useState(afficherTelephone(reglages.telephoneRestaurant));
   const [copie, setCopie] = useState<"adresse" | "code" | null>(null);
   const { current: etab } = useEtablissement();
   const blocEnLigne = useRef<HTMLElement | null>(null);
@@ -133,6 +135,7 @@ export function Reglages({ reglages, capacites, fermer, enregistres, ouvrirPlans
 
   /** Ce qui ne tient pas debout est dit ici, avant l'envoi : le serveur, lui, remettrait la valeur de départ sans prévenir */
   const controler = (): string | null => {
+    if (telRestaurant.trim() && !normaliserTelephone(telRestaurant)) return "Téléphone du restaurant : ce numéro n'est pas reconnu.";
     if (!/^\d+$/.test(avanceMax.trim()) || Number(avanceMax) < 1 || Number(avanceMax) > 365) return "Réservation en ligne : indiquez entre 1 et 365 jours à l'avance.";
     if (!/^\d+$/.test(delai.trim()) || Number(delai) > 1440) return "Réservation en ligne : indiquez le délai avant le service, en minutes.";
     if (confirmationAuto.trim() && (!/^\d+$/.test(confirmationAuto.trim()) || Number(confirmationAuto) < 1 || Number(confirmationAuto) > PLAFOND.groupeMax)) return `Réservation en ligne : le nombre de couverts confirmés d'office doit être entre 1 et ${PLAFOND.groupeMax} (vide pour toujours confirmer).`;
@@ -192,6 +195,8 @@ export function Reglages({ reglages, capacites, fermer, enregistres, ouvrirPlans
     const corps = {
       reglages: { horaires, ouverture, pas, maxParCreneau: maxParCreneau.trim() ? Number(maxParCreneau) : null, groupeMax: groupeMax.trim() ? Number(groupeMax) : null, fermetures,
         obligatoires, durees,
+        // Le téléphone ne part que s'il a été changé dans ce volet : un volet resté ouvert sur un autre poste ne remet pas l'ancien numéro
+        ...((normaliserTelephone(telRestaurant) ?? "") !== reglages.telephoneRestaurant ? { telephoneRestaurant: telRestaurant.trim() } : {}),
         jardin: { position: positionJardin, saison: estJourMois(saisonDu) && estJourMois(saisonAu) ? { du: saisonDu, au: saisonAu } : null, pluie: { actif: pluieActive && typesPluie.length > 0, types: typesPluie } },
         enLigne: { zones: zonesService, confirmationAuto: confirmationAuto.trim() ? Number(confirmationAuto) : null, avanceMaxJours: Number(avanceMax), delaiMinutes: Number(delai),
           // L'ouverture au public, les e-mails et le rappel ne partent que s'ils ont été changés dans ce volet : un volet resté ouvert
@@ -428,6 +433,13 @@ export function Reglages({ reglages, capacites, fermer, enregistres, ouvrirPlans
               L&apos;adresse publique de l&apos;application n&apos;est pas réglée : les e-mails partent sans lien d&apos;annulation et le rappel ne peut pas être activé.
             </div>
           )}
+          <label style={{ display: "grid", gap: 4, fontSize: 13, marginTop: 12 }}>Téléphone du restaurant
+            <input type="tel" inputMode="tel" autoComplete="off" value={telRestaurant} onChange={(e) => setTelRestaurant(e.target.value)} placeholder="Numéro du restaurant" maxLength={40} style={{ ...CHAMP, width: 200 }} />
+          </label>
+          <div style={AIDE}>
+            Le numéro que vos clients appellent. Une fois saisi, la page de réservation du site, la page de suivi et les e-mails écrivent « appelez-nous au » suivi de ce numéro.
+            Laissé vide, ils écrivent seulement « appelez-nous » ou l&apos;adresse e-mail de contact. Le numéro compte une fois les réglages enregistrés.
+          </div>
           {adressePage && (
             <div style={{ display: "grid", gap: 10, marginTop: 12 }}>
               <div style={{ display: "grid", gap: 4, fontSize: 13 }}>Adresse de la page

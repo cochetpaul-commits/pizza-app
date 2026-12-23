@@ -1,0 +1,111 @@
+"use client";
+
+import React, { useEffect, useRef, type CSSProperties, type KeyboardEvent } from "react";
+import { BORD, BORD_LIGNE, MUTED, SOMBRE } from "@/components/ui/charte";
+import { LIGNE_MENU, MARGE_MENU, TITRE_MENU, hauteurMenu, placerMenu, type AncreMenu } from "@/lib/menuFlottant";
+
+/**
+ * Petit menu ouvert depuis un bouton (25/12/2026), sans quitter la page : cadre blanc, lignes de 44 px pour le doigt.
+ * Il se ferme en touchant ailleurs, avec Échap, ou quand la page défile ; il ne sort jamais de l'écran (placerMenu).
+ * Au clavier : la première ligne prend le focus, les flèches passent d'une ligne à l'autre, Entrée choisit.
+ * Un geste parti trop vite ne choisit rien : les lignes n'agissent qu'un court instant après l'ouverture, et une
+ * touche Entrée restée enfoncée (celle qui a ouvert le menu) ne valide pas la première ligne.
+ */
+/** Le temps, après l'ouverture, pendant lequel un appui sur une ligne est ignoré (double appui sur la pastille) */
+const DELAI_ARME_MS = 350;
+export type LigneMenu = {
+  cle: string;
+  libelle: string;
+  /** Précision à droite du libellé (un numéro de téléphone, par exemple) */
+  detail?: string;
+  /** Pastille ronde devant le libellé : la couleur d'un état */
+  couleur?: string;
+  /** Un trait sépare cette ligne de la précédente */
+  separe?: boolean;
+  /** Une adresse à suivre (tel:) plutôt qu'un geste */
+  href?: string;
+  action?: () => void;
+};
+
+/** Le bouton touché et l'écran, relevés à l'ouverture (dans un geste de l'utilisateur, jamais pendant le rendu) */
+export const ancreDe = (el: HTMLElement): AncreMenu => {
+  const r = el.getBoundingClientRect();
+  return { haut: r.top, bas: r.bottom, gauche: r.left, largeurEcran: window.innerWidth, hauteurEcran: window.innerHeight };
+};
+
+const LIGNE: CSSProperties = {
+  display: "flex", alignItems: "center", gap: 10, width: "100%", minHeight: LIGNE_MENU, boxSizing: "border-box", padding: "0 12px", border: "none", borderRadius: 10,
+  background: "transparent", font: "inherit", fontSize: 14, fontWeight: 600, color: SOMBRE, textAlign: "left", textDecoration: "none", cursor: "pointer",
+};
+
+export function MenuFlottant({ titre, nom, lignes, ancre, fermer }: {
+  /** Rappel de ce sur quoi porte le menu, en tête (pas une ligne à choisir) */
+  titre?: string;
+  /** Le nom du menu pour un lecteur d'écran */
+  nom: string;
+  lignes: LigneMenu[];
+  ancre: AncreMenu;
+  /** `rendreFocus` : le bouton d'origine reprend le focus (Échap, appui ailleurs, choix d'une ligne) ; faux quand la page a bougé */
+  fermer: (rendreFocus: boolean) => void;
+}) {
+  const cadre = useRef<HTMLDivElement | null>(null);
+  const items = () => Array.from(cadre.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
+  useEffect(() => { cadre.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus(); }, []);
+  const arme = useRef(false);
+  useEffect(() => {
+    const t = setTimeout(() => { arme.current = true; }, DELAI_ARME_MS);
+    return () => clearTimeout(t);
+  }, []);
+  // Échap où que soit le focus, et fermeture quand la page bouge sous le menu (il resterait posé loin de sa ligne)
+  useEffect(() => {
+    const touche = (e: globalThis.KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); fermer(true); } };
+    const bouge = (e: Event) => { if (!(e.target instanceof Node && cadre.current?.contains(e.target))) fermer(false); };
+    document.addEventListener("keydown", touche, true);
+    window.addEventListener("scroll", bouge, true);
+    window.addEventListener("resize", bouge);
+    return () => { document.removeEventListener("keydown", touche, true); window.removeEventListener("scroll", bouge, true); window.removeEventListener("resize", bouge); };
+  }, [fermer]);
+
+  const auClavier = (e: KeyboardEvent<HTMLDivElement>) => {
+    // Entrée ou Espace restée enfoncée : la répétition ne choisit pas une ligne
+    if (e.repeat && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); return; }
+    const liste = items(), ici = liste.indexOf(document.activeElement as HTMLElement);
+    const aller = (i: number) => { e.preventDefault(); liste[(i + liste.length) % liste.length]?.focus(); };
+    if (e.key === "ArrowDown") aller(ici + 1);
+    else if (e.key === "ArrowUp") aller(ici < 0 ? liste.length - 1 : ici - 1);
+    else if (e.key === "Home") aller(0);
+    else if (e.key === "End") aller(liste.length - 1);
+    else if (e.key === "Tab") fermer(true);
+  };
+
+  const place = placerMenu(ancre, hauteurMenu(lignes.length, lignes.filter((l, i) => l.separe && i > 0).length, !!titre));
+  return (
+    <>
+      <style>{".menu-flottant [role=menuitem]:hover,.menu-flottant [role=menuitem]:focus-visible{background:#f7f3ec;outline:none}.menu-flottant [role=menuitem]:focus-visible{box-shadow:inset 0 0 0 2px #1a1a1a}"}</style>
+      {/* Toucher ailleurs ferme le menu, sans ouvrir ce qui se trouve dessous */}
+      <div style={{ position: "fixed", inset: 0, zIndex: 950 }} onClick={(e) => { e.stopPropagation(); fermer(true); }} />
+      <div ref={cadre} className="menu-flottant" role="menu" aria-label={nom} onKeyDown={auClavier} onClick={(e) => e.stopPropagation()}
+        style={{ position: "fixed", zIndex: 951, ...place, boxSizing: "border-box", overflowY: "auto", overscrollBehavior: "contain", background: "#fff", border: `1px solid ${BORD}`, borderRadius: 16, boxShadow: "0 6px 20px rgba(26,26,26,.10)", padding: MARGE_MENU }}>
+        {titre && <div style={{ height: TITRE_MENU, boxSizing: "border-box", padding: "8px 12px 0", fontSize: 12.5, color: MUTED, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{titre}</div>}
+        {lignes.map((l, i) => {
+          const contenu = (
+            <>
+              {l.couleur && <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 5, background: l.couleur, flexShrink: 0 }} />}
+              <span style={{ flex: 1, minWidth: 0 }}>{l.libelle}</span>
+              {l.detail && <span style={{ color: MUTED, fontWeight: 400, fontSize: 13, whiteSpace: "nowrap" }}>{l.detail}</span>}
+            </>
+          );
+          return (
+            <React.Fragment key={l.cle}>
+              {l.separe && i > 0 && <div role="separator" style={{ height: 1, background: BORD_LIGNE, margin: "4px 6px" }} />}
+              {l.href
+                ? <a role="menuitem" href={l.href} style={LIGNE} onClick={(e) => { if (!arme.current) { e.preventDefault(); return; } fermer(true); }}>{contenu}</a>
+                // Le focus revient au bouton d'origine avant l'action : une fenêtre ouverte par elle le reprend ensuite
+                : <button type="button" role="menuitem" style={LIGNE} onClick={() => { if (!arme.current) return; fermer(true); l.action?.(); }}>{contenu}</button>}
+            </React.Fragment>
+          );
+        })}
+      </div>
+    </>
+  );
+}

@@ -709,8 +709,16 @@ const CATALOGUE: ModuleParametres[] = [
   {
     id: "reservations",
     nom: "Réservations",
-    detail: "Le cahier de réservations et les plans de salle.",
+    detail: "Le cahier de réservations, les plans de salle et le fichier clients.",
     reglages: [
+      {
+        intitule: "Fichier clients : import depuis Zenchef",
+        detail: "Reprendre dans le cahier les clients enregistrés dans Zenchef : une fiche par numéro de téléphone, avec ses étiquettes, ses notes et ses venues passées.",
+        href: "/reservations/import-clients",
+        roles: ["group_admin"],
+        motsCles: ["zenchef", "clients", "importer", "csv", "habitués", "étiquettes", "fichier"],
+        parEtablissement: true,
+      },
       {
         intitule: "Horaires, places et règles du cahier",
         detail: "Horaires du midi et du soir, créneaux, jours d'ouverture, places en salle et au jardin, jardin ouvert, fermé ou selon la saison, fermé quand la pluie est annoncée, réservation en ligne, champs obligatoires, seuils d'alerte et exceptions.",
@@ -729,10 +737,10 @@ const CATALOGUE: ModuleParametres[] = [
       },
       {
         intitule: "Réservation en ligne : ouverture et lien",
-        detail: "Ouvrir ou fermer la réservation sur le site, l'e-mail de confirmation au client (site et cahier), le rappel la veille avec demande de reconfirmation, l'adresse de la page et le code à coller dans le site.",
+        detail: "Ouvrir ou fermer la réservation sur le site, l'e-mail de confirmation au client (site et cahier), le rappel la veille avec demande de reconfirmation, le téléphone du restaurant donné aux clients, l'adresse de la page et le code à coller dans le site.",
         href: ouvrir("/reservations", "en-ligne"),
         roles: ["group_admin", "manager"],
-        motsCles: ["site internet", "iframe", "public", "e-mail", "confirmation", "rappel", "reconfirmation", "annulation", "veille", "lien", "wordpress"],
+        motsCles: ["site internet", "iframe", "public", "e-mail", "confirmation", "rappel", "reconfirmation", "annulation", "veille", "lien", "wordpress", "téléphone", "numéro", "appelez-nous"],
         parEtablissement: true,
       },
     ],
