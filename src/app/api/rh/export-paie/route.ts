@@ -5,6 +5,8 @@ import { recopierPlanningCombo } from "@/lib/combo/miroirPlanning";
 import { syncRestsFromCombo } from "@/lib/combo/syncRests";
 import { CLE_CODES_SILAE, debutDonnees, fichierSilae, normaliserCodes, periodeValide, semainesCloses, variablesPaie, type AbsencePaie } from "@/lib/planning/exportPaie";
 import type { ShiftPlan } from "@/lib/planning/semaine";
+import { pourboiresDuMois } from "@/lib/pourboiresMois";
+import { feuillePourboires, moisEntier } from "@/lib/planning/paiePourboires";
 import * as XLSX from "xlsx";
 import { COLONNES_SYNTHESE, GROUPES_SYNTHESE, absencesHorsSynthese, feuillesComptables, type Cellule, type FicheComptable, type LigneComptable } from "@/lib/planning/exportComptable";
 
@@ -102,6 +104,19 @@ export async function GET(req: NextRequest) {
       const ws = feuille(synthese, COLONNES_SYNTHESE.map((c, i) => (i < 8 ? 20 : Math.min(34, Math.max(12, c.length + 2)))));
       ws["!merges"] = GROUPES_SYNTHESE.map(([de, a]) => ({ s: { r: 0, c: de }, e: { r: 0, c: a } }));
       XLSX.utils.book_append_sheet(wb, ws, "Synthèse");
+      // Pourboires : seulement pour un mois entier, avec les mêmes parts que l'écran Pourboires
+      const mois = moisEntier(du, au);
+      if (mois) {
+        try {
+          const p = await pourboiresDuMois(etabId, mois);
+          const parts = p.lignes.map((l) => ({ nom: l.nom, prenom: l.prenom, matricule: l.matricule, jours: l.jours, part: l.part, ajustements: l.ajustements.map((a) => ({ montant: a.montant, motif: String(a.motif ?? "") })), net: l.net, exclu: !!l.exclu }));
+          const lignes = feuillePourboires(mois, p.pot, parts);
+          if (p.avertissement) lignes.push([p.avertissement]);
+          XLSX.utils.book_append_sheet(wb, feuille(lignes, [24, 16, 12, 14, 16, 16, 40, 16]), "Pourboires");
+        } catch {
+          XLSX.utils.book_append_sheet(wb, feuille([["Les pourboires du mois n'ont pas pu être calculés : voir l'écran Pourboires."]], [80]), "Pourboires");
+        }
+      }
       const tiret = (j: string) => `${j.slice(8, 10)}-${j.slice(5, 7)}-${j.slice(0, 4)}`;
       const nom = `${etab?.nom ?? "export"} - ${tiret(du)} - ${tiret(au)} - export comptable.xlsx`;
       const octets = XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer;
