@@ -24,7 +24,7 @@ import { CLE_ORDRE, deplacerDansOrdre, libelleJours, normaliserOrdre, segmentsAb
 import { CLE_POINTEUSE, normaliserPointeuse } from "@/lib/planning/controle";
 import { INDISPO_COLONNES, gene, indisposDuJour, plageIndispo, type Indisponibilite } from "@/lib/planning/indisponibilites";
 import { NotesJour } from "@/components/planning/NotesJour";
-import { ArrowUpDown, BarChart3, CalendarDays, CalendarOff, Check, ChevronDown, ChevronUp, Copy, MoreHorizontal, Move, Settings, SlidersHorizontal, Star, Trash2, UserPlus } from "lucide-react";
+import { ArrowUpDown, BarChart3, CalendarDays, CalendarOff, Check, ChevronDown, ChevronUp, Copy, MoreHorizontal, Move, Settings, SlidersHorizontal, Star, Trash2, UserPlus, Utensils } from "lucide-react";
 import { AffichageJour, AlertesEtPublication, FicheShift, type OptionsAffichage } from "@/components/planning/VoletsMobile";
 import { APourvoir } from "@/components/planning/APourvoir";
 import { EchangesAValider } from "@/components/planning/Echanges";
@@ -81,6 +81,8 @@ const LIGNE_MENU: CSSProperties = { display: "block", width: "100%", textAlign: 
 const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
 const JOURS_LONGS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
 
+/** « 08:45:00 » → « 8h45 », « 14:00 » → « 14h » : l'écriture courte des cases de la grille */
+const hCourt = (t: string | null | undefined) => { const [h, m] = (t ?? "").split(":"); return h ? `${Number(h)}h${m && m !== "00" ? m : ""}` : ""; };
 const sansEmoji = (s: string) => s.replace(/[\p{Extended_Pictographic}\uFE0F]/gu, "").trim();
 const numeroJour = (jour: string) => Number(jour.slice(8, 10));
 const nomMois = (jour: string) => MOIS[Number(jour.slice(5, 7)) - 1];
@@ -520,6 +522,8 @@ export function Planning() {
     const brouillon = s.statut === "brouillon";
     const nom = etiquetteDe(s);
     const reel = ecartReelMinutes(s);
+    const aRepas = normaliserRepas(s.repas).length > 0;
+    const pausePrevue = s.pause_minutes ?? 0;
     return (
       <button
         key={s.id} type="button" className="case-planning" draggable={glisser}
@@ -528,11 +532,26 @@ export function Planning() {
         onClick={(e) => { e.stopPropagation(); setEdition({ shift: s, employe_id: s.employe_id, date: s.date }); }}
         onMouseEnter={(e) => { const r = e.currentTarget.getBoundingClientRect(); const gauche = r.right + 268 > window.innerWidth; setApercu({ id: s.id, x: gauche ? r.left - 8 : r.right + 8, y: Math.max(70, Math.min(r.top, window.innerHeight - 200)), gauche }); }}
         onMouseLeave={() => setApercu((a) => (a?.id === s.id ? null : a))}
-        style={{ display: "grid", gap: 1, width: "100%", boxSizing: "border-box", minWidth: 0, overflow: "hidden", border: "none", outline: brouillon ? `1.5px dashed ${FAIBLE}` : "none", outlineOffset: -1.5, borderRadius: 3, background: teinte(couleur, 0.55), boxShadow: `inset 5px 0 0 ${s.statut === "validé" ? SOMBRE : fonce(couleur, 0.72)}`, padding: "5px 6px 5px 11px", fontFamily: "inherit", fontSize: 12, cursor: "pointer", textAlign: "left", color: SOMBRE }}
+        style={{ display: "grid", gap: 2, width: "100%", boxSizing: "border-box", minWidth: 0, overflow: "hidden", border: "none", outline: brouillon ? `1.5px dashed ${FAIBLE}` : "none", outlineOffset: -1.5, borderRadius: 3, background: teinte(couleur, 0.55), boxShadow: `inset 5px 0 0 ${s.statut === "validé" ? SOMBRE : fonce(couleur, 0.72)}`, padding: "5px 6px 5px 11px", fontFamily: "inherit", fontSize: 12, cursor: "pointer", textAlign: "left", color: SOMBRE }}
       >
-        <span style={{ fontWeight: 700, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{hhmm(s.heure_debut)} – {hhmm(s.heure_fin)}</span>
-        {nom && <span style={{ fontSize: 10.5, fontWeight: 700, color: fonce(couleur, 0.38), whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{nom}</span>}
-        {!!reel && <span style={{ fontSize: 10.5, fontWeight: 700, color: SOMBRE, whiteSpace: "nowrap" }}>{formatEcartMinutes(reel)}</span>}
+        {(nom || aRepas) && (
+          <span style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0 }}>
+            {nom && <span style={{ fontSize: 12, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }}>{nom}</span>}
+            {aRepas && <Utensils size={11} strokeWidth={2.2} aria-label="Repas" style={{ flexShrink: 0, color: fonce(couleur, 0.38) }} />}
+          </span>
+        )}
+        {reel === null ? (
+          // La pause passe à la ligne et disparaît quand la case est trop étroite : l'horaire reste entier
+          <span style={{ display: "flex", flexWrap: "wrap", columnGap: 3, height: 15, lineHeight: "15px", overflow: "hidden", fontSize: 11, fontWeight: nom ? 500 : 700, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums", letterSpacing: -0.1 }}>
+            <span>{hCourt(s.heure_debut)}–{hCourt(s.heure_fin)}</span>{pausePrevue > 0 && <span>({pausePrevue}mn)</span>}
+          </span>
+        ) : (
+          // Heures réelles : sur fond blanc, avec l'écart au prévu dans une pastille sombre (dessous si la case est étroite)
+          <span style={{ display: "flex", flexWrap: "wrap", gap: 2, minWidth: 0, fontSize: 11, lineHeight: "15px", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums", letterSpacing: -0.1 }}>
+            <span style={{ background: "#fff", borderRadius: 3, padding: "0 4px", fontWeight: 600 }}>{hCourt(s.heures_reelles_debut ?? s.heure_debut)}–{hCourt(s.heures_reelles_fin ?? s.heure_fin)}</span>
+            {reel !== 0 && <span style={{ background: SOMBRE, color: "#fff", borderRadius: 3, padding: "0 4px", fontWeight: 700 }}>{formatEcartMinutes(reel).replace(" mn", "mn")}</span>}
+          </span>
+        )}
       </button>
     );
   };
