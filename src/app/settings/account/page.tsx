@@ -6,6 +6,7 @@ import Image from "next/image";
 import { supabase } from "@/lib/supabaseClient";
 import { mapToPermRole, ROLE_INFO } from "@/lib/permissions";
 import { compressImage } from "@/lib/compressImage";
+import { useReglageDemande } from "@/hooks/useReglageDemande";
 
 /**
  * Mon compte — l'espace personnel de chaque employé :
@@ -61,6 +62,15 @@ export default function MonComptePage() {
   const [pw2, setPw2] = useState("");
   const [pwMsg, setPwMsg] = useState("");
   const fileRef = useRef<HTMLInputElement | null>(null);
+
+  // Paramètres : `?reglage=tablette` fait défiler jusqu'à la carte « Tablette partagée », une fois la page chargée
+  const tabletteDemandee = useReglageDemande("tablette").aOuvrir;
+  const tabletteMontree = useRef(false);
+  useEffect(() => {
+    if (!tabletteDemandee || loading || tabletteMontree.current) return;
+    tabletteMontree.current = true;
+    document.getElementById("reglage-tablette")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [tabletteDemandee, loading]);
 
   useEffect(() => {
     (async () => {
@@ -284,7 +294,7 @@ export default function MonComptePage() {
           sombre sera implémenté. */}
 
       {/* ── Tablette partagée (mode tablette, par appareil) ── */}
-      <div style={card}><ReglageTablette /></div>
+      <div id="reglage-tablette" style={{ ...card, scrollMarginTop: 16 }}><ReglageTablette /></div>
 
       {/* ── Déconnexion ── */}
       <button type="button" onClick={logout} style={{ ...btnPrimary, width: "100%", background: "#fff", color: "#DC2626", border: "1px solid rgba(220,38,38,0.3)" }}>

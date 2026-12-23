@@ -10,6 +10,7 @@ import { StepperInput } from "@/components/StepperInput";
 import { Reglages } from "@/components/reservations/Reglages";
 import { PlanSalle } from "@/components/reservations/PlanSalle";
 import { AtelierPlan } from "@/components/reservations/AtelierPlan";
+import { useReglageDemande } from "@/hooks/useReglageDemande";
 import { PLAN_BELLO_MIO, cleNom, ecrireTables, lirePlan, occupationTables, placesDes, proposerTables, tablesDe, tablesInconnues, tablesPrises as tablesPrisesA, toutesTables, type PlanSalle as Plan, type TableSituee } from "@/lib/reservationsPlan";
 import { useBureau } from "@/hooks/useBureau";
 import { useEtablissement } from "@/lib/EtablissementContext";
@@ -135,6 +136,12 @@ export function Cahier() {
   }, []);
 
   const chargement = donnees.cle !== cle;
+  // Paramètres : `?reglage=reglages` ouvre le volet des réglages, `?reglage=plans` l'atelier des plans de salle,
+  // aux mêmes conditions que leurs boutons (droit de modifier, données chargées, plan lisible pour l'atelier)
+  const demandeReglages = useReglageDemande("reglages");
+  const demandePlans = useReglageDemande("plans");
+  if (demandeReglages.aOuvrir && donnees.modifiable && !chargement) { demandeReglages.vu(); setReglagesOuverts(true); }
+  if (demandePlans.aOuvrir && donnees.modifiable && !chargement && !donnees.planIllisible) { demandePlans.vu(); setAtelier(true); }
   // Tant que les réglages ne sont pas lus : les horaires habituels et les jours de fermeture de l'établissement
   const joursFermeture = etab?.jours_fermeture;
   const reglages = useMemo(() => {

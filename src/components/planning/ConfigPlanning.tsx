@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabaseClient";
 import { useEtablissement } from "@/lib/EtablissementContext";
 import { useProfile } from "@/lib/ProfileContext";
 import { useBureau } from "@/hooks/useBureau";
+import { useReglageNomme } from "@/hooks/useReglageDemande";
 import { deleteEtabParam, loadEtabParam, saveEtabParam } from "@/lib/etabParams";
 import { ACCENT, ATTENTION, BON, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, INTERTITRE, MAUVAIS, MUTED, OSWALD, SOMBRE, filtre, h1, pastille } from "@/components/ui/charte";
 import {
@@ -30,9 +31,12 @@ const PRIMAIRE: CSSProperties = { ...BTN, background: ACCENT, borderColor: ACCEN
 const champ = (largeur: number | string): CSSProperties => ({ ...CHAMP, width: largeur, boxSizing: "border-box" });
 const LIEN_DANGER: CSSProperties = { border: "none", background: "none", color: MAUVAIS, fontWeight: 700, fontSize: 12.5, cursor: "pointer", fontFamily: "inherit", padding: "4px 2px" };
 
-function Bloc({ titre, aide, children, action }: { titre: string; aide?: string; children: ReactNode; action?: ReactNode }) {
+/** Les sections que la page « Paramètres » peut demander par `?reglage=<cle>` : la clé est l'id de la section */
+const SECTIONS_REGLAGE = ["alertes", "equipes", "etiquettes", "favoris", "metiers", "ouverture", "pointage", "services"];
+
+function Bloc({ titre, aide, children, action, id }: { titre: string; aide?: string; children: ReactNode; action?: ReactNode; id?: string }) {
   return (
-    <section style={{ ...CADRE, padding: 16, display: "grid", gap: 12 }}>
+    <section id={id} style={{ ...CADRE, padding: 16, display: "grid", gap: 12, scrollMarginTop: 72 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>
         <div>
           <h2 style={{ margin: 0, fontFamily: OSWALD, fontWeight: 700, fontSize: 17, textTransform: "uppercase", letterSpacing: ".02em" }}>{titre}</h2>
@@ -113,6 +117,16 @@ export function ConfigPlanning() {
   }, [etabId, fermeture]);
 
   useEffect(() => { (async () => { await charger(); })(); }, [charger]);
+
+  // Paramètres (23/12/2026) : `?reglage=<cle>` fait défiler jusqu'à la section demandée, une seule fois, quand la page est chargée
+  const reglageDemande = useReglageNomme();
+  const reglageMontre = useRef<string | null>(null);
+  const charge = !!etab && pret === etabId && !!horaires;
+  useEffect(() => {
+    if (!charge || !reglageDemande || reglageMontre.current === reglageDemande || !SECTIONS_REGLAGE.includes(reglageDemande)) return;
+    reglageMontre.current = reglageDemande;
+    document.getElementById(reglageDemande)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [charge, reglageDemande]);
 
   if (!etab || pret !== etabId || !horaires) return <p style={{ textAlign: "center", color: MUTED, padding: 40 }}>Chargement…</p>;
 
@@ -265,7 +279,7 @@ export function ConfigPlanning() {
         )}
       </Bloc>
 
-      <Bloc titre="Ouverture et services" aide="Les jours fermés sont grisés dans le planning. Les services serviront à croiser les heures avec le chiffre d'affaires."
+      <Bloc id="ouverture" titre="Ouverture et services" aide="Les jours fermés sont grisés dans le planning. Les services serviront à croiser les heures avec le chiffre d'affaires."
         action={<button type="button" style={{ ...PRIMAIRE, opacity: horairesModifies && horairesValides ? 1 : 0.5 }} disabled={!horairesModifies || !horairesValides} onClick={() => void enregistrerHoraires()}>Enregistrer</button>}>
         <div style={{ display: "grid" }}>
           {ORDRE_JOURS.map((j, i) => {
@@ -295,7 +309,7 @@ export function ConfigPlanning() {
         <button type="button" style={{ ...BTN, justifySelf: "start", whiteSpace: "normal", textAlign: "left" }} onClick={() => { const modele = horaires[1]; setHoraires(Object.fromEntries(ORDRE_JOURS.map((j) => [j, horaires[j].ouvert ? { ouvert: true, services: modele.services.map((s) => ({ ...s })) } : horaires[j]]))); setHorairesModifies(true); }}>Appliquer les services du lundi aux autres jours ouverts</button>
       </Bloc>
 
-      <Bloc titre="Équipes" aide="L'ordre et la couleur des barres du planning.">
+      <Bloc id="equipes" titre="Équipes" aide="L'ordre et la couleur des barres du planning.">
         <div style={{ display: "grid" }}>
           {equipes.map((e, i) => (
             <div key={e.id} style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", padding: "9px 0 9px 14px", borderTop: i ? `1px solid ${BORD_LIGNE}` : "none", boxShadow: `inset 6px 0 0 ${e.couleur ?? PALETTE[3]}` }}>
@@ -313,17 +327,17 @@ export function ConfigPlanning() {
         </div>
       </Bloc>
 
-      <div id="etiquettes">
+      <div id="etiquettes" style={{ scrollMarginTop: 72 }}>
         <Bloc titre="Étiquettes de shift" aide="Le poste tenu pendant un shift (Chaud, Froid, Pizza, Bar…). C'est elle qui donne sa couleur au shift.">
           {listePostes("etiquette")}
         </Bloc>
       </div>
 
-      <Bloc titre="Métiers" aide="Le métier inscrit sur la fiche de chaque employé. Le chiffre est le nombre de personnes concernées.">
+      <Bloc id="metiers" titre="Métiers" aide="Le métier inscrit sur la fiche de chaque employé. Le chiffre est le nombre de personnes concernées.">
         {listePostes("metier")}
       </Bloc>
 
-      <Bloc titre="Pointage" aide="Sur la tablette du restaurant, chacun pointe avec son code. Sur son téléphone, le pointage n'est accepté que sur place : enregistre la position du restaurant en étant dedans.">
+      <Bloc id="pointage" titre="Pointage" aide="Sur la tablette du restaurant, chacun pointe avec son code. Sur son téléphone, le pointage n'est accepté que sur place : enregistre la position du restaurant en étant dedans.">
         <div style={{ display: "grid", gap: 10 }}>
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
             <span style={pastille(pointage ? BON : MUTED)}>{pointage ? "Pointage sur téléphone actif" : "Pointage sur téléphone inactif"}</span>
@@ -362,7 +376,7 @@ export function ConfigPlanning() {
         </div>
       </Bloc>
 
-      <Bloc titre="Services" aide="Deux réglages utilisés à la création des services et au Contrôle du jour.">
+      <Bloc id="services" titre="Services" aide="Deux réglages utilisés à la création des services et au Contrôle du jour.">
         <div style={{ display: "grid", gap: 10 }}>
           <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13 }}>
             <input type="checkbox" checked={pointeuse.repasDefaut} onChange={(e) => void reglerPointeuse({ ...pointeuse, repasDefaut: e.target.checked })} style={{ width: 18, height: 18, flexShrink: 0 }} />
@@ -376,7 +390,7 @@ export function ConfigPlanning() {
         </div>
       </Bloc>
 
-      <Bloc titre="Alertes" aide="Les contrôles faits sur le planning de chaque personne. Une alerte bloquante empêche de publier ses services tant qu'elle n'est pas corrigée ; les autres préviennent seulement.">
+      <Bloc id="alertes" titre="Alertes" aide="Les contrôles faits sur le planning de chaque personne. Une alerte bloquante empêche de publier ses services tant qu'elle n'est pas corrigée ; les autres préviennent seulement.">
         <div style={{ display: "grid", gap: 0 }}>
           {DESCRIPTION_ALERTES.map((d, i) => { const r = alertes[d.code]; return (
             <div key={d.code} style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "10px 0", borderTop: i ? `1px solid ${BORD}` : "none", opacity: r.actif ? 1 : 0.6 }}>
@@ -398,7 +412,7 @@ export function ConfigPlanning() {
         </div>
       </Bloc>
 
-      <Bloc titre="Shifts favoris" aide="Des shifts tout prêts, proposés en un toucher à la création. Réserve-les à une équipe ou à une étiquette ; la pause vide reprend celle des réglages."
+      <Bloc id="favoris" titre="Shifts favoris" aide="Des shifts tout prêts, proposés en un toucher à la création. Réserve-les à une équipe ou à une étiquette ; la pause vide reprend celle des réglages."
         action={<button type="button" style={{ ...PRIMAIRE, opacity: typesModifies && types.every(serviceValide) ? 1 : 0.5 }} disabled={!typesModifies || !types.every(serviceValide)} onClick={async () => { await saveEtabParam(etab.id, CLE_SHIFTS_TYPES, types); setTypesModifies(false); dire("Shifts favoris enregistrés."); }}>Enregistrer</button>}>
         <div style={{ display: "grid", gap: 6 }}>
           {types.map((t, k) => {

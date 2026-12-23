@@ -183,6 +183,7 @@ function UserAvatar() {
   type Item = { label: string; onClick: () => void; danger?: boolean; show: boolean };
   const items: Item[] = [
     { label: "Mon compte", onClick: () => go("/settings/account"), show: true },
+    { label: "Paramètres", onClick: () => go("/settings"), show: true },
     { label: "Mes conges", onClick: () => go("/rh/conges"), show: true },
     { label: "Etablissements", onClick: () => go("/settings/etablissements"), show: isGroupAdmin },
     { label: "Employes", onClick: () => go("/rh/equipe"), show: isGroupAdmin },

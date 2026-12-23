@@ -5,6 +5,7 @@ import { triParLibelle } from "@/lib/tri";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { RequireRole } from "@/components/RequireRole";
+import { useReglageNomme } from "@/hooks/useReglageDemande";
 import { supabase } from "@/lib/supabaseClient";
 
 /* ── Types ───────────────────────────────────────────── */
@@ -66,6 +67,14 @@ type Prime = {
 };
 
 type Tab = "social" | "planification" | "modulation" | "integrations";
+
+/** Réglages ouverts depuis la page Paramètres (?reglage=<cle>) : l'onglet qui porte chacun */
+const ONGLET_DU_REGLAGE: Record<string, Tab> = {
+  "social": "social", "conges-payes": "social", "primes": "social", "repas": "social",
+  "fermeture": "planification", "equipes": "planification", "pauses": "planification", "objectifs-equipe": "planification",
+  "etiquettes": "planification", "compteurs": "planification",
+  "modulation": "modulation",
+};
 
 /* ── Constants ───────────────────────────────────────── */
 
@@ -154,6 +163,17 @@ export default function EtablissementDetailPage() {
   const [employes, setEmployes] = useState<{ id: string; prenom: string; nom: string; equipes_access: string[] }[]>([]);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<Tab>("social");
+  // Paramètres : ?reglage=<cle> choisit l'onglet à l'arrivée, puis la page défile jusqu'au cadre demandé
+  const reglageNomme = useReglageNomme();
+  const [reglageTraite, setReglageTraite] = useState<string | null>(null);
+  const ongletDemande = reglageNomme ? ONGLET_DU_REGLAGE[reglageNomme] : undefined;
+  if (reglageNomme && ongletDemande && reglageTraite !== reglageNomme) { setReglageTraite(reglageNomme); setTab(ongletDemande); }
+  const ancreDemandee = ongletDemande ? reglageNomme : null;
+  const pret = !loading && settings !== null;
+  useEffect(() => {
+    if (!ancreDemandee || !pret) return;
+    document.getElementById(`reglage-${ancreDemandee}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [ancreDemandee, pret]);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
 
@@ -347,7 +367,7 @@ export default function EtablissementDetailPage() {
   /* ── Tab: Regles sociales ── */
   const renderSocial = () => (
     <>
-      <div style={CARD}>
+      <div id="reglage-social" style={CARD}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
           <h2 style={{ fontSize: 15, fontWeight: 700, color: "#1a1a1a" }}>Description sociale</h2>
         </div>
@@ -395,7 +415,7 @@ export default function EtablissementDetailPage() {
       </div>
 
       {/* Primes */}
-      <div style={CARD}>
+      <div id="reglage-primes" style={CARD}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
           <h2 style={{ fontSize: 15, fontWeight: 700, color: "#1a1a1a" }}>Modeles de primes, d&apos;acomptes et d&apos;indemnites</h2>
           <button type="button" onClick={openAddPrime} style={{
@@ -439,7 +459,7 @@ export default function EtablissementDetailPage() {
       </div>
 
       {/* Conges payes */}
-      <div style={CARD}>
+      <div id="reglage-conges-payes" style={CARD}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
           <h2 style={{ fontSize: 15, fontWeight: 700, color: "#1a1a1a" }}>Conges payes</h2>
           <a href="/rh/conges" style={{ fontSize: 12, color: "#2563eb", textDecoration: "none", fontWeight: 600 }}>
@@ -530,7 +550,7 @@ export default function EtablissementDetailPage() {
       </div>
 
       {/* Repas */}
-      <div style={CARD}>
+      <div id="reglage-repas" style={CARD}>
         <h2 style={{ fontSize: 15, fontWeight: 700, marginBottom: 16, color: "#1a1a1a" }}>Repas</h2>
         <div style={{ marginBottom: 12 }}>
           <div style={{ ...LABEL, marginBottom: 8 }}>Type d&apos;indemnisation repas par defaut</div>
@@ -585,7 +605,7 @@ export default function EtablissementDetailPage() {
   const renderPlanification = () => (
     <>
       {/* Equipes */}
-      <div style={CARD}>
+      <div id="reglage-equipes" style={CARD}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
           <h2 style={{ fontSize: 15, fontWeight: 700, color: "#1a1a1a" }}>Organisation des plannings (equipes)</h2>
           <button type="button" onClick={() => { setEditEquipes([...equipes]); setNewEquipeName(""); setShowEquipesModal(true); }} style={{
@@ -607,7 +627,7 @@ export default function EtablissementDetailPage() {
       </div>
 
       {/* Preferences */}
-      <div style={CARD}>
+      <div id="reglage-pauses" style={CARD}>
         <h2 style={{ fontSize: 15, fontWeight: 700, marginBottom: 16, color: "#1a1a1a" }}>Preferences</h2>
         <div style={ROW}>
           <span style={{ fontSize: 14, fontWeight: 600, color: "#1a1a1a" }}>Les employes peuvent saisir leurs heures reelles</span>
@@ -665,7 +685,7 @@ export default function EtablissementDetailPage() {
       </div>
 
       {/* Objectifs */}
-      <div style={CARD}>
+      <div id="reglage-objectifs-equipe" style={CARD}>
         <h2 style={{ fontSize: 15, fontWeight: 700, marginBottom: 16, color: "#1a1a1a" }}>Objectifs</h2>
         <div style={ROW}>
           <span style={{ fontSize: 14, color: "#1a1a1a" }}>Cout des shifts / ventes</span>
@@ -692,7 +712,7 @@ export default function EtablissementDetailPage() {
       </div>
 
       {/* Jours de fermeture */}
-      <div style={CARD}>
+      <div id="reglage-fermeture" style={CARD}>
         <h2 style={{ fontSize: 15, fontWeight: 700, marginBottom: 4, color: "#1a1a1a" }}>Jours de fermeture</h2>
         <p style={{ fontSize: 12, color: "#999", marginBottom: 16 }}>Les jours cochés ne déclencheront pas l&apos;import Popina et afficheront un état &laquo; fermé &raquo; sur le pilotage.</p>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -726,7 +746,7 @@ export default function EtablissementDetailPage() {
       </div>
 
       {/* Etiquettes de couleur (Postes) */}
-      <div style={CARD}>
+      <div id="reglage-etiquettes" style={CARD}>
         <h2 style={{ fontSize: 15, fontWeight: 700, marginBottom: 4, color: "#1a1a1a" }}>Etiquettes de couleur</h2>
         <p style={{ fontSize: 12, color: "#999", marginBottom: 16 }}>Utilisez les etiquettes pour identifier certaines categories de shifts avec un code couleur.</p>
 
@@ -770,7 +790,7 @@ export default function EtablissementDetailPage() {
       </div>
 
       {/* Compteurs */}
-      <div style={CARD}>
+      <div id="reglage-compteurs" style={CARD}>
         <h2 style={{ fontSize: 15, fontWeight: 700, marginBottom: 12, color: "#1a1a1a" }}>Compteurs</h2>
         <div style={{
           padding: 12, borderRadius: 8, marginBottom: 12,

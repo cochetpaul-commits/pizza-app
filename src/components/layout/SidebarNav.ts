@@ -84,6 +84,8 @@ export const EVENEMENTIEL_ITEMS: NavItemV2[] = [
 
 // PARAMÈTRES (groupe « Configuration », en bas)
 export const PARAMETRES_ITEMS: NavItemV2[] = [
+  // L'accueil des paramètres (23/12/2026) : tous les réglages rangés par module, chacun n'y voit que les siens
+  { label: "Tous les réglages", href: "/settings", icon: "settings" },
   { label: "Établissements", href: "/settings/etablissements", icon: "building", roles: ["group_admin"] },
   { label: "Catégories", href: "/settings/categories", icon: "tag", roles: ["group_admin"] },
   { label: "Accès de l'équipe", href: "/settings/acces", icon: "users", roles: ["group_admin"] },
@@ -184,6 +186,7 @@ export const NAV_EQUIPIER: NavEntry[] = [
   { kind: "group", label: "Coût de l'équipe", icon: "users", items: EQUIPE_COUT_ITEMS },
   { kind: "group", label: "Rentabilité", icon: "wallet", items: RENTABILITE_ITEMS },
   { kind: "divider", label: "Configuration" },
+  { kind: "page", label: "Paramètres", href: "/settings", icon: "settings" },
   { kind: "page", label: "Mon planning", href: "/mon-planning", icon: "calendar" },
   { kind: "page", label: "Mes congés", href: "/mes-conges", icon: "beach" },
   { kind: "page", label: "Mon compte", href: "/settings/account", icon: "settings" },
