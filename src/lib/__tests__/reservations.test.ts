@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ETAPE_SUIVANTE, STATUTS, compte, creneauEnCours, type StatutResa } from "@/lib/reservations";
 import { DUREES_DEFAUT, dureeTexte, enRetard, finPrevue, reglesCreneau, trancheDe } from "@/lib/reservations";
 import { estJour, occupation, reglesDu, repartirPlaces, zoneComptee } from "@/lib/reservations";
 import { afficherTelephone, couvertsParCreneau, creneaux, fermetureDu, jourFerme, lireReglages, ouverture, reglagesDefaut, decalerJour, lireHeure, normaliserTelephone, semaineDe, serviceDe, totalService, trier, validerSaisie, type Reservation } from "@/lib/reservations";
@@ -126,8 +127,11 @@ describe("cahier de réservations", () => {
     expect(reglesCreneau("2026-12-22", "soir", "20:00", r)).toMatchObject({ maxResa: 6, maxCouverts: 6 });
     expect(reglesCreneau("2026-12-22", "soir", "20:45", r).enLigne).toBe(false);
     expect(reglesCreneau("2026-12-22", "soir", "21:15", r).durees).toEqual([75, 90, 105, 120]);
-    // L'exception datée remplace la limite du créneau, pas son maximum par réservation
-    expect(reglesCreneau("2026-12-24", "soir", "20:00", r)).toMatchObject({ maxResa: 6, maxCouverts: 30 });
+    // L'exception datée remplace la limite du service ; face à celle d'un créneau, la plus stricte vaut
+    expect(reglesCreneau("2026-12-24", "soir", "19:00", r).maxCouverts).toBe(30);
+    expect(reglesCreneau("2026-12-24", "soir", "20:00", r)).toMatchObject({ maxResa: 6, maxCouverts: 6 });
+    // Écart passé à 20 minutes : les réglages des créneaux qui n'existent plus tombent
+    expect(Object.keys(lireReglages({ ...r, pas: 20 }).creneaux.soir)).toEqual(["20:00"]);
     // 2 personnes à 19:00 : fin prévue à 21:15
     expect(finPrevue("19:00", reglesCreneau("2026-12-22", "soir", "19:00", r).durees[trancheDe(2)])).toBe("21:15");
     expect([1, 2, 3, 4, 5, 6, 7, 12].map(trancheDe)).toEqual([0, 0, 1, 1, 2, 2, 3, 3]);
@@ -146,7 +150,37 @@ describe("cahier de réservations", () => {
     expect(enRetard(a, "2026-12-23", "12:45", r)).toBe(true);
     expect(enRetard(a, "2026-12-24", "12:45", r)).toBe(false);
     expect(enRetard({ ...a, statut: "arrivee" }, "2026-12-23", "13:30", r)).toBe(false);
-    expect(enRetard(a, "2026-12-23", "13:30", lireReglages({ retardMinutes: null }))).toBe(false);
+    expect(enRetard({ ...a, statut: "en_attente" }, "2026-12-23", "13:30", r)).toBe(true);
+    expect(enRetard({ ...a, statut: "liste_attente" }, "2026-12-23", "13:30", r)).toBe(false);
+    // Passé minuit, une réservation tardive reste signalée
+    expect(enRetard(resa({ jour: "2026-12-23", heure: "23:50" }), "2026-12-24", "00:10", r)).toBe(true);
+    expect(enRetard(resa({ jour: "2026-12-22", heure: "12:30" }), "2026-12-23", "12:50", r)).toBe(false);
+  });
+
+  it("les onze états : ce qui prend une place, ce qui est venu, l'étape suivante", () => {
+    expect(STATUTS).toHaveLength(11);
+    expect(STATUTS.filter((statut) => !compte({ statut }))).toEqual(["annulee", "no_show", "liste_attente"]);
+    const liste = [resa({ couverts: 2, statut: "en_attente" }), resa({ couverts: 3, statut: "assise" }), resa({ couverts: 4, statut: "terminee" }), resa({ couverts: 5, statut: "liste_attente" })];
+    expect(totalService(liste, "midi")).toMatchObject({ reservations: 3, couverts: 9, attendus: 2, arrives: 7 });
+    // Chaque étape proposée mène à un état connu, et la chaîne va de la demande à la table libérée
+    let s: StatutResa = "en_attente";
+    const chemin: StatutResa[] = [s];
+    while (ETAPE_SUIVANTE[s]) { s = ETAPE_SUIVANTE[s]!.vers; chemin.push(s); }
+    expect(chemin).toEqual(["en_attente", "confirmee", "arrivee", "assise", "addition", "terminee"]);
+    expect(validerSaisie({ statut: "assise" }, false)).toEqual({ valeurs: { statut: "assise" } });
+    expect(validerSaisie({ statut: "en_attente_interieur" }, false)).toEqual({ erreur: "Le statut n'est pas reconnu." });
+  });
+
+  it("un client de passage tombe dans le créneau en cours, quel que soit l'écart", () => {
+    const r25 = lireReglages({ pas: 25 });
+    expect(creneaux("soir", r25).slice(0, 5)).toEqual(["19:00", "19:25", "19:50", "20:15", "20:40"]);
+    expect(creneauEnCours("20:20", "2026-12-23", r25)).toBe("20:15");
+    expect(creneauEnCours("20:45", "2026-12-23", r25)).toBe("20:40");
+    expect(creneauEnCours("12:07", "2026-12-23", lireReglages({}))).toBe("12:00");
+    // Avant l'ouverture ou après le dernier créneau : l'heure réelle
+    expect(creneauEnCours("18:40", "2026-12-23", r25)).toBe("18:40");
+    expect(creneauEnCours("14:40", "2026-12-23", lireReglages({}))).toBe("14:40");
+    expect(enRetard(resa({ jour: "2026-12-23", heure: "12:30" }), "2026-12-23", "13:30", lireReglages({ retardMinutes: null }))).toBe(false);
   });
 
   it("la semaine va du lundi au dimanche", () => {

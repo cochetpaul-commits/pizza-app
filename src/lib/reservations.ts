@@ -4,7 +4,11 @@
  */
 
 export type ServiceResa = "midi" | "soir";
-export type StatutResa = "confirmee" | "arrivee" | "annulee" | "no_show";
+/**
+ * Les états d'une réservation, dans l'ordre de la vie d'une table (liste arrêtée avec la direction le 23/12/2026,
+ * d'après ceux de l'ancien outil).
+ */
+export type StatutResa = "en_attente" | "confirmee" | "a_reconfirmer" | "reconfirmee" | "arrivee" | "assise" | "addition" | "terminee" | "annulee" | "no_show" | "liste_attente";
 export type ZoneResa = "salle" | "pergolas" | "jardin";
 export type OrigineResa = "telephone" | "sur_place" | "en_ligne" | "autre";
 
@@ -26,8 +30,22 @@ export type Reservation = {
   client_id: string | null;
 };
 
-export const STATUTS: StatutResa[] = ["confirmee", "arrivee", "annulee", "no_show"];
-export const LIBELLE_STATUT: Record<StatutResa, string> = { confirmee: "Attendue", arrivee: "Arrivée", annulee: "Annulée", no_show: "Pas venue" };
+export const STATUTS: StatutResa[] = ["en_attente", "confirmee", "a_reconfirmer", "reconfirmee", "arrivee", "assise", "addition", "terminee", "annulee", "no_show", "liste_attente"];
+export const LIBELLE_STATUT: Record<StatutResa, string> = {
+  en_attente: "En attente client", confirmee: "Confirmé", a_reconfirmer: "En attente de reconfirmation", reconfirmee: "Reconfirmé",
+  arrivee: "Arrivé", assise: "Assis", addition: "À l'addition", terminee: "Terminé", annulee: "Annulé", no_show: "No-show", liste_attente: "Liste d'attente",
+};
+/** Pas encore là : c'est sur ces états que porte le signal de retard */
+export const ATTENDUS: StatutResa[] = ["en_attente", "confirmee", "a_reconfirmer", "reconfirmee"];
+/** Venus : arrivés, à table, à l'addition ou repartis */
+export const VENUS: StatutResa[] = ["arrivee", "assise", "addition", "terminee"];
+/** L'étape suivante proposée en un geste dans la liste du jour ; null quand il n'y en a pas */
+export const ETAPE_SUIVANTE: Record<StatutResa, { vers: StatutResa; libelle: string } | null> = {
+  en_attente: { vers: "confirmee", libelle: "Confirmer" }, liste_attente: { vers: "confirmee", libelle: "Confirmer" },
+  confirmee: { vers: "arrivee", libelle: "Arrivé" }, a_reconfirmer: { vers: "arrivee", libelle: "Arrivé" }, reconfirmee: { vers: "arrivee", libelle: "Arrivé" },
+  arrivee: { vers: "assise", libelle: "Assis" }, assise: { vers: "addition", libelle: "Addition" }, addition: { vers: "terminee", libelle: "Terminé" },
+  terminee: null, annulee: null, no_show: null,
+};
 export const ZONES: ZoneResa[] = ["salle", "pergolas", "jardin"];
 export const LIBELLE_ZONE: Record<ZoneResa, string> = { salle: "Salle", pergolas: "Pergolas", jardin: "Jardin" };
 export const ORIGINES: OrigineResa[] = ["telephone", "sur_place", "en_ligne", "autre"];
@@ -66,6 +84,8 @@ export type ReglagesResa = {
   exceptions: ExceptionResa[];
   /** Places sous les pergolas, comptées à part de la salle ; null = comprises dans la salle */
   placesPergolas: number | null;
+  /** Le jardin sert-il en ce moment ? Fermé l'hiver : une réservation au jardin est alors signalée. */
+  jardinOuvert: boolean;
   /** Durée prévue d'une table, en minutes, par taille de groupe (voir TRANCHES) */
   durees: number[];
   /** Couverts au plus pour une seule réservation ; null = pas de limite */
@@ -101,7 +121,7 @@ export function reglagesDefaut(joursFermeture: number[] = []): ReglagesResa {
     horaires: { midi: { ...HORAIRES.midi }, soir: { ...HORAIRES.soir } },
     ouverture: Array.from({ length: 7 }, (_, j) => ({ midi: !joursFermeture.includes(j), soir: !joursFermeture.includes(j) })),
     pas: PAS_MINUTES, maxParCreneau: null, groupeMax: null, fermetures: [], exceptions: [], placesPergolas: null,
-    durees: [...DUREES_DEFAUT], maxParReservation: null, retardMinutes: 15, creneaux: { midi: {}, soir: {} },
+    jardinOuvert: true, durees: [...DUREES_DEFAUT], maxParReservation: null, retardMinutes: 15, creneaux: { midi: {}, soir: {} },
   };
 }
 
@@ -197,6 +217,7 @@ export function lireReglages(brut: unknown, joursFermeture: number[] = []): Regl
       .slice(-100);
   }
   d.placesPergolas = entierOuNul(b.placesPergolas, 1, PLAFOND.places);
+  if (typeof b.jardinOuvert === "boolean") d.jardinOuvert = b.jardinOuvert;
   const duree = (v: unknown) => entierOuNul(v, 15, 480);
   if (Array.isArray(b.durees)) d.durees = DUREES_DEFAUT.map((defaut, i) => duree((b.durees as unknown[])[i]) ?? defaut);
   d.maxParReservation = entierOuNul(b.maxParReservation, 1, 200);
@@ -216,6 +237,9 @@ export function lireReglages(brut: unknown, joursFermeture: number[] = []): Regl
       // Un créneau qui ne change rien ne se garde pas
       if (!regle.enLigne || regle.maxResa != null || regle.maxCouverts != null || regle.durees.some((x) => x != null)) d.creneaux[s][heure] = regle;
     }
+    // Un réglage dont l'heure n'est plus un créneau proposé (écart ou horaires changés) ne se garde pas
+    const proposes = new Set(creneaux(s, d));
+    for (const h of Object.keys(d.creneaux[s])) if (!proposes.has(h)) delete d.creneaux[s][h];
   }
   return d;
 }
@@ -223,14 +247,16 @@ export function lireReglages(brut: unknown, joursFermeture: number[] = []): Regl
 export type ReglesCreneau = { enLigne: boolean; maxResa: number | null; maxCouverts: number | null; durees: number[] };
 /**
  * Ce qui vaut pour un créneau un jour donné : le réglage du créneau s'il existe, sinon celui du service.
- * Une exception datée qui fixe une limite de couverts remplace celle du créneau.
+ * Une exception datée qui fixe une limite de couverts remplace celle du service ; face à la limite propre
+ * d'un créneau, c'est la plus stricte des deux qui vaut.
  */
 export function reglesCreneau(jour: string, service: ServiceResa, heure: string, r: ReglagesResa): ReglesCreneau {
   const c = r.creneaux[service]?.[heure], e = exceptionDu(jour, service, r);
+  const ex = e && !e.ferme ? e.maxParCreneau : null;
   return {
     enLigne: c?.enLigne ?? true,
     maxResa: c?.maxResa ?? r.maxParReservation,
-    maxCouverts: (e && !e.ferme ? e.maxParCreneau : null) ?? c?.maxCouverts ?? r.maxParCreneau,
+    maxCouverts: ex != null && c?.maxCouverts != null ? Math.min(ex, c.maxCouverts) : ex ?? c?.maxCouverts ?? r.maxParCreneau,
     durees: r.durees.map((d, i) => c?.durees[i] ?? d),
   };
 }
@@ -239,9 +265,19 @@ export const finPrevue = (heure: string, minutesDeTable: number): string => enHe
 /** 135 → « 2h15 » */
 export const dureeTexte = (m: number): string => `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}`;
 /** Une réservation encore attendue dont l'heure est dépassée du délai réglé */
+/**
+ * Le créneau dans lequel tombe une heure d'arrivée (client de passage) : le dernier créneau proposé avant elle,
+ * s'il date de moins d'un écart ; sinon l'heure elle-même (avant l'ouverture, après le dernier créneau).
+ */
+export function creneauEnCours(heure: string, jour: string, r: ReglagesResa): string {
+  const dernier = creneaux(serviceDe(heure), r, jour).filter((h) => h <= heure).pop();
+  return dernier && minutes(heure) - minutes(dernier) < r.pas ? dernier : heure;
+}
 export function enRetard(r: Pick<Reservation, "jour" | "heure" | "statut">, jour: string, heureActuelle: string, reglages: ReglagesResa): boolean {
-  if (reglages.retardMinutes == null || r.statut !== "confirmee" || r.jour !== jour) return false;
-  return minutes(heureActuelle) >= minutes(r.heure) + reglages.retardMinutes;
+  if (reglages.retardMinutes == null || !ATTENDUS.includes(r.statut)) return false;
+  // En minutes depuis l'heure réservée, pour qu'une réservation tardive reste signalée passé minuit
+  const ecart = Math.round((Date.parse(`${jour}T12:00:00Z`) - Date.parse(`${r.jour}T12:00:00Z`)) / 60000) + minutes(heureActuelle) - minutes(r.heure);
+  return ecart >= reglages.retardMinutes && ecart < 1440;
 }
 
 /** L'exception qui vaut pour ce service ce jour-là ; si plusieurs se recouvrent, la période la plus courte l'emporte */
@@ -325,8 +361,8 @@ export function afficherTelephone(tel: string | null | undefined): string {
   return `0${m[1]}`.replace(/(\d{2})(?=\d)/g, "$1 ");
 }
 
-/** Une réservation annulée ou pas venue ne prend pas de place */
-export const compte = (r: Pick<Reservation, "statut">) => r.statut === "confirmee" || r.statut === "arrivee";
+/** Une réservation annulée, pas venue ou en liste d'attente ne prend pas de place ; une demande en attente, si */
+export const compte = (r: Pick<Reservation, "statut">) => r.statut !== "annulee" && r.statut !== "no_show" && r.statut !== "liste_attente";
 
 export type TotalService = { reservations: number; couverts: number; attendus: number; arrives: number; salle: number; pergolas: number; jardin: number };
 
@@ -337,7 +373,7 @@ export function totalService(liste: Reservation[], service: ServiceResa): TotalS
     if (r.service !== service || !compte(r)) continue;
     t.reservations += 1;
     t.couverts += r.couverts;
-    if (r.statut === "arrivee") t.arrives += r.couverts; else t.attendus += r.couverts;
+    if (VENUS.includes(r.statut)) t.arrives += r.couverts; else t.attendus += r.couverts;
     if (r.zone === "jardin") t.jardin += r.couverts; else if (r.zone === "pergolas") t.pergolas += r.couverts; else t.salle += r.couverts;
   }
   return t;

@@ -50,6 +50,7 @@ export function Reglages({ reglages, capacites, fermer, enregistres }: {
   const [exceptions, setExceptions] = useState<Saisie[]>(() => reglages.exceptions.map(enSaisie));
   const [fermetures, setFermetures] = useState<Fermeture[]>(reglages.fermetures);
   const [durees, setDurees] = useState(reglages.durees);
+  const [jardinOuvert, setJardinOuvert] = useState(reglages.jardinOuvert);
   const [maxParReservation, setMaxParReservation] = useState(nombre(reglages.maxParReservation));
   const [retard, setRetard] = useState(nombre(reglages.retardMinutes));
   const [parCreneau, setParCreneau] = useState<Record<ServiceResa, Record<string, SaisieCreneau>>>(() => ({ midi: saisieDesCreneaux(reglages.creneaux.midi), soir: saisieDesCreneaux(reglages.creneaux.soir) }));
@@ -84,7 +85,10 @@ export function Reglages({ reglages, capacites, fermer, enregistres }: {
     // Les places servent aussi au taux de remplissage des analyses : elles se changent, elles ne s'effacent pas d'ici
     if (capacites.salle != null && !salle.trim()) return "Indiquez le nombre de places en salle.";
     if (capacites.jardin != null && !jardin.trim()) return "Indiquez le nombre de places au jardin.";
-    for (const s of SERVICES) for (const [h, c] of Object.entries(parCreneau[s])) {
+    // Seulement les créneaux encore à l'écran : ce sont les seuls qui partent
+    for (const s of SERVICES) for (const h of listeCreneaux(s)) {
+      const c = parCreneau[s][h];
+      if (!c) continue;
       for (const [libelle, v, max] of [["par réservation", c.maxResa, 200], ["au total", c.maxCouverts, PLAFOND.maxParCreneau]] as const) {
         if (v.trim() && (!/^\d+$/.test(v.trim()) || Number(v) < 1 || Number(v) > max)) return `Créneau de ${h} : couverts ${libelle} entre 1 et ${max}, ou vide.`;
       }
@@ -115,7 +119,7 @@ export function Reglages({ reglages, capacites, fermer, enregistres }: {
     setEnvoi(true); setErreur(null);
     const corps = {
       reglages: { horaires, ouverture, pas, maxParCreneau: maxParCreneau.trim() ? Number(maxParCreneau) : null, groupeMax: groupeMax.trim() ? Number(groupeMax) : null, fermetures,
-        durees, maxParReservation: maxParReservation.trim() ? Number(maxParReservation) : null, retardMinutes: retard.trim() ? Number(retard) : null,
+        jardinOuvert, durees, maxParReservation: maxParReservation.trim() ? Number(maxParReservation) : null, retardMinutes: retard.trim() ? Number(retard) : null,
         // Seuls les créneaux encore proposés partent : changer les horaires ou l'écart ne laisse pas de réglage orphelin
         creneaux: Object.fromEntries(SERVICES.map((s) => [s, Object.fromEntries(listeCreneaux(s).filter((h) => parCreneau[s][h]).map((h) => {
           const c = parCreneau[s][h];
@@ -219,10 +223,16 @@ export function Reglages({ reglages, capacites, fermer, enregistres }: {
             <label style={{ display: "grid", gap: 4, fontSize: 13 }}>Jardin
               <input inputMode="numeric" value={jardin} onChange={(e) => setJardin(e.target.value)} style={court} />
             </label>
+            <div style={{ display: "grid", gap: 4, fontSize: 13 }}>Jardin en ce moment
+              <div style={{ display: "flex", gap: 6 }}>
+                <button type="button" style={filtre(jardinOuvert)} onClick={() => setJardinOuvert(true)}>Ouvert</button>
+                <button type="button" style={filtre(!jardinOuvert)} onClick={() => setJardinOuvert(false)}>Fermé</button>
+              </div>
+            </div>
           </div>
           <div style={AIDE}>
             {/^\d+$/.test(salle.trim()) && /^\d+$/.test(pergolas.trim()) ? `${Number(salle) + Number(pergolas)} places à l'abri, salle et pergolas ensemble. ` : "Pour compter les pergolas à part, indiquez leurs places et retirez-les de la salle. "}
-            Les places à l&apos;abri et celles du jardin sont les mêmes que dans Objectifs : les changer ici change aussi le taux de remplissage des analyses.
+            Jardin fermé (l&apos;hiver) : une réservation placée au jardin est signalée. Les places à l&apos;abri et celles du jardin sont les mêmes que dans Objectifs : les changer ici change aussi le taux de remplissage des analyses.
           </div>
         </section>
 
@@ -337,7 +347,7 @@ export function Reglages({ reglages, capacites, fermer, enregistres }: {
             ))}
             <div><button type="button" style={BTN} onClick={() => setExceptions((x) => [...x, { du: "", au: "", service: "soir", ferme: false, debut: "", fin: "", max: "", motif: "" }])}>Ajouter une exception</button></div>
           </div>
-          <div style={AIDE}>Pour un jour ou une période : un service fermé, ou ouvert avec d&apos;autres horaires ou une autre limite par créneau. Ce qui est laissé vide garde le réglage habituel. Une exception « ouvert » ouvre aussi un jour habituellement fermé.</div>
+          <div style={AIDE}>Pour un jour ou une période : un service fermé, ou ouvert avec d&apos;autres horaires ou une autre limite par créneau. Ce qui est laissé vide garde le réglage habituel. Une exception « ouvert » ouvre aussi un jour habituellement fermé. Si un créneau a sa propre limite de couverts, la plus stricte des deux s&apos;applique.</div>
         </section>
 
         <section>

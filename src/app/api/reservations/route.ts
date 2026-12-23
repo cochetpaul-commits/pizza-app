@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { decalerJour, estJour, normaliserTelephone, validerSaisie, type SaisieResa } from "@/lib/reservations";
+import { VENUS, type StatutResa, decalerJour, estJour, normaliserTelephone, validerSaisie, type SaisieResa } from "@/lib/reservations";
 import { accesReservations as acces, lireCapacites, lireReglagesEtab } from "./acces";
 
 export const runtime = "nodejs";
@@ -58,7 +58,7 @@ export async function GET(req: NextRequest) {
     const { data: client } = await supabaseAdmin.from("reservation_clients").select("id, nom, telephone, email, notes").eq("etablissement_id", a.etabId).eq("telephone", telephone).maybeSingle();
     if (!client) return NextResponse.json({ client: null });
     const { data: passees } = await supabaseAdmin.from("reservations").select("jour, statut").eq("client_id", client.id).order("jour", { ascending: false }).limit(500);
-    const venues = (passees ?? []).filter((r) => r.statut === "arrivee");
+    const venues = (passees ?? []).filter((r) => VENUS.includes(r.statut as StatutResa));
     return NextResponse.json({
       client: {
         ...client, visites: venues.length, derniere: (venues[0]?.jour as string | undefined) ?? null,

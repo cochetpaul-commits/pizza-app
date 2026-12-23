@@ -14,7 +14,7 @@ import { fetchApi } from "@/lib/fetchApi";
 import { getParisDate } from "@/lib/dateHelpers";
 import {
   LIBELLE_ORIGINE, LIBELLE_STATUT, LIBELLE_ZONE, ORIGINES, STATUTS, ZONES, afficherTelephone, compte, couvertsParCreneau, creneaux, decalerJour, fermetureDu,
-  jourFerme, lireHeure, normaliserTelephone, dureeTexte, enRetard, finPrevue, occupation, reglagesDefaut, reglesCreneau, reglesDu, trancheDe, semaineDe, serviceDe, totalService, trier, zoneComptee,
+  jourFerme, lireHeure, normaliserTelephone, ETAPE_SUIVANTE, creneauEnCours, dureeTexte, enRetard, finPrevue, occupation, reglagesDefaut, reglesCreneau, reglesDu, trancheDe, semaineDe, serviceDe, totalService, trier, zoneComptee,
   type Capacites, type OrigineResa, type ReglagesResa, type Reservation, type ServiceResa, type StatutResa, type ZoneResa,
 } from "@/lib/reservations";
 
@@ -27,7 +27,10 @@ import {
 type ClientConnu = { id: string; nom: string; telephone: string; email: string | null; notes: string | null; visites: number; derniere: string | null; absences: number };
 type Donnees = { cle: string; liste: Reservation[]; capacites: Capacites; reglages: ReglagesResa | null; modifiable: boolean };
 
-const COULEUR_STATUT: Record<StatutResa, string> = { confirmee: INFO, arrivee: BON, annulee: FAIBLE, no_show: MAUVAIS };
+const COULEUR_STATUT: Record<StatutResa, string> = {
+  en_attente: ATTENTION, liste_attente: ATTENTION, a_reconfirmer: ATTENTION, confirmee: INFO, reconfirmee: INFO,
+  arrivee: BON, assise: BON, addition: BON, terminee: MUTED, annulee: FAIBLE, no_show: MAUVAIS,
+};
 const SERVICES: ServiceResa[] = ["midi", "soir"];
 const LIBELLE_SERVICE: Record<ServiceResa, string> = { midi: "Midi", soir: "Soir" };
 /** Bouton plein : le bord s'écrit en une seule propriété, React se plaint sinon quand le bouton change d'état */
@@ -41,11 +44,11 @@ const OU_ZONE: Record<ZoneResa, string> = { salle: "en salle", pergolas: "sous l
 const GROS: CSSProperties = { padding: "10px 6px", fontSize: 14.5, borderRadius: 12, minHeight: 44, whiteSpace: "normal" };
 /** Heure qu'il est à Paris, HH:MM */
 const PASSAGE = "Client de passage";
-/** Le créneau en cours à Paris, HH:MM : un client de passage compte dans le créneau où il arrive */
-const maintenant = (pas: number) => {
+/** L'heure qu'il est à Paris, HH:MM */
+const maintenant = () => {
   const p = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date());
   const h = Number(p.find((x) => x.type === "hour")?.value ?? 0), m = Number(p.find((x) => x.type === "minute")?.value ?? 0);
-  return `${String(h).padStart(2, "0")}:${String(m - (m % pas)).padStart(2, "0")}`;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 };
 const ETIQUETTE: CSSProperties = { ...INTERTITRE, display: "block", marginBottom: 6 };
 
@@ -90,7 +93,7 @@ export function Cahier() {
   // Relecture : à l'ouverture, au changement de semaine, toutes les 30 secondes et au retour sur l'onglet
   const [tic, setTic] = useState(0);
   // L'heure qu'il est, rafraîchie à chaque relecture du cahier : elle sert à signaler les retards
-  const [heureActuelle, setHeureActuelle] = useState(() => maintenant(1));
+  const [heureActuelle, setHeureActuelle] = useState(maintenant);
   const charger = useCallback(() => setTic((t) => t + 1), []);
   useEffect(() => {
     if (!etabId || piccola) return;
@@ -99,6 +102,8 @@ export function Cahier() {
       const jours = semaineDe(lundi);
       const res = await fetchApi(`/api/reservations?du=${jours[0]}&au=${jours[6]}`).catch(() => null);
       if (annule) return;
+      // L'heure avance même sans réponse du serveur : les retards restent signalés hors connexion
+      setHeureActuelle(maintenant());
       if (!res || !res.ok) {
         const message = res ? await lireErreur(res) : "Connexion perdue : le cahier affiché n'est peut-être plus à jour.";
         if (!annule) setErreur(message);
@@ -107,7 +112,6 @@ export function Cahier() {
       const j = (await res.json()) as { reservations: Reservation[]; capacites: Capacites; reglages?: ReglagesResa; modifiable?: boolean };
       if (annule) return;
       setErreur(null);
-      setHeureActuelle(maintenant(1));
       setDonnees({ cle: `${etabId}|${lundi}`, liste: j.reservations ?? [], capacites: { ...SANS_PLACES, ...j.capacites }, reglages: j.reglages ?? null, modifiable: !!j.modifiable });
     })();
     return () => { annule = true; };
@@ -328,11 +332,11 @@ function Creneau({ g, max }: { g: GroupeCreneau; max: number | null }) {
 
 /** Le geste le plus fréquent en service, sans ouvrir la fiche */
 function ActionRapide({ r, changerStatut }: { r: Reservation; changerStatut: (r: Reservation, s: StatutResa) => void }) {
-  if (r.statut === "confirmee") {
-    return <button type="button" style={{ ...plein(BON), padding: "5px 12px" }} onClick={(e) => { e.stopPropagation(); changerStatut(r, "arrivee"); }}>Arrivée</button>;
-  }
-  if (r.statut === "arrivee") {
-    return <button type="button" style={{ ...BTN, padding: "5px 12px", fontWeight: 500 }} onClick={(e) => { e.stopPropagation(); changerStatut(r, "confirmee"); }}>Remettre</button>;
+  const etape = ETAPE_SUIVANTE[r.statut];
+  if (etape) {
+    // L'arrivée est le geste du service : bouton plein ; les étapes suivantes sont plus discrètes
+    const style = etape.vers === "arrivee" ? { ...plein(BON), padding: "5px 12px" } : { ...BTN, padding: "5px 12px", fontWeight: 500 };
+    return <button type="button" style={style} onClick={(e) => { e.stopPropagation(); changerStatut(r, etape.vers); }}>{etape.libelle}</button>;
   }
   return null;
 }
@@ -367,7 +371,7 @@ function LigneMobile({ r, retard, ouvrir, changerStatut }: { r: Reservation; ret
         droite={compte(r) ? <ActionRapide r={r} changerStatut={changerStatut} /> : undefined}>
         <div style={{ color: MUTED, fontSize: 12, lineHeight: 1.35 }}>
           {retard && <span className="resa-retard" style={{ ...pastille(ATTENTION), marginRight: 6 }}>En retard</span>}
-          {r.statut !== "confirmee" && <span style={{ ...pastille(COULEUR_STATUT[r.statut]), marginRight: 6 }}>{LIBELLE_STATUT[r.statut]}</span>}
+          {r.statut !== "confirmee" && !retard && <span style={{ ...pastille(COULEUR_STATUT[r.statut]), marginRight: 6 }}>{LIBELLE_STATUT[r.statut]}</span>}
           {[place(r), r.notes].filter(Boolean).join(" · ")}
         </div>
       </CelluleProduit>
@@ -394,7 +398,7 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
   enregistree: (r: Reservation | null, retiree?: string) => void;
 }) {
   const [date, setDate] = useState(resa?.jour ?? jour);
-  const [heure, setHeure] = useState(resa?.heure ?? (passage ? maintenant(reglages.pas) : ""));
+  const [heure, setHeure] = useState(resa?.heure ?? (passage ? creneauEnCours(maintenant(), jour, reglages) : ""));
   const [svcChoisi, setSvcChoisi] = useState<ServiceResa | null>(service ?? null);
   const [autreDate, setAutreDate] = useState(false);
   const [autreNombre, setAutreNombre] = useState((resa?.couverts ?? 2) > 9);
@@ -406,7 +410,7 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
   const [table, setTable] = useState(resa?.table_label ?? "");
   const [notes, setNotes] = useState(resa?.notes ?? "");
   const [origine, setOrigine] = useState<OrigineResa>(resa?.origine ?? (passage ? "sur_place" : "telephone"));
-  const [statut, setStatut] = useState<StatutResa>(resa?.statut ?? (passage ? "arrivee" : "confirmee"));
+  const [statut, setStatut] = useState<StatutResa>(resa?.statut ?? (passage ? "assise" : "confirmee"));
   const [client, setClient] = useState<ClientConnu | null>(null);
   const [noteClient, setNoteClient] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
@@ -463,7 +467,7 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
   }, [heureLue, svc, couverts, date, reglages]);
   const alertes = useMemo(() => {
     const liste: string[] = [];
-    if (!svc || statut === "annulee" || statut === "no_show") return liste;
+    if (!svc || !compte({ statut })) return liste;
     const regles = reglesDu(date, svc, reglages);
     if (!regles.ouvert) liste.push(`Le restaurant n'est pas ouvert à ce moment-là : ${regles.motif}.`);
     else if (!passage && heureLue && (heureLue < regles.debut || heureLue > regles.fin)) liste.push(`${heureLue} est en dehors des horaires de réservation ce jour-là (${regles.debut} à ${regles.fin}).`);
@@ -478,6 +482,7 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
     }
     const autres = duJour.filter((r) => r.jour === date && r.id !== resa?.id);
     const t = totalService(autres, svc);
+    if (zone === "jardin" && !reglages.jardinOuvert) liste.push("Le jardin est fermé en ce moment (réglage « Jardin ouvert »).");
     const ou = zoneComptee(zone || null, capacites), z = occupation(t, capacites).find((x) => x.zone === ou)!;
     const total = z.pris + couverts;
     if (z.places != null && total > z.places) liste.push(`Avec cette réservation, le ${LIBELLE_SERVICE[svc].toLowerCase()} passe à ${total} couverts ${OU_ZONE[ou]} pour ${z.places} places.`);
