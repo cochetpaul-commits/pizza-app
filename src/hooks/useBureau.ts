@@ -1,6 +1,6 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 
 const REQUETE = "(min-width: 768px)";
 
@@ -35,4 +35,19 @@ function abonnerLarge(rappel: () => void) {
  */
 export function useLarge(): boolean {
   return useSyncExternalStore(abonnerLarge, () => window.matchMedia(REQUETE_LARGE).matches, () => false);
+}
+
+/**
+ * Vrai quand la fenêtre fait au moins `px` de large : pour une page dont la mise en page change à une largeur qui
+ * n'est ni celle du téléphone ni celle du grand écran (une colonne de sous-menus à gauche dès l'iPad couché, par exemple).
+ * Côté serveur : faux.
+ */
+export function useLargeurMin(px: number): boolean {
+  const requete = `(min-width: ${px}px)`;
+  const abonnement = useCallback((rappel: () => void) => {
+    const mq = window.matchMedia(requete);
+    mq.addEventListener("change", rappel);
+    return () => mq.removeEventListener("change", rappel);
+  }, [requete]);
+  return useSyncExternalStore(abonnement, () => window.matchMedia(requete).matches, () => false);
 }

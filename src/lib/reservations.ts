@@ -227,26 +227,40 @@ export type ReglagesResa = {
    */
   telephoneRestaurant: string;
   /**
-   * Qui a changé chaque cadre de la page des réglages en dernier, et quand (voir CADRES_REGLAGES). Un cadre absent
+   * Qui a changé chaque cadre de la page des réglages en dernier, et quand (voir CADRES_REGLAGES, ANCIENS_CADRES). Un cadre absent
    * n'a jamais été changé depuis que cette trace existe : la page n'écrit alors rien. Tenu par le serveur seulement.
    */
   modifs: ModifsReglages;
 };
 /**
- * Les cadres de la page des réglages du cahier (/reservations/reglages) qui s'enregistrent, chacun seul.
- * La clé sert d'ancre dans la page, de valeur à `?reglage=` et de clé dans `modifs`.
+ * Les cadres de la page des réglages du cahier (/reservations/reglages) qui s'enregistrent, chacun seul, avec sa propre
+ * trace dans `modifs`. Ils sont rangés par sous-menu dans SUJETS_REGLAGES (src/lib/reservationsReglages.ts) : c'est la
+ * clé du sous-menu, pas celle du cadre, que porte `?reglage=`.
  */
-export const CADRES_REGLAGES = ["horaires", "creneaux", "places", "zones", "prise", "exceptions", "en-ligne", "telephone"] as const;
+export const CADRES_REGLAGES = ["heures", "ouverture", "ecart", "durees", "par-creneau", "capacites", "jardin", "zones", "prise", "exceptions-service", "fermetures", "regles-en-ligne", "emails", "telephone"] as const;
 export type CadreReglages = (typeof CADRES_REGLAGES)[number];
+/**
+ * Les cadres d'avant les sous-menus (24/12/2026), découpés depuis : leurs traces restent en base sous leur ancien nom.
+ * Elles ne gardent plus les cadres d'aujourd'hui (seulement l'envoi d'une page restée sur la version d'avant, `ancienCadreDepasse`) ; un cadre né de la découpe et jamais changé depuis montre celle du cadre dont il vient.
+ */
+export const ANCIENS_CADRES = ["horaires", "creneaux", "places", "exceptions", "en-ligne"] as const;
+export type AncienCadre = (typeof ANCIENS_CADRES)[number];
+export const CADRE_D_AVANT: Partial<Record<CadreReglages, AncienCadre>> = {
+  heures: "horaires", ouverture: "horaires", ecart: "creneaux", durees: "creneaux", "par-creneau": "creneaux", capacites: "places", jardin: "places",
+  "exceptions-service": "exceptions", fermetures: "exceptions", "regles-en-ligne": "en-ligne", emails: "en-ligne",
+};
+const TITRE_ANCIEN_CADRE: Record<AncienCadre, string> = {
+  horaires: "Horaires et jours d'ouverture", creneaux: "Créneaux", places: "Places et jardin", exceptions: "Exceptions et fermetures", "en-ligne": "Réservation en ligne",
+};
 /** `le` : l'instant de l'enregistrement (ISO) ; `par` : le prénom de la personne, vide s'il n'est pas connu. Jamais d'adresse e-mail. */
 export type ModifCadre = { le: string; par: string };
-export type ModifsReglages = Partial<Record<CadreReglages, ModifCadre>>;
-/** Les traces lues de la base : un cadre inconnu, une date illisible ou un nom qui ressemble à une adresse sont écartés */
+export type ModifsReglages = Partial<Record<CadreReglages | AncienCadre, ModifCadre>>;
+/** Les traces lues de la base (cadres d'aujourd'hui et d'avant) : un nom inconnu, une date illisible ou un prénom qui ressemble à une adresse sont écartés */
 export function lireModifs(brut: unknown): ModifsReglages {
   const sortie: ModifsReglages = {};
   if (!brut || typeof brut !== "object") return sortie;
   const b = brut as Record<string, unknown>;
-  for (const cadre of CADRES_REGLAGES) {
+  for (const cadre of [...CADRES_REGLAGES, ...ANCIENS_CADRES]) {
     const m = b[cadre] as { le?: unknown; par?: unknown } | null | undefined;
     if (!m || typeof m !== "object" || typeof m.le !== "string" || Number.isNaN(Date.parse(m.le))) continue;
     const par = typeof m.par === "string" && !m.par.includes("@") ? m.par.trim().slice(0, 60) : "";
@@ -254,21 +268,40 @@ export function lireModifs(brut: unknown): ModifsReglages {
   }
   return sortie;
 }
+export const estAncienCadre = (v: unknown): v is AncienCadre => ANCIENS_CADRES.includes(v as AncienCadre);
+/**
+ * Une page restée ouverte sur la version d'avant les sous-menus envoie tout un ancien cadre (`ancien`), lu à la date `vu`.
+ * Vrai si elle écraserait un changement qu'elle n'a pas vu : la trace de l'ancien cadre n'est plus celle qu'elle a lue,
+ * ou l'un des cadres nés de sa découpe a été enregistré depuis (ou l'a été alors qu'elle n'avait lu aucune trace).
+ */
+export function ancienCadreDepasse(modifs: ModifsReglages, ancien: AncienCadre, vu: string | null): boolean {
+  if ((modifs[ancien]?.le ?? null) !== vu) return true;
+  return CADRES_REGLAGES.some((c) => {
+    const le = CADRE_D_AVANT[c] === ancien ? modifs[c]?.le : undefined;
+    return le !== undefined && (vu === null || Date.parse(le) > Date.parse(vu));
+  });
+}
 /** Ce que chaque cadre règle, mis à plat pour être comparé. Les services rouverts à la main malgré la pluie n'appartiennent à aucun cadre. */
 const contenuCadre = (r: ReglagesResa, c: Capacites): Record<CadreReglages, unknown> => ({
-  horaires: [r.horaires.midi.debut, r.horaires.midi.fin, r.horaires.soir.debut, r.horaires.soir.fin, r.ouverture.map((o) => [o.midi, o.soir])],
-  creneaux: [r.pas, r.maxParCreneau, r.durees, (["midi", "soir"] as ServiceResa[]).map((s) => Object.keys(r.creneaux[s]).sort().map((h) => { const x = r.creneaux[s][h]; return [h, x.enLigne, x.maxResa, x.maxCouverts, x.durees]; }))],
-  places: [c.salle, c.pergolas, c.jardin, r.placesPergolas, r.jardin.position, r.jardin.saison?.du ?? null, r.jardin.saison?.au ?? null, r.jardin.pluie.actif, r.jardin.pluie.types],
+  heures: [r.horaires.midi.debut, r.horaires.midi.fin, r.horaires.soir.debut, r.horaires.soir.fin],
+  ouverture: r.ouverture.map((o) => [o.midi, o.soir]),
+  ecart: [r.pas, r.maxParCreneau],
+  durees: r.durees,
+  "par-creneau": (["midi", "soir"] as ServiceResa[]).map((s) => Object.keys(r.creneaux[s]).sort().map((h) => { const x = r.creneaux[s][h]; return [h, x.enLigne, x.maxResa, x.maxCouverts, x.durees]; })),
+  capacites: [c.salle, c.pergolas, c.jardin, r.placesPergolas],
+  jardin: [r.jardin.position, r.jardin.saison?.du ?? null, r.jardin.saison?.au ?? null, r.jardin.pluie.actif, r.jardin.pluie.types],
   zones: (["midi", "soir"] as ServiceResa[]).map((s) => ZONES.map((z) => r.enLigne.zones[s][z])),
   prise: [r.obligatoires.prenom, r.obligatoires.telephone, r.obligatoires.email, r.obligatoires.prisPar, r.maxParReservation, r.groupeMax, r.retardMinutes],
-  exceptions: [r.exceptions.map((e) => [e.du, e.au, e.service, e.ferme, e.debut, e.fin, e.maxParCreneau, e.motif]), r.fermetures.map((f) => [f.du, f.au, f.motif])],
-  "en-ligne": [r.enLigne.ouvert, r.enLigne.emails, r.enLigne.rappel, r.enLigne.confirmationAuto, r.enLigne.avanceMaxJours, r.enLigne.delaiMinutes],
+  "exceptions-service": r.exceptions.map((e) => [e.du, e.au, e.service, e.ferme, e.debut, e.fin, e.maxParCreneau, e.motif]),
+  fermetures: r.fermetures.map((f) => [f.du, f.au, f.motif]),
+  "regles-en-ligne": [r.enLigne.ouvert, r.enLigne.confirmationAuto, r.enLigne.avanceMaxJours, r.enLigne.delaiMinutes],
+  emails: [r.enLigne.emails, r.enLigne.rappel],
   telephone: r.telephoneRestaurant,
 });
 /**
  * Les cadres dont le contenu n'est plus le même entre deux états des réglages (et des places). C'est le serveur
  * qui s'en sert pour noter qui a changé quoi : un cadre enregistré sans rien y changer ne prend pas de nouvelle date.
- * Changer les horaires peut retirer des réglages de créneaux devenus orphelins : le cadre des créneaux est alors changé lui aussi.
+ * Changer les horaires ou l'écart peut retirer des réglages de créneaux devenus orphelins : le cadre « Créneau par créneau » est alors changé lui aussi.
  */
 export function cadresChanges(avant: ReglagesResa, apres: ReglagesResa, placesAvant: Capacites, placesApres: Capacites): CadreReglages[] {
   const a = contenuCadre(avant, placesAvant), b = contenuCadre(apres, placesApres);
@@ -281,6 +314,17 @@ export function miseAJourEnClair(m: ModifCadre | undefined): string | null {
   if (Number.isNaN(t)) return null;
   const jour = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date(t));
   return `Mise à jour le ${jour}${m.par ? `, par ${m.par}` : ""}`;
+}
+/**
+ * Ce qu'un cadre écrit à côté de son bouton. Sa propre trace d'abord. Sinon, pour un cadre né de la découpe d'un cadre
+ * d'avant les sous-menus, la trace de ce cadre-là, dite comme telle : on ne sait pas lequel de ses champs avait changé.
+ */
+export function miseAJourDuCadre(modifs: ModifsReglages | undefined, cadre: CadreReglages): string | null {
+  const propre = miseAJourEnClair(modifs?.[cadre]);
+  if (propre) return propre;
+  const ancien = CADRE_D_AVANT[cadre];
+  const heritee = ancien ? miseAJourEnClair(modifs?.[ancien]) : null;
+  return ancien && heritee ? `${heritee}, dans l'ancien cadre « ${TITRE_ANCIEN_CADRE[ancien]} »` : null;
 }
 /** en_ligne : proposée au client sur le site ; main : placée par l'équipe seulement ; fermee : pas utilisée sur ce service */
 export type EtatZone = "en_ligne" | "main" | "fermee";

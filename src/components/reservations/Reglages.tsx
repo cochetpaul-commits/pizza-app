@@ -1,33 +1,39 @@
 "use client";
 
-import React, { useEffect, useMemo, useState, type CSSProperties } from "react";
+import React, { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
-import { ATTENTION, BORD, BTN, CHAMP, MAUVAIS, MUTED, TD, TH, filtre, h1 } from "@/components/ui/charte";
+import { ACCENT, ATTENTION, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, MAUVAIS, MUTED, OSWALD, SOMBRE, TD, TH, filtre, h1 } from "@/components/ui/charte";
 import { EtatVide } from "@/components/ui/EtatVide";
-import { AIDE, CadreReglage, Ligne, Rangee, type EtatCadre } from "@/components/reservations/CadreReglage";
-import { useBureau } from "@/hooks/useBureau";
-import { useReglageNomme } from "@/hooks/useReglageDemande";
+import { Bloc, CadreReglage, Ligne, Rangee, type EtatCadre } from "@/components/reservations/CadreReglage";
+import { useBureau, useLargeurMin } from "@/hooks/useBureau";
+import { choisirReglage, useReglageNomme } from "@/hooks/useReglageDemande";
 import { fetchApi } from "@/lib/fetchApi";
 import { useEtablissement } from "@/lib/EtablissementContext";
 import { useProfile } from "@/lib/ProfileContext";
 import {
   CADRES_REGLAGES, ETATS_ZONE, LIBELLE_ETAT_ZONE, LIBELLE_OBLIGATOIRE, LIBELLE_POSITION_JARDIN, LIBELLE_TYPE_PLUIE, LIBELLE_ZONE, PAS_POSSIBLES, POSITIONS_JARDIN,
-  TRANCHES, TYPES_PLUIE, ZONES, dureeTexte, estJourMois, jourMoisEnClair, miseAJourEnClair,
+  TRANCHES, TYPES_PLUIE, ZONES, dureeTexte, estJourMois, jourMoisEnClair, miseAJourDuCadre,
   type CadreReglages, type Capacites, type Fermeture, type Obligatoires, type ReglagesResa, type ServiceResa,
 } from "@/lib/reservations";
 import {
-  CRENEAU_VIDE, EXCEPTION_VIDE, SAISIE_VIDE, apresEnregistrement, brouillonsDe, controlerCadre, corpsCadre, estAncreReglages, listeCreneaux, memeBrouillon,
-  poserBrouillon, retirerBrouillon,
-  type AncreReglages, type Brouillons, type ContexteReglages, type SaisieCreneau, type SaisieException, type SaisieReglages,
+  CRENEAU_VIDE, EXCEPTION_VIDE, apresEnregistrement, brouillonsDe, cleSaisieGardee, controlerCadre, corpsCadre, creneauxProposes, lienReglagesCahier, listeCreneaux, memeBrouillon,
+  poserBrouillon, reprendreSaisie, retirerBrouillon, sujetDemande, sujetsDesCadres, sujetsVisibles, texteSaisie,
+  type AncreReglages, type Brouillons, type ContexteReglages, type DatesAvant, type SaisieCreneau, type SaisieException, type SaisieReglages,
 } from "@/lib/reservationsReglages";
 import { gardePosee, peutSortir, poserGarde } from "@/lib/sortieGardee";
 
 /**
- * Réglages du cahier de réservations (24/12/2026), managers et direction : une page, un cadre par sujet, et un
- * bouton « Enregistrer » par cadre, qui n'envoie que les champs de ce cadre (PUT /api/reservations/reglages : le
- * serveur garde tout le reste). Un cadre changé et pas encore enregistré le montre ; quitter la page avec des
- * changements en attente demande confirmation (liens, menus et recherche de l'application par `sortieGardee`,
- * fermeture ou rechargement de l'onglet ; pas le bouton « précédent » du navigateur). `?reglage=<cle>` mène à un cadre (Paramètres).
+ * Réglages du cahier de réservations (24/12/2026), managers et direction : des sous-menus par sujet (une colonne à
+ * gauche sur ordinateur et iPad couché, une rangée de pilules en haut sur iPad debout et téléphone), et pour le sujet
+ * choisi un ou plusieurs cadres. Chaque cadre a son bouton « Enregistrer », qui n'envoie que ses champs
+ * (PUT /api/reservations/reglages : le serveur garde tout le reste). Le sujet choisi est dans l'adresse
+ * (`?reglage=<cle>`, clés de SUJETS_REGLAGES) : un lien, le bouton Précédent et un rechargement y ramènent.
+ * Changer de sous-menu ne perd rien : les saisies de tous les cadres sont tenues ici tant qu'on reste sur la page, et
+ * le sous-menu qui en a une le montre par un point. Quitter la page avec des changements en attente demande
+ * confirmation (liens, menus et recherche de l'application par `sortieGardee`, fermeture ou rechargement de l'onglet).
+ * Le bouton Précédent du navigateur, quand il sort de la page, ne pose pas la question : les saisies en attente sont
+ * donc aussi gardées dans l'onglet (sessionStorage, par établissement) et retrouvées en revenant sur la page, avec
+ * leur point « Non enregistré » ; le garde-fou du serveur (`vu`) joue toujours si le cadre a changé entre-temps.
  * Le cahier prévient quand une réservation sort de ces règles, il ne la refuse pas.
  */
 const SERVICES: ServiceResa[] = ["midi", "soir"];
@@ -45,9 +51,19 @@ const COURT: CSSProperties = { ...CHAMP, width: 110 };
 const MOYEN: CSSProperties = { ...CHAMP, width: 130 };
 const PETIT_CHAMP: CSSProperties = { display: "grid", gap: 4, fontSize: 13 };
 const RETIRER: CSSProperties = { ...BTN, border: "none", background: "transparent", color: MAUVAIS, padding: "6px 4px" };
-/** La colonne de l'heure reste en vue quand le tableau des créneaux défile de côté (téléphone) ; le fond vient de la cellule */
+/** La colonne de l'heure reste en vue quand le tableau des créneaux défile de côté ; le fond vient de la cellule */
 const FIGEE: CSSProperties = { position: "sticky", left: 0, zIndex: 1 };
 const QUITTER = "Des changements ne sont pas enregistrés. Quitter la page sans les enregistrer ?";
+/** La liste des sous-menus tient dans une colonne à gauche à partir de cette largeur de fenêtre (iPad couché, ordinateur) */
+const LARGEUR_COLONNE = 1000;
+/** Sous la barre du haut de l'application, fixe */
+const SOUS_LA_BARRE = "calc(84px + env(safe-area-inset-top, 0px))";
+/** Liste en pilules : le titre du sujet s'arrête plus bas, pour que la rangée de pilules, juste au-dessus, reste en vue sous la barre */
+const SOUS_LES_PILULES = "calc(140px + env(safe-area-inset-top, 0px))";
+const POINT = (couleur: string): CSSProperties => ({ flex: "none", width: 8, height: 8, borderRadius: 4, background: couleur });
+/** Lu par les lecteurs d'écran, pas affiché */
+const HORS_ECRAN: CSSProperties = { position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" };
+const messageDe = (couleur: string): CSSProperties => ({ borderRadius: 10, background: "#fff", border: `1px solid ${BORD}`, boxShadow: `inset 6px 0 0 ${couleur}`, padding: "10px 14px 10px 18px", fontSize: 13, lineHeight: 1.45 });
 
 /**
  * Le code à coller dans le site : le cadre, et quelques lignes qui lui donnent la hauteur que la page annonce
@@ -61,7 +77,7 @@ const codeIntegration = (adresse: string, slug: string): string => {
 };
 
 type Donnees = { etabId: string; reglages: ReglagesResa; capacites: Capacites; lienSuivi: boolean; plansLisibles: boolean; modifiable: boolean };
-type Reponse = { reglages?: ReglagesResa; capacites?: Capacites; lienSuivi?: boolean; plansLisibles?: boolean; modifiable?: boolean; error?: string; conflit?: boolean; cadreChange?: boolean };
+type Reponse = { reglages?: ReglagesResa; capacites?: Capacites; dates?: DatesAvant; lienSuivi?: boolean; plansLisibles?: boolean; modifiable?: boolean; error?: string; conflit?: boolean; cadreChange?: boolean };
 const SANS_PLACES: Capacites = { salle: null, pergolas: null, jardin: null };
 const entetes = (etabId: string) => ({ "Content-Type": "application/json", "x-etablissement-id": etabId });
 
@@ -72,6 +88,7 @@ export function ReglagesCahier() {
   const demande = useReglageNomme();
   const etabId = etab?.id ?? null;
   const piccola = (etab?.slug ?? "").includes("piccola");
+  const direction = role === "group_admin";
   const [donnees, setDonnees] = useState<Donnees | null>(null);
   const [panne, setPanne] = useState<{ etabId: string; message: string } | null>(null);
   const [tour, setTour] = useState(0);
@@ -89,12 +106,13 @@ export function ReglagesCahier() {
     return () => { annule = true; };
   }, [etabId, piccola, isGroupView, tour]);
 
-  const page: CSSProperties = { maxWidth: 900, margin: "0 auto", padding: bureau ? "18px 28px 80px" : "12px 14px 80px" };
+  // Plus large que les autres pages (900) : la colonne des sous-menus prend sa place à gauche, les champs gardent la leur
+  const page: CSSProperties = { maxWidth: 1100, margin: "0 auto", padding: bureau ? "18px 28px 80px" : "12px 14px 80px" };
   const tete = (
     <div style={{ marginBottom: 16 }}>
       <Link href="/reservations" style={{ fontSize: 13, color: MUTED, textDecoration: "none" }}>‹ Cahier de réservations</Link>
       <h1 style={{ ...h1(bureau), marginTop: 8 }}>Réglages du cahier</h1>
-      <div style={{ fontSize: 13, color: MUTED, marginTop: 4 }}>Le cahier prévient quand une réservation sort de ces règles, il ne la refuse pas. Chaque cadre s&apos;enregistre seul.</div>
+      <div style={{ fontSize: 13, color: MUTED, marginTop: 4 }}>Le cahier prévient quand une réservation sort de ces règles, il ne la refuse pas. Choisissez un sujet ; chaque cadre s&apos;enregistre seul.</div>
     </div>
   );
   if (isGroupView || !etab || !etabId) return <div style={page}>{tete}<EtatVide titre="Choisissez un établissement" texte="Les réglages du cahier se tiennent par restaurant." /></div>;
@@ -114,12 +132,12 @@ export function ReglagesCahier() {
   return (
     <div style={page}>{tete}
       {panne && panne.etabId === etabId && (
-        <div role="alert" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, borderRadius: 10, background: "#fff", border: `1px solid ${BORD}`, boxShadow: `inset 6px 0 0 ${MAUVAIS}`, padding: "10px 14px 10px 18px", fontSize: 13, marginBottom: 16 }}>
+        <div role="alert" style={{ ...messageDe(MAUVAIS), display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, marginBottom: 16 }}>
           <span style={{ flex: "1 1 200px", minWidth: 0 }}>Les réglages n&apos;ont pas pu être relus : la page montre ceux qu&apos;elle avait lus avant.</span>
           <button type="button" style={BTN} onClick={() => setTour((t) => t + 1)}>Réessayer</button>
         </div>
       )}
-      <Cadres key={etabId} donnees={lues} slug={etab.slug ?? ""} direction={role === "group_admin"} vise={estAncreReglages(demande) ? demande : null}
+      <Cadres key={etabId} donnees={lues} slug={etab.slug ?? ""} direction={direction} sujet={sujetDemande(demande, direction)} nomme={demande != null}
         relire={() => setTour((t) => t + 1)}
         enregistres={(reglages, capacites) => setDonnees((d) => (d && d.etabId === etabId ? { ...d, reglages, capacites } : d))} />
     </div>
@@ -128,37 +146,77 @@ export function ReglagesCahier() {
 
 type PropsCadre<C extends CadreReglages> = { b: Brouillons[C]; poser: (v: Brouillons[C]) => void; ctx: ContexteReglages };
 
-function Cadres({ donnees, slug, direction, vise, relire, enregistres }: {
-  donnees: Donnees; slug: string; direction: boolean; vise: AncreReglages | null;
+function Cadres({ donnees, slug, direction, sujet, nomme, relire, enregistres }: {
+  donnees: Donnees; slug: string; direction: boolean;
+  /** Le sous-menu que dit l'adresse (le premier si elle n'en dit aucun) */
+  sujet: AncreReglages;
+  /** L'adresse nomme un sous-menu : à l'arrivée, le clavier part de son titre */
+  nomme: boolean;
   relire: () => void;
   enregistres: (r: ReglagesResa, c: Capacites) => void;
 }) {
+  const colonne = useLargeurMin(LARGEUR_COLONNE);
   const { reglages, capacites, etabId } = donnees;
   const ctx = useMemo<ContexteReglages>(() => ({ reglages, capacites }), [reglages, capacites]);
   const base = useMemo(() => brouillonsDe(ctx), [ctx]);
-  // Ce que chaque cadre a en cours de saisie ; absent tant qu'on n'y a pas touché (le cadre montre alors ce qui est
-  // enregistré), avec la date de modification du cadre lue quand la saisie a commencé (`vus`)
-  const [saisie, setSaisie] = useState<SaisieReglages>(SAISIE_VIDE);
+  // Ce que chaque cadre a en cours de saisie, quel que soit le sous-menu affiché ; absent tant qu'on n'y a pas touché
+  // (le cadre montre alors ce qui est enregistré), avec la date de modification du cadre lue quand la saisie a commencé (`vus`)
+  // Les créneaux proposés (horaires et écart enregistrés) : « Créneau par créneau » ne compte que ceux-là
+  const proposes = useMemo(() => creneauxProposes(reglages), [reglages]);
+  // Au premier affichage, la saisie gardée dans l'onglet est reprise (sortie de la page par le bouton Précédent)
+  const [saisie, setSaisie] = useState<SaisieReglages>(() => {
+    let texte: string | null = null;
+    try { texte = window.sessionStorage.getItem(cleSaisieGardee(etabId)); } catch { /* onglet sans mémoire : rien à reprendre */ }
+    return reprendreSaisie(texte, base, proposes);
+  });
+  useEffect(() => {
+    try {
+      const texte = texteSaisie(saisie);
+      if (texte) window.sessionStorage.setItem(cleSaisieGardee(etabId), texte);
+      else window.sessionStorage.removeItem(cleSaisieGardee(etabId));
+    } catch { /* onglet sans mémoire : la saisie reste tenue par la page */ }
+  }, [saisie, etabId]);
   const { brouillons } = saisie;
   const [etats, setEtats] = useState<Partial<Record<CadreReglages, EtatCadre>>>({});
   const valeur = <C extends CadreReglages>(c: C): Brouillons[C] => (brouillons[c] ?? base[c]) as Brouillons[C];
-  const modifie = <C extends CadreReglages>(c: C): boolean => brouillons[c] != null && !memeBrouillon(c, brouillons[c] as Brouillons[C], base[c]);
+  const modifie = <C extends CadreReglages>(c: C): boolean => brouillons[c] != null && !memeBrouillon(c, brouillons[c] as Brouillons[C], base[c], proposes);
   const poserEtat = (c: CadreReglages, e: EtatCadre | null) => setEtats((p) => ({ ...p, [c]: e ?? undefined }));
   // Toucher un cadre efface son « Enregistré » ou son message d'erreur, pas un envoi en cours
-  const poser = <C extends CadreReglages>(c: C) => (v: Brouillons[C]) => { setSaisie((s) => poserBrouillon(s, c, v, base, reglages.modifs)); setEtats((p) => (p[c]?.envoi ? p : { ...p, [c]: undefined })); };
+  const poser = <C extends CadreReglages>(c: C) => (v: Brouillons[C]) => { setSaisie((s) => poserBrouillon(s, c, v, base, reglages.modifs, proposes)); setEtats((p) => (p[c]?.envoi ? p : { ...p, [c]: undefined })); };
   const annuler = (c: CadreReglages) => { setSaisie((s) => retirerBrouillon(s, c)); poserEtat(c, null); };
-  const enAttente = CADRES_REGLAGES.some((c) => modifie(c));
+  const modifies = CADRES_REGLAGES.filter((c) => modifie(c));
+  const enAttente = modifies.length > 0;
 
-  // Le cadre demandé par l'adresse (Paramètres, ancien bouton) : on y descend une fois, à l'arrivée
-  // (le focus du clavier aussi : Tab repart de ce cadre, pas du haut de la page)
+  const sujets = sujetsVisibles(direction);
+  const rang = Math.max(0, sujets.findIndex((s) => s.cle === sujet));
+  const courant = sujets[rang];
+  const nonEnregistres = sujetsDesCadres(modifies);
+  const enErreur = sujetsDesCadres(CADRES_REGLAGES.filter((c) => !!etats[c]?.erreur));
+  const titreSujet = (cle: AncreReglages) => sujets.find((s) => s.cle === cle)?.titre ?? "";
+
+  // Changer de sous-menu : le clavier et le lecteur d'écran repartent du titre du sujet, ramené en vue s'il ne l'était
+  // plus. À l'arrivée sur la page, seulement si l'adresse nomme un sous-menu (Paramètres, lien copié, rechargement).
+  const titre = useRef<HTMLHeadingElement>(null);
+  const arrivee = useRef(true);
   useEffect(() => {
-    const el = vise ? document.getElementById(vise) : null;
-    if (!el) return;
-    el.scrollIntoView({ block: "start" });
+    const premiere = arrivee.current;
+    arrivee.current = false;
+    const el = titre.current;
+    if (!el || (premiere && !nomme)) return;
     el.focus({ preventScroll: true });
-  }, [vise]);
-  // Des changements pas encore enregistrés : fermer l'onglet, recharger, suivre un lien de l'application ou en sortir
-  // par un menu (compte, notifications, recherche, établissement, déconnexion : ils demandent `peutSortir`) demande confirmation
+    el.scrollIntoView({ block: "nearest" });
+  }, [sujet, nomme]);
+  // La rangée de pilules défile de côté : celle du sujet choisi est ramenée au milieu
+  const liste = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    const rangee = liste.current;
+    const pilule = rangee?.querySelector<HTMLElement>("[aria-current=\"page\"]");
+    if (colonne || !rangee || !pilule) return;
+    rangee.scrollTo({ left: pilule.offsetLeft - (rangee.clientWidth - pilule.offsetWidth) / 2 });
+  }, [sujet, colonne]);
+  // Des changements pas encore enregistrés, dans n'importe quel sous-menu : fermer l'onglet, recharger, suivre un lien
+  // de l'application ou en sortir par un menu (compte, notifications, recherche, établissement, déconnexion : ils
+  // demandent `peutSortir`) demande confirmation
   useEffect(() => {
     if (!enAttente) return;
     poserGarde(() => window.confirm(QUITTER));
@@ -167,7 +225,7 @@ function Cadres({ donnees, slug, direction, vise, relire, enregistres }: {
     const lien = (e: MouseEvent) => {
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       const a = e.target instanceof Element ? e.target.closest<HTMLAnchorElement>("a[href]") : null;
-      // Un lien vers cette même page (un autre cadre) ne fait rien perdre
+      // Un lien vers cette même page (un autre sous-menu) ne fait rien perdre : pas de question
       if (!a || a.target === "_blank" || a.origin !== window.location.origin || a.pathname === window.location.pathname) return;
       if (!peutSortir()) { e.preventDefault(); e.stopPropagation(); }
     };
@@ -199,103 +257,197 @@ function Cadres({ donnees, slug, direction, vise, relire, enregistres }: {
     }
     const lus = j.reglages;
     enregistres(lus, { ...SANS_PLACES, ...j.capacites });
-    // Ce qui a été saisi pendant l'envoi reste à l'écran, à enregistrer à son tour
-    setSaisie((s) => apresEnregistrement(s, c, b, lus.modifs));
+    // Ce qui a été saisi pendant l'envoi reste à l'écran, à enregistrer à son tour. Les autres cadres que cet envoi a
+    // datés (`dates`) ne passent pas pour changés sur un autre poste
+    const dates = j.dates;
+    setSaisie((s) => apresEnregistrement(s, c, b, lus.modifs, dates));
     poserEtat(c, { ok: true });
   };
 
   /** Ce que tout cadre qui s'enregistre reçoit : son état, sa date de mise à jour, ses deux boutons */
   const commun = <C extends CadreReglages>(c: C) => ({
-    id: c, vise: vise === c, modifie: modifie(c), etat: etats[c], miseAJour: miseAJourEnClair(reglages.modifs?.[c]),
+    id: c, modifie: modifie(c), etat: etats[c], miseAJour: miseAJourDuCadre(reglages.modifs, c),
     enregistrer: () => { void enregistrer(c); }, annuler: () => annuler(c),
   });
   const passe = <C extends CadreReglages>(c: C): PropsCadre<C> => ({ b: valeur(c), poser: poser(c), ctx });
 
-  return (
-    <div style={{ display: "grid", gap: 16 }}>
-      {enAttente && (
-        <div role="status" style={{ borderRadius: 10, background: "#fff", border: `1px solid ${BORD}`, boxShadow: `inset 6px 0 0 ${ATTENTION}`, padding: "10px 14px 10px 18px", fontSize: 13 }}>
-          {(() => { const n = CADRES_REGLAGES.filter((c) => modifie(c)).length; return n > 1 ? `${n} cadres ont des changements non enregistrés.` : "Un cadre a des changements non enregistrés."; })()}
-          {" "}Chaque cadre a son bouton « Enregistrer ».
-        </div>
-      )}
-      <CadreReglage titre="Horaires et jours d'ouverture" {...commun("horaires")}><CadreHoraires {...passe("horaires")} /></CadreReglage>
-      <CadreReglage titre="Créneaux" sous="L'écart entre deux créneaux, la limite de couverts, la durée d'une table, et les réglages créneau par créneau." {...commun("creneaux")}><CadreCreneaux {...passe("creneaux")} /></CadreReglage>
-      <CadreReglage titre="Places et jardin" {...commun("places")}><CadrePlaces {...passe("places")} /></CadreReglage>
-      <CadreReglage titre="Zones par service" sous="En ligne : proposée au client sur le site. À la main : placée par l'équipe seulement. Fermée : jamais proposée sur ce service ; la fiche prévient si l'équipe y place quand même une réservation." {...commun("zones")}><CadreZones {...passe("zones")} /></CadreReglage>
-      <CadreReglage titre="Prise de réservation" {...commun("prise")}><CadrePrise {...passe("prise")} /></CadreReglage>
-      <CadreReglage titre="Exceptions et fermetures" {...commun("exceptions")}><CadreExceptions {...passe("exceptions")} /></CadreReglage>
-      <CadreReglage titre="Réservation en ligne" {...commun("en-ligne")}><CadreEnLigne {...passe("en-ligne")} lienSuivi={donnees.lienSuivi} slug={slug} /></CadreReglage>
-      <CadreReglage titre="Téléphone du restaurant" {...commun("telephone")}><CadreTelephone {...passe("telephone")} /></CadreReglage>
-      <CadreReglage id="plans" titre="Plans de salle" vise={vise === "plans"}
-        sous={donnees.plansLisibles ? "Créer les salles, choisir leur taille, poser et placer les tables rondes, carrées ou rectangles." : "Les plans de salle n'ont pas pu être lus : l'atelier ne peut pas s'ouvrir pour le moment."}
-        action={donnees.plansLisibles ? <Link href="/reservations?reglage=atelier" style={{ ...BTN, textDecoration: "none" }}>Ouvrir l&apos;atelier</Link> : undefined} />
-      {direction && (
-        <CadreReglage id="clients" titre="Fichier clients" vise={vise === "clients"}
+  /** Les cadres du sous-menu choisi */
+  const cadresDe = (cle: AncreReglages): ReactNode => {
+    switch (cle) {
+      case "horaires": return (
+        <>
+          <CadreReglage titre="Horaires de réservation" sous="Premier et dernier créneau proposés à la réservation, pas les heures d'ouverture de la porte." {...commun("heures")}><CadreHeures {...passe("heures")} /></CadreReglage>
+          <CadreReglage titre="Jours d'ouverture" sous="Les services ouverts chaque jour de la semaine." {...commun("ouverture")}><CadreOuverture {...passe("ouverture")} /></CadreReglage>
+        </>
+      );
+      case "creneaux": return (
+        <>
+          <CadreReglage titre="Écart et couverts par créneau" {...commun("ecart")}><CadreEcart {...passe("ecart")} /></CadreReglage>
+          <CadreReglage titre="Durée d'une table" sous="Le temps prévu à table selon la taille du groupe. Il sert à dire quand la table se libère ; un créneau peut avoir ses propres durées, dans le cadre « Créneau par créneau »." {...commun("durees")}><CadreDurees {...passe("durees")} /></CadreReglage>
+          <CadreReglage titre="Créneau par créneau"
+            sous="Ce qui est laissé vide ou en gris suit la règle du service. « En ligne : non » ferme le créneau à la réservation en ligne du site (le client lit « Cet horaire se réserve par téléphone ») ; l'équipe peut toujours y prendre une réservation. Les créneaux sont ceux des horaires (sous-menu « Horaires ») et de l'écart enregistrés."
+            {...commun("par-creneau")}><CadreParCreneau {...passe("par-creneau")} /></CadreReglage>
+        </>
+      );
+      case "places": {
+        const p = valeur("capacites");
+        return (
+          <>
+            <CadreReglage titre="Places"
+              sous={<>
+                {/^\d+$/.test(p.salle.trim()) && /^\d+$/.test(p.pergolas.trim()) ? `${Number(p.salle) + Number(p.pergolas)} places à l'abri, salle et pergolas ensemble. ` : "Pour compter les pergolas à part, indiquez leurs places et retirez-les de la salle. "}
+                Les places à l&apos;abri et celles du jardin sont les mêmes que dans Objectifs : les changer ici change aussi le taux de remplissage des analyses.
+              </>}
+              {...commun("capacites")}><CadreCapacites {...passe("capacites")} /></CadreReglage>
+            <CadreReglage titre="Le jardin et la pluie" {...commun("jardin")}><CadreJardin {...passe("jardin")} /></CadreReglage>
+          </>
+        );
+      }
+      case "zones": return <CadreReglage titre="Zones par service" sous="En ligne : proposée au client sur le site. À la main : placée par l'équipe seulement. Fermée : jamais proposée sur ce service ; la fiche prévient si l'équipe y place quand même une réservation." {...commun("zones")}><CadreZones {...passe("zones")} /></CadreReglage>;
+      case "prise": return <CadreReglage titre="Prise de réservation" {...commun("prise")}><CadrePrise {...passe("prise")} /></CadreReglage>;
+      case "exceptions": return (
+        <>
+          <CadreReglage titre="Exceptions sur un service"
+            sous="Pour un jour ou une période : un service fermé, ou ouvert avec d'autres horaires ou une autre limite par créneau. Ce qui est laissé vide garde le réglage habituel. Une exception « ouvert » ouvre aussi un jour habituellement fermé. Si un créneau a sa propre limite de couverts, la plus stricte des deux s'applique."
+            {...commun("exceptions-service")}><CadreExceptions {...passe("exceptions-service")} /></CadreReglage>
+          <CadreReglage titre="Fermetures exceptionnelles" sous="Le restaurant entier est fermé ces jours-là, midi et soir (congés, privatisation…)." {...commun("fermetures")}><CadreFermetures {...passe("fermetures")} /></CadreReglage>
+        </>
+      );
+      case "en-ligne": return (
+        <>
+          <CadreReglage titre="Ouverture et règles" {...commun("regles-en-ligne")}><CadreReglesEnLigne {...passe("regles-en-ligne")} /></CadreReglage>
+          <CadreReglage titre="E-mails et rappel" {...commun("emails")}><CadreEmails {...passe("emails")} lienSuivi={donnees.lienSuivi} /></CadreReglage>
+          <CadreLien slug={slug} />
+        </>
+      );
+      case "telephone": return <CadreReglage titre="Téléphone du restaurant" {...commun("telephone")}><CadreTelephone {...passe("telephone")} /></CadreReglage>;
+      case "plans": return (
+        <CadreReglage id="plans" titre="Plans de salle"
+          sous={donnees.plansLisibles ? "Créer les salles, choisir leur taille, poser et placer les tables rondes, carrées ou rectangles." : "Les plans de salle n'ont pas pu être lus : l'atelier ne peut pas s'ouvrir pour le moment."}
+          action={donnees.plansLisibles ? <Link href="/reservations?reglage=atelier" style={{ ...BTN, textDecoration: "none" }}>Ouvrir l&apos;atelier</Link> : undefined} />
+      );
+      case "clients": return (
+        <CadreReglage id="clients" titre="Fichier clients"
           sous="Reprendre dans le cahier les clients enregistrés dans Zenchef : une fiche par numéro de téléphone, avec ses étiquettes, ses notes et ses venues passées."
           action={<Link href="/reservations/import-clients" style={{ ...BTN, textDecoration: "none" }}>Importer depuis Zenchef</Link>} />
-      )}
+      );
+    }
+  };
+
+  /** Un appui simple change de sous-menu sur place, sans recharger ; un appui avec une touche (nouvel onglet…) suit le lien */
+  const aller = (e: React.MouseEvent, cle: AncreReglages) => {
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    choisirReglage(cle);
+  };
+  const lienSujet = (actif: boolean): CSSProperties => (colonne
+    ? { display: "flex", alignItems: "center", gap: 8, padding: "11px 14px 11px 18px", fontSize: 14, color: SOMBRE, textDecoration: "none", fontWeight: actif ? 700 : 500, background: actif ? "#f5e9e2" : "transparent", boxShadow: actif ? `inset 6px 0 0 ${ACCENT}` : undefined }
+    : { ...filtre(actif), display: "inline-flex", alignItems: "center", gap: 6, padding: "8px 14px", textDecoration: "none", whiteSpace: "nowrap" });
+  const autresEnErreur = enErreur.filter((cle) => cle !== courant.cle);
+  // Le sujet affiché dit déjà ses changements en attente (pastille du cadre, point dans la liste) : le bandeau ne parle
+  // que des autres, et n'apparaît donc pas sous le doigt pendant une saisie
+  const autresNonEnregistres = nonEnregistres.filter((cle) => cle !== courant.cle);
+  const precedent = rang > 0 ? sujets[rang - 1] : null, suivant = rang < sujets.length - 1 ? sujets[rang + 1] : null;
+
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: colonne ? "210px minmax(0, 1fr)" : "minmax(0, 1fr)", gap: colonne ? 20 : 14, alignItems: "start" }}>
+      <nav aria-label="Sous-menus des réglages" style={colonne ? { position: "sticky", top: "calc(var(--topbar-desktop-height, 0px) + 14px)", minWidth: 0 } : { minWidth: 0 }}>
+        <ul ref={liste} style={colonne
+          ? { ...CADRE, listStyle: "none", margin: 0, padding: 0 }
+          : { listStyle: "none", margin: 0, padding: "2px 0 6px", display: "flex", gap: 6, overflowX: "auto", position: "relative" }}>
+          {sujets.map((s, i) => {
+            const actif = s.cle === courant.cle, erreur = enErreur.includes(s.cle), attente = nonEnregistres.includes(s.cle);
+            return (
+              <li key={s.cle} style={colonne ? { borderTop: i > 0 ? `1px solid ${BORD_LIGNE}` : undefined } : { flex: "none" }}>
+                <Link href={lienReglagesCahier(s.cle)} prefetch={false} scroll={false} aria-current={actif ? "page" : undefined} onClick={(e) => aller(e, s.cle)} style={lienSujet(actif)}>
+                  <span style={colonne ? { flex: 1, minWidth: 0 } : undefined}>{s.titre}</span>
+                  {(erreur || attente) && (
+                    <>
+                      <span aria-hidden="true" title={erreur ? "Enregistrement à revoir" : "Non enregistré"} style={POINT(erreur ? MAUVAIS : ATTENTION)} />
+                      <span style={HORS_ECRAN}>{erreur ? ", enregistrement à revoir" : ", non enregistré"}</span>
+                    </>
+                  )}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
+      <section aria-labelledby="sujet-titre" style={{ display: "grid", gap: 16, minWidth: 0 }}>
+        <h2 id="sujet-titre" ref={titre} tabIndex={-1} style={{ fontFamily: OSWALD, fontWeight: 700, fontSize: 20, textTransform: "uppercase", letterSpacing: ".03em", color: SOMBRE, margin: 0, outline: "none", scrollMarginTop: colonne ? SOUS_LA_BARRE : SOUS_LES_PILULES }}>{courant.titre}</h2>
+        {autresNonEnregistres.length > 0 && (
+          <div role="status" style={messageDe(ATTENTION)}>
+            Changements non enregistrés dans : {autresNonEnregistres.map(titreSujet).join(", ")}. Ils restent en mémoire tant que vous êtes sur cette page ; chaque cadre a son bouton « Enregistrer ».
+          </div>
+        )}
+        {autresEnErreur.length > 0 && (
+          <div role="alert" style={messageDe(MAUVAIS)}>Un enregistrement n&apos;a pas abouti dans : {autresEnErreur.map(titreSujet).join(", ")}. Le cadre concerné dit pourquoi.</div>
+        )}
+        {cadresDe(courant.cle)}
+        {!colonne && (precedent || suivant) && (
+          <nav aria-label="Sous-menu précédent et suivant" style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+            {precedent ? <Link href={lienReglagesCahier(precedent.cle)} prefetch={false} scroll={false} onClick={(e) => aller(e, precedent.cle)} style={{ ...BTN, textDecoration: "none" }}>‹ {precedent.titre}</Link> : <span />}
+            {suivant ? <Link href={lienReglagesCahier(suivant.cle)} prefetch={false} scroll={false} onClick={(e) => aller(e, suivant.cle)} style={{ ...BTN, textDecoration: "none" }}>{suivant.titre} ›</Link> : <span />}
+          </nav>
+        )}
+      </section>
     </div>
   );
 }
 
-function CadreHoraires({ b, poser, ctx }: PropsCadre<"horaires">) {
-  const changerHeure = (s: ServiceResa, borne: "debut" | "fin", v: string) => poser({ ...b, horaires: { ...b.horaires, [s]: { ...b.horaires[s], [borne]: v } } });
-  const basculer = (indice: number, s: ServiceResa) => poser({ ...b, ouverture: b.ouverture.map((j, i) => (i === indice ? { ...j, [s]: !j[s] } : j)) });
-  // Les créneaux que donnent les horaires en cours de saisie, avec l'écart enregistré (cadre « Créneaux »)
+function CadreHeures({ b, poser, ctx }: PropsCadre<"heures">) {
+  const changerHeure = (s: ServiceResa, borne: "debut" | "fin", v: string) => poser({ horaires: { ...b.horaires, [s]: { ...b.horaires[s], [borne]: v } } });
+  // Les créneaux que donnent les horaires en cours de saisie, avec l'écart enregistré (sous-menu « Créneaux »)
   const apercu = (s: ServiceResa) => {
     const liste = listeCreneaux(s, b.horaires, ctx.reglages.pas, ctx.reglages);
-    return liste.length === 0 ? "" : `${liste.length} créneau${liste.length > 1 ? "x" : ""}, de ${liste[0]} à ${liste[liste.length - 1]}`;
+    return liste.length === 0 ? undefined : `${liste.length} créneau${liste.length > 1 ? "x" : ""}, de ${liste[0]} à ${liste[liste.length - 1]}`;
   };
   return (
     <>
-      <Ligne libelle="Horaires de réservation" aide="Premier et dernier créneau proposés à la réservation, pas les heures d'ouverture de la porte.">
-        {SERVICES.map((s) => (
-          <React.Fragment key={s}>
-            <Rangee>
-              <b style={{ width: 44, fontSize: 14 }}>{LIBELLE[s]}</b>
-              <input type="time" value={b.horaires[s].debut} onChange={(e) => changerHeure(s, "debut", e.target.value)} style={COURT} aria-label={`Premier créneau du ${LIBELLE[s].toLowerCase()}`} />
-              <span style={{ color: MUTED, fontSize: 13 }}>à</span>
-              <input type="time" value={b.horaires[s].fin} onChange={(e) => changerHeure(s, "fin", e.target.value)} style={COURT} aria-label={`Dernier créneau du ${LIBELLE[s].toLowerCase()}`} />
-            </Rangee>
-            <span style={AIDE}>{apercu(s)}</span>
-          </React.Fragment>
-        ))}
-      </Ligne>
-      <Ligne large libelle="Jours d'ouverture">
-        <div style={{ border: `1px solid ${BORD}`, borderRadius: 14, overflow: "hidden" }}>
-          <table style={{ borderCollapse: "collapse", width: "100%" }}>
-            <thead>
-              <tr><th style={TH}>Jour</th>{SERVICES.map((s) => <th key={s} style={{ ...TH, textAlign: "center", width: 110 }}>{LIBELLE[s]}</th>)}</tr>
-            </thead>
-            <tbody>
-              {JOURS.map(({ indice, nom }) => (
-                <tr key={indice}>
-                  <td style={{ ...TD, fontWeight: 600 }}>{nom}</td>
-                  {SERVICES.map((s) => {
-                    const ouvert = b.ouverture[indice][s];
-                    return (
-                      <td key={s} style={{ ...TD, textAlign: "center" }}>
-                        <button type="button" aria-pressed={ouvert} aria-label={`${nom} ${LIBELLE[s].toLowerCase()}`} style={{ ...filtre(ouvert), minWidth: 78, color: ouvert ? "#1a1a1a" : MUTED }} onClick={() => basculer(indice, s)}>{ouvert ? "Ouvert" : "Fermé"}</button>
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Ligne>
+      {SERVICES.map((s) => (
+        <Ligne key={s} libelle={LIBELLE[s]} aide={apercu(s)}>
+          <Rangee>
+            <input type="time" value={b.horaires[s].debut} onChange={(e) => changerHeure(s, "debut", e.target.value)} style={COURT} aria-label={`Premier créneau du ${LIBELLE[s].toLowerCase()}`} />
+            <span style={{ color: MUTED, fontSize: 13 }}>à</span>
+            <input type="time" value={b.horaires[s].fin} onChange={(e) => changerHeure(s, "fin", e.target.value)} style={COURT} aria-label={`Dernier créneau du ${LIBELLE[s].toLowerCase()}`} />
+          </Rangee>
+        </Ligne>
+      ))}
     </>
   );
 }
 
-function CadreCreneaux({ b, poser, ctx }: PropsCadre<"creneaux">) {
-  const [serviceVu, setServiceVu] = useState<ServiceResa>("soir");
-  const changerCreneau = (s: ServiceResa, h: string, maj: Partial<SaisieCreneau>) => poser({ ...b, parCreneau: { ...b.parCreneau, [s]: { ...b.parCreneau[s], [h]: { ...(b.parCreneau[s][h] ?? CRENEAU_VIDE), ...maj } } } });
-  // Les créneaux que donnent les horaires enregistrés (cadre du dessus) et l'écart en cours de saisie
-  const liste = listeCreneaux(serviceVu, ctx.reglages.horaires, b.pas, ctx.reglages);
-  const limiteResa = ctx.reglages.maxParReservation;
+function CadreOuverture({ b, poser }: PropsCadre<"ouverture">) {
+  const basculer = (indice: number, s: ServiceResa) => poser({ ouverture: b.ouverture.map((j, i) => (i === indice ? { ...j, [s]: !j[s] } : j)) });
+  return (
+    <Bloc>
+      <div style={{ border: `1px solid ${BORD}`, borderRadius: 14, overflow: "hidden" }}>
+        <table style={{ borderCollapse: "collapse", width: "100%" }}>
+          <thead>
+            <tr><th style={TH}>Jour</th>{SERVICES.map((s) => <th key={s} style={{ ...TH, textAlign: "center", width: 110 }}>{LIBELLE[s]}</th>)}</tr>
+          </thead>
+          <tbody>
+            {JOURS.map(({ indice, nom }) => (
+              <tr key={indice}>
+                <td style={{ ...TD, fontWeight: 600 }}>{nom}</td>
+                {SERVICES.map((s) => {
+                  const ouvert = b.ouverture[indice][s];
+                  return (
+                    <td key={s} style={{ ...TD, textAlign: "center" }}>
+                      <button type="button" aria-pressed={ouvert} aria-label={`${nom} ${LIBELLE[s].toLowerCase()}`} style={{ ...filtre(ouvert), minWidth: 78, color: ouvert ? "#1a1a1a" : MUTED }} onClick={() => basculer(indice, s)}>{ouvert ? "Ouvert" : "Fermé"}</button>
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Bloc>
+  );
+}
+
+function CadreEcart({ b, poser }: PropsCadre<"ecart">) {
   return (
     <>
       <Ligne libelle="Un créneau toutes les">
@@ -306,59 +458,74 @@ function CadreCreneaux({ b, poser, ctx }: PropsCadre<"creneaux">) {
       <Ligne libelle="Couverts au plus par créneau" aide="La limite par créneau étale les arrivées pour la cuisine. Vide : pas de limite.">
         <input inputMode="numeric" value={b.maxParCreneau} onChange={(e) => poser({ ...b, maxParCreneau: e.target.value })} placeholder="Sans limite" style={MOYEN} aria-label="Couverts au plus par créneau" />
       </Ligne>
-      <Ligne large libelle="Durée d'une table" aide="Le temps prévu à table selon la taille du groupe. Il sert à dire quand la table se libère ; un créneau peut avoir ses propres durées, ci-dessous.">
-        <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-          {TRANCHES.map((t, i) => (
-            <label key={t.min} style={PETIT_CHAMP}>{t.libelle} couverts
-              <select value={b.durees[i]} onChange={(e) => poser({ ...b, durees: b.durees.map((x, k) => (k === i ? Number(e.target.value) : x)) })} style={COURT}>
-                {DUREES.map((m) => <option key={m} value={m}>{dureeTexte(m)}</option>)}
-              </select>
-            </label>
-          ))}
-        </div>
-      </Ligne>
-      <Ligne large libelle="Créneau par créneau" aide="Ce qui est laissé vide ou en gris suit la règle du service. « En ligne : non » ferme le créneau à la réservation en ligne du site (le client lit « Cet horaire se réserve par téléphone ») ; l'équipe peut toujours y prendre une réservation. Les créneaux sont ceux des horaires enregistrés dans le cadre du dessus.">
-        <div style={{ display: "flex", gap: 6 }}>
-          {SERVICES.map((s) => <button key={s} type="button" aria-pressed={serviceVu === s} style={filtre(serviceVu === s)} onClick={() => setServiceVu(s)}>{LIBELLE[s]}</button>)}
-        </div>
-        <div style={{ border: `1px solid ${BORD}`, borderRadius: 14, overflowX: "auto", minWidth: 0 }}>
-          <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 720 }}>
-            <thead>
-              <tr>
-                <th style={{ ...TH, ...FIGEE }}>Créneau</th>
-                <th style={{ ...TH, textAlign: "center" }}>En ligne</th>
-                <th style={TH}>Par résa</th>
-                <th style={TH}>Au total</th>
-                {TRANCHES.map((t) => <th key={t.min} style={TH}>{t.libelle}</th>)}
-              </tr>
-            </thead>
-            <tbody>
-              {liste.map((h) => {
-                const c = b.parCreneau[serviceVu][h] ?? CRENEAU_VIDE, serre: CSSProperties = { ...TD, padding: "6px 5px" };
-                return (
-                  <tr key={h}>
-                    <td style={{ ...serre, ...FIGEE, background: "#fff", fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>{h}</td>
-                    <td style={{ ...serre, textAlign: "center" }}>
-                      <button type="button" aria-pressed={c.enLigne} aria-label={`Créneau de ${h} ouvert en ligne`} style={{ ...filtre(c.enLigne), padding: "4px 10px", color: c.enLigne ? "#1a1a1a" : MUTED }} onClick={() => changerCreneau(serviceVu, h, { enLigne: !c.enLigne })}>{c.enLigne ? "Oui" : "Non"}</button>
-                    </td>
-                    <td style={serre}><input inputMode="numeric" value={c.maxResa} placeholder={limiteResa != null ? String(limiteResa) : "—"} onChange={(e) => changerCreneau(serviceVu, h, { maxResa: e.target.value })} style={{ ...CHAMP, width: 52, padding: "0 6px" }} aria-label={`Couverts au plus par réservation à ${h}`} /></td>
-                    <td style={serre}><input inputMode="numeric" value={c.maxCouverts} placeholder={b.maxParCreneau.trim() || "—"} onChange={(e) => changerCreneau(serviceVu, h, { maxCouverts: e.target.value })} style={{ ...CHAMP, width: 52, padding: "0 6px" }} aria-label={`Couverts au plus au total à ${h}`} /></td>
-                    {TRANCHES.map((t, i) => (
-                      <td key={t.min} style={serre}>
-                        <select value={c.durees[i] ?? ""} onChange={(e) => changerCreneau(serviceVu, h, { durees: c.durees.map((x, k) => (k === i ? (e.target.value ? Number(e.target.value) : null) : x)) })} style={{ ...CHAMP, width: 70, padding: "0 2px", color: c.durees[i] == null ? MUTED : "#1a1a1a" }} aria-label={`Durée pour ${t.libelle} couverts à ${h}`}>
-                          <option value="">{dureeTexte(b.durees[i])}</option>
-                          {DUREES.map((m) => <option key={m} value={m}>{dureeTexte(m)}</option>)}
-                        </select>
-                      </td>
-                    ))}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </Ligne>
     </>
+  );
+}
+
+function CadreDurees({ b, poser }: PropsCadre<"durees">) {
+  return (
+    <Bloc>
+      <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+        {TRANCHES.map((t, i) => (
+          <label key={t.min} style={PETIT_CHAMP}>{t.libelle} couverts
+            <select value={b.durees[i]} onChange={(e) => poser({ durees: b.durees.map((x, k) => (k === i ? Number(e.target.value) : x)) })} style={COURT}>
+              {DUREES.map((m) => <option key={m} value={m}>{dureeTexte(m)}</option>)}
+            </select>
+          </label>
+        ))}
+      </div>
+    </Bloc>
+  );
+}
+
+function CadreParCreneau({ b, poser, ctx }: PropsCadre<"par-creneau">) {
+  const [serviceVu, setServiceVu] = useState<ServiceResa>("soir");
+  const changerCreneau = (s: ServiceResa, h: string, maj: Partial<SaisieCreneau>) => poser({ parCreneau: { ...b.parCreneau, [s]: { ...b.parCreneau[s], [h]: { ...(b.parCreneau[s][h] ?? CRENEAU_VIDE), ...maj } } } });
+  // Les créneaux, la limite du service et les durées habituelles sont ceux qui sont enregistrés (les autres cadres), jamais une saisie voisine
+  const r = ctx.reglages;
+  const liste = listeCreneaux(serviceVu, r.horaires, r.pas, r);
+  return (
+    <Bloc>
+      <div style={{ display: "flex", gap: 6 }}>
+        {SERVICES.map((s) => <button key={s} type="button" aria-pressed={serviceVu === s} style={filtre(serviceVu === s)} onClick={() => setServiceVu(s)}>{LIBELLE[s]}</button>)}
+      </div>
+      <div style={{ border: `1px solid ${BORD}`, borderRadius: 14, overflowX: "auto", minWidth: 0 }}>
+        <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 720 }}>
+          <thead>
+            <tr>
+              <th style={{ ...TH, ...FIGEE }}>Créneau</th>
+              <th style={{ ...TH, textAlign: "center" }}>En ligne</th>
+              <th style={TH}>Par résa</th>
+              <th style={TH}>Au total</th>
+              {TRANCHES.map((t) => <th key={t.min} style={TH}>{t.libelle}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {liste.map((h) => {
+              const c = b.parCreneau[serviceVu][h] ?? CRENEAU_VIDE, serre: CSSProperties = { ...TD, padding: "6px 5px" };
+              return (
+                <tr key={h}>
+                  <td style={{ ...serre, ...FIGEE, background: "#fff", fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>{h}</td>
+                  <td style={{ ...serre, textAlign: "center" }}>
+                    <button type="button" aria-pressed={c.enLigne} aria-label={`Créneau de ${h} ouvert en ligne`} style={{ ...filtre(c.enLigne), padding: "4px 10px", color: c.enLigne ? "#1a1a1a" : MUTED }} onClick={() => changerCreneau(serviceVu, h, { enLigne: !c.enLigne })}>{c.enLigne ? "Oui" : "Non"}</button>
+                  </td>
+                  <td style={serre}><input inputMode="numeric" value={c.maxResa} placeholder={r.maxParReservation != null ? String(r.maxParReservation) : "—"} onChange={(e) => changerCreneau(serviceVu, h, { maxResa: e.target.value })} style={{ ...CHAMP, width: 52, padding: "0 6px" }} aria-label={`Couverts au plus par réservation à ${h}`} /></td>
+                  <td style={serre}><input inputMode="numeric" value={c.maxCouverts} placeholder={r.maxParCreneau != null ? String(r.maxParCreneau) : "—"} onChange={(e) => changerCreneau(serviceVu, h, { maxCouverts: e.target.value })} style={{ ...CHAMP, width: 52, padding: "0 6px" }} aria-label={`Couverts au plus au total à ${h}`} /></td>
+                  {TRANCHES.map((t, i) => (
+                    <td key={t.min} style={serre}>
+                      <select value={c.durees[i] ?? ""} onChange={(e) => changerCreneau(serviceVu, h, { durees: c.durees.map((x, k) => (k === i ? (e.target.value ? Number(e.target.value) : null) : x)) })} style={{ ...CHAMP, width: 70, padding: "0 2px", color: c.durees[i] == null ? MUTED : "#1a1a1a" }} aria-label={`Durée pour ${t.libelle} couverts à ${h}`}>
+                        <option value="">{dureeTexte(r.durees[i])}</option>
+                        {DUREES.map((m) => <option key={m} value={m}>{dureeTexte(m)}</option>)}
+                      </select>
+                    </td>
+                  ))}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </Bloc>
   );
 }
 
@@ -387,27 +554,28 @@ function JourMois({ libelle, valeur, changer }: { libelle: string; valeur: strin
   );
 }
 
-function CadrePlaces({ b, poser }: PropsCadre<"places">) {
+function CadreCapacites({ b, poser }: PropsCadre<"capacites">) {
+  return (
+    <Bloc>
+      <Rangee gap={16} debut>
+        <label style={PETIT_CHAMP}>{b.pergolas.trim() ? "Salle" : "Salle, pergolas comprises"}
+          <input inputMode="numeric" value={b.salle} onChange={(e) => poser({ ...b, salle: e.target.value })} style={COURT} />
+        </label>
+        <label style={PETIT_CHAMP}>Pergolas
+          <input inputMode="numeric" value={b.pergolas} onChange={(e) => poser({ ...b, pergolas: e.target.value })} placeholder="Avec la salle" style={COURT} />
+        </label>
+        <label style={PETIT_CHAMP}>Jardin
+          <input inputMode="numeric" value={b.jardin} onChange={(e) => poser({ ...b, jardin: e.target.value })} style={COURT} />
+        </label>
+      </Rangee>
+    </Bloc>
+  );
+}
+
+function CadreJardin({ b, poser }: PropsCadre<"jardin">) {
   const saisonComplete = estJourMois(b.saisonDu) && estJourMois(b.saisonAu);
   return (
     <>
-      <Ligne libelle="Places"
-        aide={<>
-          {/^\d+$/.test(b.salle.trim()) && /^\d+$/.test(b.pergolas.trim()) ? `${Number(b.salle) + Number(b.pergolas)} places à l'abri, salle et pergolas ensemble. ` : "Pour compter les pergolas à part, indiquez leurs places et retirez-les de la salle. "}
-          Les places à l&apos;abri et celles du jardin sont les mêmes que dans Objectifs : les changer ici change aussi le taux de remplissage des analyses.
-        </>}>
-        <Rangee gap={16}>
-          <label style={PETIT_CHAMP}>{b.pergolas.trim() ? "Salle" : "Salle, pergolas comprises"}
-            <input inputMode="numeric" value={b.salle} onChange={(e) => poser({ ...b, salle: e.target.value })} style={COURT} />
-          </label>
-          <label style={PETIT_CHAMP}>Pergolas
-            <input inputMode="numeric" value={b.pergolas} onChange={(e) => poser({ ...b, pergolas: e.target.value })} placeholder="Avec la salle" style={COURT} />
-          </label>
-          <label style={PETIT_CHAMP}>Jardin
-            <input inputMode="numeric" value={b.jardin} onChange={(e) => poser({ ...b, jardin: e.target.value })} style={COURT} />
-          </label>
-        </Rangee>
-      </Ligne>
       <Ligne libelle="Le jardin"
         aide={<>
           {b.position === "ouvert" && "Le jardin sert toute l'année : ses places comptent et ses tables sont proposées."}
@@ -488,7 +656,7 @@ function CadrePrise({ b, poser }: PropsCadre<"prise">) {
           ))}
         </Rangee>
       </Ligne>
-      <Ligne libelle="Couverts au plus par réservation" aide="Vide : pas de limite. C'est aussi le plus grand nombre de personnes que propose la page de réservation du site. Un créneau peut avoir sa propre limite (cadre « Créneaux »).">
+      <Ligne libelle="Couverts au plus par réservation" aide="Vide : pas de limite. C'est aussi le plus grand nombre de personnes que propose la page de réservation du site. Un créneau peut avoir sa propre limite (sous-menu « Créneaux »).">
         <input inputMode="numeric" value={b.maxParReservation} onChange={(e) => poser({ ...b, maxParReservation: e.target.value })} placeholder="Sans limite" style={MOYEN} aria-label="Couverts au plus par réservation" />
       </Ligne>
       <Ligne libelle="Groupe à partir de plus de" aide="Au-delà du seuil de groupe, la réservation est signalée à valider par un responsable.">
@@ -501,58 +669,62 @@ function CadrePrise({ b, poser }: PropsCadre<"prise">) {
   );
 }
 
-function CadreExceptions({ b, poser }: PropsCadre<"exceptions">) {
-  const changerException = (i: number, maj: Partial<SaisieException>) => poser({ ...b, exceptions: b.exceptions.map((e, k) => (k === i ? { ...e, ...maj, ...(maj.du && (!e.au || e.au < maj.du) ? { au: maj.du } : {}) } : e)) });
-  const changerFermeture = (i: number, champ: keyof Fermeture, v: string) => poser({ ...b, fermetures: b.fermetures.map((x, k) => (k === i ? { ...x, [champ]: v, ...(champ === "du" && (!x.au || x.au < v) ? { au: v } : {}) } : x)) });
-  const date: CSSProperties = { ...CHAMP, width: 150 };
+const DATE: CSSProperties = { ...CHAMP, width: 150 };
+
+function CadreExceptions({ b, poser }: PropsCadre<"exceptions-service">) {
+  const changerException = (i: number, maj: Partial<SaisieException>) => poser({ exceptions: b.exceptions.map((e, k) => (k === i ? { ...e, ...maj, ...(maj.du && (!e.au || e.au < maj.du) ? { au: maj.du } : {}) } : e)) });
   return (
-    <>
-      <Ligne large libelle="Exceptions sur un service" aide="Pour un jour ou une période : un service fermé, ou ouvert avec d'autres horaires ou une autre limite par créneau. Ce qui est laissé vide garde le réglage habituel. Une exception « ouvert » ouvre aussi un jour habituellement fermé. Si un créneau a sa propre limite de couverts, la plus stricte des deux s'applique.">
-        {b.exceptions.length === 0 && <span style={{ fontSize: 13, color: MUTED }}>Aucune exception prévue.</span>}
-        {b.exceptions.map((e, i) => (
-          <div key={i} style={{ display: "grid", gap: 8, background: "#f7f3ec", borderRadius: 10, padding: "10px 12px", minWidth: 0 }}>
-            <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-              <input type="date" value={e.du} onChange={(x) => changerException(i, { du: x.target.value })} style={date} aria-label="Premier jour de l'exception" />
-              <span style={{ color: MUTED, fontSize: 13 }}>au</span>
-              <input type="date" value={e.au} min={e.du || undefined} onChange={(x) => changerException(i, { au: x.target.value })} style={date} aria-label="Dernier jour de l'exception" />
-              <span style={{ flex: 1 }} />
-              <button type="button" style={RETIRER} onClick={() => poser({ ...b, exceptions: b.exceptions.filter((_, k) => k !== i) })}>Retirer</button>
-            </div>
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-              {SERVICES.map((s) => <button key={s} type="button" aria-pressed={e.service === s} style={filtre(e.service === s)} onClick={() => { if (e.service !== s) changerException(i, { service: s, debut: "", fin: "" }); }}>{LIBELLE[s]}</button>)}
-              <span style={{ width: 8 }} />
-              <button type="button" aria-pressed={e.ferme} style={filtre(e.ferme)} onClick={() => changerException(i, { ferme: true })}>Fermé</button>
-              <button type="button" aria-pressed={!e.ferme} style={filtre(!e.ferme)} onClick={() => changerException(i, { ferme: false })}>Ouvert autrement</button>
-            </div>
-            {!e.ferme && (
-              <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 13 }}>
-                <span style={{ color: MUTED }}>Créneaux de</span>
-                <input type="time" value={e.debut} onChange={(x) => changerException(i, { debut: x.target.value })} style={COURT} aria-label="Premier créneau ce jour-là" />
-                <span style={{ color: MUTED }}>à</span>
-                <input type="time" value={e.fin} onChange={(x) => changerException(i, { fin: x.target.value })} style={COURT} aria-label="Dernier créneau ce jour-là" />
-                <input inputMode="numeric" value={e.max} onChange={(x) => changerException(i, { max: x.target.value })} placeholder="Habituel" style={{ ...CHAMP, width: 96 }} aria-label="Couverts par créneau ce jour-là" />
-                <span style={{ color: MUTED }}>couverts par créneau</span>
-              </div>
-            )}
-            <input value={e.motif} onChange={(x) => changerException(i, { motif: x.target.value })} placeholder="Motif (réveillon, privatisation, jour férié…)" style={{ ...CHAMP, width: "100%" }} aria-label="Motif de l'exception" />
-          </div>
-        ))}
-        <div><button type="button" style={BTN} onClick={() => poser({ ...b, exceptions: [...b.exceptions, { ...EXCEPTION_VIDE }] })}>Ajouter une exception</button></div>
-      </Ligne>
-      <Ligne large libelle="Fermetures exceptionnelles" aide="Le restaurant entier est fermé ces jours-là, midi et soir (congés, privatisation…).">
-        {b.fermetures.length === 0 && <span style={{ fontSize: 13, color: MUTED }}>Aucune fermeture prévue.</span>}
-        {b.fermetures.map((f, i) => (
-          <div key={i} style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", minWidth: 0 }}>
-            <input type="date" value={f.du} onChange={(e) => changerFermeture(i, "du", e.target.value)} style={date} aria-label="Premier jour de fermeture" />
+    <Bloc>
+      {b.exceptions.length === 0 && <span style={{ fontSize: 13, color: MUTED }}>Aucune exception prévue.</span>}
+      {b.exceptions.map((e, i) => (
+        <div key={i} style={{ display: "grid", gap: 8, background: "#f7f3ec", borderRadius: 10, padding: "10px 12px", minWidth: 0 }}>
+          <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+            <input type="date" value={e.du} onChange={(x) => changerException(i, { du: x.target.value })} style={DATE} aria-label="Premier jour de l'exception" />
             <span style={{ color: MUTED, fontSize: 13 }}>au</span>
-            <input type="date" value={f.au} min={f.du || undefined} onChange={(e) => changerFermeture(i, "au", e.target.value)} style={date} aria-label="Dernier jour de fermeture" />
-            <input value={f.motif} onChange={(e) => changerFermeture(i, "motif", e.target.value)} placeholder="Motif (congés, privatisation…)" style={{ ...CHAMP, flex: "1 1 140px", minWidth: 0 }} aria-label="Motif de la fermeture" />
-            <button type="button" style={RETIRER} onClick={() => poser({ ...b, fermetures: b.fermetures.filter((_, k) => k !== i) })}>Retirer</button>
+            <input type="date" value={e.au} min={e.du || undefined} onChange={(x) => changerException(i, { au: x.target.value })} style={DATE} aria-label="Dernier jour de l'exception" />
+            <span style={{ flex: 1 }} />
+            <button type="button" style={RETIRER} onClick={() => poser({ exceptions: b.exceptions.filter((_, k) => k !== i) })}>Retirer</button>
           </div>
-        ))}
-        <div><button type="button" style={BTN} onClick={() => poser({ ...b, fermetures: [...b.fermetures, { du: "", au: "", motif: "" }] })}>Ajouter une fermeture</button></div>
-      </Ligne>
-    </>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {SERVICES.map((s) => <button key={s} type="button" aria-pressed={e.service === s} style={filtre(e.service === s)} onClick={() => { if (e.service !== s) changerException(i, { service: s, debut: "", fin: "" }); }}>{LIBELLE[s]}</button>)}
+            <span style={{ width: 8 }} />
+            <button type="button" aria-pressed={e.ferme} style={filtre(e.ferme)} onClick={() => changerException(i, { ferme: true })}>Fermé</button>
+            <button type="button" aria-pressed={!e.ferme} style={filtre(!e.ferme)} onClick={() => changerException(i, { ferme: false })}>Ouvert autrement</button>
+          </div>
+          {!e.ferme && (
+            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 13 }}>
+              <span style={{ color: MUTED }}>Créneaux de</span>
+              <input type="time" value={e.debut} onChange={(x) => changerException(i, { debut: x.target.value })} style={COURT} aria-label="Premier créneau ce jour-là" />
+              <span style={{ color: MUTED }}>à</span>
+              <input type="time" value={e.fin} onChange={(x) => changerException(i, { fin: x.target.value })} style={COURT} aria-label="Dernier créneau ce jour-là" />
+              <input inputMode="numeric" value={e.max} onChange={(x) => changerException(i, { max: x.target.value })} placeholder="Habituel" style={{ ...CHAMP, width: 96 }} aria-label="Couverts par créneau ce jour-là" />
+              <span style={{ color: MUTED }}>couverts par créneau</span>
+            </div>
+          )}
+          <input value={e.motif} onChange={(x) => changerException(i, { motif: x.target.value })} placeholder="Motif (réveillon, privatisation, jour férié…)" style={{ ...CHAMP, width: "100%" }} aria-label="Motif de l'exception" />
+        </div>
+      ))}
+      <div><button type="button" style={BTN} onClick={() => poser({ exceptions: [...b.exceptions, { ...EXCEPTION_VIDE }] })}>Ajouter une exception</button></div>
+    </Bloc>
+  );
+}
+
+function CadreFermetures({ b, poser }: PropsCadre<"fermetures">) {
+  const changerFermeture = (i: number, champ: keyof Fermeture, v: string) => poser({ fermetures: b.fermetures.map((x, k) => (k === i ? { ...x, [champ]: v, ...(champ === "du" && (!x.au || x.au < v) ? { au: v } : {}) } : x)) });
+  return (
+    <Bloc>
+      {b.fermetures.length === 0 && <span style={{ fontSize: 13, color: MUTED }}>Aucune fermeture prévue.</span>}
+      {b.fermetures.map((f, i) => (
+        <div key={i} style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", minWidth: 0 }}>
+          <input type="date" value={f.du} onChange={(e) => changerFermeture(i, "du", e.target.value)} style={DATE} aria-label="Premier jour de fermeture" />
+          <span style={{ color: MUTED, fontSize: 13 }}>au</span>
+          <input type="date" value={f.au} min={f.du || undefined} onChange={(e) => changerFermeture(i, "au", e.target.value)} style={DATE} aria-label="Dernier jour de fermeture" />
+          <input value={f.motif} onChange={(e) => changerFermeture(i, "motif", e.target.value)} placeholder="Motif (congés, privatisation…)" style={{ ...CHAMP, flex: "1 1 140px", minWidth: 0 }} aria-label="Motif de la fermeture" />
+          <button type="button" style={RETIRER} onClick={() => poser({ fermetures: b.fermetures.filter((_, k) => k !== i) })}>Retirer</button>
+        </div>
+      ))}
+      <div><button type="button" style={BTN} onClick={() => poser({ fermetures: [...b.fermetures, { du: "", au: "", motif: "" }] })}>Ajouter une fermeture</button></div>
+    </Bloc>
   );
 }
 
@@ -566,16 +738,7 @@ function OuiNon({ valeur, changer, oui = "Oui", non = "Non", ouiInactif, libelle
   );
 }
 
-function CadreEnLigne({ b, poser, lienSuivi, slug }: PropsCadre<"en-ligne"> & {
-  /** Faux : l'adresse publique de l'application n'est pas réglée, les e-mails partent sans lien et le rappel ne peut pas partir */
-  lienSuivi: boolean;
-  slug: string;
-}) {
-  const [copie, setCopie] = useState<"adresse" | "code" | null>(null);
-  // La page publique de cet établissement, à l'adresse où l'application est ouverte
-  const adressePage = slug && typeof window !== "undefined" ? `${window.location.origin}/reserver?etab=${encodeURIComponent(slug)}` : "";
-  const codeIframe = adressePage ? codeIntegration(adressePage, slug) : "";
-  const copier = (quoi: "adresse" | "code", texte: string) => { void navigator.clipboard?.writeText(texte).then(() => setCopie(quoi)).catch(() => setCopie(null)); };
+function CadreReglesEnLigne({ b, poser }: PropsCadre<"regles-en-ligne">) {
   return (
     <>
       <Ligne libelle="Réservation en ligne ouverte au public"
@@ -583,6 +746,25 @@ function CadreEnLigne({ b, poser, lienSuivi, slug }: PropsCadre<"en-ligne"> & {
           Fermée : la page dit seulement que la réservation en ligne n&apos;est pas encore ouverte. Le choix compte une fois ce cadre enregistré.</>}>
         <OuiNon libelle="Réservation en ligne" valeur={b.ouvert} changer={(v) => poser({ ...b, ouvert: v })} oui="Ouverte" non="Fermée" />
       </Ligne>
+      <Ligne libelle="Confirmée d'office jusqu'à (couverts)" aide="Au-delà du nombre de couverts indiqué, une demande en ligne attend votre réponse dans le cahier. Vide : toujours confirmée.">
+        <input inputMode="numeric" value={b.confirmationAuto} onChange={(e) => poser({ ...b, confirmationAuto: e.target.value })} placeholder="Toujours" style={COURT} aria-label="Confirmée d'office jusqu'à (couverts)" />
+      </Ligne>
+      <Ligne libelle="Au plus tôt (jours avant)" aide="On ne réserve pas sur le site plus de tant de jours à l'avance.">
+        <input inputMode="numeric" value={b.avanceMax} onChange={(e) => poser({ ...b, avanceMax: e.target.value })} style={COURT} aria-label="Au plus tôt (jours avant)" />
+      </Ligne>
+      <Ligne libelle="Au plus tard (minutes avant le service)" aide="La réservation sur le site s'arrête tant de minutes avant le début du service. Ces règles sont celles de la page de réservation du site.">
+        <input inputMode="numeric" value={b.delai} onChange={(e) => poser({ ...b, delai: e.target.value })} style={COURT} aria-label="Au plus tard (minutes avant le service)" />
+      </Ligne>
+    </>
+  );
+}
+
+function CadreEmails({ b, poser, lienSuivi }: PropsCadre<"emails"> & {
+  /** Faux : l'adresse publique de l'application n'est pas réglée, les e-mails partent sans lien et le rappel ne peut pas partir */
+  lienSuivi: boolean;
+}) {
+  return (
+    <>
       <Ligne libelle="Envoyer un e-mail de confirmation au client"
         aide={<>Vaut pour le site et pour le cahier. Oui : un e-mail part à chaque réservation prise avec une adresse e-mail, sur le site comme dans le cahier,
           et quand vous confirmez une demande en attente. Rien ne part pour un client de passage, une date passée, une annulation faite par l&apos;équipe ou un changement de table ou d&apos;heure.
@@ -599,38 +781,39 @@ function CadreEnLigne({ b, poser, lienSuivi, slug }: PropsCadre<"en-ligne"> & {
           {!lienSuivi && <span style={{ display: "block", color: ATTENTION, marginTop: 6 }}>L&apos;adresse publique de l&apos;application n&apos;est pas réglée : les e-mails partent sans lien d&apos;annulation et le rappel ne peut pas être activé.</span>}</>}>
         <OuiNon libelle="Rappel la veille" valeur={b.rappel} changer={(v) => poser({ ...b, rappel: v })} ouiInactif={!lienSuivi && !b.rappel} />
       </Ligne>
-      <Ligne libelle="Confirmée d'office jusqu'à (couverts)" aide="Au-delà du nombre de couverts indiqué, une demande en ligne attend votre réponse dans le cahier. Vide : toujours confirmée.">
-        <input inputMode="numeric" value={b.confirmationAuto} onChange={(e) => poser({ ...b, confirmationAuto: e.target.value })} placeholder="Toujours" style={COURT} aria-label="Confirmée d'office jusqu'à (couverts)" />
-      </Ligne>
-      <Ligne libelle="Au plus tôt (jours avant)" aide="On ne réserve pas sur le site plus de tant de jours à l'avance.">
-        <input inputMode="numeric" value={b.avanceMax} onChange={(e) => poser({ ...b, avanceMax: e.target.value })} style={COURT} aria-label="Au plus tôt (jours avant)" />
-      </Ligne>
-      <Ligne libelle="Au plus tard (minutes avant le service)" aide="La réservation sur le site s'arrête tant de minutes avant le début du service. Ces règles sont celles de la page de réservation du site.">
-        <input inputMode="numeric" value={b.delai} onChange={(e) => poser({ ...b, delai: e.target.value })} style={COURT} aria-label="Au plus tard (minutes avant le service)" />
-      </Ligne>
-      {adressePage && (
-        <>
-          <Ligne large libelle="Adresse de la page" aide="La page publique de réservation de ce restaurant.">
-            <div style={{ display: "flex", gap: 6, alignItems: "center", minWidth: 0 }}>
-              <input readOnly value={adressePage} onFocus={(e) => e.target.select()} style={{ ...CHAMP, flex: 1 }} aria-label="Adresse de la page de réservation" />
-              <button type="button" style={BTN} onClick={() => copier("adresse", adressePage)}>{copie === "adresse" ? "Copié" : "Copier"}</button>
-            </div>
-          </Ligne>
-          <Ligne large libelle="Code à coller dans le site" aide="Il affiche la page de réservation dans une page du site.">
-            <div style={{ display: "flex", gap: 6, alignItems: "flex-start", minWidth: 0 }}>
-              <textarea readOnly value={codeIframe} onFocus={(e) => e.target.select()} style={{ ...CHAMP, flex: 1, height: 132, fontSize: 12.5, fontFamily: "ui-monospace, Menlo, monospace", resize: "vertical" }} aria-label="Code à coller dans le site" />
-              <button type="button" style={BTN} onClick={() => copier("code", codeIframe)}>{copie === "code" ? "Copié" : "Copier"}</button>
-            </div>
-          </Ligne>
-        </>
-      )}
     </>
+  );
+}
+
+/** L'adresse de la page publique et le code à coller dans le site : rien à enregistrer, seulement à copier */
+function CadreLien({ slug }: { slug: string }) {
+  const [copie, setCopie] = useState<"adresse" | "code" | null>(null);
+  // La page publique de cet établissement, à l'adresse où l'application est ouverte
+  const adressePage = slug && typeof window !== "undefined" ? `${window.location.origin}/reserver?etab=${encodeURIComponent(slug)}` : "";
+  if (!adressePage) return null;
+  const codeIframe = codeIntegration(adressePage, slug);
+  const copier = (quoi: "adresse" | "code", texte: string) => { void navigator.clipboard?.writeText(texte).then(() => setCopie(quoi)).catch(() => setCopie(null)); };
+  return (
+    <CadreReglage id="lien" titre="Lien et code à copier" sous="Rien à enregistrer ici : l'adresse et le code sont à copier.">
+      <Ligne large libelle="Adresse de la page" aide="La page publique de réservation de ce restaurant.">
+        <div style={{ display: "flex", gap: 6, alignItems: "center", minWidth: 0 }}>
+          <input readOnly value={adressePage} onFocus={(e) => e.target.select()} style={{ ...CHAMP, flex: 1 }} aria-label="Adresse de la page de réservation" />
+          <button type="button" style={BTN} onClick={() => copier("adresse", adressePage)}>{copie === "adresse" ? "Copié" : "Copier"}</button>
+        </div>
+      </Ligne>
+      <Ligne large libelle="Code à coller dans le site" aide="Il affiche la page de réservation dans une page du site.">
+        <div style={{ display: "flex", gap: 6, alignItems: "flex-start", minWidth: 0 }}>
+          <textarea readOnly value={codeIframe} onFocus={(e) => e.target.select()} style={{ ...CHAMP, flex: 1, height: 132, fontSize: 12.5, fontFamily: "ui-monospace, Menlo, monospace", resize: "vertical" }} aria-label="Code à coller dans le site" />
+          <button type="button" style={BTN} onClick={() => copier("code", codeIframe)}>{copie === "code" ? "Copié" : "Copier"}</button>
+        </div>
+      </Ligne>
+    </CadreReglage>
   );
 }
 
 function CadreTelephone({ b, poser }: PropsCadre<"telephone">) {
   return (
-    <Ligne libelle="Téléphone du restaurant"
+    <Ligne libelle="Numéro du restaurant"
       aide="Le numéro que vos clients appellent. Une fois saisi, la page de réservation du site, la page de suivi et les e-mails écrivent « appelez-nous au » suivi de ce numéro. Laissé vide, ils écrivent seulement « appelez-nous » ou l'adresse e-mail de contact. Le numéro compte une fois ce cadre enregistré.">
       <input type="tel" inputMode="tel" autoComplete="off" value={b.tel} onChange={(e) => poser({ tel: e.target.value })} placeholder="Numéro du restaurant" maxLength={40} style={{ ...CHAMP, width: 200, maxWidth: "100%" }} aria-label="Téléphone du restaurant" />
     </Ligne>

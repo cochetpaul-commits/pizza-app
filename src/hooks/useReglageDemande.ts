@@ -27,3 +27,15 @@ export function useReglageNomme(): string | null {
 
 /** L'adresse qui ouvre un réglage dans sa page */
 export const lienReglage = (page: string, cle: string) => `${page}${page.includes("?") ? "&" : "?"}reglage=${cle}`;
+
+/**
+ * Une page à sous-menus (réglages du cahier) : le sous-menu choisi est écrit dans l'adresse, sans recharger la page ni
+ * perdre ce qui y est en cours de saisie. Le bouton Précédent revient au sous-menu d'avant, un rechargement ou un lien
+ * copié rouvre le même ; `useReglageNomme` suit le changement.
+ */
+export function choisirReglage(cle: string): void {
+  const adresse = new URL(window.location.href);
+  if (adresse.searchParams.get("reglage") === cle) return;
+  adresse.searchParams.set("reglage", cle);
+  window.history.pushState(null, "", adresse);
+}

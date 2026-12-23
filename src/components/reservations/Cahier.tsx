@@ -170,7 +170,7 @@ export function Cahier() {
 
   const chargement = donnees.cle !== cle;
   // Les réglages ont leur page (/reservations/reglages). Les anciennes adresses `?reglage=reglages`, `?reglage=en-ligne`
-  // et `?reglage=plans` y mènent, sur le bon cadre, pour qui a le droit de les changer ; `?reglage=atelier` ouvre
+  // et `?reglage=plans` y mènent, sur le bon sous-menu, pour qui a le droit de les changer ; `?reglage=atelier` ouvre
   // l'atelier des plans de salle, aux mêmes conditions que son bouton (droit de modifier, données chargées, plan lisible).
   const router = useRouter();
   const reglageDemande = useReglageNomme();
