@@ -89,7 +89,7 @@ export const PARAMETRES_ITEMS: NavItemV2[] = [
   { label: "Établissements", href: "/settings/etablissements", icon: "building", roles: ["group_admin"] },
   { label: "Catégories", href: "/settings/categories", icon: "tag", roles: ["group_admin"] },
   { label: "Accès de l'équipe", href: "/settings/acces", icon: "users", roles: ["group_admin"] },
-  { label: "Prix de vente", href: "/epicerie", icon: "tag", roles: MANAGERS },
+  { label: "Prix de vente", href: "/epicerie", icon: "tag", roles: ["group_admin"] },
   { label: "Stock et doses", href: "/settings/stock", icon: "box", roles: MANAGERS },
   { label: "Mon planning", href: "/mon-planning", icon: "calendar" },
   { label: "Mes congés", href: "/mes-conges", icon: "beach" },

@@ -181,9 +181,9 @@ export function Planning() {
   const demandeOrdre = useReglageDemande("ordre");
   const demandeSemaines = useReglageDemande("semaines");
   // Les options d'affichage n'existent qu'en vue Jour, hors grand écran
-  if (demandeAffichage.aOuvrir && !large) { demandeAffichage.vu(); setVue("jour"); setVoletAffichage(true); }
+  if (demandeAffichage.aOuvrir) { demandeAffichage.vu(); if (!large) { setVue("jour"); setVoletAffichage(true); } }
   // L'ordre des personnes ne se change que sur la grille du grand écran
-  if (demandeOrdre.aOuvrir && large) { demandeOrdre.vu(); setModeOrdre(true); }
+  if (demandeOrdre.aOuvrir) { demandeOrdre.vu(); if (large) setModeOrdre(true); }
   if (demandeSemaines.aOuvrir) { demandeSemaines.vu(); setVoletSemaines(true); }
 
   const jours = useMemo(() => joursSemaine(lundi), [lundi]);

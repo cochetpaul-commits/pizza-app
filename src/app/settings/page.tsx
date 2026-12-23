@@ -4,7 +4,9 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useProfile } from "@/lib/ProfileContext";
 import { canAccess } from "@/lib/rbac";
-import { useBureau } from "@/hooks/useBureau";
+import { useBureau, useLarge } from "@/hooks/useBureau";
+import { useEtablissement } from "@/lib/EtablissementContext";
+import { useTablette } from "@/lib/tablette/store";
 import { EtatVide } from "@/components/ui/EtatVide";
 import { BORD_LIGNE, BTN, CADRE, CHAMP, FAIBLE, FOND_SURVOL, MUTED, OSWALD, SOMBRE, h1 } from "@/components/ui/charte";
 import { MODULES_PARAMETRES, chercherReglages, modulesVisibles, type ModuleParametres, type ReglageCatalogue } from "@/lib/parametres";
@@ -20,7 +22,12 @@ export default function Page() {
   const [recherche, setRecherche] = useState("");
 
   // Sans rôle (profil en cours de lecture), rien n'est permis : la liste reste vide
-  const permis = useMemo(() => (role ? modulesVisibles(MODULES_PARAMETRES, (href) => canAccess(role, href, can)) : []), [role, can]);
+  const large = useLarge();
+  const tablette = useTablette();
+  const { current } = useEtablissement();
+  // La caisse Popina ne concerne ni Piccola Mia ni le mode tablette
+  const caisse = !tablette.actif && !(current?.slug ?? "").includes("piccola");
+  const permis = useMemo(() => (role ? modulesVisibles(MODULES_PARAMETRES, (href) => canAccess(role, href, can), { role, can, large, caisse }) : []), [role, can, large, caisse]);
   const modules = useMemo(() => chercherReglages(permis, recherche), [permis, recherche]);
   const nombre = modules.reduce((n, m) => n + m.reglages.length, 0);
   const cherche = recherche.trim() !== "";

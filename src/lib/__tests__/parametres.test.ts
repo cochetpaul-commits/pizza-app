@@ -133,4 +133,19 @@ describe("modulesVisibles", () => {
   it("rend une liste vide quand rien n'est permis", () => {
     expect(modulesVisibles(MODULES_PARAMETRES, () => false)).toEqual([]);
   });
+
+  it("un réglage plus strict que sa page n'est montré qu'à qui peut s'en servir", () => {
+    const voit = (role: "group_admin" | "manager" | "equipier", can: (p: string) => boolean, large = true, caisse = true) =>
+      modulesVisibles(MODULES_PARAMETRES, () => true, { role, can, large, caisse }).flatMap((m) => m.reglages.map((r) => r.intitule));
+    const tout = () => true, rien = () => false;
+    expect(voit("equipier", tout)).not.toContain("Plans de salle");
+    expect(voit("manager", tout)).toContain("Plans de salle");
+    expect(voit("manager", tout)).not.toContain("Synchronisation avec la caisse Popina");
+    expect(voit("group_admin", tout)).toContain("Synchronisation avec la caisse Popina");
+    expect(voit("group_admin", tout, true, false)).not.toContain("Synchronisation avec la caisse Popina");
+    expect(voit("group_admin", rien)).not.toContain("Coûts des fiches : tout recalculer");
+    expect(voit("group_admin", tout, true)).toContain("Ordre des personnes dans la grille");
+    expect(voit("group_admin", tout, false)).not.toContain("Ordre des personnes dans la grille");
+    expect(voit("group_admin", tout, false)).toContain("Affichage du planning du jour");
+  });
 });

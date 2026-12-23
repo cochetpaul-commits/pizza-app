@@ -1127,7 +1127,7 @@ export default function FournisseursPage() {
   const pmEtab = etablissements.find(e => e.slug === "piccola-mia");
 
   return (
-    <RequireRole allowedRoles={["group_admin", "equipier"]}>
+    <RequireRole allowedRoles={["group_admin", "manager", "equipier"]}>
       <main style={{ maxWidth: bureau ? 1400 : 900, width: "100%", minWidth: 0, boxSizing: "border-box", margin: "0 auto", padding: bureau ? "18px 28px 60px" : "24px 16px 40px" }}>
 
         {/* Desktop action buttons */}

@@ -21,6 +21,14 @@ export type ReglageCatalogue = {
   motsCles?: string[];
   /** Le réglage se fait établissement par établissement */
   parEtablissement?: boolean;
+  /** Rôles qui peuvent utiliser le réglage, quand l'écran est plus strict que sa page */
+  roles?: ("group_admin" | "manager" | "equipier")[];
+  /** Permissions toutes exigées par l'écran du réglage */
+  permissions?: string[];
+  /** Le réglage n'existe que sur grand écran, ou que sur téléphone et tablette */
+  ecran?: "large" | "etroit";
+  /** Le réglage n'existe pas à Piccola Mia (pas de caisse Popina) ni en mode tablette */
+  caisse?: boolean;
 };
 
 export type ModuleParametres = { id: string; nom: string; detail: string; reglages: ReglageCatalogue[] };
@@ -119,6 +127,7 @@ const CATALOGUE: ModuleParametres[] = [
         intitule: "Coûts des fiches : tout recalculer",
         detail: "Remettre le coût de toutes les fiches aux prix d'achat du jour, après avoir vu ce qui change.",
         href: ouvrir("/fiches-techniques", "recalcul"),
+        permissions: ["performances.show_money", "operations.edit_recettes"],
         motsCles: ["recalculer", "coût", "prix d'achat", "food cost"],
         parEtablissement: true,
       },
@@ -126,12 +135,14 @@ const CATALOGUE: ModuleParametres[] = [
         intitule: "Synchronisation avec la caisse Popina",
         detail: "Relire les touches de la caisse pour mettre la Carte à jour.",
         href: "/carte?vue=articles",
+        roles: ["group_admin"], permissions: ["performances.show_money"], caisse: true,
         motsCles: ["popina", "caisse", "synchroniser", "catalogue", "articles"],
       },
       {
         intitule: "Touches de caisse : fiche reliée et dose vendue",
         detail: "Relier chaque touche de la caisse à une fiche technique ou à un produit, et fixer la dose vendue.",
         href: "/carte?vue=articles",
+        permissions: ["performances.show_money", "operations.edit_recettes"], caisse: true,
         motsCles: ["popina", "relier", "lien", "dose", "bouteille", "touche", "articles"],
       },
     ],
@@ -165,6 +176,7 @@ const CATALOGUE: ModuleParametres[] = [
         intitule: "Produits épinglés et favoris",
         detail: "Garder un produit toujours visible dans la commande d'un fournisseur, ou le remonter en tête du catalogue.",
         href: "/commandes",
+        roles: ["group_admin", "manager"],
         motsCles: ["épingler", "punaise", "favori", "commande simplifiée", "habituels"],
         parEtablissement: true,
       },
@@ -328,6 +340,13 @@ const CATALOGUE: ModuleParametres[] = [
     detail: "Les charges, les cibles de coût et les simulations.",
     reglages: [
       {
+        intitule: "Paie exceptionnelle et pourboires du mois",
+        detail: "Mettre à part de la paie courante une prime, un solde de tout compte ou des pourboires centralisés, mois par mois.",
+        href: "/analyse/masse-salariale",
+        motsCles: ["ppv", "prime", "solde de tout compte", "pourboires", "masse salariale"],
+        parEtablissement: true,
+      },
+      {
         intitule: "Charges fixées à la main",
         detail: "Remplacer le montant d'un poste de charges, avec sa TVA, pour un mois ou pour tous les mois : clic sur le poste.",
         href: "/analyse/charges",
@@ -433,7 +452,7 @@ const CATALOGUE: ModuleParametres[] = [
       },
       {
         intitule: "Zones de stockage",
-        detail: "Créer, renommer ou supprimer une zone, et choisir les catégories de produits qu'elle montre.",
+        detail: "Créer, renommer ou supprimer une zone, et choisir les catégories de produits qu'elle montre. Se règle dans un inventaire ouvert.",
         href: ouvrir("/inventaire", "zones"),
         motsCles: ["zone", "rangement", "chambre froide", "réserve", "économat"],
         parEtablissement: true,
@@ -535,8 +554,9 @@ const CATALOGUE: ModuleParametres[] = [
     reglages: [
       {
         intitule: "Affichage du planning du jour",
-        detail: "Grouper par équipe, trier, montrer ou non les absences et les services à pourvoir. Gardé sur ton appareil.",
+        detail: "Grouper par équipe, trier, montrer ou non les absences et les services à pourvoir (sur téléphone ou tablette). Gardé sur ton appareil.",
         href: ouvrir("/rh/planning", "affichage"),
+        ecran: "etroit",
         motsCles: ["options d'affichage", "tri", "grouper", "à pourvoir", "vue jour"],
       },
       {
@@ -591,6 +611,7 @@ const CATALOGUE: ModuleParametres[] = [
         intitule: "Ordre des personnes dans la grille",
         detail: "Monter ou descendre une personne dans le planning de la semaine (sur grand écran).",
         href: ouvrir("/rh/planning", "ordre"),
+        ecran: "large",
         motsCles: ["ordre", "classer", "grille", "déplacer"],
         parEtablissement: true,
       },
@@ -654,6 +675,7 @@ const CATALOGUE: ModuleParametres[] = [
         intitule: "Horaires, places et règles du cahier",
         detail: "Horaires du midi et du soir, créneaux, jours d'ouverture, places en salle et au jardin, réservation en ligne, champs obligatoires, seuils d'alerte et exceptions.",
         href: ouvrir("/reservations", "reglages"),
+        roles: ["group_admin", "manager"],
         motsCles: ["créneaux", "capacité", "couverts", "jardin", "pergolas", "en ligne", "durée d'une table", "zones", "exceptions"],
         parEtablissement: true,
       },
@@ -661,6 +683,7 @@ const CATALOGUE: ModuleParametres[] = [
         intitule: "Plans de salle",
         detail: "Dessiner les salles, leur taille, les tables (forme, places) et le décor.",
         href: ouvrir("/reservations", "plans"),
+        roles: ["group_admin", "manager"],
         motsCles: ["plan", "tables", "salle", "atelier", "dessin", "murs", "bar"],
         parEtablissement: true,
       },
@@ -718,8 +741,13 @@ export function chercherReglages(modules: ModuleParametres[], texte: string): Mo
 const adresseNue = (href: string) => href.split(/[?#]/)[0];
 
 /** Ne garde que les réglages dont l'adresse est permise, puis les modules qui en ont encore */
-export function modulesVisibles(modules: ModuleParametres[], peutOuvrir: (href: string) => boolean): ModuleParametres[] {
+export type ContexteParametres = { role: "group_admin" | "manager" | "equipier"; can: (permission: string) => boolean; large: boolean; caisse: boolean };
+export function modulesVisibles(modules: ModuleParametres[], peutOuvrir: (href: string) => boolean, c?: ContexteParametres): ModuleParametres[] {
+  // Le droit d'ouvrir la page ne suffit pas toujours : certains écrans de réglage sont plus stricts que leur page
+  const utilisable = (r: ReglageCatalogue) => !c || (
+    (!r.roles || r.roles.includes(c.role)) && (r.permissions ?? []).every(c.can)
+    && (!r.ecran || (r.ecran === "large") === c.large) && (!r.caisse || c.caisse));
   return modules
-    .map((m) => ({ ...m, reglages: m.reglages.filter((r) => peutOuvrir(adresseNue(r.href))) }))
+    .map((m) => ({ ...m, reglages: m.reglages.filter((r) => peutOuvrir(adresseNue(r.href)) && utilisable(r)) }))
     .filter((m) => m.reglages.length > 0);
 }

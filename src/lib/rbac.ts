@@ -111,6 +111,9 @@ export const ROUTE_ACCESS: Record<string, Role[]> = {
   "/rh/journal":   MANAGERS,
   "/rh/suivi":     MANAGERS,
   "/rh":           MANAGERS,
+  // Même garde que la page : la configuration du planning est réservée aux administrateurs
+  "/rh/planning/configuration": ["group_admin"],
+  "/achats/en-attente": MANAGERS,
   "/personnel":    MANAGERS,
   // Manager + Admin: pilotage, ventes, RH, événements
   "/pilotage":        ALL, // redirection (page supprimee le 15/08)
@@ -124,7 +127,7 @@ export const ROUTE_ACCESS: Record<string, Role[]> = {
   "/evenementiel":    MANAGERS,
   "/clients":         MANAGERS,
   "/devis":           MANAGERS,
-  "/epicerie":        MANAGERS,
+  "/epicerie":        ["group_admin"],
   // Admin only: settings, imports, groupe, admin
   "/haccp/admin":  ["group_admin"],
   "/groupe":       ["group_admin"],
