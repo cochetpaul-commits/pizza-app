@@ -1,4 +1,5 @@
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import type { TypeJournalResa } from "@/lib/reservations";
 
 /**
  * Le journal d'une réservation tel que le cahier le montre (24/12/2026) : ce qui a été envoyé au client et ce qu'il
@@ -7,7 +8,7 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
  * muette) : liste vide, sans erreur ; le cahier s'ouvre comme avant.
  */
 export type LigneJournal = {
-  type: "demande" | "confirmation" | "rappel" | "annulation" | "annulation_client" | "reconfirmation_client";
+  type: TypeJournalResa;
   issue: "envoye" | "non_envoye" | "fait";
   /** Horodatage ISO (UTC) : l'écran l'affiche à l'heure de Paris */
   cree_le: string;

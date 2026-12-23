@@ -171,7 +171,7 @@ export function avecTelephone(message: string, numero: unknown): string {
   return tel ? message.replace(/(appelez-nous)(?! au )/gi, `$1 au ${tel.lisible}`) : message;
 }
 /** « répondez à ce mail ou écrivez à … », suivi de « ou appelez-nous au … » quand le numéro du restaurant est réglé */
-const joindre = (numero: unknown): string => {
+export const joindre = (numero: unknown): string => {
   const tel = telephonePublic(numero);
   return tel ? `répondez à ce mail, écrivez à ${ADRESSE_CONTACT} ou appelez-nous au ${tel.lisible}` : `répondez à ce mail ou écrivez à ${ADRESSE_CONTACT}`;
 };
@@ -216,16 +216,22 @@ export function doitConfirmer(c: {
   return c.statutAvant === "en_attente" && c.statutApres === "confirmee";
 }
 
-/** Une ligne d'e-mail : du texte, ou une adresse à suivre (écrite en clair dans le texte, en lien dans le html) */
-type LigneCourriel = string | { lien: string };
+/**
+ * Une ligne d'e-mail : du texte, une adresse à suivre (écrite en clair dans le texte, en lien dans le html), ou un
+ * bouton (son libellé puis l'adresse dans le texte ; un lien en forme de bouton dans le html).
+ */
+export type LigneCourriel = string | { lien: string; bouton?: string };
 export type Courriel = { objet: string; texte: string; html: string };
-const SIGNATURE: LigneCourriel[] = ["A presto,", "Pierre & Paul, et toute la squadra di Bello Mio"];
-const salut = (prenom: string | null | undefined): LigneCourriel[] => { const p = (prenom ?? "").trim(); return [p ? `Bonjour ${p},` : "Bonjour,"]; };
-const rendezVous = (c: { jour: string; heure: string; couverts: number }): LigneCourriel[] => [`Date : ${jourEnClair(c.jour)}`, `Heure : ${heureEnClair(c.heure)}`, `Personnes : ${c.couverts}`];
+export const SIGNATURE: LigneCourriel[] = ["A presto,", "Pierre & Paul, et toute la squadra di Bello Mio"];
+export const salut = (prenom: string | null | undefined): LigneCourriel[] => { const p = (prenom ?? "").trim(); return [p ? `Bonjour ${p},` : "Bonjour,"]; };
+export const rendezVous = (c: { jour: string; heure: string; couverts: number }): LigneCourriel[] => [`Date : ${jourEnClair(c.jour)}`, `Heure : ${heureEnClair(c.heure)}`, `Personnes : ${c.couverts}`];
+const BOUTON_COURRIEL = "display: inline-block; padding: 10px 18px; margin: 4px 0; border-radius: 20px; border: 1px solid #1a1a1a; color: #1a1a1a; background: #ffffff; font-weight: bold; text-decoration: none;";
 /** Met en page des blocs de lignes : texte brut et html, où tout est échappé (le prénom vient d'un inconnu) */
-function composer(objet: string, blocs: LigneCourriel[][]): Courriel {
-  const enTexte = (l: LigneCourriel) => (typeof l === "string" ? l : l.lien);
-  const enHtml = (l: LigneCourriel) => (typeof l === "string" ? echapperHtml(l) : `<a href="${echapperHtml(l.lien)}">${echapperHtml(l.lien)}</a>`);
+export function composer(objet: string, blocs: LigneCourriel[][]): Courriel {
+  const enTexte = (l: LigneCourriel) => (typeof l === "string" ? l : l.bouton ? `${l.bouton} : ${l.lien}` : l.lien);
+  const enHtml = (l: LigneCourriel) => (typeof l === "string" ? echapperHtml(l)
+    : l.bouton ? `<a href="${echapperHtml(l.lien)}" style="${BOUTON_COURRIEL}">${echapperHtml(l.bouton)}</a>`
+    : `<a href="${echapperHtml(l.lien)}">${echapperHtml(l.lien)}</a>`);
   return {
     objet,
     texte: blocs.map((b) => b.map(enTexte).join("\n")).join("\n\n"),

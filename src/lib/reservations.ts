@@ -39,11 +39,24 @@ export type Reservation = {
   created_at?: string | null;
   /** Ce qui a été envoyé au client et ce qu'il a fait depuis son lien, du plus ancien au plus récent (jamais le jeton) */
   journal?: LigneJournalResa[];
+  /**
+   * Le nouvel horaire proposé au client par e-mail, tant qu'il n'a pas répondu (voir propositionEnAttente dans
+   * reservationsEchanges.ts) : le jour, l'heure (HH:MM) et l'instant de la proposition. Absents tant que la base ne les porte pas.
+   */
+  proposition_jour?: string | null;
+  proposition_heure?: string | null;
+  proposition_le?: string | null;
 };
 
+/**
+ * Ce que le journal d'une réservation garde. Les six premiers : le suivi par le client (24/12/2026). Les quatre
+ * derniers (25/12/2026) : un message libre envoyé par l'équipe, un nouvel horaire proposé, et la réponse du client.
+ */
+export const TYPES_JOURNAL = ["demande", "confirmation", "rappel", "annulation", "annulation_client", "reconfirmation_client", "message", "proposition", "proposition_acceptee", "proposition_refusee"] as const;
+export type TypeJournalResa = (typeof TYPES_JOURNAL)[number];
 /** Une ligne du journal d'une réservation, telle que /api/reservations la rend */
 export type LigneJournalResa = {
-  type: "demande" | "confirmation" | "rappel" | "annulation" | "annulation_client" | "reconfirmation_client";
+  type: TypeJournalResa;
   issue: "envoye" | "non_envoye" | "fait";
   /** Horodatage ISO (UTC) */
   cree_le: string;
@@ -66,6 +79,10 @@ export function journalEnClair(l: LigneJournalResa): string | null {
     case "annulation": return `E-mail d'annulation ${rate ? "non envoyé" : "envoyé"}${quand}`;
     case "annulation_client": return `Annulée par le client${quand}`;
     case "reconfirmation_client": return `Reconfirmée par le client${quand}`;
+    case "message": return `Message ${rate ? "non envoyé" : "envoyé"}${quand}`;
+    case "proposition": return rate ? `Nouvel horaire : e-mail non envoyé${quand}` : `Nouvel horaire proposé${quand}`;
+    case "proposition_acceptee": return `Nouvel horaire accepté par le client${quand}`;
+    case "proposition_refusee": return `Nouvel horaire refusé par le client${quand}`;
     default: return null;
   }
 }

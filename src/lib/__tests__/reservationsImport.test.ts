@@ -306,6 +306,16 @@ describe("ce qui s'écrit pour un numéro", () => {
     // Même adresse, à la casse près : l'accord vaut pour elle
     expect(ecritureImport(enBase({ email: "Zoe@Exemple.fr" }), f, QUAND).valeurs).toMatchObject({ optin_email: true, optin_email_le: "2024-01-01T00:00:00.000Z" });
   });
+  it("fiche déjà passée par un import puis reprise par l'équipe : ni « bloqué » ni l'accord pour les e-mails ne sont remis", () => {
+    // L'équipe a débloqué le client et noté son refus des e-mails dans le cahier : la fiche a perdu sa marque, pas sa date d'import
+    const e = ecritureImport(enBase({ email: "zoe@exemple.fr", importe_le: "2026-12-20T10:00:00.000Z" }), f, QUAND);
+    expect(e.action).toBe("completer");
+    for (const interdit of ["bloque", "optin_email", "optin_email_le"]) expect(e.valeurs).not.toHaveProperty(interdit);
+    // Le reste se complète comme avant
+    expect(e.valeurs).toMatchObject({ visites_importees: 5, absence_importee: true, importe_le: QUAND });
+    // Une fiche née dans le cahier, jamais importée, les reçoit une première fois
+    expect(ecritureImport(enBase({ email: "zoe@exemple.fr", importe_le: null }), f, QUAND).valeurs).toMatchObject({ bloque: true, optin_email: true });
+  });
 });
 
 describe("ce que le cahier écrit sur une fiche connue", () => {

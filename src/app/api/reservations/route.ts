@@ -1,11 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { STATUTS, VENUS, type StatutResa, champManquant, suiteModification, estPassage, decalerJour, estJour, normaliserTelephone, validerSaisie, type SaisieResa } from "@/lib/reservations";
+import { STATUTS, champManquant, suiteModification, estPassage, decalerJour, estJour, normaliserTelephone, validerSaisie, type SaisieResa } from "@/lib/reservations";
 import { accesReservations as acces, lireCapacites, lirePlanEtab, lireReglagesAvecMeteo, lireReglagesEtab } from "./acces";
 import { doitConfirmer, lienSuivi, maintenantParis, prenomPourCourriel } from "@/lib/reservationsPublic";
-import { clientConnu, rattacherClient } from "./clients";
+import { clientConnu, lireFicheClient, rattacherClient } from "./clients";
 import { absentEnBase, envoyerConfirmation, jetonDe, nouveauJeton, origineSuivi, retirerDuJournal, type IssueCourriel } from "./courriel";
 import { lireJournalDe, lireJournalPeriode } from "./journal";
+import { CLES_PROPOSITION, UUID, avecProposition, pourCahier } from "./lignes";
+import { PROPOSITION_VIDE, propositionCaduque } from "@/lib/reservationsEchanges";
 
 export const runtime = "nodejs";
 
@@ -16,7 +18,10 @@ export const runtime = "nodejs";
  *   Chaque réservation porte son `journal` (e-mails envoyés, gestes du client : type, issue, cree_le), vide s'il est illisible.
  * GET ?telephone=… : le client connu sous ce numéro, ses venues (celles du cahier et celles reprises de l'ancien outil,
  *   `visites_importees`), sa dernière visite, et ce que l'import a repris : prénom, étiquettes, bloqué, déjà pas venu,
- *   langue, accord pour les e-mails d'information.
+ *   langue, accord pour les e-mails d'information (lecture partagée avec /api/reservations/clients : lireFicheClient).
+ * Chaque réservation porte aussi, quand la base les a, le nouvel horaire proposé au client (proposition_jour,
+ *   proposition_heure, proposition_le) ; une modification du jour, de l'heure, de l'adresse ou un état qui n'est plus
+ *   « attendu » vide cette proposition (propositionCaduque).
  * POST { jour, heure, couverts, nom, … } : nouvelle réservation. PATCH { id, … } : modification ou statut.
  * E-mail de confirmation (réglage « Envoyer un e-mail de confirmation au client ») : il part après l'écriture quand
  * `doitConfirmer` le dit, et la réponse porte courriel: "envoye" | "non_envoye" | "aucun". `sans_courriel: true` dans le
@@ -27,15 +32,6 @@ export const runtime = "nodejs";
  * Les champs obligatoires (réglages) sont exigés ici aussi, pas seulement à l'écran.
  * DELETE ?id=… : suppression (erreur de saisie ; une annulation se note par le statut).
  */
-const COLONNES = "id, jour, heure, service, couverts, nom, prenom, civilite, pris_par, jardin_souhaite, telephone, email, zone, table_label, statut, origine, notes, client_id, created_at";
-/** Ce que l'import du fichier clients a ajouté à la fiche, lu pour le cahier seulement (jamais pour la page publique) */
-const COLONNES_IMPORT = "prenom, visites_importees, absence_importee, bloque, etiquettes, langue, optin_email, optin_email_le";
-type FicheClient = {
-  id: string; nom: string; telephone: string; email: string | null; notes: string | null;
-  prenom?: string | null; visites_importees?: number | null; absence_importee?: boolean | null; bloque?: boolean | null;
-  etiquettes?: string[] | null; langue?: string | null; optin_email?: boolean | null; optin_email_le?: string | null;
-};
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Les prénoms de l'équipe en poste, pour désigner qui prend la réservation. Deux mêmes prénoms : l'initiale du nom
@@ -55,7 +51,8 @@ async function lireEquipe(etabId: string): Promise<string[]> {
   return [...new Set(noms)].sort((a, b) => a.localeCompare(b, "fr"));
 }
 
-const heureCourte = <T extends { heure: string }>(r: T): T => ({ ...r, heure: String(r.heure).slice(0, 5) });
+/** Une ligne rendue par la base, telle que le cahier la reçoit (heures en HH:MM) */
+const heureCourte = (r: unknown): Record<string, unknown> => pourCahier(r as Record<string, unknown>);
 
 const noteClientDe = (corps: Record<string, unknown>): string | null | undefined => {
   if (!("note_client" in corps)) return undefined;
@@ -99,27 +96,9 @@ export async function GET(req: NextRequest) {
   if (brut != null) {
     const telephone = normaliserTelephone(brut);
     if (!telephone) return NextResponse.json({ client: null });
-    // Les colonnes de l'import (prénom, venues d'avant le cahier, étiquettes, bloqué…) : tant que la migration
-    // « reservation_clients_import » n'est pas appliquée, la fiche se lit comme avant, sans elles
-    const fiche = (colonnes: string) => supabaseAdmin.from("reservation_clients").select(colonnes).eq("etablissement_id", a.etabId).eq("telephone", telephone).maybeSingle();
-    let lue = await fiche(`id, nom, telephone, email, notes, ${COLONNES_IMPORT}`);
-    if (lue.error && absentEnBase(lue.error)) lue = await fiche("id, nom, telephone, email, notes");
-    const client = lue.data as unknown as FicheClient | null;
-    if (!client) return NextResponse.json({ client: null });
-    const { data: passees } = await supabaseAdmin.from("reservations").select("jour, statut").eq("client_id", client.id).order("jour", { ascending: false }).limit(500);
-    const venues = (passees ?? []).filter((r) => VENUS.includes(r.statut as StatutResa));
-    const importees = Math.max(0, Number(client.visites_importees) || 0);
-    return NextResponse.json({
-      client: {
-        id: client.id, nom: client.nom, telephone: client.telephone, email: client.email, notes: client.notes,
-        // Venues du cahier et réservations comptées par l'ancien outil, ensemble
-        visites: venues.length + importees, visites_importees: importees, derniere: (venues[0]?.jour as string | undefined) ?? null,
-        absences: (passees ?? []).filter((r) => r.statut === "no_show").length,
-        prenom: client.prenom ?? null, absence_importee: client.absence_importee === true, bloque: client.bloque === true,
-        etiquettes: Array.isArray(client.etiquettes) ? client.etiquettes : [], langue: client.langue ?? null,
-        optin_email: client.optin_email === true, optin_email_le: client.optin_email_le ?? null,
-      },
-    });
+    // La fiche, ses venues et ses dernières réservations : la même lecture que la fiche client du cahier (clients.ts)
+    const lue = await lireFicheClient(a.etabId, { telephone });
+    return NextResponse.json({ client: lue === "panne" ? null : lue });
   }
 
   const du = q.get("du"), au = q.get("au") ?? du;
@@ -128,7 +107,7 @@ export async function GET(req: NextRequest) {
   let lu;
   try {
     lu = await Promise.all([
-      supabaseAdmin.from("reservations").select(COLONNES).eq("etablissement_id", a.etabId).gte("jour", du).lte("jour", au).order("jour").order("heure").limit(5000),
+      avecProposition((colonnes) => supabaseAdmin.from("reservations").select(colonnes).eq("etablissement_id", a.etabId).gte("jour", du).lte("jour", au).order("jour").order("heure").limit(5000)),
       // Avec les prévisions de la période : le jardin peut fermer un service où la pluie est annoncée (voir jardinDu)
       lireReglagesAvecMeteo(a.etabId, du, au).then(async (reglages) => ({ reglages, places: await lireCapacites(a.etabId, reglages) })),
       lireEquipe(a.etabId).catch(() => [] as string[]),
@@ -144,7 +123,7 @@ export async function GET(req: NextRequest) {
   const [{ data, error }, { places, reglages }, equipe, planLu, journal] = lu;
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json({
-    reservations: (data ?? []).map((r) => ({ ...heureCourte(r), journal: journal.get(r.id as string) ?? [] })),
+    reservations: ((data ?? []) as unknown as Record<string, unknown>[]).map((r) => ({ ...heureCourte(r), journal: journal.get(r.id as string) ?? [] })),
     // Vrai si les e-mails peuvent porter le lien de suivi (adresse publique de l'appli réglée) ; le rappel en a besoin
     lienSuivi: origineSuivi() != null,
     capacites: places, reglages, equipe, plan: planLu?.plan ?? null, planDispose: !!planLu?.enregistre, planVersion: planLu?.version ?? null, planIllisible: !planLu, modifiable: a.manager,
@@ -170,11 +149,13 @@ export async function POST(req: NextRequest) {
   // Le jeton du lien de suivi, sauf pour un client de passage. Tant que la colonne n'existe pas en base (migration
   // « reservations_suivi » non appliquée), la réservation s'enregistre sans lui.
   const passage = estPassage(v.valeurs.origine, v.valeurs.statut);
-  let { data, error } = await supabaseAdmin.from("reservations").insert(passage ? ligne : { ...ligne, jeton: nouveauJeton() }).select(COLONNES).single();
-  if (error && !passage && absentEnBase(error)) ({ data, error } = await supabaseAdmin.from("reservations").insert(ligne).select(COLONNES).single());
+  const inserer = (l: Record<string, unknown>) => avecProposition((colonnes) => supabaseAdmin.from("reservations").insert(l).select(colonnes).single());
+  let { data, error } = await inserer(passage ? ligne : { ...ligne, jeton: nouveauJeton() });
+  if (error && !passage && absentEnBase(error)) ({ data, error } = await inserer(ligne));
   if (error || !data) return NextResponse.json({ error: error?.message ?? "La réservation n'a pas pu être enregistrée." }, { status: 500 });
-  const courriel = await confirmerParCourriel(a.etabId, { emails: reglages.enLigne.emails, telephone: reglages.telephoneRestaurant }, data as LigneEcrite, null, corps.sans_courriel === true);
-  return NextResponse.json({ reservation: { ...heureCourte(data), journal: await lireJournalDe(a.etabId, data.id as string) }, courriel });
+  const ecrite = data as unknown as LigneEcrite;
+  const courriel = await confirmerParCourriel(a.etabId, { emails: reglages.enLigne.emails, telephone: reglages.telephoneRestaurant }, ecrite, null, corps.sans_courriel === true);
+  return NextResponse.json({ reservation: { ...heureCourte(ecrite), journal: await lireJournalDe(a.etabId, ecrite.id) }, courriel });
 }
 
 export async function PATCH(req: NextRequest) {
@@ -185,7 +166,7 @@ export async function PATCH(req: NextRequest) {
   if (!corps || !UUID.test(id)) return NextResponse.json({ error: "Réservation introuvable." }, { status: 400 });
   const v = validerSaisie(corps, false);
   if ("erreur" in v) return NextResponse.json({ error: v.erreur }, { status: 400 });
-  const { data: avant } = await supabaseAdmin.from("reservations").select("id, nom, prenom, pris_par, telephone, email, origine, statut, client_id, jour").eq("id", id).eq("etablissement_id", a.etabId).maybeSingle();
+  const { data: avant } = await supabaseAdmin.from("reservations").select("id, nom, prenom, pris_par, telephone, email, origine, statut, client_id, jour, heure").eq("id", id).eq("etablissement_id", a.etabId).maybeSingle();
   if (!avant) return NextResponse.json({ error: "Réservation introuvable." }, { status: 404 });
   // Un champ obligatoire ne se vide pas par une modification ; ce qui n'est pas touché n'est pas contrôlé
   // Un client de passage qui devient une réservation (origine changée) doit alors fournir tout ce qui est exigé
@@ -209,13 +190,15 @@ export async function PATCH(req: NextRequest) {
   const suite = suiteModification({ statut: avant.statut as string, jour: avant.jour as string, email: avant.email as string | null }, v.valeurs);
   const voulu = typeof v.valeurs.statut === "string";
   if (suite.statut) maj.statut = suite.statut;
+  // Le jour, l'heure ou l'adresse change, ou la réservation n'est plus attendue : le nouvel horaire proposé au client ne vaut plus
+  if (propositionCaduque({ statut: avant.statut as string, jour: avant.jour as string, heure: avant.heure as string, email: avant.email as string | null }, v.valeurs)) Object.assign(maj, PROPOSITION_VIDE);
   // L'adresse change : le lien déjà envoyé à l'ancienne ne doit plus rien ouvrir. Pas de jeton pour un client de passage.
   if (suite.nouveauJeton && !estPassage((v.valeurs.origine as string | undefined) ?? (avant.origine as string), (maj.statut as string | undefined) ?? (avant.statut as string))) maj.jeton = nouveauJeton();
   // L'état que le cahier affichait au moment du geste : s'il n'est plus celui de la base (le client vient d'annuler
   // depuis son lien, le rappel vient de partir), le geste est refusé et le cahier relit, au lieu d'écraser
   const statutAvant = typeof corps.statut_avant === "string" && (STATUTS as string[]).includes(corps.statut_avant) ? corps.statut_avant : null;
   const conflit = async () => {
-    const { data: relue } = await supabaseAdmin.from("reservations").select(COLONNES).eq("id", id).eq("etablissement_id", a.etabId).maybeSingle();
+    const { data: relue } = await avecProposition((colonnes) => supabaseAdmin.from("reservations").select(colonnes).eq("id", id).eq("etablissement_id", a.etabId).maybeSingle());
     if (!relue) return NextResponse.json({ error: "Réservation introuvable." }, { status: 404 });
     return NextResponse.json({ error: "Cette réservation vient de changer. Vérifiez son nouvel état.", reservation: { ...heureCourte(relue), journal: await lireJournalDe(a.etabId, id) } }, { status: 409 });
   };
@@ -241,13 +224,16 @@ export async function PATCH(req: NextRequest) {
   // qu'on vient de lire quand un e-mail en dépend ou quand c'est le serveur qui change l'état (date déplacée)
   const garde: string | null = voulu ? (statutAvant ?? (confirme ? "en_attente" : null)) : (suite.statut ? (avant.statut as string) : null);
   const ecrire = async (valeurs: Record<string, unknown>, etatAttendu: string | null) => {
-    const tenter = (m: Record<string, unknown>) => {
+    const tenter = (m: Record<string, unknown>) => avecProposition((colonnes) => {
       const q = supabaseAdmin.from("reservations").update(m).eq("id", id).eq("etablissement_id", a.etabId);
-      return (etatAttendu ? q.eq("statut", etatAttendu) : q).select(COLONNES).maybeSingle();
-    };
-    const r = await tenter(valeurs);
+      return (etatAttendu ? q.eq("statut", etatAttendu) : q).select(colonnes).maybeSingle();
+    });
+    const sans = (m: Record<string, unknown>, cles: readonly string[]) => Object.fromEntries(Object.entries(m).filter(([c]) => !cles.includes(c)));
+    let r = await tenter(valeurs);
+    // Colonnes de la proposition pas encore en base (migration « reservations_messages » non appliquée) : il n'y a rien à vider
+    if (r.error && CLES_PROPOSITION[0] in valeurs && absentEnBase(r.error)) { valeurs = sans(valeurs, CLES_PROPOSITION); r = await tenter(valeurs); }
     // Colonne du jeton pas encore en base (migration « reservations_suivi » non appliquée) : la modification s'écrit sans lui
-    if (r.error && "jeton" in valeurs && absentEnBase(r.error)) return tenter(Object.fromEntries(Object.entries(valeurs).filter(([c]) => c !== "jeton")));
+    if (r.error && "jeton" in valeurs && absentEnBase(r.error)) return tenter(sans(valeurs, ["jeton"]));
     return r;
   };
   let gagne = true;
@@ -261,23 +247,24 @@ export async function PATCH(req: NextRequest) {
   }
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   if (!data) return NextResponse.json({ error: "Réservation introuvable." }, { status: 404 });
+  const ecrite = data as unknown as LigneEcrite;
   // Le journal suit : le rappel d'une ancienne date, ou l'annulation du client que l'équipe vient de reprendre
   for (const type of suite.retirer) {
-    if (type === "annulation_client" && (!gagne || (data as LigneEcrite).statut === "annulee")) continue;
+    if (type === "annulation_client" && (!gagne || ecrite.statut === "annulee")) continue;
     await retirerDuJournal(id, type);
   }
   // Les réglages ne sont relus que dans ce cas
   let courriel: IssueCourriel | "aucun" = "aucun";
-  if (confirme && gagne && (data as LigneEcrite).statut === "confirmee") {
+  if (confirme && gagne && ecrite.statut === "confirmee") {
     const regles = await lireReglagesEtab(a.etabId).then((r) => ({ emails: r.enLigne.emails, telephone: r.telephoneRestaurant }), () => null);
     const sansCourriel = corps.sans_courriel === true;
     // Réglages illisibles : on n'écrit pas au client sans savoir si la maison le veut, et l'équipe l'apprend, seulement
     // si un e-mail était dû (même règle que l'envoi, le réglage supposé actif)
     courriel = regles == null
-      ? (aConfirmer(true, data as LigneEcrite, avant.statut as string, sansCourriel) ? "non_envoye" : "aucun")
-      : await confirmerParCourriel(a.etabId, regles, data as LigneEcrite, avant.statut as string, sansCourriel);
+      ? (aConfirmer(true, ecrite, avant.statut as string, sansCourriel) ? "non_envoye" : "aucun")
+      : await confirmerParCourriel(a.etabId, regles, ecrite, avant.statut as string, sansCourriel);
   }
-  return NextResponse.json({ reservation: { ...heureCourte(data), journal: await lireJournalDe(a.etabId, id) }, courriel });
+  return NextResponse.json({ reservation: { ...heureCourte(ecrite), journal: await lireJournalDe(a.etabId, id) }, courriel });
 }
 
 export async function DELETE(req: NextRequest) {

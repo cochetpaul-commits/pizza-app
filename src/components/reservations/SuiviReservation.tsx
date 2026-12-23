@@ -4,20 +4,29 @@ import React, { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useSearchParams } from "next/navigation";
 import { ACCENT, BORD, MAUVAIS, MUTED, OSWALD, SOMBRE } from "@/components/ui/charte";
 import { ADRESSE_CONTACT, estJeton, heureEnClair, jourEnClair, telephonePublic } from "@/lib/reservationsPublic";
+import { estJour } from "@/lib/reservations";
+import { lireChoix } from "@/lib/reservationsEchanges";
 
 /**
  * Suivi d'une réservation par le client (24/12/2026) : la page publique /reserver/suivi?r=<jeton>, ouverte depuis
  * le lien de l'e-mail. Sans menu ni connexion : elle ne parle qu'à /api/public/reservations/suivi, qui ne rend que
  * le prénom, la date, l'heure, le nombre de personnes et l'état. Le client y confirme sa venue (après le rappel de
  * la veille) ou annule, avec une question avant d'annuler. Pour modifier, il écrit à l'adresse de contact.
+ * Quand le restaurant lui propose un nouvel horaire (25/12/2026), la page le montre à côté de l'horaire actuel, avec
+ * deux boutons : « J'accepte » et « Je garde mon horaire ». Les boutons de l'e-mail mènent ici (`&choix=accepter` ou
+ * `&choix=garder` met en avant le bouton choisi) ; ouvrir le lien ne change rien, c'est l'appui sur la page qui répond.
  */
 const API = "/api/public/reservations/suivi";
 const PANNE = "Le suivi de votre réservation ne répond pas pour le moment. Réessayez dans un instant.";
 
 /** La réservation telle que la route la rend ; `libelle` est l'état dit au client (« confirmée », « annulée »...) */
-type Suivi = { etabNom: string; /** Le téléphone du restaurant, s'il est réglé dans le cahier */ telephone: string | null; prenom: string | null; jour: string; heure: string; couverts: number; libelle: string; annulable: boolean; reconfirmable: boolean };
+type Suivi = { etabNom: string; /** Le téléphone du restaurant, s'il est réglé dans le cahier */ telephone: string | null; prenom: string | null; jour: string; heure: string; couverts: number; libelle: string; annulable: boolean; reconfirmable: boolean; /** Le nouvel horaire proposé par le restaurant, tant que le client n'a pas répondu */ proposition: { jour: string; heure: string } | null };
 type Lecture = { etat: "inconnu" } | { etat: "panne"; message: string } | { etat: "lu"; suivi: Suivi };
-type Geste = "annuler" | "reconfirmer";
+type Geste = "annuler" | "reconfirmer" | "accepter_horaire" | "garder_horaire";
+const FAIT: Record<Geste, string> = {
+  annuler: "Votre réservation est annulée.", reconfirmer: "Merci, votre venue est confirmée.",
+  accepter_horaire: "C'est noté. Votre réservation passe au nouvel horaire.", garder_horaire: "C'est noté. Votre réservation garde son horaire.",
+};
 
 async function lire(jeton: string): Promise<Lecture> {
   const res = await fetch(`${API}?r=${encodeURIComponent(jeton)}`, { cache: "no-store" }).catch(() => null);
@@ -25,12 +34,14 @@ async function lire(jeton: string): Promise<Lecture> {
   if (res?.status === 404) return { etat: "inconnu" };
   if (!res || !res.ok || !j || typeof j.jour !== "string" || typeof j.heure !== "string") return { etat: "panne", message: typeof j?.error === "string" ? j.error : PANNE };
   const etab = j.etablissement as { nom?: unknown; telephone?: unknown } | null | undefined;
+  const p = j.proposition as { jour?: unknown; heure?: unknown } | null | undefined;
   return {
     etat: "lu",
     suivi: {
       etabNom: typeof etab?.nom === "string" ? etab.nom : "", telephone: typeof etab?.telephone === "string" ? etab.telephone : null, prenom: typeof j.prenom === "string" && j.prenom.trim() ? j.prenom.trim() : null,
       jour: j.jour, heure: j.heure, couverts: Number(j.couverts) || 0, libelle: typeof j.etat === "string" ? j.etat : "",
       annulable: j.annulable === true, reconfirmable: j.reconfirmable === true,
+      proposition: p && estJour(p.jour) && typeof p.heure === "string" && /^\d{2}:\d{2}$/.test(p.heure) ? { jour: p.jour, heure: p.heure } : null,
     },
   };
 }
@@ -42,7 +53,10 @@ const ERREUR: CSSProperties = { color: MAUVAIS, fontSize: 14, fontWeight: 600, l
 const PAGE: CSSProperties = { maxWidth: 560, margin: "0 auto", padding: "18px 14px 28px", boxSizing: "border-box", color: SOMBRE, fontSize: 15, lineHeight: 1.45 };
 
 export function SuiviReservation() {
-  const r = useSearchParams().get("r");
+  const parametres = useSearchParams();
+  const r = parametres.get("r");
+  // Le bouton de l'e-mail par lequel le client est arrivé : il est mis en avant, rien de plus
+  const choix = lireChoix(parametres.get("choix"));
   const jeton = estJeton(r) ? r : null;
   /** La dernière lecture, rangée avec le jeton qu'elle concerne : une lecture d'un autre lien ne s'affiche pas */
   const [lue, setLue] = useState<{ jeton: string; lecture: Lecture } | null>(null);
@@ -67,14 +81,19 @@ export function SuiviReservation() {
   const agir = async (action: Geste) => {
     if (!jeton || envoi) return;
     setEnvoi(action); setErreur(null);
-    const res = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ r: jeton, action }) }).catch(() => null);
-    const j = res ? ((await res.json().catch(() => null)) as { ok?: boolean; etat?: string; error?: string } | null) : null;
+    // La réponse à un nouvel horaire porte l'horaire que la page affichait : le serveur refuse si ce n'est plus celui-là
+    const montree = lue && lue.lecture.etat === "lu" ? lue.lecture.suivi.proposition : null;
+    const horaire = action === "accepter_horaire" || action === "garder_horaire";
+    const res = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ r: jeton, action, ...(horaire && montree ? montree : {}) }) }).catch(() => null);
+    const j = res ? ((await res.json().catch(() => null)) as { ok?: boolean; etat?: string; error?: string; jour?: string; heure?: string } | null) : null;
     setEnvoi(null); setQuestion(false);
     if (res?.ok && j?.ok) {
       setFait(action);
       // La page montre tout de suite le nouvel état, puis relit la réservation
       setLue((l) => (l && l.lecture.etat === "lu"
-        ? { ...l, lecture: { etat: "lu", suivi: { ...l.lecture.suivi, libelle: j.etat ?? l.lecture.suivi.libelle, reconfirmable: false, annulable: action === "annuler" ? false : l.lecture.suivi.annulable } } }
+        ? { ...l, lecture: { etat: "lu", suivi: horaire
+          ? { ...l.lecture.suivi, libelle: j.etat ?? l.lecture.suivi.libelle, proposition: null, jour: typeof j.jour === "string" ? j.jour : l.lecture.suivi.jour, heure: typeof j.heure === "string" ? j.heure : l.lecture.suivi.heure }
+          : { ...l.lecture.suivi, libelle: j.etat ?? l.lecture.suivi.libelle, reconfirmable: false, annulable: action === "annuler" ? false : l.lecture.suivi.annulable } } }
         : l));
       setEssai((n) => n + 1);
       return;
@@ -122,12 +141,27 @@ export function SuiviReservation() {
       <div style={{ display: "grid", gap: 14 }}>
         <p style={{ margin: 0 }}>{s.prenom ? `Bonjour ${s.prenom},` : "Bonjour,"}</p>
         {fait && (
-          <p role="status" style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>
-            {fait === "annuler" ? "Votre réservation est annulée." : "Merci, votre venue est confirmée."}
-          </p>
+          <p role="status" style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>{FAIT[fait]}</p>
         )}
-        {!fait && s.reconfirmable && <p style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>Merci de nous confirmer votre venue.</p>}
+        {s.proposition && <p style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>Nous vous proposons un nouvel horaire.</p>}
+        {/* Arrivé par un bouton de l'e-mail alors que plus rien n'attend sa réponse (retiré, déjà répondu, heure passée) : la page le dit */}
+        {choix && !s.proposition && !fait && !erreur && <p role="status" style={{ margin: 0, fontWeight: 700 }}>Il n&apos;y a plus de nouvel horaire en attente de votre réponse. Voici votre réservation telle qu&apos;elle est maintenant.</p>}
+        {!fait && !s.proposition && s.reconfirmable && <p style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>Merci de nous confirmer votre venue.</p>}
+        {s.proposition && (
+          <div style={{ ...CARTE, display: "grid", gap: 10 }}>
+            <div style={{ display: "grid", gap: 4 }}>
+              <div style={{ color: MUTED, fontSize: 13.5 }}>Nouvel horaire proposé</div>
+              <div><span style={{ color: MUTED }}>Date : </span><b>{jourEnClair(s.proposition.jour)}</b></div>
+              <div><span style={{ color: MUTED }}>Heure : </span><b>{heureEnClair(s.proposition.heure)}</b></div>
+              <div><span style={{ color: MUTED }}>Personnes : </span><b>{s.couverts}</b></div>
+            </div>
+            <button type="button" style={{ ...(choix === "garder" ? GROS : PRINCIPAL), opacity: envoi ? 0.6 : 1 }} disabled={envoi != null} onClick={() => void agir("accepter_horaire")}>{envoi === "accepter_horaire" ? "Envoi…" : "J'accepte"}</button>
+            <button type="button" style={{ ...(choix === "garder" ? PRINCIPAL : GROS), opacity: envoi ? 0.6 : 1 }} disabled={envoi != null} onClick={() => void agir("garder_horaire")}>{envoi === "garder_horaire" ? "Envoi…" : "Je garde mon horaire"}</button>
+            <p style={{ margin: 0, color: MUTED, fontSize: 13.5 }}>Sans réponse de votre part, votre réservation reste à l&apos;horaire actuel.</p>
+          </div>
+        )}
         <div style={{ ...CARTE, display: "grid", gap: 4 }}>
+          {s.proposition && <div style={{ color: MUTED, fontSize: 13.5 }}>Votre horaire actuel</div>}
           {lignes.map(([cle, valeur]) => <div key={cle}><span style={{ color: MUTED }}>{cle} : </span><b>{valeur}</b></div>)}
         </div>
         {erreur && <p role="alert" style={ERREUR}>{erreur}</p>}

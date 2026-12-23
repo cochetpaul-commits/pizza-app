@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, type CSSProperties, type KeyboardEvent } from "react";
-import { BORD, BORD_LIGNE, MUTED, SOMBRE } from "@/components/ui/charte";
+import { BORD, BORD_LIGNE, FAIBLE, MUTED, SOMBRE } from "@/components/ui/charte";
 import { LIGNE_MENU, MARGE_MENU, TITRE_MENU, hauteurMenu, placerMenu, type AncreMenu } from "@/lib/menuFlottant";
 
 /**
@@ -25,6 +25,11 @@ export type LigneMenu = {
   /** Une adresse à suivre (tel:) plutôt qu'un geste */
   href?: string;
   action?: () => void;
+  /**
+   * La ligne est grisée et ne fait rien ; ce texte court dit pourquoi, sous le libellé (« Pas d'adresse e-mail »).
+   * Elle reste atteignable au clavier, pour qu'un lecteur d'écran lise la raison.
+   */
+  inactif?: string;
 };
 
 /** Le bouton touché et l'écran, relevés à l'ouverture (dans un geste de l'utilisateur, jamais pendant le rendu) */
@@ -91,14 +96,19 @@ export function MenuFlottant({ titre, nom, lignes, ancre, fermer }: {
           const contenu = (
             <>
               {l.couleur && <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 5, background: l.couleur, flexShrink: 0 }} />}
-              <span style={{ flex: 1, minWidth: 0 }}>{l.libelle}</span>
+              <span style={{ flex: 1, minWidth: 0, display: "grid", lineHeight: 1.25 }}>
+                <span>{l.libelle}</span>
+                {l.inactif && <span style={{ fontSize: 11.5, fontWeight: 400, color: MUTED, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{l.inactif}</span>}
+              </span>
               {l.detail && <span style={{ color: MUTED, fontWeight: 400, fontSize: 13, whiteSpace: "nowrap" }}>{l.detail}</span>}
             </>
           );
           return (
             <React.Fragment key={l.cle}>
               {l.separe && i > 0 && <div role="separator" style={{ height: 1, background: BORD_LIGNE, margin: "4px 6px" }} />}
-              {l.href
+              {l.inactif
+                ? <button type="button" role="menuitem" aria-disabled="true" style={{ ...LIGNE, color: FAIBLE, cursor: "default" }} onClick={(e) => e.preventDefault()}>{contenu}</button>
+                : l.href
                 ? <a role="menuitem" href={l.href} style={LIGNE} onClick={(e) => { if (!arme.current) { e.preventDefault(); return; } fermer(true); }}>{contenu}</a>
                 // Le focus revient au bouton d'origine avant l'action : une fenêtre ouverte par elle le reprend ensuite
                 : <button type="button" role="menuitem" style={LIGNE} onClick={() => { if (!arme.current) return; fermer(true); l.action?.(); }}>{contenu}</button>}

@@ -1,9 +1,10 @@
 import { Resend } from "resend";
 import { destinatairesBloques } from "@/lib/envoiGardeFou";
 import { ADRESSE_CONTACT, origineLiens, texteConfirmation, type Confirmation, type Courriel } from "@/lib/reservationsPublic";
+import { messageDeTrop, messageDeTropEtab } from "@/lib/reservationsEchanges";
 
 /**
- * Les e-mails d'une réservation (confirmation, rappel de la veille, annulation), pour le site, le cahier, la page de
+ * Les e-mails d'une réservation (confirmation, rappel de la veille, annulation, message libre, nouvel horaire proposé), pour le site, le cahier, la page de
  * suivi et la tâche du rappel (serveur seulement). La décision d'écrire se prend avant (`doitConfirmer`,
  * `doitRappeler`) ; ici, l'envoi et sa trace. Son échec ne défait jamais la réservation : il est journalisé (sans
  * l'adresse du client) et rendu à l'appelant, qui le dit à l'équipe.
@@ -17,9 +18,9 @@ import { ADRESSE_CONTACT, origineLiens, texteConfirmation, type Confirmation, ty
  */
 export type IssueCourriel = "envoye" | "non_envoye";
 /** Ce qui part au client ; les trois premiers ne partent qu'une fois par réservation */
-export type TypeEnvoi = "demande" | "confirmation" | "rappel" | "annulation";
+export type TypeEnvoi = "demande" | "confirmation" | "rappel" | "annulation" | "proposition";
 /** Ce qui s'écrit au journal sans e-mail : les gestes du client depuis son lien */
-export type TypeGeste = "annulation_client" | "reconfirmation_client";
+export type TypeGeste = "annulation_client" | "reconfirmation_client" | "proposition_acceptee" | "proposition_refusee";
 export type Suivi = { reservationId: string; etabId: string };
 const UNIQUES: TypeEnvoi[] = ["demande", "confirmation", "rappel"];
 const FROM_EMAIL = process.env.RESEND_FROM ?? "commande@bellomio.fr";
@@ -79,7 +80,7 @@ const journalBase: Journal = {
     if (error && !absentEnBase(error)) console.error("[reservations] journal non écrit :", error.code ?? "");
   },
 };
-/** Note au journal un geste du client (annulation ou reconfirmation depuis son lien). Ne lève jamais. */
+/** Note au journal un geste du client (annulation, reconfirmation, réponse à un nouvel horaire, depuis son lien). Ne lève jamais. */
 export const noterGeste = (s: Suivi, type: TypeGeste): Promise<void> => journalBase.noter(s, type, "fait").catch(() => undefined);
 
 /**
@@ -169,6 +170,92 @@ export function envoyerConfirmation(m: Confirmation & { email: string; suivi?: S
   return envoyerSuivi({ type: m.statut === "en_attente" ? "demande" : "confirmation", suivi: m.suivi, etabNom: m.etabNom, email: m.email, courriel: texteConfirmation(m) }, moyens);
 }
 
+/**
+ * Le message libre de l'équipe (25/12/2026). Plusieurs peuvent partir pour une même réservation, cinq au plus par
+ * jour : chaque envoi ouvre d'abord sa ligne « en_cours » au journal, puis compte les messages du jour (messageDeTrop,
+ * sa propre ligne comprise). Deux postes au même instant ne dépassent donc pas la limite à eux deux.
+ * Un second compte borne tout l'établissement (messageDeTropEtab) : le texte libre ne sert pas à un envoi en nombre.
+ */
+export type JournalMessages = {
+  /** Ouvre la ligne de cet envoi. « absent » : le journal n'accepte pas encore les messages (migration non appliquée). « panne » : base muette. */
+  ouvrir: (s: Suivi) => Promise<{ id: number } | "absent" | "panne">;
+  /** Les lignes « message » récentes de la réservation (issue, cree_le), celle qu'on vient d'ouvrir comprise ; null si illisible */
+  recents: (s: Suivi, depuis: string) => Promise<{ issue: string; cree_le: string }[] | null>;
+  /** Les lignes « message » récentes de tout l'établissement, toutes réservations confondues ; null si illisible */
+  recentsEtab: (s: Suivi, depuis: string) => Promise<{ issue: string; cree_le: string }[] | null>;
+  /** L'envoi est fini : la ligne dit s'il est parti. `false` (ou une erreur) : la trace n'a pas pu être écrite, l'appelant réessaie. */
+  conclure: (id: number, issue: IssueCourriel) => Promise<boolean | void>;
+  /** L'envoi n'a pas eu lieu (limite atteinte) : la ligne est retirée */
+  retirer: (id: number) => Promise<void>;
+};
+const journalMessages: JournalMessages = {
+  async ouvrir(s) {
+    const { supabaseAdmin } = await import("@/lib/supabaseAdmin");
+    const { data, error } = await supabaseAdmin.from("reservation_journal").insert({ reservation_id: s.reservationId, etablissement_id: s.etabId, type: "message", issue: "en_cours" }).select("id").single();
+    if (!error && data) return { id: Number((data as { id: number }).id) };
+    // 23514 : la contrainte de type refuse encore « message » ; table absente : même cause, la migration manque
+    if (error && (error.code === "23514" || absentEnBase(error))) return "absent";
+    console.error("[reservations] journal non écrit :", error?.code ?? "");
+    return "panne";
+  },
+  async recents(s, depuis) {
+    const { supabaseAdmin } = await import("@/lib/supabaseAdmin");
+    const { data, error } = await supabaseAdmin.from("reservation_journal").select("issue, cree_le").eq("reservation_id", s.reservationId).eq("type", "message").gte("cree_le", depuis).limit(200);
+    return error ? null : ((data ?? []) as { issue: string; cree_le: string }[]);
+  },
+  async recentsEtab(s, depuis) {
+    const { supabaseAdmin } = await import("@/lib/supabaseAdmin");
+    // Les plus récentes d'abord : au-delà de la limite du jour, le compte exact n'importe plus
+    const { data, error } = await supabaseAdmin.from("reservation_journal").select("issue, cree_le").eq("etablissement_id", s.etabId).eq("type", "message").gte("cree_le", depuis).order("cree_le", { ascending: false }).limit(1000);
+    return error ? null : ((data ?? []) as { issue: string; cree_le: string }[]);
+  },
+  async conclure(id, issue) {
+    const { supabaseAdmin } = await import("@/lib/supabaseAdmin");
+    const { error } = await supabaseAdmin.from("reservation_journal").update({ issue, cree_le: new Date().toISOString() }).eq("id", id);
+    if (error) console.error("[reservations] journal non mis à jour :", error.code ?? "");
+    return !error;
+  },
+  async retirer(id) {
+    const { supabaseAdmin } = await import("@/lib/supabaseAdmin");
+    const { error } = await supabaseAdmin.from("reservation_journal").delete().eq("id", id);
+    if (error) console.error("[reservations] journal non libéré :", error.code ?? "");
+  },
+};
+export type MoyensMessage = { journal: JournalMessages; expedier: (m: Envoi) => Promise<IssueCourriel>; maintenant?: () => Date; /** L'attente entre deux essais d'écriture de la trace (les tests n'attendent pas) */ attendre?: (ms: number) => Promise<void> };
+/**
+ * Envoie un message libre et en garde la trace. « absent » : le journal n'est pas prêt, rien ne part. « limite » : cinq
+ * messages sont déjà partis aujourd'hui pour cette réservation, rien ne part. « limite_etab » : le restaurant a atteint
+ * sa limite du jour, rien ne part. « panne » : le journal ne répond pas, rien ne part.
+ * Message parti : sa trace « envoyé » est écrite, et retentée si la base est muette un instant (comme envoyerSuivi) ;
+ * sinon la ligne resterait « en cours », absente de la fiche et bientôt hors du compte de la limite.
+ */
+export async function envoyerMessage(p: Envoi & { suivi: Suivi }, moyens: MoyensMessage = { journal: journalMessages, expedier: expedierResend }): Promise<IssueCourriel | "absent" | "limite" | "limite_etab" | "panne"> {
+  const { journal, expedier } = moyens, maintenant = (moyens.maintenant ?? (() => new Date()))();
+  const ligne = await journal.ouvrir(p.suivi).catch(() => "panne" as const);
+  if (ligne === "absent" || ligne === "panne") return ligne;
+  // Trente-six heures couvrent toujours le jour en cours à Paris ; le tri par jour se fait dans messageDeTrop
+  const depuis = new Date(maintenant.getTime() - 36 * 3600 * 1000).toISOString();
+  const recents = await journal.recents(p.suivi, depuis).catch(() => null);
+  const refus = recents == null ? "panne" as const : messageDeTrop(recents, maintenant) ? "limite" as const : null;
+  // Le compte de l'établissement ne se lit que si celui de la réservation laisse passer
+  const duRestaurant = refus ? null : await journal.recentsEtab(p.suivi, depuis).catch(() => null);
+  const refusEtab = refus ?? (duRestaurant == null ? "panne" as const : messageDeTropEtab(duRestaurant, maintenant) ? "limite_etab" as const : null);
+  if (refusEtab) {
+    await journal.retirer(ligne.id).catch(() => undefined);
+    return refusEtab;
+  }
+  let issue: IssueCourriel = "non_envoye";
+  try { issue = await expedier({ etabNom: p.etabNom, email: p.email, courriel: p.courriel }); } catch { issue = "non_envoye"; }
+  // Parti : la trace doit s'écrire. Non parti : un seul essai suffit, une ligne restée « en cours » ne compte pas longtemps.
+  const essais = issue === "envoye" ? ESSAIS_CONCLURE : 1;
+  for (let essai = 1; essai <= essais; essai++) {
+    const ecrit = await journal.conclure(ligne.id, issue).then((r) => r !== false, () => false);
+    if (ecrit || essai === essais) break;
+    await (moyens.attendre ?? patienter)(ATTENTE_CONCLURE_MS * essai);
+  }
+  return issue;
+}
+
 /** Un jeton de suivi neuf, tiré au hasard */
 export const nouveauJeton = (): string => crypto.randomUUID();
 
@@ -190,6 +277,27 @@ export async function jetonDe(reservationId: string): Promise<string | null> {
     // Écrit seulement si la place est encore vide : deux envois au même instant gardent le même jeton
     const { data: ecrit } = await supabaseAdmin.from("reservations").update({ jeton: nouveauJeton() }).eq("id", reservationId).is("jeton", null).select("jeton").maybeSingle();
     return (ecrit as { jeton: string | null } | null)?.jeton ?? (await lire()) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * L'adresse e-mail et le jeton de suivi d'une réservation, lus sur la même ligne au même instant, juste avant un envoi :
+ * un lien n'accompagne jamais une adresse qui n'est plus la sienne (changer l'adresse renouvelle le jeton). Avec
+ * `avecJeton`, la réservation reçoit d'abord un jeton si elle n'en a pas. null : la base ne répond pas, ou la
+ * réservation n'existe plus. Colonne du jeton absente (migration « reservations_suivi ») : l'adresse seule.
+ */
+export async function adresseEtJeton(reservationId: string, etabId: string, avecJeton: boolean): Promise<{ email: string | null; jeton: string | null } | null> {
+  try {
+    if (avecJeton) await jetonDe(reservationId);
+    const { supabaseAdmin } = await import("@/lib/supabaseAdmin");
+    const lire = (colonnes: string) => supabaseAdmin.from("reservations").select(colonnes).eq("id", reservationId).eq("etablissement_id", etabId).maybeSingle();
+    let { data, error } = await lire("email, jeton");
+    if (error && absentEnBase(error)) ({ data, error } = await lire("email"));
+    if (error || !data) return null;
+    const ligne = data as unknown as { email: string | null; jeton?: string | null };
+    return { email: ligne.email ?? null, jeton: avecJeton ? ligne.jeton ?? null : null };
   } catch {
     return null;
   }
