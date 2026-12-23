@@ -157,7 +157,7 @@ export function canAccess(role: Role, path: string, can?: (permission: string) =
   if (PUBLIC_ROUTES.some(r => path === r || path.startsWith(r + "/"))) return true;
   if (role === "group_admin") return true;
   // L'accueil des paramètres est ouvert à tous : il ne montre à chacun que les réglages qu'il peut ouvrir
-  if (path === "/settings") return true;
+  if (path === "/settings" || path.startsWith("/settings/module/")) return true;
 
   const permPrefix = longestPrefix(path, Object.keys(ROUTE_PERMISSION));
   const rolePrefix = longestPrefix(path, Object.keys(ROUTE_ACCESS));
