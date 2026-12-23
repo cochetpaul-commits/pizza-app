@@ -80,4 +80,18 @@ describe("variables de paie, au format du fichier SILAE de Combo", () => {
     expect(normaliserCodes({ maladie: "AB-200", CP: "" })).toEqual({ maladie: "AB-200" });
     expect(valeurSilae(17)).toBe("17"); expect(valeurSilae(4.3433)).toBe("4.34");
   });
+  it("heures mises en repos compensateur : retirées des heures à payer et du fichier, bornées à celles de la période", () => {
+    const shifts = [...semaine("2026-11-30", 2320)];
+    const contrat = { type: "CDI" as const, heures_semaine: 35, convention: "HCR_1979" as const, present: true, jours_semaine: 5 };
+    const sans = variablesPaie({ ...base, employe: { id: "e", nom: "Rémy Ghestin", matricule: "32" }, contrat, shifts });
+    expect(sans.hs10).toBe(3.67); expect(sans.creditRepos).toBe(0);
+    const avec = variablesPaie({ ...base, employe: { id: "e", nom: "Rémy Ghestin", matricule: "32" }, contrat, shifts, enRepos: { hs10: 2, hs50: 5 } });
+    expect(avec.hs10).toBe(1.67); expect(avec.enRepos).toEqual({ hs10: 2, hs20: 0, hs25: 0, hs50: 0 });
+    expect(avec.creditRepos).toBe(2.2);
+    expect(avec.lignes.find((l) => l.code === "HS-HS10")?.valeur).toBe("1.67");
+    expect(avec.points.some((x) => x.includes("repos compensateur"))).toBe(true);
+    const tout = variablesPaie({ ...base, employe: { id: "e", nom: "Rémy Ghestin", matricule: "32" }, contrat, shifts, enRepos: { hs10: 99 } });
+    expect(tout.hs10).toBe(0); expect(tout.enRepos?.hs10).toBe(3.67);
+    expect(tout.lignes.some((l) => l.code === "HS-HS10")).toBe(false);
+  });
 });
