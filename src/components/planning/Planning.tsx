@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, type CSSProperties, type DragEvent } from "react";
 import { BandeBudget } from "@/components/planning/BandeBudget";
+import { ConseilEffectif } from "@/components/planning/ConseilEffectif";
 import Link from "next/link";
 import { supabase } from "@/lib/supabaseClient";
 import { fetchApi } from "@/lib/fetchApi";
@@ -937,7 +938,7 @@ export function Planning() {
         <button type="button" aria-label="Ajouter une absence" title="Ajouter une absence" style={ICONE_BARRE} onClick={() => setEditionAbsence({ absence: null, employe_id: "", date: large ? lundi : jour })}><CalendarOff size={17} /></button>
         {ailleurs.length > 0 && <button type="button" aria-label="Ajouter une personne d'un autre établissement" title="Ajouter une personne d'un autre établissement" aria-pressed={ajoutRenfort !== null} style={{ ...ICONE_BARRE, ...(ajoutRenfort !== null ? ICONE_ACTIVE : null) }} onClick={() => setAjoutRenfort(ajoutRenfort ? null : { id: "", equipe: equipe ?? equipes[0] ?? "" })}><UserPlus size={17} /></button>}
         {large && <button type="button" aria-label={modeOrdre ? "Terminer l'ordre" : "Changer l'ordre des personnes"} title={modeOrdre ? "Terminer l'ordre" : "Changer l'ordre des personnes"} aria-pressed={modeOrdre} style={{ ...ICONE_BARRE, ...(modeOrdre ? ICONE_ACTIVE : null) }} onClick={() => setModeOrdre(!modeOrdre)}><ArrowUpDown size={17} /></button>}
-        {large && <button type="button" aria-label="Budget de la semaine" title="Budget de la semaine : ventes, heures, productivité, coût" aria-pressed={bandeBudget} style={{ ...ICONE_BARRE, ...(bandeBudget ? ICONE_ACTIVE : null) }} onClick={() => setBandeBudget(!bandeBudget)}><BarChart3 size={17} /></button>}
+        {large && <button type="button" aria-label="Budget de la semaine" title="Budget de la semaine : ventes, heures, productivité, coût, effectif conseillé" aria-pressed={bandeBudget} style={{ ...ICONE_BARRE, ...(bandeBudget ? ICONE_ACTIVE : null) }} onClick={() => setBandeBudget(!bandeBudget)}><BarChart3 size={17} /></button>}
         {large && <button type="button" aria-label="Shifts favoris à glisser dans le planning" title="Shifts favoris à glisser dans le planning" aria-pressed={bandeFavoris} style={{ ...ICONE_BARRE, ...(bandeFavoris ? ICONE_ACTIVE : null) }} onClick={() => setBandeFavoris(!bandeFavoris)}><Star size={17} /></button>}
         {isGroupAdmin && <Link href="/rh/planning/configuration" aria-label="Configurer le planning" title="Configurer le planning" style={{ ...ICONE_BARRE, textDecoration: "none" }}><Settings size={17} /></Link>}
         <span style={{ position: "relative" }} onClick={(e) => e.stopPropagation()}>
@@ -1083,6 +1084,7 @@ export function Planning() {
       )}
 
       {large && bandeBudget && etabId && <BandeBudget etabId={etabId} lundi={lundi} jours={jours} version={shiftsSemaine.filter((s) => s.statut !== "brouillon").map((s) => `${s.id}${s.heure_debut}${s.heure_fin}${s.pause_minutes ?? 0}`).join("|")} />}
+      {large && bandeBudget && etabId && <ConseilEffectif etabId={etabId} lundi={lundi} jours={jours} version={shiftsSemaine.map((s) => `${s.id}${s.employe_id}${s.date}${s.heure_debut}${s.heure_fin}`).join("|")} />}
 
       {chargement ? <p style={{ textAlign: "center", color: MUTED, padding: 30 }}>Chargement du planning…</p>
         : visibles.length === 0 ? <div style={CADRE}><EtatVide titre="Personne à planifier" texte="Aucun employé actif n'est rattaché à cet établissement, ou tous sont masqués du planning." /></div>
