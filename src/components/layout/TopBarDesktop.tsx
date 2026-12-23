@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabaseClient";
+import { peutSortir } from "@/lib/sortieGardee";
 import { useProfile } from "@/lib/ProfileContext";
 import { useEtablissement } from "@/lib/EtablissementContext";
 import { NotificationBell } from "@/components/NotificationBell";
@@ -41,8 +42,10 @@ function Profil() {
   }, [open]);
 
   const couleur = isGroupView ? "#b45f57" : (current?.couleur ?? "#D4775A");
-  const go = (path: string) => { setOpen(false); router.push(path); };
+  const go = (path: string) => { setOpen(false); if (peutSortir()) router.push(path); };
   const logout = async () => {
+    // Des changements non enregistrés (réglages du cahier) : on demande avant de fermer la session
+    if (!peutSortir()) return;
     await supabase.auth.signOut();
     window.location.href = "/login";
   };

@@ -4,6 +4,7 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { useNotifications, type Notification } from "@/hooks/useNotifications";
 import { fetchApi } from "@/lib/fetchApi";
+import { peutSortir } from "@/lib/sortieGardee";
 import {
   registerServiceWorker,
   subscribeToPush,
@@ -103,7 +104,7 @@ export function NotificationBell() {
 
   const handleClick = async (n: Notification) => {
     if (!n.lu) await markAsRead(n.id);
-    if (n.lien) { setOpen(false); router.push(n.lien); }
+    if (n.lien) { setOpen(false); if (peutSortir()) router.push(n.lien); }
   };
 
   const recent = notifications.slice(0, 8);
@@ -211,7 +212,7 @@ export function NotificationBell() {
           {notifications.length > 8 && (
             <button
               type="button"
-              onClick={() => { setOpen(false); router.push("/notifications"); }}
+              onClick={() => { setOpen(false); if (peutSortir()) router.push("/notifications"); }}
               style={S.seeAll}
             >
               Voir tout

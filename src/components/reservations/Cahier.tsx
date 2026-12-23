@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ACCENT, ATTENTION, BON, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, FAIBLE, INFO, INTERTITRE, MAUVAIS, MUTED, OSWALD, SOMBRE, TD, TH, filtre, h1, liseret, pastille } from "@/components/ui/charte";
 import { Tuile } from "@/components/ui/Tuile";
 import { EtatVide } from "@/components/ui/EtatVide";
@@ -9,10 +11,10 @@ import type { AncreMenu } from "@/lib/menuFlottant";
 import { CelluleProduit, TableauMobile } from "@/components/ui/TableauMobile";
 import { VoletDroit } from "@/components/produits/BaseProduits";
 import { StepperInput } from "@/components/StepperInput";
-import { Reglages } from "@/components/reservations/Reglages";
 import { PlanSalle } from "@/components/reservations/PlanSalle";
 import { AtelierPlan } from "@/components/reservations/AtelierPlan";
-import { useReglageDemande } from "@/hooks/useReglageDemande";
+import { useReglageDemande, useReglageNomme } from "@/hooks/useReglageDemande";
+import { estAncreReglages, lienReglagesCahier } from "@/lib/reservationsReglages";
 import { PLAN_BELLO_MIO, cleNom, ecrireTables, lirePlan, occupationTables, placesDes, proposerTables, tablesDe, tablesInconnues, tablesPrises as tablesPrisesA, toutesTables, type PlanSalle as Plan, type TableSituee } from "@/lib/reservationsPlan";
 import { useBureau } from "@/hooks/useBureau";
 import { useEtablissement } from "@/lib/EtablissementContext";
@@ -171,7 +173,6 @@ export function Cahier() {
   const [jour, setJour] = useState(aujourdhui);
   const [service, setService] = useState<ServiceResa | null>(null);
   const [donnees, setDonnees] = useState<Donnees>({ cle: "", liste: [], lienSuivi: true, capacites: SANS_PLACES, reglages: null, equipe: [], plan: PLAN_BELLO_MIO, planDispose: false, planVersion: null, planIllisible: true, modifiable: false });
-  const [reglagesOuverts, setReglagesOuverts] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
   const [jardinEnvoi, setJardinEnvoi] = useState(false);
   // Ce qu'il est advenu de l'e-mail de confirmation, dit en bas de l'écran après l'enregistrement : « envoyé » s'efface
@@ -263,15 +264,16 @@ export function Cahier() {
   }, []);
 
   const chargement = donnees.cle !== cle;
-  // Paramètres : `?reglage=reglages` ouvre le volet des réglages, `?reglage=plans` l'atelier des plans de salle,
-  // aux mêmes conditions que leurs boutons (droit de modifier, données chargées, plan lisible pour l'atelier)
-  const demandeReglages = useReglageDemande("reglages");
-  const demandePlans = useReglageDemande("plans");
-  const demandeEnLigne = useReglageDemande("en-ligne");
-  const [versEnLigne, setVersEnLigne] = useState(false);
-  if (demandeEnLigne.aOuvrir && donnees.modifiable && !chargement) { demandeEnLigne.vu(); setVersEnLigne(true); setReglagesOuverts(true); }
-  if (demandeReglages.aOuvrir && donnees.modifiable && !chargement) { demandeReglages.vu(); setReglagesOuverts(true); }
-  if (demandePlans.aOuvrir && donnees.modifiable && !chargement && !donnees.planIllisible) { demandePlans.vu(); setAtelier(true); }
+  // Les réglages ont leur page (/reservations/reglages). Les anciennes adresses `?reglage=reglages`, `?reglage=en-ligne`
+  // et `?reglage=plans` y mènent, sur le bon cadre, pour qui a le droit de les changer ; `?reglage=atelier` ouvre
+  // l'atelier des plans de salle, aux mêmes conditions que son bouton (droit de modifier, données chargées, plan lisible).
+  const router = useRouter();
+  const reglageDemande = useReglageNomme();
+  const versReglages = donnees.modifiable && !chargement && reglageDemande != null && reglageDemande !== "atelier"
+    ? lienReglagesCahier(estAncreReglages(reglageDemande) ? reglageDemande : undefined) : null;
+  useEffect(() => { if (versReglages) router.replace(versReglages); }, [versReglages, router]);
+  const demandeAtelier = useReglageDemande("atelier");
+  if (demandeAtelier.aOuvrir && donnees.modifiable && !chargement && !donnees.planIllisible) { demandeAtelier.vu(); setAtelier(true); }
   // Tant que les réglages ne sont pas lus : les horaires habituels et les jours de fermeture de l'établissement
   const joursFermeture = etab?.jours_fermeture;
   const reglages = useMemo(() => {
@@ -438,7 +440,7 @@ export function Cahier() {
           )}
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          {donnees.modifiable && !chargement && <button type="button" style={BTN} onClick={() => setReglagesOuverts(true)}>Réglages</button>}
+          {donnees.modifiable && !chargement && <Link href={lienReglagesCahier()} style={{ ...BTN, textDecoration: "none" }}>Réglages</Link>}
           <button type="button" style={BTN} onClick={() => { setJour(aujourdhui); setFiche({ resa: null, passage: true }); }}>Client de passage</button>
           <button type="button" style={PRINCIPAL} onClick={() => setFiche({ resa: null, service: service ?? undefined })}>Nouvelle réservation</button>
         </div>
@@ -533,11 +535,6 @@ export function Cahier() {
       {fiche && (
         <Fiche key={fiche.resa?.id ?? (fiche.modele ? `copie-${fiche.modele.id}` : fiche.passage ? "passage" : `nouvelle-${fiche.table?.nom ?? ""}`)} resa={fiche.resa} modele={fiche.modele} plan={donnees.plan} tableDepart={fiche.table} jour={fiche.passage ? aujourdhui : jour} semaine={semaine} service={fiche.service} passage={!!fiche.passage} duJour={donnees.liste} capacites={donnees.capacites} reglages={reglages} equipe={donnees.equipe} charge={!chargement}
           fermer={() => setFiche(null)} heureActuelle={heureActuelle} relire={charger} enregistree={(r, retiree, courriel) => { setFiche(null); direCourriel(courriel, r); appliquer(r, retiree); if (r && r.jour !== jour) setJour(r.jour); }} />
-      )}
-      {reglagesOuverts && (
-        <Reglages reglages={reglages} capacites={donnees.capacites} lienSuivi={donnees.lienSuivi} section={versEnLigne ? "en-ligne" : undefined} fermer={() => { setReglagesOuverts(false); setVersEnLigne(false); }}
-          ouvrirPlans={donnees.planIllisible ? undefined : () => { setReglagesOuverts(false); setAtelier(true); }}
-          enregistres={(r, c) => { setReglagesOuverts(false); setVersEnLigne(false); setDonnees((d) => ({ ...d, reglages: { ...r, previsions: d.reglages?.previsions }, capacites: c })); charger(); }} />
       )}
     </div>
     {!chargement && (

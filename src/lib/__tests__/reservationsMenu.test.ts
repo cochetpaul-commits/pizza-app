@@ -77,7 +77,7 @@ describe("téléphone du restaurant : le réglage", () => {
   });
   it("le réglage se trouve dans Paramètres en cherchant « téléphone »", () => {
     const trouves = chercherReglages(MODULES_PARAMETRES, "téléphone").filter((m) => m.id === "reservations").flatMap((m) => m.reglages);
-    expect(trouves.some((r) => r.href.includes("reglage=en-ligne"))).toBe(true);
+    expect(trouves.some((r) => r.href.includes("reglage=telephone"))).toBe(true);
   });
 });
 
