@@ -42,7 +42,7 @@ export type SectionParametres = (typeof SECTIONS_PARAMETRES)[number];
 /** La section de chaque module, et sa place dans la section (l'ordre du menu) */
 const RANGEMENT: Record<string, [SectionParametres, number]> = {
   reservations: ["Service", 1], carte: ["Service", 2], cave: ["Service", 3], evenementiel: ["Service", 4],
-  empatements: ["Cuisine", 1], haccp: ["Cuisine", 2],
+  "fiches-techniques": ["Cuisine", 1], empatements: ["Cuisine", 2], haccp: ["Cuisine", 3],
   commandes: ["Achats et stock", 1], "base-produits": ["Achats et stock", 2], inventaire: ["Achats et stock", 3], fournisseurs: ["Achats et stock", 4], achats: ["Achats et stock", 5], epicerie: ["Achats et stock", 6],
   equipe: ["Équipe", 1], planning: ["Équipe", 2], conges: ["Équipe", 3], paie: ["Équipe", 4],
   objectifs: ["Pilotage", 1], finance: ["Pilotage", 2],
@@ -55,6 +55,10 @@ export function parSection(modules: ModuleParametres[]): { section: SectionParam
     .map((section) => ({ section, modules: modules.filter((m) => sectionDe(m) === section).sort((a, b) => (RANGEMENT[a.id]?.[1] ?? 99) - (RANGEMENT[b.id]?.[1] ?? 99)) }))
     .filter((g) => g.modules.length > 0);
 }
+/** Les sous-menus de Paramètres : une page par section du menu, qui montre tous ses réglages en tuiles */
+export const CLE_SECTION: Record<SectionParametres, string> = { Service: "service", Cuisine: "cuisine", "Achats et stock": "achats-et-stock", "Équipe": "equipe", Pilotage: "pilotage", Configuration: "configuration" };
+export const lienSection = (section: SectionParametres) => `/settings/section/${CLE_SECTION[section]}`;
+export const sectionDeCle = (cle: string): SectionParametres | null => SECTIONS_PARAMETRES.find((s) => CLE_SECTION[s] === cle) ?? null;
 /** L'adresse de la page des réglages d'un module */
 export const lienModule = (id: string) => `/settings/module/${id}`;
 
@@ -139,8 +143,29 @@ const CATALOGUE: ModuleParametres[] = [
   },
   {
     id: "carte",
-    nom: "Carte et fiches techniques",
-    detail: "Les catégories des fiches, le lien avec la caisse et le calcul des coûts.",
+    nom: "Carte",
+    detail: "Le lien entre la Carte et la caisse.",
+    reglages: [
+      {
+        intitule: "Synchronisation avec la caisse Popina",
+        detail: "Relire les touches de la caisse pour mettre la Carte à jour.",
+        href: "/carte?vue=articles",
+        roles: ["group_admin"], permissions: ["performances.show_money"], caisse: true,
+        motsCles: ["popina", "caisse", "synchroniser", "catalogue", "articles"],
+      },
+      {
+        intitule: "Touches de caisse : fiche reliée et dose vendue",
+        detail: "Relier chaque touche de la caisse à une fiche technique ou à un produit, et fixer la dose vendue.",
+        href: "/carte?vue=articles",
+        permissions: ["performances.show_money", "operations.edit_recettes"], caisse: true,
+        motsCles: ["popina", "relier", "lien", "dose", "bouteille", "touche", "articles"],
+      },
+    ],
+  },
+  {
+    id: "fiches-techniques",
+    nom: "Fiches techniques",
+    detail: "Les catégories des fiches et le calcul de leurs coûts.",
     reglages: [
       {
         intitule: "Catégories des fiches techniques",
@@ -155,20 +180,6 @@ const CATALOGUE: ModuleParametres[] = [
         permissions: ["performances.show_money", "operations.edit_recettes"],
         motsCles: ["recalculer", "coût", "prix d'achat", "food cost"],
         parEtablissement: true,
-      },
-      {
-        intitule: "Synchronisation avec la caisse Popina",
-        detail: "Relire les touches de la caisse pour mettre la Carte à jour.",
-        href: "/carte?vue=articles",
-        roles: ["group_admin"], permissions: ["performances.show_money"], caisse: true,
-        motsCles: ["popina", "caisse", "synchroniser", "catalogue", "articles"],
-      },
-      {
-        intitule: "Touches de caisse : fiche reliée et dose vendue",
-        detail: "Relier chaque touche de la caisse à une fiche technique ou à un produit, et fixer la dose vendue.",
-        href: "/carte?vue=articles",
-        permissions: ["performances.show_money", "operations.edit_recettes"], caisse: true,
-        motsCles: ["popina", "relier", "lien", "dose", "bouteille", "touche", "articles"],
       },
     ],
   },
