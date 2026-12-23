@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { VENUS, type StatutResa, champManquant, estPassage, decalerJour, estJour, normaliserTelephone, validerSaisie, type SaisieResa } from "@/lib/reservations";
-import { accesReservations as acces, lireCapacites, lireReglagesEtab } from "./acces";
+import { accesReservations as acces, lireCapacites, lirePlanEtab, lireReglagesEtab } from "./acces";
 
 export const runtime = "nodejs";
 
@@ -95,14 +95,15 @@ export async function GET(req: NextRequest) {
       supabaseAdmin.from("reservations").select(COLONNES).eq("etablissement_id", a.etabId).gte("jour", du).lte("jour", au).order("jour").order("heure").limit(5000),
       lireReglagesEtab(a.etabId).then(async (reglages) => ({ reglages, places: await lireCapacites(a.etabId, reglages) })),
       lireEquipe(a.etabId).catch(() => [] as string[]),
+      lirePlanEtab(a.etabId),
     ]);
   } catch {
     // Réglages ou places illisibles : mieux vaut une erreur que des valeurs de départ prises pour les vraies
     return NextResponse.json({ error: "Les réglages du cahier n'ont pas pu être lus. Réessayez." }, { status: 500 });
   }
-  const [{ data, error }, { places, reglages }, equipe] = lu;
+  const [{ data, error }, { places, reglages }, equipe, { plan, enregistre: planDispose }] = lu;
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ reservations: (data ?? []).map(heureCourte), capacites: places, reglages, equipe, modifiable: a.manager });
+  return NextResponse.json({ reservations: (data ?? []).map(heureCourte), capacites: places, reglages, equipe, plan, planDispose, modifiable: a.manager });
 }
 
 export async function POST(req: NextRequest) {

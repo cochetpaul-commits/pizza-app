@@ -1,3 +1,4 @@
+import { TABLES_BELLO_MIO, lirePlan, type PlanSalle } from "@/lib/reservationsPlan";
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { getEtablissement, EtabError } from "@/lib/getEtablissement";
@@ -43,6 +44,17 @@ export async function lireCapacites(etabId: string, reglages: ReglagesResa): Pro
  * Réglages du cahier ; sans réglage enregistré, les horaires habituels et les jours de fermeture de l'établissement.
  * Une lecture en échec lève une erreur : des valeurs de départ rendues à sa place finiraient réenregistrées par l'écran.
  */
+export const CLE_PLAN = "reservations_plan";
+/**
+ * Le plan de salle de l'établissement. Jamais enregistré : les tables relevées pour Bello Mio, en grille,
+ * que l'écran propose de disposer. Une lecture en échec lève une erreur, comme pour les réglages.
+ */
+export async function lirePlanEtab(etabId: string): Promise<{ plan: PlanSalle; enregistre: boolean }> {
+  const { data, error } = await supabaseAdmin.from("etablissement_params").select("valeur").eq("etablissement_id", etabId).eq("cle", CLE_PLAN).maybeSingle();
+  if (error) throw new Error(error.message);
+  return data?.valeur ? { plan: lirePlan(data.valeur), enregistre: true } : { plan: { tables: TABLES_BELLO_MIO }, enregistre: false };
+}
+
 export async function lireReglagesEtab(etabId: string): Promise<ReglagesResa> {
   const [{ data: param, error: e1 }, { data: etab, error: e2 }] = await Promise.all([
     supabaseAdmin.from("etablissement_params").select("valeur").eq("etablissement_id", etabId).eq("cle", CLE_REGLAGES).maybeSingle(),

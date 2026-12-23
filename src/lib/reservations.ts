@@ -530,7 +530,7 @@ export function validerSaisie(s: SaisieResa, complet: boolean): { valeurs: Recor
     if (s.civilite !== null && s.civilite !== "" && !CIVILITES.includes(s.civilite as CiviliteResa)) return { erreur: "La civilité n'est pas reconnue." };
     v.civilite = s.civilite || null;
   }
-  if (s.table_label !== undefined) v.table_label = texte(s.table_label, 20);
+  if (s.table_label !== undefined) v.table_label = texte(s.table_label, 40);
   if (s.notes !== undefined) v.notes = texte(s.notes, 500);
   if (s.statut !== undefined) {
     if (!STATUTS.includes(s.statut as StatutResa)) return { erreur: "Le statut n'est pas reconnu." };

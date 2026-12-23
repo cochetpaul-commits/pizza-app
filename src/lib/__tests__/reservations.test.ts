@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { TABLES_BELLO_MIO, aMontrer, ecrireTables, lirePlan, occupationTables, sansTable, tablesDe } from "@/lib/reservationsPlan";
 import { champManquant, estPassage, nomComplet } from "@/lib/reservations";
 import { ETAPE_SUIVANTE, STATUTS, compte, creneauEnCours, type StatutResa } from "@/lib/reservations";
 import { DUREES_DEFAUT, dureeTexte, enRetard, finPrevue, reglesCreneau, trancheDe } from "@/lib/reservations";
@@ -207,6 +208,35 @@ describe("cahier de réservations", () => {
     expect(validerSaisie({ civilite: "dr" }, false)).toEqual({ erreur: "La civilité n'est pas reconnue." });
     expect(nomComplet({ nom: "Morvan", prenom: "Anna" })).toBe("Anna Morvan");
     expect(nomComplet({ nom: "Morvan", prenom: null })).toBe("Morvan");
+  });
+
+  it("plan de salle : les 42 tables relevées, les tables réunies, qui occupe quoi", () => {
+    expect(TABLES_BELLO_MIO).toHaveLength(42);
+    expect(new Set(TABLES_BELLO_MIO.map((t) => t.nom)).size).toBe(42);
+    const places = (z: string) => TABLES_BELLO_MIO.filter((t) => t.zone === z).reduce((n, t) => n + t.max, 0);
+    expect([places("salle"), places("pergolas"), places("jardin")]).toEqual([47, 20, 50]);
+    // Le jardin et les tables hors ligne ne sont pas proposés en ligne
+    expect(TABLES_BELLO_MIO.filter((t) => !t.enLigne && t.zone !== "jardin").map((t) => t.nom).sort()).toEqual(["1", "101", "102", "110", "160", "170"]);
+    expect(TABLES_BELLO_MIO.some((t) => t.zone === "jardin" && t.enLigne)).toBe(false);
+    expect(tablesDe("50 + 60")).toEqual(["50", "60"]);
+    expect(tablesDe("120 et 130")).toEqual(["120", "130"]);
+    expect(tablesDe("7")).toEqual(["7"]);
+    expect(tablesDe(null)).toEqual([]);
+    expect(tablesDe(ecrireTables(["50", "60"]))).toEqual(["50", "60"]);
+    const liste = [
+      resa({ id: "a", heure: "12:15", table_label: "50 + 60", couverts: 6 }), resa({ id: "b", heure: "13:30", table_label: "50" }),
+      resa({ id: "c", heure: "12:30", table_label: "7", statut: "annulee" }), resa({ id: "d", heure: "12:45", table_label: null }),
+      resa({ id: "e", heure: "20:00", service: "soir", table_label: "7" }),
+    ];
+    const o = occupationTables(liste, "2026-12-23", "midi");
+    expect(o.get("50")!.map((r) => r.id)).toEqual(["a", "b"]);
+    expect(o.get("60")!.map((r) => r.id)).toEqual(["a"]);
+    expect(o.has("7")).toBe(false);
+    expect(aMontrer([{ ...liste[0], statut: "terminee" }, liste[1]])!.id).toBe("b");
+    expect(sansTable(liste, "2026-12-23", "midi", { tables: TABLES_BELLO_MIO }).map((r) => r.id)).toEqual(["d"]);
+    // Plan reçu de l'écran : doublons et zones inconnues écartés, positions bornées
+    const p = lirePlan({ tables: [{ nom: "A", zone: "salle", min: 2, max: 1, x: 150, y: -5 }, { nom: "a", zone: "salle" }, { nom: "B", zone: "cave" }] });
+    expect(p.tables).toEqual([{ nom: "A", zone: "salle", min: 2, max: 2, forme: "carre", x: 97, y: 4, enLigne: true }]);
   });
 
   it("la semaine va du lundi au dimanche", () => {
