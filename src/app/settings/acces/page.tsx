@@ -40,6 +40,8 @@ const badge = (bg: string, fg: string): React.CSSProperties => ({ fontSize: 11, 
 
 export default function AccesEquipePage() {
   const [comptes, setComptes] = useState<Compte[]>([]);
+  const [cacheEtat, setCacheEtat] = useState<"" | "encours" | "fait" | "erreur">("");
+  const [cacheMessage, setCacheMessage] = useState("");
   const [etabs, setEtabs] = useState<Etab[]>([]);
   const [journal, setJournal] = useState<Ligne[]>([]);
   const [moi, setMoi] = useState<string | null>(null);
@@ -120,6 +122,18 @@ export default function AccesEquipePage() {
 
   const visibles = comptes.filter((c) => voirDesactives || c.statut !== "desactive");
   const nbDesactives = comptes.filter((c) => c.statut === "desactive").length;
+
+  async function viderCache() {
+    setCacheEtat("encours"); setCacheMessage("");
+    try {
+      const r = await fetchApi("/api/catalogue/vider-cache", { method: "POST" });
+      const j = await r.json();
+      if (!r.ok) { setCacheEtat("erreur"); setCacheMessage(j.error ?? "Erreur"); return; }
+      const lignes = ((j.resultats ?? []) as { dossier: string; detail: string }[]).map((x) => `${x.dossier} : ${x.detail}`).join(" · ");
+      setCacheEtat(j.ok ? "fait" : "erreur");
+      setCacheMessage(j.ok ? `${lignes}. Les anciens liens sont coupés dans la minute.` : lignes);
+    } catch (e) { setCacheEtat("erreur"); setCacheMessage(e instanceof Error ? e.message : "Erreur"); }
+  }
 
   return (
     <RequireRole allowedRoles={["group_admin"]}>
@@ -219,6 +233,13 @@ export default function AccesEquipePage() {
                 {voirDesactives ? "Masquer" : "Afficher"} les comptes désactivés ({nbDesactives})
               </button>
             )}
+
+            <div style={{ ...card, marginTop: 8 }}>
+              <div style={{ fontWeight: 700, marginBottom: 4 }}>Anciens liens publics des fichiers</div>
+              <div style={{ fontSize: 13, color: "#6f6a61", marginBottom: 10 }}>Les fiches du catalogue et les documents d&apos;événements ne sont plus publics, mais un ancien lien déjà ouvert peut rester lisible dans le cache de l&apos;hébergeur. Ce bouton vide ce cache. Aucun fichier n&apos;est modifié ni supprimé.</div>
+              <button type="button" disabled={cacheEtat === "encours"} style={btn("#fff", "#1a1a1a")} onClick={viderCache}>{cacheEtat === "encours" ? "En cours…" : "Vider le cache des anciens liens"}</button>
+              {cacheMessage && <div style={{ fontSize: 13, marginTop: 8, color: cacheEtat === "erreur" ? "#b4443a" : "#4a6741" }}>{cacheMessage}</div>}
+            </div>
 
             <div style={{ ...card, marginTop: 8 }}>
               <div style={{ fontWeight: 700, marginBottom: 8 }}>Derniers changements</div>
