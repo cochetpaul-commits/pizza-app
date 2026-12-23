@@ -43,3 +43,21 @@ export function poidsAEnregistrer(e: EntreePoids): DecisionPoids {
 
 export const coutAuKilo = (total: number, poidsG: number): number | null =>
   poidsG > 0 && total > 0 ? Math.round((total / poidsG) * 1000 * 100) / 100 : null;
+
+/**
+ * Ancien formulaire cuisine (champ « Rendement » saisi à la main) : le poids à écrire à l'enregistrement.
+ * Un champ vide (ou à zéro) n'écrit jamais zéro et n'efface jamais un poids existant : `undefined` = ne pas
+ * toucher à la colonne. Une nouvelle fiche sans saisie part de la somme de ses ingrédients, comme le nouveau formulaire.
+ */
+export function poidsChampManuel(e: { existante: boolean; champ: number | "" | null; cru: number }): number | undefined {
+  const saisi = e.champ === "" || e.champ == null ? 0 : Math.round(Number(e.champ));
+  if (saisi > 0) return saisi;
+  if (e.existante) return undefined;
+  return e.cru > 0 ? Math.round(e.cru) : 0;
+}
+/** Poids qui sert au coût au kilo dans ce formulaire : la saisie, sinon le poids déjà enregistré. */
+export function poidsPourCout(champ: number | "" | null, enregistre: number | null): number | null {
+  const saisi = champ === "" || champ == null ? 0 : Number(champ);
+  if (saisi > 0) return saisi;
+  return enregistre && enregistre > 0 ? enregistre : null;
+}

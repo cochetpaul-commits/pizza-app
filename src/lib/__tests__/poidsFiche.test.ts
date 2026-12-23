@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/supabaseAdmin", () => ({ supabaseAdmin: {} }));
 
-import { coutAuKilo, poidsAEnregistrer } from "@/lib/fiche/poids";
+import { coutAuKilo, poidsAEnregistrer, poidsChampManuel, poidsPourCout } from "@/lib/fiche/poids";
 import { COLONNES_RECALCUL, calculerDepuis, majRecalcul } from "@/lib/fiche/recalculServeur";
 
 const base = { existante: true, cuitAuChargement: null, cuitMaintenant: null };
@@ -69,5 +69,25 @@ describe("recalcul des coûts", () => {
     expect(sauce.cost_per_kg).toBe(4);        // 2 € sur 500 g
     expect(plat.total_cost).toBe(0.4);        // 100 g de sauce à 4 € le kilo
     expect(plat.yield_grams).toBe(300);
+  });
+});
+
+describe("ancien formulaire cuisine : champ de poids saisi à la main", () => {
+  it("champ vide sur une fiche existante : la colonne n'est pas écrite", () => {
+    expect(poidsChampManuel({ existante: true, champ: "", cru: 1200 })).toBeUndefined();
+  });
+  it("champ à zéro sur une fiche existante : pas écrit non plus", () => {
+    expect(poidsChampManuel({ existante: true, champ: 0, cru: 1200 })).toBeUndefined();
+  });
+  it("poids saisi : écrit tel quel, même différent de la somme", () => {
+    expect(poidsChampManuel({ existante: true, champ: 3545, cru: 4545 })).toBe(3545);
+  });
+  it("nouvelle fiche sans saisie : somme des ingrédients", () => {
+    expect(poidsChampManuel({ existante: false, champ: "", cru: 640.4 })).toBe(640);
+  });
+  it("le coût au kilo garde le poids enregistré quand le champ est vidé", () => {
+    expect(poidsPourCout("", 1500)).toBe(1500);
+    expect(poidsPourCout(800, 1500)).toBe(800);
+    expect(poidsPourCout("", null)).toBeNull();
   });
 });
