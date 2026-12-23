@@ -4,7 +4,7 @@ import React, { useState, type CSSProperties } from "react";
 import { ACCENT, BORD, BTN, CHAMP, INTERTITRE, MAUVAIS, MUTED, TD, TH, filtre } from "@/components/ui/charte";
 import { VoletDroit } from "@/components/produits/BaseProduits";
 import { fetchApi } from "@/lib/fetchApi";
-import { PAS_POSSIBLES, PLAFOND, creneaux, lireHeure, type Capacites, type ExceptionResa, type Fermeture, type ReglagesResa, type ServiceResa } from "@/lib/reservations";
+import { DUREES_DEFAUT, PAS_POSSIBLES, PLAFOND, TRANCHES, creneaux, dureeTexte, lireHeure, type Capacites, type ReglageCreneau, type ExceptionResa, type Fermeture, type ReglagesResa, type ServiceResa } from "@/lib/reservations";
 
 /**
  * Réglages du cahier de réservations (23/12/2026), managers et direction : horaires de chaque service, jours
@@ -22,6 +22,13 @@ const JOURS: { indice: number; nom: string }[] = [
 const ETIQUETTE: CSSProperties = { ...INTERTITRE, display: "block", marginBottom: 6 };
 const AIDE: CSSProperties = { fontSize: 12.5, color: MUTED, lineHeight: 1.45, marginTop: 6 };
 const nombre = (v: number | null) => (v == null ? "" : String(v));
+/** Durées proposées pour une table : de 45 minutes à 4 heures, par quart d'heure */
+const DUREES = Array.from({ length: 14 }, (_, i) => 45 + i * 15);
+/** Un créneau en cours de saisie */
+type SaisieCreneau = { enLigne: boolean; maxResa: string; maxCouverts: string; durees: (number | null)[] };
+const CRENEAU_VIDE: SaisieCreneau = { enLigne: true, maxResa: "", maxCouverts: "", durees: DUREES_DEFAUT.map(() => null) };
+const creneauEnSaisie = (c: ReglageCreneau): SaisieCreneau => ({ enLigne: c.enLigne, maxResa: nombre(c.maxResa), maxCouverts: nombre(c.maxCouverts), durees: c.durees });
+const saisieDesCreneaux = (m: Record<string, ReglageCreneau>) => Object.fromEntries(Object.entries(m).map(([h, c]) => [h, creneauEnSaisie(c)]));
 /** Une exception en cours de saisie : les champs chiffrés restent du texte tant qu'on tape */
 type Saisie = { du: string; au: string; service: ServiceResa; ferme: boolean; debut: string; fin: string; max: string; motif: string };
 const enSaisie = (e: ExceptionResa): Saisie => ({ du: e.du, au: e.au, service: e.service, ferme: e.ferme, debut: e.debut ?? "", fin: e.fin ?? "", max: nombre(e.maxParCreneau), motif: e.motif });
@@ -42,6 +49,12 @@ export function Reglages({ reglages, capacites, fermer, enregistres }: {
   const [jardin, setJardin] = useState(nombre(capacites.jardin));
   const [exceptions, setExceptions] = useState<Saisie[]>(() => reglages.exceptions.map(enSaisie));
   const [fermetures, setFermetures] = useState<Fermeture[]>(reglages.fermetures);
+  const [durees, setDurees] = useState(reglages.durees);
+  const [maxParReservation, setMaxParReservation] = useState(nombre(reglages.maxParReservation));
+  const [retard, setRetard] = useState(nombre(reglages.retardMinutes));
+  const [parCreneau, setParCreneau] = useState<Record<ServiceResa, Record<string, SaisieCreneau>>>(() => ({ midi: saisieDesCreneaux(reglages.creneaux.midi), soir: saisieDesCreneaux(reglages.creneaux.soir) }));
+  const [serviceVu, setServiceVu] = useState<ServiceResa>("soir");
+  const changerCreneau = (s: ServiceResa, h: string, maj: Partial<SaisieCreneau>) => setParCreneau((p) => ({ ...p, [s]: { ...p[s], [h]: { ...(p[s][h] ?? CRENEAU_VIDE), ...maj } } }));
   const [envoi, setEnvoi] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
 
@@ -62,6 +75,7 @@ export function Reglages({ reglages, capacites, fermer, enregistres }: {
     }
     const chiffres: [string, string, number, number][] = [
       ["Couverts par créneau", maxParCreneau, 1, PLAFOND.maxParCreneau], ["Seuil de groupe", groupeMax, 2, PLAFOND.groupeMax],
+      ["Couverts par réservation", maxParReservation, 1, 200], ["Délai de retard", retard, 1, 180],
       ["Places en salle", salle, 1, PLAFOND.places], ["Places sous les pergolas", pergolas, 1, PLAFOND.places], ["Places au jardin", jardin, 1, PLAFOND.places],
     ];
     for (const [libelle, v, min, max] of chiffres) {
@@ -70,6 +84,11 @@ export function Reglages({ reglages, capacites, fermer, enregistres }: {
     // Les places servent aussi au taux de remplissage des analyses : elles se changent, elles ne s'effacent pas d'ici
     if (capacites.salle != null && !salle.trim()) return "Indiquez le nombre de places en salle.";
     if (capacites.jardin != null && !jardin.trim()) return "Indiquez le nombre de places au jardin.";
+    for (const s of SERVICES) for (const [h, c] of Object.entries(parCreneau[s])) {
+      for (const [libelle, v, max] of [["par réservation", c.maxResa, 200], ["au total", c.maxCouverts, PLAFOND.maxParCreneau]] as const) {
+        if (v.trim() && (!/^\d+$/.test(v.trim()) || Number(v) < 1 || Number(v) > max)) return `Créneau de ${h} : couverts ${libelle} entre 1 et ${max}, ou vide.`;
+      }
+    }
     if (pergolas.trim() && !salle.trim()) return "Indiquez aussi les places en salle, sans celles des pergolas.";
     for (const e of exceptions) {
       const nom = `L'exception du ${LIBELLE[e.service].toLowerCase()}${e.du ? ` du ${e.du.slice(8)}/${e.du.slice(5, 7)}` : ""}`;
@@ -96,6 +115,12 @@ export function Reglages({ reglages, capacites, fermer, enregistres }: {
     setEnvoi(true); setErreur(null);
     const corps = {
       reglages: { horaires, ouverture, pas, maxParCreneau: maxParCreneau.trim() ? Number(maxParCreneau) : null, groupeMax: groupeMax.trim() ? Number(groupeMax) : null, fermetures,
+        durees, maxParReservation: maxParReservation.trim() ? Number(maxParReservation) : null, retardMinutes: retard.trim() ? Number(retard) : null,
+        // Seuls les créneaux encore proposés partent : changer les horaires ou l'écart ne laisse pas de réglage orphelin
+        creneaux: Object.fromEntries(SERVICES.map((s) => [s, Object.fromEntries(listeCreneaux(s).filter((h) => parCreneau[s][h]).map((h) => {
+          const c = parCreneau[s][h];
+          return [h, { enLigne: c.enLigne, maxResa: c.maxResa.trim() ? Number(c.maxResa) : null, maxCouverts: c.maxCouverts.trim() ? Number(c.maxCouverts) : null, durees: c.durees }];
+        }))])),
         exceptions: exceptions.map((e) => ({ du: e.du, au: e.au, service: e.service, ferme: e.ferme, debut: e.ferme ? null : e.debut || null, fin: e.ferme ? null : e.fin || null, maxParCreneau: !e.ferme && e.max.trim() ? Number(e.max) : null, motif: e.motif })) },
       capacites: { salle: salle.trim() ? Number(salle) : null, pergolas: pergolas.trim() ? Number(pergolas) : null, jardin: jardin.trim() ? Number(jardin) : null },
     };
@@ -111,15 +136,20 @@ export function Reglages({ reglages, capacites, fermer, enregistres }: {
   };
 
   const court: CSSProperties = { ...CHAMP, width: 110 };
-  const apercu = (s: ServiceResa) => {
+  /** Les créneaux que donnent les horaires et l'écart en cours de saisie */
+  const listeCreneaux = (s: ServiceResa): string[] => {
     const debut = lireHeure(horaires[s].debut), fin = lireHeure(horaires[s].fin);
-    if (!debut || !fin || debut > fin) return "";
-    const liste = creneaux(s, { ...reglages, horaires: { ...reglages.horaires, [s]: { debut, fin } }, pas });
+    if (!debut || !fin || debut > fin) return [];
+    return creneaux(s, { ...reglages, horaires: { ...reglages.horaires, [s]: { debut, fin } }, pas });
+  };
+  const apercu = (s: ServiceResa) => {
+    const liste = listeCreneaux(s);
+    if (liste.length === 0) return "";
     return `${liste.length} créneau${liste.length > 1 ? "x" : ""}, de ${liste[0]} à ${liste[liste.length - 1]}`;
   };
 
   return (
-    <VoletDroit titre="Réglages du cahier" sousTitre="Le cahier prévient quand une réservation sort de ces règles, il ne la refuse pas" onFermer={fermer} largeur={560}
+    <VoletDroit titre="Réglages du cahier" sousTitre="Le cahier prévient quand une réservation sort de ces règles, il ne la refuse pas" onFermer={fermer} largeur={680}
       pied={(
         <>
           <span style={{ flex: 1 }} />
@@ -146,8 +176,8 @@ export function Reglages({ reglages, capacites, fermer, enregistres }: {
 
         <section>
           <span style={ETIQUETTE}>Un créneau toutes les</span>
-          <div style={{ display: "flex", gap: 6 }}>
-            {PAS_POSSIBLES.map((p) => <button key={p} type="button" style={filtre(pas === p)} onClick={() => setPas(p)}>{p} minutes</button>)}
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {PAS_POSSIBLES.map((p) => <button key={p} type="button" style={filtre(pas === p)} onClick={() => setPas(p)}>{p} min</button>)}
           </div>
         </section>
 
@@ -202,11 +232,75 @@ export function Reglages({ reglages, capacites, fermer, enregistres }: {
             <label style={{ display: "grid", gap: 4, fontSize: 13 }}>Couverts au plus par créneau
               <input inputMode="numeric" value={maxParCreneau} onChange={(e) => setMaxParCreneau(e.target.value)} placeholder="Sans limite" style={{ ...court, width: 130 }} />
             </label>
+            <label style={{ display: "grid", gap: 4, fontSize: 13 }}>Couverts au plus par réservation
+              <input inputMode="numeric" value={maxParReservation} onChange={(e) => setMaxParReservation(e.target.value)} placeholder="Sans limite" style={{ ...court, width: 130 }} />
+            </label>
             <label style={{ display: "grid", gap: 4, fontSize: 13 }}>Groupe à partir de plus de
               <input inputMode="numeric" value={groupeMax} onChange={(e) => setGroupeMax(e.target.value)} placeholder="Sans seuil" style={{ ...court, width: 130 }} />
             </label>
+            <label style={{ display: "grid", gap: 4, fontSize: 13 }}>Client en retard après (minutes)
+              <input inputMode="numeric" value={retard} onChange={(e) => setRetard(e.target.value)} placeholder="Jamais" style={{ ...court, width: 130 }} />
+            </label>
           </div>
-          <div style={AIDE}>La limite par créneau étale les arrivées pour la cuisine. Au-delà du seuil de groupe, la réservation est signalée à valider par un responsable.</div>
+          <div style={AIDE}>La limite par créneau étale les arrivées pour la cuisine. Au-delà du seuil de groupe, la réservation est signalée à valider par un responsable. Passé le délai de retard, une réservation encore attendue clignote dans la liste du jour.</div>
+        </section>
+
+        <section>
+          <span style={ETIQUETTE}>Durée d&apos;une table</span>
+          <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+            {TRANCHES.map((t, i) => (
+              <label key={t.min} style={{ display: "grid", gap: 4, fontSize: 13 }}>{t.libelle} couverts
+                <select value={durees[i]} onChange={(e) => setDurees((d) => d.map((x, k) => (k === i ? Number(e.target.value) : x)))} style={{ ...CHAMP, width: 110 }}>
+                  {DUREES.map((m) => <option key={m} value={m}>{dureeTexte(m)}</option>)}
+                </select>
+              </label>
+            ))}
+          </div>
+          <div style={AIDE}>Le temps prévu à table selon la taille du groupe. Il sert à dire quand la table se libère ; un créneau peut avoir ses propres durées, ci-dessous.</div>
+        </section>
+
+        <section>
+          <span style={ETIQUETTE}>Créneau par créneau</span>
+          <div style={{ display: "flex", gap: 6, marginBottom: 8 }}>
+            {SERVICES.map((s) => <button key={s} type="button" style={filtre(serviceVu === s)} onClick={() => setServiceVu(s)}>{LIBELLE[s]}</button>)}
+          </div>
+          <div style={{ border: `1px solid ${BORD}`, borderRadius: 14, overflowX: "auto" }}>
+            <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 560 }}>
+              <thead>
+                <tr>
+                  <th style={TH}>Créneau</th>
+                  <th style={{ ...TH, textAlign: "center" }}>En ligne</th>
+                  <th style={TH}>Par résa</th>
+                  <th style={TH}>Au total</th>
+                  {TRANCHES.map((t) => <th key={t.min} style={TH}>{t.libelle}</th>)}
+                </tr>
+              </thead>
+              <tbody>
+                {listeCreneaux(serviceVu).map((h) => {
+                  const c = parCreneau[serviceVu][h] ?? CRENEAU_VIDE, serre: CSSProperties = { ...TD, padding: "6px 5px" };
+                  return (
+                    <tr key={h}>
+                      <td style={{ ...serre, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>{h}</td>
+                      <td style={{ ...serre, textAlign: "center" }}>
+                        <button type="button" aria-pressed={c.enLigne} aria-label={`Créneau de ${h} ouvert en ligne`} style={{ ...filtre(c.enLigne), padding: "4px 10px", color: c.enLigne ? "#1a1a1a" : MUTED }} onClick={() => changerCreneau(serviceVu, h, { enLigne: !c.enLigne })}>{c.enLigne ? "Oui" : "Non"}</button>
+                      </td>
+                      <td style={serre}><input inputMode="numeric" value={c.maxResa} placeholder={maxParReservation.trim() || "—"} onChange={(e) => changerCreneau(serviceVu, h, { maxResa: e.target.value })} style={{ ...CHAMP, width: 52, padding: "0 6px" }} aria-label={`Couverts au plus par réservation à ${h}`} /></td>
+                      <td style={serre}><input inputMode="numeric" value={c.maxCouverts} placeholder={maxParCreneau.trim() || "—"} onChange={(e) => changerCreneau(serviceVu, h, { maxCouverts: e.target.value })} style={{ ...CHAMP, width: 52, padding: "0 6px" }} aria-label={`Couverts au plus au total à ${h}`} /></td>
+                      {TRANCHES.map((t, i) => (
+                        <td key={t.min} style={serre}>
+                          <select value={c.durees[i] ?? ""} onChange={(e) => changerCreneau(serviceVu, h, { durees: c.durees.map((x, k) => (k === i ? (e.target.value ? Number(e.target.value) : null) : x)) })} style={{ ...CHAMP, width: 70, padding: "0 2px", color: c.durees[i] == null ? MUTED : "#1a1a1a" }} aria-label={`Durée pour ${t.libelle} couverts à ${h}`}>
+                            <option value="">{dureeTexte(durees[i])}</option>
+                            {DUREES.map((m) => <option key={m} value={m}>{dureeTexte(m)}</option>)}
+                          </select>
+                        </td>
+                      ))}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <div style={AIDE}>Ce qui est laissé vide ou en gris suit la règle du service. « En ligne : non » fermera le créneau au futur module de réservation du site ; l&apos;équipe peut toujours y prendre une réservation.</div>
         </section>
 
         <section>

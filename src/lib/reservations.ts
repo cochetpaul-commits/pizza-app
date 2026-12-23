@@ -66,9 +66,26 @@ export type ReglagesResa = {
   exceptions: ExceptionResa[];
   /** Places sous les pergolas, comptées à part de la salle ; null = comprises dans la salle */
   placesPergolas: number | null;
+  /** Durée prévue d'une table, en minutes, par taille de groupe (voir TRANCHES) */
+  durees: number[];
+  /** Couverts au plus pour une seule réservation ; null = pas de limite */
+  maxParReservation: number | null;
+  /** Une réservation attendue est signalée en retard après ce délai, en minutes ; null = pas de signal */
+  retardMinutes: number | null;
+  /** Réglages propres à un créneau, par service puis par heure ; ce qui manque suit le service */
+  creneaux: Record<ServiceResa, Record<string, ReglageCreneau>>;
 };
+/** Tailles de groupe pour la durée d'une table */
+export const TRANCHES: { min: number; libelle: string }[] = [{ min: 1, libelle: "1 à 2" }, { min: 3, libelle: "3 à 4" }, { min: 5, libelle: "5 à 6" }, { min: 7, libelle: "7 et plus" }];
+export const DUREES_DEFAUT = [105, 120, 150, 180];
+export const trancheDe = (couverts: number): number => (couverts >= 7 ? 3 : couverts >= 5 ? 2 : couverts >= 3 ? 1 : 0);
+/**
+ * Un créneau peut sortir de la règle du service : fermé à la réservation en ligne, moins de couverts par
+ * réservation, moins de couverts au total, d'autres durées de table. null = comme le service.
+ */
+export type ReglageCreneau = { enLigne: boolean; maxResa: number | null; maxCouverts: number | null; durees: (number | null)[] };
 
-export const PAS_POSSIBLES = [15, 30];
+export const PAS_POSSIBLES = [5, 10, 15, 20, 25, 30];
 /** Plafonds des réglages chiffrés, les mêmes à l'écran et au serveur */
 export const PLAFOND = { maxParCreneau: 500, groupeMax: 200, places: 1000 };
 export const HORAIRES: Record<ServiceResa, { debut: string; fin: string }> = {
@@ -84,6 +101,7 @@ export function reglagesDefaut(joursFermeture: number[] = []): ReglagesResa {
     horaires: { midi: { ...HORAIRES.midi }, soir: { ...HORAIRES.soir } },
     ouverture: Array.from({ length: 7 }, (_, j) => ({ midi: !joursFermeture.includes(j), soir: !joursFermeture.includes(j) })),
     pas: PAS_MINUTES, maxParCreneau: null, groupeMax: null, fermetures: [], exceptions: [], placesPergolas: null,
+    durees: [...DUREES_DEFAUT], maxParReservation: null, retardMinutes: 15, creneaux: { midi: {}, soir: {} },
   };
 }
 
@@ -179,7 +197,51 @@ export function lireReglages(brut: unknown, joursFermeture: number[] = []): Regl
       .slice(-100);
   }
   d.placesPergolas = entierOuNul(b.placesPergolas, 1, PLAFOND.places);
+  const duree = (v: unknown) => entierOuNul(v, 15, 480);
+  if (Array.isArray(b.durees)) d.durees = DUREES_DEFAUT.map((defaut, i) => duree((b.durees as unknown[])[i]) ?? defaut);
+  d.maxParReservation = entierOuNul(b.maxParReservation, 1, 200);
+  // Absent = le quart d'heure habituel ; null ou 0 = pas de signal de retard
+  if (b.retardMinutes !== undefined) d.retardMinutes = entierOuNul(b.retardMinutes, 1, 180);
+  const parService = (b.creneaux ?? {}) as Record<string, unknown>;
+  for (const s of ["midi", "soir"] as ServiceResa[]) {
+    const brutS = parService[s];
+    if (!brutS || typeof brutS !== "object") continue;
+    for (const [cle, valeur] of Object.entries(brutS as Record<string, unknown>).slice(0, 200)) {
+      const heure = lireHeure(cle), c = (valeur ?? {}) as Record<string, unknown>;
+      if (!heure || serviceDe(heure) !== s) continue;
+      const regle: ReglageCreneau = {
+        enLigne: c.enLigne !== false, maxResa: entierOuNul(c.maxResa, 1, 200), maxCouverts: entierOuNul(c.maxCouverts, 1, PLAFOND.maxParCreneau),
+        durees: DUREES_DEFAUT.map((_, i) => (Array.isArray(c.durees) ? duree(c.durees[i]) : null)),
+      };
+      // Un créneau qui ne change rien ne se garde pas
+      if (!regle.enLigne || regle.maxResa != null || regle.maxCouverts != null || regle.durees.some((x) => x != null)) d.creneaux[s][heure] = regle;
+    }
+  }
   return d;
+}
+
+export type ReglesCreneau = { enLigne: boolean; maxResa: number | null; maxCouverts: number | null; durees: number[] };
+/**
+ * Ce qui vaut pour un créneau un jour donné : le réglage du créneau s'il existe, sinon celui du service.
+ * Une exception datée qui fixe une limite de couverts remplace celle du créneau.
+ */
+export function reglesCreneau(jour: string, service: ServiceResa, heure: string, r: ReglagesResa): ReglesCreneau {
+  const c = r.creneaux[service]?.[heure], e = exceptionDu(jour, service, r);
+  return {
+    enLigne: c?.enLigne ?? true,
+    maxResa: c?.maxResa ?? r.maxParReservation,
+    maxCouverts: (e && !e.ferme ? e.maxParCreneau : null) ?? c?.maxCouverts ?? r.maxParCreneau,
+    durees: r.durees.map((d, i) => c?.durees[i] ?? d),
+  };
+}
+/** Heure à laquelle la table est censée se libérer (passé minuit, l'heure repart de 00:00) */
+export const finPrevue = (heure: string, minutesDeTable: number): string => enHeure((minutes(heure) + minutesDeTable) % 1440);
+/** 135 → « 2h15 » */
+export const dureeTexte = (m: number): string => `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}`;
+/** Une réservation encore attendue dont l'heure est dépassée du délai réglé */
+export function enRetard(r: Pick<Reservation, "jour" | "heure" | "statut">, jour: string, heureActuelle: string, reglages: ReglagesResa): boolean {
+  if (reglages.retardMinutes == null || r.statut !== "confirmee" || r.jour !== jour) return false;
+  return minutes(heureActuelle) >= minutes(r.heure) + reglages.retardMinutes;
 }
 
 /** L'exception qui vaut pour ce service ce jour-là ; si plusieurs se recouvrent, la période la plus courte l'emporte */
