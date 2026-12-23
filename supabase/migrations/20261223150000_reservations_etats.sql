@@ -6,3 +6,11 @@ alter table public.reservations add constraint reservations_statut_check check (
   'en_attente', 'confirmee', 'a_reconfirmer', 'reconfirmee', 'arrivee', 'assise', 'addition', 'terminee',
   'annulee', 'no_show', 'liste_attente'
 ));
+
+-- Fiche de réservation : qui l'a prise (membre du personnel), prénom et civilité du client.
+-- Colonnes vides pour les réservations existantes.
+alter table public.reservations add column if not exists pris_par text;
+alter table public.reservations add column if not exists prenom text;
+alter table public.reservations add column if not exists civilite text;
+alter table public.reservations drop constraint if exists reservations_civilite_check;
+alter table public.reservations add constraint reservations_civilite_check check (civilite is null or civilite in ('mme', 'm'));

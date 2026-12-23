@@ -20,6 +20,11 @@ export type Reservation = {
   service: ServiceResa;
   couverts: number;
   nom: string;
+  prenom: string | null;
+  /** "mme" ou "m" */
+  civilite: CiviliteResa | null;
+  /** Le membre du personnel qui a pris la réservation */
+  pris_par: string | null;
   telephone: string | null;
   email: string | null;
   zone: ZoneResa | null;
@@ -29,6 +34,17 @@ export type Reservation = {
   notes: string | null;
   client_id: string | null;
 };
+
+export type CiviliteResa = "mme" | "m";
+export const CIVILITES: CiviliteResa[] = ["mme", "m"];
+export const LIBELLE_CIVILITE: Record<CiviliteResa, string> = { mme: "Mme", m: "M." };
+/** Le nom tel qu'on le lit dans la liste du jour : prénom puis nom */
+export const nomComplet = (r: Pick<Reservation, "nom"> & { prenom?: string | null }) => [r.prenom, r.nom].filter(Boolean).join(" ");
+
+/** Ce que la prise de réservation exige en plus du nom (toujours demandé) ; réglable par la direction */
+export type Obligatoires = { prenom: boolean; telephone: boolean; email: boolean; prisPar: boolean };
+export const OBLIGATOIRES_DEFAUT: Obligatoires = { prenom: false, telephone: false, email: false, prisPar: true };
+export const LIBELLE_OBLIGATOIRE: Record<keyof Obligatoires, string> = { prenom: "Prénom", telephone: "Téléphone", email: "E-mail", prisPar: "Membre du personnel" };
 
 export const STATUTS: StatutResa[] = ["en_attente", "confirmee", "a_reconfirmer", "reconfirmee", "arrivee", "assise", "addition", "terminee", "annulee", "no_show", "liste_attente"];
 export const LIBELLE_STATUT: Record<StatutResa, string> = {
@@ -84,6 +100,8 @@ export type ReglagesResa = {
   exceptions: ExceptionResa[];
   /** Places sous les pergolas, comptées à part de la salle ; null = comprises dans la salle */
   placesPergolas: number | null;
+  /** Champs exigés à la prise d'une réservation, en plus du nom */
+  obligatoires: Obligatoires;
   /** Le jardin sert-il en ce moment ? Fermé l'hiver : une réservation au jardin est alors signalée. */
   jardinOuvert: boolean;
   /** Durée prévue d'une table, en minutes, par taille de groupe (voir TRANCHES) */
@@ -123,7 +141,7 @@ export function reglagesDefaut(joursFermeture: number[] = []): ReglagesResa {
     horaires: { midi: { ...HORAIRES.midi }, soir: { ...HORAIRES.soir } },
     ouverture: Array.from({ length: 7 }, (_, j) => ({ midi: !joursFermeture.includes(j), soir: !joursFermeture.includes(j) })),
     pas: PAS_MINUTES, maxParCreneau: null, groupeMax: null, fermetures: [], exceptions: [], placesPergolas: null,
-    jardinOuvert: true, durees: [...DUREES_DEFAUT], maxParReservation: null, retardMinutes: 15, creneaux: { midi: {}, soir: {} },
+    obligatoires: { ...OBLIGATOIRES_DEFAUT }, jardinOuvert: true, durees: [...DUREES_DEFAUT], maxParReservation: null, retardMinutes: 15, creneaux: { midi: {}, soir: {} },
   };
 }
 
@@ -220,6 +238,10 @@ export function lireReglages(brut: unknown, joursFermeture: number[] = []): Regl
   }
   d.placesPergolas = entierOuNul(b.placesPergolas, 1, PLAFOND.places);
   if (typeof b.jardinOuvert === "boolean") d.jardinOuvert = b.jardinOuvert;
+  if (b.obligatoires && typeof b.obligatoires === "object") {
+    const o = b.obligatoires as Record<string, unknown>;
+    for (const cle of Object.keys(OBLIGATOIRES_DEFAUT) as (keyof Obligatoires)[]) if (typeof o[cle] === "boolean") d.obligatoires[cle] = o[cle] as boolean;
+  }
   const duree = (v: unknown) => entierOuNul(v, 15, 480);
   if (Array.isArray(b.durees)) d.durees = DUREES_DEFAUT.map((defaut, i) => duree((b.durees as unknown[])[i]) ?? defaut);
   d.maxParReservation = entierOuNul(b.maxParReservation, 1, 200);
@@ -426,7 +448,26 @@ export function decalerJour(jour: string, n: number): string {
 export type SaisieResa = {
   jour?: unknown; heure?: unknown; couverts?: unknown; nom?: unknown; telephone?: unknown; email?: unknown;
   zone?: unknown; table_label?: unknown; statut?: unknown; origine?: unknown; notes?: unknown;
+  prenom?: unknown; civilite?: unknown; pris_par?: unknown;
 };
+
+/**
+ * Le premier champ obligatoire resté vide, en clair ; null si tout y est. `v` porte les valeurs telles qu'elles
+ * seront enregistrées (null = vide). Un client de passage (origine « sur place ») n'a rien à fournir.
+ * Avec `seulementPresents`, seuls les champs présents dans `v` sont contrôlés (modification partielle).
+ */
+export function champManquant(v: Record<string, unknown>, o: Obligatoires, origine: unknown, seulementPresents = false): string | null {
+  if (origine === "sur_place") return null;
+  const regles: [boolean, string, string][] = [
+    [o.prenom, "prenom", "Le prénom est obligatoire."], [o.telephone, "telephone", "Le numéro de téléphone est obligatoire."],
+    [o.email, "email", "L'adresse e-mail est obligatoire."], [o.prisPar, "pris_par", "Indiquez qui prend la réservation."],
+  ];
+  for (const [exige, cle, message] of regles) {
+    if (!exige || (seulementPresents && !(cle in v))) continue;
+    if (v[cle] == null || v[cle] === "") return message;
+  }
+  return null;
+}
 
 const texte = (v: unknown, max: number): string | null => {
   if (typeof v !== "string") return null;
@@ -475,6 +516,12 @@ export function validerSaisie(s: SaisieResa, complet: boolean): { valeurs: Recor
   if (s.zone !== undefined) {
     if (s.zone !== null && s.zone !== "" && !ZONES.includes(s.zone as ZoneResa)) return { erreur: "La zone n'est pas reconnue." };
     v.zone = s.zone || null;
+  }
+  if (s.prenom !== undefined) v.prenom = texte(s.prenom, 80);
+  if (s.pris_par !== undefined) v.pris_par = texte(s.pris_par, 80);
+  if (s.civilite !== undefined) {
+    if (s.civilite !== null && s.civilite !== "" && !CIVILITES.includes(s.civilite as CiviliteResa)) return { erreur: "La civilité n'est pas reconnue." };
+    v.civilite = s.civilite || null;
   }
   if (s.table_label !== undefined) v.table_label = texte(s.table_label, 20);
   if (s.notes !== undefined) v.notes = texte(s.notes, 500);

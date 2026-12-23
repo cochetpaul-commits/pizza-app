@@ -4,7 +4,7 @@ import React, { useState, type CSSProperties } from "react";
 import { ACCENT, BORD, BTN, CHAMP, INTERTITRE, MAUVAIS, MUTED, TD, TH, filtre } from "@/components/ui/charte";
 import { VoletDroit } from "@/components/produits/BaseProduits";
 import { fetchApi } from "@/lib/fetchApi";
-import { DUREES_DEFAUT, PAS_POSSIBLES, PLAFOND, TRANCHES, creneaux, dureeTexte, lireHeure, type Capacites, type ReglageCreneau, type ExceptionResa, type Fermeture, type ReglagesResa, type ServiceResa } from "@/lib/reservations";
+import { LIBELLE_OBLIGATOIRE, type Obligatoires, DUREES_DEFAUT, PAS_POSSIBLES, PLAFOND, TRANCHES, creneaux, dureeTexte, lireHeure, type Capacites, type ReglageCreneau, type ExceptionResa, type Fermeture, type ReglagesResa, type ServiceResa } from "@/lib/reservations";
 
 /**
  * Réglages du cahier de réservations (23/12/2026), managers et direction : horaires de chaque service, jours
@@ -51,6 +51,7 @@ export function Reglages({ reglages, capacites, fermer, enregistres }: {
   const [fermetures, setFermetures] = useState<Fermeture[]>(reglages.fermetures);
   const [durees, setDurees] = useState(reglages.durees);
   const [jardinOuvert, setJardinOuvert] = useState(reglages.jardinOuvert);
+  const [obligatoires, setObligatoires] = useState(reglages.obligatoires);
   const [maxParReservation, setMaxParReservation] = useState(nombre(reglages.maxParReservation));
   const [retard, setRetard] = useState(nombre(reglages.retardMinutes));
   const [parCreneau, setParCreneau] = useState<Record<ServiceResa, Record<string, SaisieCreneau>>>(() => ({ midi: saisieDesCreneaux(reglages.creneaux.midi), soir: saisieDesCreneaux(reglages.creneaux.soir) }));
@@ -119,7 +120,7 @@ export function Reglages({ reglages, capacites, fermer, enregistres }: {
     setEnvoi(true); setErreur(null);
     const corps = {
       reglages: { horaires, ouverture, pas, maxParCreneau: maxParCreneau.trim() ? Number(maxParCreneau) : null, groupeMax: groupeMax.trim() ? Number(groupeMax) : null, fermetures,
-        jardinOuvert, durees, maxParReservation: maxParReservation.trim() ? Number(maxParReservation) : null, retardMinutes: retard.trim() ? Number(retard) : null,
+        obligatoires, jardinOuvert, durees, maxParReservation: maxParReservation.trim() ? Number(maxParReservation) : null, retardMinutes: retard.trim() ? Number(retard) : null,
         // Seuls les créneaux encore proposés partent : changer les horaires ou l'écart ne laisse pas de réglage orphelin
         creneaux: Object.fromEntries(SERVICES.map((s) => [s, Object.fromEntries(listeCreneaux(s).filter((h) => parCreneau[s][h]).map((h) => {
           const c = parCreneau[s][h];
@@ -234,6 +235,17 @@ export function Reglages({ reglages, capacites, fermer, enregistres }: {
             {/^\d+$/.test(salle.trim()) && /^\d+$/.test(pergolas.trim()) ? `${Number(salle) + Number(pergolas)} places à l'abri, salle et pergolas ensemble. ` : "Pour compter les pergolas à part, indiquez leurs places et retirez-les de la salle. "}
             Jardin fermé (l&apos;hiver) : une réservation placée au jardin est signalée. Les places à l&apos;abri et celles du jardin sont les mêmes que dans Objectifs : les changer ici change aussi le taux de remplissage des analyses.
           </div>
+        </section>
+
+        <section style={{ minWidth: 0 }}>
+          <span style={ETIQUETTE}>Champs obligatoires</span>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            <button type="button" style={{ ...filtre(true), opacity: 0.6, cursor: "default" }} disabled>Nom</button>
+            {(Object.keys(LIBELLE_OBLIGATOIRE) as (keyof Obligatoires)[]).map((c) => (
+              <button key={c} type="button" style={filtre(obligatoires[c])} onClick={() => setObligatoires((o) => ({ ...o, [c]: !o[c] }))}>{LIBELLE_OBLIGATOIRE[c]}</button>
+            ))}
+          </div>
+          <div style={AIDE}>Ce qui est coché doit être rempli pour enregistrer une réservation. Le nom l&apos;est toujours ; un client de passage n&apos;a rien à fournir.</div>
         </section>
 
         <section style={{ minWidth: 0 }}>

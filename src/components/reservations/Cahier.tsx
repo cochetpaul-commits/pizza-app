@@ -14,7 +14,7 @@ import { fetchApi } from "@/lib/fetchApi";
 import { getParisDate } from "@/lib/dateHelpers";
 import {
   LIBELLE_ORIGINE, LIBELLE_STATUT, LIBELLE_ZONE, ORIGINES, STATUTS, ZONES, afficherTelephone, compte, couvertsParCreneau, creneaux, decalerJour, fermetureDu,
-  jourFerme, lireHeure, normaliserTelephone, ETAPE_SUIVANTE, creneauEnCours, dureeTexte, enRetard, finPrevue, occupation, reglagesDefaut, reglesCreneau, reglesDu, trancheDe, semaineDe, serviceDe, totalService, trier, zoneComptee,
+  jourFerme, lireHeure, normaliserTelephone, CIVILITES, LIBELLE_CIVILITE, ETAPE_SUIVANTE, champManquant, nomComplet, type CiviliteResa, creneauEnCours, dureeTexte, enRetard, finPrevue, occupation, reglagesDefaut, reglesCreneau, reglesDu, trancheDe, semaineDe, serviceDe, totalService, trier, zoneComptee,
   type Capacites, type OrigineResa, type ReglagesResa, type Reservation, type ServiceResa, type StatutResa, type ZoneResa,
 } from "@/lib/reservations";
 
@@ -25,7 +25,7 @@ import {
  * pour que l'iPad de l'accueil et le bureau voient la même chose.
  */
 type ClientConnu = { id: string; nom: string; telephone: string; email: string | null; notes: string | null; visites: number; derniere: string | null; absences: number };
-type Donnees = { cle: string; liste: Reservation[]; capacites: Capacites; reglages: ReglagesResa | null; modifiable: boolean };
+type Donnees = { cle: string; liste: Reservation[]; capacites: Capacites; reglages: ReglagesResa | null; equipe: string[]; modifiable: boolean };
 
 const COULEUR_STATUT: Record<StatutResa, string> = {
   en_attente: ATTENTION, liste_attente: ATTENTION, a_reconfirmer: ATTENTION, confirmee: INFO, reconfirmee: INFO,
@@ -75,7 +75,7 @@ export function Cahier() {
   const aujourdhui = getParisDate();
   const [jour, setJour] = useState(aujourdhui);
   const [service, setService] = useState<ServiceResa | null>(null);
-  const [donnees, setDonnees] = useState<Donnees>({ cle: "", liste: [], capacites: SANS_PLACES, reglages: null, modifiable: false });
+  const [donnees, setDonnees] = useState<Donnees>({ cle: "", liste: [], capacites: SANS_PLACES, reglages: null, equipe: [], modifiable: false });
   const [reglagesOuverts, setReglagesOuverts] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
   const [fiche, setFiche] = useState<{ resa: Reservation | null; service?: ServiceResa; passage?: boolean } | null>(null);
@@ -109,10 +109,10 @@ export function Cahier() {
         if (!annule) setErreur(message);
         return;
       }
-      const j = (await res.json()) as { reservations: Reservation[]; capacites: Capacites; reglages?: ReglagesResa; modifiable?: boolean };
+      const j = (await res.json()) as { reservations: Reservation[]; capacites: Capacites; reglages?: ReglagesResa; equipe?: string[]; modifiable?: boolean };
       if (annule) return;
       setErreur(null);
-      setDonnees({ cle: `${etabId}|${lundi}`, liste: j.reservations ?? [], capacites: { ...SANS_PLACES, ...j.capacites }, reglages: j.reglages ?? null, modifiable: !!j.modifiable });
+      setDonnees({ cle: `${etabId}|${lundi}`, liste: j.reservations ?? [], capacites: { ...SANS_PLACES, ...j.capacites }, reglages: j.reglages ?? null, equipe: Array.isArray(j.equipe) ? j.equipe : [], modifiable: !!j.modifiable });
     })();
     return () => { annule = true; };
   }, [etabId, lundi, piccola, tic]);
@@ -289,7 +289,7 @@ export function Cahier() {
       })}
 
       {fiche && (
-        <Fiche key={fiche.resa?.id ?? (fiche.passage ? "passage" : "nouvelle")} resa={fiche.resa} jour={fiche.passage ? aujourdhui : jour} semaine={semaine} service={fiche.service} passage={!!fiche.passage} duJour={donnees.liste} capacites={donnees.capacites} reglages={reglages} charge={!chargement}
+        <Fiche key={fiche.resa?.id ?? (fiche.passage ? "passage" : "nouvelle")} resa={fiche.resa} jour={fiche.passage ? aujourdhui : jour} semaine={semaine} service={fiche.service} passage={!!fiche.passage} duJour={donnees.liste} capacites={donnees.capacites} reglages={reglages} equipe={donnees.equipe} charge={!chargement}
           fermer={() => setFiche(null)} enregistree={(r, retiree) => { setFiche(null); appliquer(r, retiree); if (r && r.jour !== jour) setJour(r.jour); }} />
       )}
       {reglagesOuverts && (
@@ -348,7 +348,7 @@ function LigneBureau({ r, retard, ouvrir, changerStatut }: { r: Reservation; ret
     <tr onClick={ouvrir} onMouseEnter={() => setSurvol(true)} onMouseLeave={() => setSurvol(false)} style={{ cursor: "pointer", background: survol ? FOND_SURVOL : "#fff" }}>
       <td style={liseret(COULEUR_STATUT[r.statut])} />
       <td style={{ ...TD, opacity: efface ? 0.5 : 1 }}>
-        <div style={{ fontWeight: 600, fontSize: 14, textDecoration: r.statut === "annulee" ? "line-through" : "none" }}>{r.nom}</div>
+        <div style={{ fontWeight: 600, fontSize: 14, textDecoration: r.statut === "annulee" ? "line-through" : "none" }}>{nomComplet(r)}</div>
         {(r.telephone || r.notes) && <div style={{ color: MUTED, fontSize: 12.5, marginTop: 1 }}>{[afficherTelephone(r.telephone), r.notes].filter(Boolean).join(" · ")}</div>}
       </td>
       <td style={{ ...TD, textAlign: "right", fontFamily: OSWALD, fontWeight: 700, fontSize: 16, opacity: efface ? 0.5 : 1 }}>{r.couverts}</td>
@@ -367,7 +367,7 @@ function LigneMobile({ r, retard, ouvrir, changerStatut }: { r: Reservation; ret
     <tr onClick={ouvrir} style={{ cursor: "pointer" }}>
       <td style={{ padding: 0, background: COULEUR_STATUT[r.statut], borderBottom: "1px solid #ece6db" }} />
       <td style={{ ...cellule, fontFamily: OSWALD, fontWeight: 700, fontSize: 15, opacity: efface ? 0.5 : 1, whiteSpace: "nowrap" }}>{r.couverts} p.</td>
-      <CelluleProduit style={cellule} titre={<span style={{ opacity: efface ? 0.5 : 1, textDecoration: r.statut === "annulee" ? "line-through" : "none" }}>{r.nom}</span>}
+      <CelluleProduit style={cellule} titre={<span style={{ opacity: efface ? 0.5 : 1, textDecoration: r.statut === "annulee" ? "line-through" : "none" }}>{nomComplet(r)}</span>}
         droite={compte(r) ? <ActionRapide r={r} changerStatut={changerStatut} /> : undefined}>
         <div style={{ color: MUTED, fontSize: 12, lineHeight: 1.35 }}>
           {retard && <span className="resa-retard" style={{ ...pastille(ATTENTION), marginRight: 6 }}>En retard</span>}
@@ -380,7 +380,7 @@ function LigneMobile({ r, retard, ouvrir, changerStatut }: { r: Reservation; ret
 }
 
 /** Volet de saisie : nouvelle réservation ou modification */
-function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, reglages, charge, fermer, enregistree }: {
+function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, reglages, equipe, charge, fermer, enregistree }: {
   resa: Reservation | null;
   jour: string;
   /** Les sept jours chargés à l'écran */
@@ -393,6 +393,7 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
   capacites: Capacites;
   reglages: ReglagesResa;
   /** Faux tant que la semaine affichée n'est pas lue : la fiche ne prétend alors rien sur ce qui est déjà pris */
+  equipe: string[];
   charge: boolean;
   fermer: () => void;
   enregistree: (r: Reservation | null, retiree?: string) => void;
@@ -404,6 +405,9 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
   const [autreNombre, setAutreNombre] = useState((resa?.couverts ?? 2) > 9);
   const [couverts, setCouverts] = useState<number | "">(resa?.couverts ?? 2);
   const [nom, setNom] = useState(resa?.nom ?? (passage ? PASSAGE : ""));
+  const [prenom, setPrenom] = useState(resa?.prenom ?? "");
+  const [civilite, setCivilite] = useState<CiviliteResa | null>(resa?.civilite ?? null);
+  const [prisPar, setPrisPar] = useState(resa?.pris_par ?? "");
   const [telephone, setTelephone] = useState(afficherTelephone(resa?.telephone));
   const [email, setEmail] = useState(resa?.email ?? "");
   const [zone, setZone] = useState<ZoneResa | null>(resa?.zone ?? null);
@@ -489,6 +493,12 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
     return liste;
   }, [svc, couverts, statut, duJour, date, resa, zone, capacites, reglages, heureLue, pris, connu, passage]);
 
+  // Un client de passage n'a rien à fournir
+  const sansExigence = origine === "sur_place";
+  const exige = { prenom: reglages.obligatoires.prenom && !sansExigence, telephone: reglages.obligatoires.telephone && !sansExigence, email: reglages.obligatoires.email && !sansExigence, prisPar: reglages.obligatoires.prisPar && !sansExigence };
+  // Le nom déjà noté reste proposé même si la personne a quitté l'équipe
+  const choixEquipe = prisPar && !equipe.includes(prisPar) ? [...equipe, prisPar] : equipe;
+
   const enregistrer = async () => {
     if (!heureLue) { setErreur("Choisissez une heure."); return; }
     if (typeof couverts !== "number" || couverts < 1) { setErreur("Indiquez le nombre de couverts."); return; }
@@ -496,12 +506,14 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
     if (telephone.trim() && !telValide) { setErreur("Le numéro de téléphone n'est pas reconnu."); return; }
     // Un numéro crée ou retrouve une fiche client : elle ne doit pas s'appeler « Client de passage »
     if (telValide && nom.trim() === PASSAGE) { setErreur("Avec un numéro, indiquez le nom du client : il sera gardé dans le fichier clients."); return; }
+    const manque = champManquant({ prenom: prenom.trim(), telephone: telephone.trim(), email: email.trim(), pris_par: prisPar.trim() }, reglages.obligatoires, origine);
+    if (manque) { setErreur(manque); return; }
     setEnvoi(true); setErreur(null);
-    const corps: Record<string, unknown> = { jour: date, heure: heureLue, couverts, nom, telephone, email, zone, table_label: table, notes, origine, statut };
+    const corps: Record<string, unknown> = { jour: date, heure: heureLue, couverts, nom, prenom, civilite, pris_par: prisPar, telephone, email, zone, table_label: table, notes, origine, statut };
     if (telValide && noteClient !== null && noteClient !== (client?.notes ?? "")) corps.note_client = noteClient;
     if (resa) {
       // Seulement ce qui a changé : la fiche a pu rester ouverte pendant qu'un autre poste notait l'arrivée
-      const depart: Record<string, unknown> = { jour: resa.jour, heure: resa.heure, couverts: resa.couverts, nom: resa.nom, telephone: afficherTelephone(resa.telephone), email: resa.email ?? "", zone: resa.zone, table_label: resa.table_label ?? "", notes: resa.notes ?? "", origine: resa.origine, statut: resa.statut };
+      const depart: Record<string, unknown> = { jour: resa.jour, heure: resa.heure, couverts: resa.couverts, nom: resa.nom, prenom: resa.prenom ?? "", civilite: resa.civilite, pris_par: resa.pris_par ?? "", telephone: afficherTelephone(resa.telephone), email: resa.email ?? "", zone: resa.zone, table_label: resa.table_label ?? "", notes: resa.notes ?? "", origine: resa.origine, statut: resa.statut };
       for (const cle of Object.keys(depart)) {
         const v = corps[cle];
         if ((typeof v === "string" ? v.trim() : v) === depart[cle]) delete corps[cle];
@@ -616,11 +628,19 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
         </div>
 
         <div style={deuxColonnes}>
-          <label><span style={ETIQUETTE}>Téléphone</span>
+          <label><span style={ETIQUETTE}>Téléphone{exige.telephone ? " *" : ""}</span>
             <input type="tel" inputMode="tel" autoComplete="off" value={telephone} placeholder="06 12 34 56 78" style={large}
               onChange={(e) => { setTelephone(e.target.value); if (normaliserTelephone(e.target.value)) void chercher(e.target.value); }} onBlur={() => void chercher(telephone)} />
           </label>
-          <label><span style={ETIQUETTE}>Nom</span><input value={nom} onChange={(e) => setNom(e.target.value)} autoComplete="off" style={large} /></label>
+          <label><span style={ETIQUETTE}>Nom *</span><input value={nom} onChange={(e) => setNom(e.target.value)} autoComplete="off" style={large} /></label>
+        </div>
+
+        <div style={deuxColonnes}>
+          <label><span style={ETIQUETTE}>Prénom{exige.prenom ? " *" : ""}</span><input value={prenom} onChange={(e) => setPrenom(e.target.value)} autoComplete="off" style={large} /></label>
+          <div>
+            <span style={ETIQUETTE}>Civilité</span>
+            <div style={rangee}>{CIVILITES.map((c) => <button key={c} type="button" style={filtre(civilite === c)} onClick={() => setCivilite(civilite === c ? null : c)}>{LIBELLE_CIVILITE[c]}</button>)}</div>
+          </div>
         </div>
 
         {client && (
@@ -633,7 +653,7 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
           </div>
         )}
 
-        <label><span style={ETIQUETTE}>E-mail</span><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" style={large} /></label>
+        <label><span style={ETIQUETTE}>E-mail{exige.email ? " *" : ""}</span><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" style={large} /></label>
 
         <div style={deuxColonnes}>
           <div>
@@ -642,6 +662,15 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
           </div>
           <label><span style={ETIQUETTE}>Table</span><input value={table} onChange={(e) => setTable(e.target.value)} placeholder="Numéro" style={large} /></label>
         </div>
+
+        <label><span style={ETIQUETTE}>Prise par{exige.prisPar ? " *" : ""}</span>
+          {choixEquipe.length > 0 ? (
+            <select value={prisPar} onChange={(e) => setPrisPar(e.target.value)} style={large}>
+              <option value="">Choisir…</option>
+              {choixEquipe.map((p) => <option key={p} value={p}>{p}</option>)}
+            </select>
+          ) : <input value={prisPar} onChange={(e) => setPrisPar(e.target.value)} placeholder="Votre prénom" autoComplete="off" style={large} />}
+        </label>
 
         <label><span style={ETIQUETTE}>Note pour cette réservation</span>
           <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} placeholder="Anniversaire, chaise haute, poussette…" style={{ ...large, height: "auto", resize: "vertical" }} />

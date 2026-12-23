@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { champManquant, nomComplet } from "@/lib/reservations";
 import { ETAPE_SUIVANTE, STATUTS, compte, creneauEnCours, type StatutResa } from "@/lib/reservations";
 import { DUREES_DEFAUT, dureeTexte, enRetard, finPrevue, reglesCreneau, trancheDe } from "@/lib/reservations";
 import { estJour, occupation, reglesDu, repartirPlaces, zoneComptee } from "@/lib/reservations";
 import { afficherTelephone, couvertsParCreneau, creneaux, fermetureDu, jourFerme, lireReglages, ouverture, reglagesDefaut, decalerJour, lireHeure, normaliserTelephone, semaineDe, serviceDe, totalService, trier, validerSaisie, type Reservation } from "@/lib/reservations";
 
 const resa = (p: Partial<Reservation>): Reservation => ({
-  id: "x", jour: "2026-12-23", heure: "12:30", service: "midi", couverts: 2, nom: "Martin", telephone: null, email: null,
+  id: "x", jour: "2026-12-23", heure: "12:30", service: "midi", couverts: 2, nom: "Martin", prenom: null, civilite: null, pris_par: null, telephone: null, email: null,
   zone: null, table_label: null, statut: "confirmee", origine: "telephone", notes: null, client_id: null, ...p,
 });
 
@@ -183,6 +184,24 @@ describe("cahier de réservations", () => {
     expect(creneauEnCours("18:40", "2026-12-23", r25)).toBe("18:40");
     expect(creneauEnCours("14:40", "2026-12-23", lireReglages({}))).toBe("14:40");
     expect(enRetard(resa({ jour: "2026-12-23", heure: "12:30" }), "2026-12-23", "13:30", lireReglages({ retardMinutes: null }))).toBe(false);
+  });
+
+  it("champs obligatoires : le membre du personnel par défaut, rien pour un client de passage", () => {
+    const o = lireReglages({}).obligatoires;
+    expect(o).toEqual({ prenom: false, telephone: false, email: false, prisPar: true });
+    expect(champManquant({ pris_par: null }, o, "telephone")).toBe("Indiquez qui prend la réservation.");
+    expect(champManquant({ pris_par: "Léa" }, o, "telephone")).toBeNull();
+    expect(champManquant({ pris_par: null }, o, "sur_place")).toBeNull();
+    const tout = lireReglages({ obligatoires: { prenom: true, telephone: true, email: true, prisPar: false, autre: true } }).obligatoires;
+    expect(tout).toEqual({ prenom: true, telephone: true, email: true, prisPar: false });
+    expect(champManquant({ prenom: "Anna", telephone: null, email: "a@b.fr" }, tout, "telephone")).toBe("Le numéro de téléphone est obligatoire.");
+    // Modification partielle : seul ce qui est envoyé est contrôlé
+    expect(champManquant({ notes: "x" }, tout, "telephone", true)).toBeNull();
+    expect(champManquant({ email: null }, tout, "telephone", true)).toBe("L'adresse e-mail est obligatoire.");
+    expect(validerSaisie({ prenom: "  Anna ", civilite: "mme", pris_par: "Léa" }, false)).toEqual({ valeurs: { prenom: "Anna", civilite: "mme", pris_par: "Léa" } });
+    expect(validerSaisie({ civilite: "dr" }, false)).toEqual({ erreur: "La civilité n'est pas reconnue." });
+    expect(nomComplet({ nom: "Morvan", prenom: "Anna" })).toBe("Anna Morvan");
+    expect(nomComplet({ nom: "Morvan", prenom: null })).toBe("Morvan");
   });
 
   it("la semaine va du lundi au dimanche", () => {

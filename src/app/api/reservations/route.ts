@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { VENUS, type StatutResa, decalerJour, estJour, normaliserTelephone, validerSaisie, type SaisieResa } from "@/lib/reservations";
+import { VENUS, type StatutResa, champManquant, decalerJour, estJour, normaliserTelephone, validerSaisie, type SaisieResa } from "@/lib/reservations";
 import { accesReservations as acces, lireCapacites, lireReglagesEtab } from "./acces";
 
 export const runtime = "nodejs";
@@ -11,10 +11,26 @@ export const runtime = "nodejs";
  * GET ?du=AAAA-MM-JJ&au=AAAA-MM-JJ : les réservations de la période, les places et les réglages de l'établissement.
  * GET ?telephone=… : le client connu sous ce numéro, ses venues, sa dernière visite.
  * POST { jour, heure, couverts, nom, … } : nouvelle réservation. PATCH { id, … } : modification ou statut.
+ * Les champs obligatoires (réglages) sont exigés ici aussi, pas seulement à l'écran.
  * DELETE ?id=… : suppression (erreur de saisie ; une annulation se note par le statut).
  */
-const COLONNES = "id, jour, heure, service, couverts, nom, telephone, email, zone, table_label, statut, origine, notes, client_id";
+const COLONNES = "id, jour, heure, service, couverts, nom, prenom, civilite, pris_par, telephone, email, zone, table_label, statut, origine, notes, client_id";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Les prénoms de l'équipe en poste, pour désigner qui prend la réservation. Deux mêmes prénoms : l'initiale du nom
+ * les départage. Liste vide si la lecture échoue : l'écran laisse alors saisir le prénom à la main.
+ */
+async function lireEquipe(etabId: string): Promise<string[]> {
+  if (!UUID.test(etabId)) return [];
+  const { data } = await supabaseAdmin.from("employes").select("prenom, nom").eq("actif", true)
+    .or(`etablissement_id.eq.${etabId},etablissements_ids.cs.{${etabId}}`).limit(500);
+  const gens = (data ?? []).map((e) => ({ prenom: String(e.prenom ?? "").trim(), nom: String(e.nom ?? "").trim() })).filter((e) => e.prenom);
+  const compte = new Map<string, number>();
+  for (const e of gens) compte.set(e.prenom.toLowerCase(), (compte.get(e.prenom.toLowerCase()) ?? 0) + 1);
+  const noms = gens.map((e) => ((compte.get(e.prenom.toLowerCase()) ?? 0) > 1 && e.nom ? `${e.prenom} ${e.nom[0].toUpperCase()}.` : e.prenom));
+  return [...new Set(noms)].sort((a, b) => a.localeCompare(b, "fr"));
+}
 
 const heureCourte = <T extends { heure: string }>(r: T): T => ({ ...r, heure: String(r.heure).slice(0, 5) });
 
@@ -75,14 +91,15 @@ export async function GET(req: NextRequest) {
     lu = await Promise.all([
       supabaseAdmin.from("reservations").select(COLONNES).eq("etablissement_id", a.etabId).gte("jour", du).lte("jour", au).order("jour").order("heure").limit(5000),
       lireReglagesEtab(a.etabId).then(async (reglages) => ({ reglages, places: await lireCapacites(a.etabId, reglages) })),
+      lireEquipe(a.etabId).catch(() => [] as string[]),
     ]);
   } catch {
     // Réglages ou places illisibles : mieux vaut une erreur que des valeurs de départ prises pour les vraies
     return NextResponse.json({ error: "Les réglages du cahier n'ont pas pu être lus. Réessayez." }, { status: 500 });
   }
-  const [{ data, error }, { places, reglages }] = lu;
+  const [{ data, error }, { places, reglages }, equipe] = lu;
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ reservations: (data ?? []).map(heureCourte), capacites: places, reglages, modifiable: a.manager });
+  return NextResponse.json({ reservations: (data ?? []).map(heureCourte), capacites: places, reglages, equipe, modifiable: a.manager });
 }
 
 export async function POST(req: NextRequest) {
@@ -92,6 +109,10 @@ export async function POST(req: NextRequest) {
   if (!corps) return NextResponse.json({ error: "Saisie illisible." }, { status: 400 });
   const v = validerSaisie(corps, true);
   if ("erreur" in v) return NextResponse.json({ error: v.erreur }, { status: 400 });
+  let reglages;
+  try { reglages = await lireReglagesEtab(a.etabId); } catch { return NextResponse.json({ error: "Les réglages du cahier n'ont pas pu être lus. Réessayez." }, { status: 500 }); }
+  const manque = champManquant(v.valeurs, reglages.obligatoires, v.valeurs.origine);
+  if (manque) return NextResponse.json({ error: manque }, { status: 400 });
   const ligne: Record<string, unknown> = { ...v.valeurs, etablissement_id: a.etabId, created_by: a.userId, updated_by: a.userId };
   if (typeof ligne.telephone === "string") {
     const clientId = await rattacherClient(a.etabId, ligne.telephone, ligne.nom as string, (ligne.email as string | null | undefined) ?? null, noteClientDe(corps));
@@ -110,8 +131,15 @@ export async function PATCH(req: NextRequest) {
   if (!corps || !UUID.test(id)) return NextResponse.json({ error: "Réservation introuvable." }, { status: 400 });
   const v = validerSaisie(corps, false);
   if ("erreur" in v) return NextResponse.json({ error: v.erreur }, { status: 400 });
-  const { data: avant } = await supabaseAdmin.from("reservations").select("id, nom, telephone, email").eq("id", id).eq("etablissement_id", a.etabId).maybeSingle();
+  const { data: avant } = await supabaseAdmin.from("reservations").select("id, nom, telephone, email, origine").eq("id", id).eq("etablissement_id", a.etabId).maybeSingle();
   if (!avant) return NextResponse.json({ error: "Réservation introuvable." }, { status: 404 });
+  // Un champ obligatoire ne se vide pas par une modification ; ce qui n'est pas touché n'est pas contrôlé
+  if (["prenom", "telephone", "email", "pris_par"].some((c) => c in v.valeurs && v.valeurs[c] == null)) {
+    let reglages;
+    try { reglages = await lireReglagesEtab(a.etabId); } catch { return NextResponse.json({ error: "Les réglages du cahier n'ont pas pu être lus. Réessayez." }, { status: 500 }); }
+    const manque = champManquant(v.valeurs, reglages.obligatoires, v.valeurs.origine ?? avant.origine, true);
+    if (manque) return NextResponse.json({ error: manque }, { status: 400 });
+  }
 
   const maj: Record<string, unknown> = { ...v.valeurs, updated_by: a.userId, updated_at: new Date().toISOString() };
   // Numéro, nom ou note du client touchés : la fiche client suit (ou se détache si le numéro est retiré)
