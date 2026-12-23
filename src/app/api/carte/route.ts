@@ -171,7 +171,17 @@ export async function GET(req: NextRequest) {
     supabaseAdmin
       .from("kitchen_recipes")
       .select("id, name, category, sous_categorie, fiche_type, statut, nb_parts, portions_count, total_cost, cost_per_portion, cost_per_kg, sell_price_per_kg, vat_rate_kg, description_courte, resume_salle, photo_url, output_ingredient_id, sell_price, vat_rate, in_catalogue, establishments, is_active, yield_grams, procedure, pivot_ingredient_id, ball_weight_g, created_at"),
-    supabaseAdmin.from("kitchen_recipe_lines").select("recipe_id, ingredient_id, qty, unit, sort_order").order("sort_order"),
+    // Par pages : au-delà de 1 000 lignes, une lecture simple en perdrait sans le dire (940 lignes au 24/12/2026)
+    (async () => {
+      const tout: { recipe_id: string; ingredient_id: string | null; qty: number | null; unit: string | null; sort_order: number | null }[] = [];
+      for (let de = 0; de < 20000; de += 1000) {
+        const { data, error } = await supabaseAdmin.from("kitchen_recipe_lines").select("recipe_id, ingredient_id, qty, unit, sort_order").order("sort_order").order("id").range(de, de + 999);
+        if (error) return { data: null, error };
+        tout.push(...(data ?? []));
+        if (!data || data.length < 1000) break;
+      }
+      return { data: tout, error: null };
+    })(),
     supabaseAdmin.from("popina_dose_map").select("popina_product_id, ingredient_id, dose, dose_unit"),
     supabaseAdmin.from("etablissements").select("slug").eq("id", etabId).maybeSingle(),
     supabaseAdmin.from("categories").select("slug, nom, couleur, famille_id, sort_order").order("sort_order").order("nom"),
