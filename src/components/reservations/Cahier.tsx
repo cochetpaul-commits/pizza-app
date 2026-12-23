@@ -339,7 +339,7 @@ export function Cahier() {
 }
 
 function place(r: Reservation): string {
-  return [r.zone ? LIBELLE_ZONE[r.zone] : null, r.table_label ? `table ${r.table_label}` : null].filter(Boolean).join(" · ");
+  return [r.zone ? LIBELLE_ZONE[r.zone] : null, r.jardin_souhaite && r.zone !== "jardin" ? "jardin si beau" : null, r.table_label ? `table ${r.table_label}` : null].filter(Boolean).join(" · ");
 }
 
 /** La journée se lit créneau par créneau : l'heure, le nombre de réservations, les couverts face à la limite du créneau */
@@ -402,7 +402,7 @@ function LigneBureau({ r, retard, ouvrir, changerStatut, annuler, allumee, surSu
         {(r.telephone || r.notes || r.created_at) && <div style={{ color: MUTED, fontSize: 12.5, marginTop: 1 }}>{[afficherTelephone(r.telephone), r.notes, priseLe(r)].filter(Boolean).join(" · ")}</div>}
       </td>
       <td style={{ ...TD, textAlign: "right", fontFamily: OSWALD, fontWeight: 700, fontSize: 16, opacity: efface ? 0.5 : 1 }}>{r.couverts}</td>
-      <td style={{ ...TD, color: MUTED }}>{r.zone ? LIBELLE_ZONE[r.zone] : ""}</td>
+      <td style={{ ...TD, color: MUTED }}>{r.zone ? LIBELLE_ZONE[r.zone] : ""}{r.jardin_souhaite && r.zone !== "jardin" && <div style={{ fontSize: 11.5, color: BON }}>jardin si beau</div>}</td>
       <td style={{ ...TD, textAlign: "center", fontFamily: OSWALD, fontWeight: 700, fontSize: 16 }}>{r.table_label ?? ""}</td>
       <td style={TD}>{retard ? <span className="resa-retard" style={pastille(ATTENTION)}>En retard</span> : <span style={pastille(COULEUR_STATUT[r.statut])}>{LIBELLE_STATUT[r.statut]}</span>}</td>
       <td style={{ ...TD, textAlign: "right" }}><ActionRapide r={r} changerStatut={changerStatut} annuler={annuler} /></td>
@@ -461,6 +461,7 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
   const [prenom, setPrenom] = useState(resa?.prenom ?? "");
   const [civilite, setCivilite] = useState<CiviliteResa | null>(resa?.civilite ?? null);
   const [prisPar, setPrisPar] = useState(resa?.pris_par ?? "");
+  const [jardin, setJardin] = useState(resa?.jardin_souhaite ?? false);
   const [autreNom, setAutreNom] = useState(false);
   const [telephone, setTelephone] = useState(afficherTelephone(resa?.telephone));
   const [email, setEmail] = useState(resa?.email ?? "");
@@ -589,11 +590,11 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
     const manque = resa ? null : champManquant(saisis, reglages.obligatoires, sansExigence);
     if (manque) { setErreur(manque); return; }
     setEnvoi(true); setErreur(null);
-    const corps: Record<string, unknown> = { jour: date, heure: heureLue, couverts, nom, prenom, civilite, pris_par: prisPar, telephone, email, zone, table_label: table, notes, origine, statut };
+    const corps: Record<string, unknown> = { jour: date, heure: heureLue, couverts, nom, prenom, civilite, pris_par: prisPar, jardin_souhaite: jardin, telephone, email, zone, table_label: table, notes, origine, statut };
     if (telValide && noteClient !== null && noteClient !== (client?.notes ?? "")) corps.note_client = noteClient;
     if (resa) {
       // Seulement ce qui a changé : la fiche a pu rester ouverte pendant qu'un autre poste notait l'arrivée
-      const depart: Record<string, unknown> = { jour: resa.jour, heure: resa.heure, couverts: resa.couverts, nom: resa.nom, prenom: resa.prenom ?? "", civilite: resa.civilite, pris_par: resa.pris_par ?? "", telephone: afficherTelephone(resa.telephone), email: resa.email ?? "", zone: resa.zone, table_label: resa.table_label ?? "", notes: resa.notes ?? "", origine: resa.origine, statut: resa.statut };
+      const depart: Record<string, unknown> = { jour: resa.jour, heure: resa.heure, couverts: resa.couverts, nom: resa.nom, prenom: resa.prenom ?? "", civilite: resa.civilite, pris_par: resa.pris_par ?? "", jardin_souhaite: resa.jardin_souhaite ?? false, telephone: afficherTelephone(resa.telephone), email: resa.email ?? "", zone: resa.zone, table_label: resa.table_label ?? "", notes: resa.notes ?? "", origine: resa.origine, statut: resa.statut };
       for (const cle of Object.keys(depart)) {
         const v = corps[cle];
         if ((typeof v === "string" ? v.trim() : v) === depart[cle]) delete corps[cle];
@@ -738,6 +739,14 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
         )}
 
         <label><span style={ETIQUETTE}>E-mail{exige.email ? " *" : ""}</span><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" style={large} /></label>
+
+        <div>
+          <span style={ETIQUETTE}>Installation au jardin si la météo le permet ?</span>
+          <div style={rangee}>
+            <button type="button" style={filtre(jardin)} onClick={() => setJardin(true)}>Oui</button>
+            <button type="button" style={filtre(!jardin)} onClick={() => setJardin(false)}>Non</button>
+          </div>
+        </div>
 
         <div style={deuxColonnes}>
           <div>

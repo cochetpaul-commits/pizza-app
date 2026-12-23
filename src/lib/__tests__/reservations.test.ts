@@ -249,6 +249,14 @@ describe("cahier de réservations", () => {
     expect(tablesInconnues("50-60", PLAN_BELLO_MIO)).toEqual(["50-60"]);
   });
 
+  it("souhait du jardin : oui seulement si c'est dit", () => {
+    const base = { jour: "2026-12-23", heure: "12:30", couverts: 2, nom: "Martin" };
+    const lu = (j: unknown) => { const v = validerSaisie({ ...base, jardin_souhaite: j }, true); return "valeurs" in v ? v.valeurs.jardin_souhaite : v; };
+    expect([lu(true), lu(false), lu("oui")]).toEqual([true, false, false]);
+    const sans = validerSaisie(base, true);
+    expect("valeurs" in sans && "jardin_souhaite" in sans.valeurs).toBe(false);
+  });
+
   it("attribution des tables : libre pendant le temps de table, la plus juste, sinon des voisines réunies", () => {
     const r = lireReglages(null, []);
     const pour = (heure: string, couverts: number, service: "midi" | "soir" = "midi") => ({ jour: "2026-12-23", service, heure, couverts });

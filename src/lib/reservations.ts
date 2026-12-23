@@ -25,6 +25,8 @@ export type Reservation = {
   civilite: CiviliteResa | null;
   /** Le membre du personnel qui a pris la réservation */
   pris_par: string | null;
+  /** Le client souhaite le jardin si la météo le permet */
+  jardin_souhaite?: boolean;
   telephone: string | null;
   email: string | null;
   zone: ZoneResa | null;
@@ -453,7 +455,7 @@ export function decalerJour(jour: string, n: number): string {
 export type SaisieResa = {
   jour?: unknown; heure?: unknown; couverts?: unknown; nom?: unknown; telephone?: unknown; email?: unknown;
   zone?: unknown; table_label?: unknown; statut?: unknown; origine?: unknown; notes?: unknown;
-  prenom?: unknown; civilite?: unknown; pris_par?: unknown;
+  prenom?: unknown; civilite?: unknown; pris_par?: unknown; jardin_souhaite?: unknown;
 };
 
 /** Un client de passage : pris sur place et déjà là (arrivé, assis…). Lui seul échappe aux champs obligatoires. */
@@ -528,6 +530,7 @@ export function validerSaisie(s: SaisieResa, complet: boolean): { valeurs: Recor
   }
   if (s.prenom !== undefined) v.prenom = texte(s.prenom, 80);
   if (s.pris_par !== undefined) v.pris_par = texte(s.pris_par, 80);
+  if (s.jardin_souhaite !== undefined) v.jardin_souhaite = s.jardin_souhaite === true;
   if (s.civilite !== undefined) {
     if (s.civilite !== null && s.civilite !== "" && !CIVILITES.includes(s.civilite as CiviliteResa)) return { erreur: "La civilité n'est pas reconnue." };
     v.civilite = s.civilite || null;
