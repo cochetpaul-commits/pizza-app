@@ -28,6 +28,7 @@ import { filtre } from "@/components/ui/charte";
 import { fermerOffresActives } from "@/lib/offerClosing";
 import { chargerReferentielFicheSur, invaliderReferentielFiche } from "@/lib/referentielFiche";
 import { quandProduitEnregistre } from "@/lib/voletProduit";
+import { coutAuKilo, poidsAEnregistrer } from "@/lib/fiche/poids";
 
 // ── Brouillons non enregistrés ──────────────────────────────────────
 // Le 03/09/2026, des fiches saisies sur un appareil dont la session était
@@ -257,6 +258,11 @@ export default function FicheWizard({ recipeId, recipeType, initialCategorie, in
           });
 
           const catSlug = detectedType === "pizza" ? "pizza" : detectedType === "cocktail" ? "cocktail" : (rec.category as string ?? "plat_cuisine");
+          poidsCharge.current = {
+            enregistre: rec.yield_grams != null ? Number(rec.yield_grams) : null,
+            cru: ficheLines.reduce((a, l) => a + ligneWeightG(l), 0) + (catSlug === "pizza" ? ((rec.ball_weight_g as number) ?? 264) : 0),
+            cuit: rec.cooked_weight_g ? Number(rec.cooked_weight_g) : null,
+          };
           setFiche({
             id: recipeId,
             nom: (rec.name as string) ?? "",
@@ -368,6 +374,8 @@ export default function FicheWizard({ recipeId, recipeType, initialCategorie, in
   const DRAFT_TTL_MS = 72 * 60 * 60 * 1000;
   const draftKey = `fiche-draft:${etabSlug}:${recipeId ?? `new:${initialCategorie ?? ""}:${initialSousCategorie ?? ""}`}`;
   const draftReady = useRef(false);
+  // Poids de la fiche à son ouverture (23/12/2026) : sert à ne jamais remplacer un poids saisi à la main
+  const poidsCharge = useRef<{ enregistre: number | null; cru: number; cuit: number | null }>({ enregistre: null, cru: 0, cuit: null });
   const draftIdRef = useRef<string>(recipeId ?? `new-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`);
   const [drafts, setDrafts] = useState<DraftEntry[]>([]);
   useEffect(() => {
@@ -540,9 +548,16 @@ export default function FicheWizard({ recipeId, recipeType, initialCategorie, in
     const saveCostPerPortion = coutPortion(saveTotalCost, fiche.portions);
     const saveTtc = prixTTC(saveCostPerPortion, fiche.coeff, fiche.prix_ttc_manuel);
     const saveHt = prixHT(saveTtc, fiche.tva);
-    // Poids produit et coût au kilo (25/11/2026) : poids cuit s'il est saisi, sinon somme des ingrédients
+    // Poids de la fiche (23/12/2026) : un poids saisi à la main n'est jamais remplacé ; si le poids suivait la somme
+    // des ingrédients et qu'ils ont changé, la personne choisit entre l'ancien poids et la nouvelle somme.
     const savePoidsCru = fiche.lignes.reduce((a: number, l: LigneIngredient) => a + ligneWeightG(l), 0) + (isPizza && fiche.paton_poids ? fiche.paton_poids : 0);
-    const savePoidsRef = fiche.cooked_weight_g && fiche.cooked_weight_g > 0 ? fiche.cooked_weight_g : savePoidsCru;
+    const decision = poidsAEnregistrer({ existante: isEdit, enregistre: poidsCharge.current.enregistre, cruAuChargement: poidsCharge.current.cru, cruMaintenant: savePoidsCru, cuitAuChargement: poidsCharge.current.cuit, cuitMaintenant: fiche.cooked_weight_g });
+    let savePoidsRef = decision.poids;
+    if (decision.aDemander) {
+      const g = (n: number) => `${n.toLocaleString("fr-FR")} g`;
+      const prendre = window.confirm(`Les ingrédients ont changé.\n\nPoids enregistré dans la fiche : ${decision.aDemander.enregistre > 0 ? g(decision.aDemander.enregistre) : "aucun"}\nSomme des ingrédients maintenant : ${g(decision.aDemander.propose)}\n\nOK : prendre ${g(decision.aDemander.propose)} comme poids de la fiche.\nAnnuler : garder le poids enregistré.`);
+      if (prendre) savePoidsRef = decision.aDemander.propose;
+    }
 
     const recData: Record<string, unknown> = {
       name: fiche.nom.trim(),
@@ -568,8 +583,8 @@ export default function FicheWizard({ recipeId, recipeType, initialCategorie, in
       sell_price_per_kg: fiche.sell_price_per_kg,
       sell_price_per_portion: fiche.sell_price_per_portion,
       cooked_weight_g: fiche.cooked_weight_g,
-      yield_grams: savePoidsRef > 0 ? Math.round(savePoidsRef) : 0, // colonne obligatoire (défaut 1000 = « 1 kg » trompeur)
-      cost_per_kg: savePoidsRef > 0 && saveTotalCost > 0 ? Math.round((saveTotalCost / savePoidsRef) * 1000 * 100) / 100 : null,
+      yield_grams: savePoidsRef > 0 ? Math.round(savePoidsRef) : 0, // colonne obligatoire
+      cost_per_kg: coutAuKilo(saveTotalCost, savePoidsRef),
       prix_lignes: fiche.prix_lignes.length > 0 ? fiche.prix_lignes : null,
       description_courte: fiche.description || null,
       wine_pairing: fiche.accord || null,
@@ -619,9 +634,9 @@ export default function FicheWizard({ recipeId, recipeType, initialCategorie, in
     // Recette maison → ingrédient réutilisable (sirop de thym, sauce, base…).
     // Prix au kg = coût matière / poids de référence (poids cuit s'il est saisi).
     if (savedId) {
-      const wCru = fiche.lignes.reduce((a: number, l: LigneIngredient) => a + ligneWeightG(l), 0);
-      const wRef = fiche.cooked_weight_g && fiche.cooked_weight_g > 0 ? fiche.cooked_weight_g : wCru;
-      const costKg = wRef > 0 && saveTotalCost > 0 ? Math.round((saveTotalCost / wRef) * 1000 * 100) / 100 : null;
+      const wRef = savePoidsRef;
+      const costKg = coutAuKilo(saveTotalCost, wRef);
+      poidsCharge.current = { enregistre: savePoidsRef > 0 ? Math.round(savePoidsRef) : 0, cru: savePoidsCru, cuit: fiche.cooked_weight_g ?? null };
       let ingId = fiche.output_ingredient_id;
       if (!ingId) {
         const { data: lie } = await withTimeout(supabase.from("ingredients").select("id").eq("source", "recette_maison").eq("recipe_id", savedId).limit(1));
@@ -753,7 +768,10 @@ export default function FicheWizard({ recipeId, recipeType, initialCategorie, in
   const poidsCuit = fiche.cooked_weight_g && fiche.cooked_weight_g > 0 ? fiche.cooked_weight_g : null;
   const coutKgBrut = poidsCru > 0 && totalCost > 0 ? (totalCost / poidsCru) * 1000 : null;
   const coutKgCuit = poidsCuit && totalCost > 0 ? (totalCost / poidsCuit) * 1000 : null;
-  const coutKgRef = coutKgCuit ?? coutKgBrut;
+  // Le coût au kilo affiché est celui qui sera enregistré : sur le poids de la fiche, pas sur une somme refaite
+  const decisionPoids = poidsAEnregistrer({ existante: !!fiche.id, enregistre: poidsCharge.current.enregistre, cruAuChargement: poidsCharge.current.cru, cruMaintenant: poidsCru, cuitAuChargement: poidsCharge.current.cuit, cuitMaintenant: fiche.cooked_weight_g });
+  const poidsFiche = decisionPoids.poids;
+  const coutKgRef = coutAuKilo(totalCost, poidsFiche);
   const modeVente = fiche.mode_vente ?? modeVenteParDefaut(fiche.categorie_slug, fiche.establishments);
   const kg = (g: number) => `${(g / 1000).toFixed(2).replace(".", ",")} kg`;
 
@@ -913,9 +931,9 @@ export default function FicheWizard({ recipeId, recipeType, initialCategorie, in
               </div>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
                 <div style={{ background: "#fff", borderRadius: 10, padding: "8px 12px" }}>
-                  <div style={{ fontSize: 12, color: "#6f6a61" }}>Coût au kilo <span style={AIDE}>· {coutKgCuit != null ? "cuit" : "cru"}</span></div>
+                  <div style={{ fontSize: 12, color: "#6f6a61" }}>Coût au kilo <span style={AIDE}>· {poidsFiche > 0 ? `sur ${kg(poidsFiche)}, poids de la fiche` : "fiche sans poids"}</span></div>
                   <div style={{ fontFamily: "var(--font-oswald), Oswald, sans-serif", fontSize: 20, fontWeight: 700, lineHeight: 1.15 }}>{coutKgRef != null ? `${eur(coutKgRef)} / kg` : "—"}</div>
-                  {coutKgCuit != null && coutKgBrut != null && <div style={{ fontSize: 12, color: "#6f6a61" }}>cru : {eur(coutKgBrut)} / kg</div>}
+                  {decisionPoids.aDemander && <div style={{ fontSize: 12, color: "#6f6a61" }}>Les ingrédients ont changé (somme {kg(decisionPoids.aDemander.propose)}) : le choix du poids sera demandé à l&apos;enregistrement.</div>}
                 </div>
                 <div style={{ background: "#fff", borderRadius: 10, padding: "8px 12px" }}>
                   <div style={{ fontSize: 12, color: "#6f6a61" }}>Coût {fiche.portions > 1 ? `d'une ${fam.portions_label}` : `de la ${fam.portions_label}`}</div>
@@ -1036,7 +1054,7 @@ export default function FicheWizard({ recipeId, recipeType, initialCategorie, in
                     <div><div style={{ fontSize: 12, color: "#6f6a61" }}>Marge HT / kg</div><div style={{ fontFamily: "var(--font-oswald), Oswald, sans-serif", fontSize: 22, fontWeight: 700, lineHeight: 1.1 }}>{k.margeKg != null ? eur(k.margeKg) : "—"}</div></div>
                   </div>
                   <div style={{ ...NOTE, display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-                    <span>{coutKgRef != null ? <>Food cost sur le prix HT au kilo, coût au kilo {coutKgCuit != null ? "cuit" : "cru (le cuit le remplace dès qu'il est saisi)"}. Objectif {fam.label.toLowerCase()} : {fam.objectif_fc} %{k.conseille > 0 ? ` · prix conseillé ${eur(k.conseille)} TTC / kg` : ""}.</> : "Renseigne des quantités en g, kg ou cl pour calculer le coût au kilo."}</span>
+                    <span>{coutKgRef != null ? <>Food cost sur le prix HT au kilo, coût au kilo calculé sur le poids de la fiche. Objectif {fam.label.toLowerCase()} : {fam.objectif_fc} %{k.conseille > 0 ? ` · prix conseillé ${eur(k.conseille)} TTC / kg` : ""}.</> : "Renseigne des quantités en g, kg ou cl pour calculer le coût au kilo."}</span>
                     {k.conseille > 0 && etat !== "ok" && <button type="button" onClick={() => { update({ sell_price_per_kg: k.conseille }); showToast("Prix au kilo conseillé appliqué"); }} style={PETIT}>Appliquer {eur(k.conseille)}</button>}
                   </div>
                   {coutKgRef != null && (
