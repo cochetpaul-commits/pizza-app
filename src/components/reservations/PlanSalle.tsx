@@ -106,26 +106,27 @@ export function PlanSalle({ plan, dispose, modifiable, liste, jour, service, cha
           const allumee = (r && survol === r.id) || allumees.has(cleNom(t.nom));
           const cote = (Math.min(t.l, t.p) / 100) * pxParMetre;
           const style: CSSProperties = {
-            ...boite(t, salle), padding: 0, borderRadius: t.forme === "rond" ? "50%" : Math.max(3, cote * 0.12), border: `1px solid ${c ?? BORD}`,
-            background: c ? `color-mix(in srgb, ${c} 16%, #fff)` : "#fff", color: "#1a1a1a", display: "grid", placeContent: "center", justifyItems: "center",
+            // Bloquée : bord en pointillé, et le nom s'efface tant que personne n'y est placé
+            ...boite(t, salle), padding: 0, borderRadius: t.forme === "rond" ? "50%" : Math.max(3, cote * 0.12), border: `1px ${t.bloquee ? "dashed" : "solid"} ${c ?? (t.bloquee ? FAIBLE : BORD)}`,
+            background: c ? `color-mix(in srgb, ${c} 16%, #fff)` : "#fff", color: t.bloquee && !r ? FAIBLE : "#1a1a1a", display: "grid", placeContent: "center", justifyItems: "center",
             cursor: "pointer", fontFamily: "inherit", lineHeight: 1.1, overflow: "hidden",
             boxShadow: allumee || detail === t.id ? "0 0 0 3px #1a1a1a" : "none", zIndex: allumee ? 2 : 1,
           };
           const liberee = resas.length > 0 && !r;
           return (
             <button key={t.id} type="button" style={style}
-              title={r ? `${t.nom} · ${nomComplet(r)} · ${r.couverts} couverts · ${r.heure} · ${LIBELLE_STATUT[r.statut]}` : `Table ${t.nom} · ${places(t)}${liberee ? " · libérée" : ""}`}
+              title={r ? `${t.nom} · ${nomComplet(r)} · ${r.couverts} couverts · ${r.heure} · ${LIBELLE_STATUT[r.statut]}` : `Table ${t.nom} · ${places(t)}${liberee ? " · libérée" : ""}${t.bloquee ? " · bloquée" : ""}`}
               onPointerEnter={entre(r?.id ?? null)} onPointerLeave={() => surSurvol(null)}
               onClick={() => { if (resas.length > 1) setDetail(detail === t.id ? null : t.id); else if (r) ouvrirResa(r); else nouvelleSur({ ...t, salle: salle.nom, zone: salle.zone }); }}>
               <span style={{ fontFamily: OSWALD, fontWeight: 700, fontSize: Math.max(9, Math.min(16, cote * 0.3)) }}>{t.nom}</span>
               {cote >= 34 && (r
                 ? <span style={{ fontSize: Math.max(8, Math.min(11, cote * 0.19)), fontWeight: 700, color: c ?? MUTED }}>{r.heure}{cote >= 44 ? ` · ${r.couverts} p` : ""}{resas.length > 1 ? " +" : ""}</span>
-                : <span style={{ fontSize: Math.max(8, Math.min(11, cote * 0.19)), color: MUTED }}>{liberee ? "libérée" : places(t)}</span>)}
+                : <span style={{ fontSize: Math.max(8, Math.min(11, cote * 0.19)), color: t.bloquee ? FAIBLE : MUTED }}>{t.bloquee ? "bloquée" : liberee ? "libérée" : places(t)}</span>)}
             </button>
           );
         })}
       </div>
-      <div style={{ fontSize: 12, color: FAIBLE }}>{salle.nom} · {String(salle.largeur).replace(".", ",")} m sur {String(salle.profondeur).replace(".", ",")} m · {salle.tables.length} tables · {salle.tables.reduce((n, t) => n + t.max, 0)} places</div>
+      <div style={{ fontSize: 12, color: FAIBLE }}>{salle.nom} · {String(salle.largeur).replace(".", ",")} m sur {String(salle.profondeur).replace(".", ",")} m · {salle.tables.length} tables · {salle.tables.reduce((n, t) => n + t.max, 0)} places{salle.tables.some((t) => t.bloquee) ? " · en pointillé : table bloquée, jamais proposée d'office" : ""}</div>
 
       {tableDetail && (
         <div style={{ ...CADRE, padding: 12, display: "grid", gap: 8 }}>

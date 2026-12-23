@@ -152,16 +152,50 @@ export const jourEnClair = (jour: string): string => DATE_LONGUE.format(new Date
 export const heureEnClair = (heure: string): string => (heure.slice(3, 5) === "00" ? `${Number(heure.slice(0, 2))} h` : `${Number(heure.slice(0, 2))} h ${heure.slice(3, 5)}`);
 
 export const ADRESSE_CONTACT = "contact@bellomio.fr";
-export type Confirmation = { etabNom: string; prenom: string; jour: string; heure: string; couverts: number; statut: "confirmee" | "en_attente"; jardinSouhaite: boolean };
+export type Confirmation = { etabNom: string; prenom?: string | null; jour: string; heure: string; couverts: number; statut: "confirmee" | "en_attente"; jardinSouhaite: boolean };
 
 /**
- * L'e-mail envoyé au client après sa demande. Voix de la maison : on vouvoie, on répond dès la première phrase,
- * des phrases courtes, pas de tiret de ponctuation. Le html est échappé : le prénom vient d'un inconnu.
+ * Le prénom tel qu'il peut ouvrir un e-mail : des lettres seulement (voir NOM_PROPRE), sinon rien. Dans le cahier, le prénom
+ * est une saisie libre de l'équipe ; ce qui n'y ressemble pas à un prénom n'est pas envoyé, et l'e-mail s'ouvre par « Bonjour, ».
+ */
+export const prenomPourCourriel = (prenom: unknown): string | null => {
+  const p = typeof prenom === "string" ? prenom.trim() : "";
+  return p && p.length <= NOM_MAX && NOM_PROPRE.test(p) ? p : null;
+};
+
+/**
+ * Faut-il écrire au client ? (e-mail de confirmation, site et cahier). Vrai seulement si le réglage est actif, qu'une adresse
+ * est notée, que ce n'est pas un client de passage (origine « sur place »), que le jour n'est pas passé (à Paris), ni,
+ * le jour même, l'heure du repas (une demande régularisée après coup n'annonce pas « votre réservation est confirmée »), que
+ * l'équipe n'a pas dit non pour cette fiche, ET que l'écriture est soit une création confirmée ou en attente, soit une
+ * modification qui fait passer la réservation d'« en attente » à « confirmée ». Jamais pour une annulation, une arrivée,
+ * un changement de table ou d'heure. `statutAvant` absent : c'est une création.
+ */
+export function doitConfirmer(c: {
+  emailsActifs: boolean; email: string | null | undefined; origine: string | null | undefined;
+  statutAvant?: string | null; statutApres: string | null | undefined; jour: string; maintenant: { jour: string; heure?: string }; sansCourriel?: boolean;
+  /** L'heure de la réservation (HH:MM, les secondes sont ignorées) ; sans elle, ou sans l'heure qu'il est, seul le jour est regardé */
+  heure?: string | null;
+}): boolean {
+  if (c.emailsActifs !== true || c.sansCourriel === true) return false;
+  if (typeof c.email !== "string" || !c.email.trim()) return false;
+  if (c.origine === "sur_place") return false;
+  if (!estJour(c.jour) || c.jour < c.maintenant.jour) return false;
+  if (c.jour === c.maintenant.jour && typeof c.heure === "string" && c.heure && c.maintenant.heure && c.heure.slice(0, 5) < c.maintenant.heure) return false;
+  if (c.statutAvant == null) return c.statutApres === "confirmee" || c.statutApres === "en_attente";
+  return c.statutAvant === "en_attente" && c.statutApres === "confirmee";
+}
+
+/**
+ * L'e-mail envoyé au client : après sa demande sur le site, après une réservation prise dans le cahier, ou quand une
+ * demande en attente est confirmée. Voix de la maison : on vouvoie, on répond dès la première phrase, des phrases courtes,
+ * pas de tiret de ponctuation. Sans prénom, « Bonjour, ». Le html est échappé : le prénom vient d'un inconnu.
  */
 export function texteConfirmation(c: Confirmation): { objet: string; texte: string; html: string } {
   const attente = c.statut === "en_attente";
+  const prenom = (c.prenom ?? "").trim();
   const blocs: string[][] = [
-    [`Bonjour ${c.prenom},`],
+    [prenom ? `Bonjour ${prenom},` : "Bonjour,"],
     attente
       ? [`Votre demande de réservation chez ${c.etabNom} est bien reçue.`, "Elle attend la réponse du restaurant. Nous revenons vers vous pour la confirmer."]
       : [`Votre réservation chez ${c.etabNom} est confirmée.`],

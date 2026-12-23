@@ -1,16 +1,15 @@
 import { createHmac } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { Resend } from "resend";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { destinatairesBloques } from "@/lib/envoiGardeFou";
 import { compte, estJour, type ReglagesResa, type Reservation, type ServiceResa, type StatutResa, type ZoneResa } from "@/lib/reservations";
 import { creneauxLibres, repondre, type ContexteDispo } from "@/lib/reservationsDispo";
 import {
-  ADRESSE_CONTACT, FENETRE_ESSAIS_SECONDES, adresseVisiteur, couvertsMaxEnLigne, joursProposables, maintenantParis, texteConfirmation, tropDEssais, validerDemandePublique,
+  ADRESSE_CONTACT, FENETRE_ESSAIS_SECONDES, adresseVisiteur, couvertsMaxEnLigne, doitConfirmer, joursProposables, maintenantParis, tropDEssais, validerDemandePublique,
   type CleEssai, type DemandePublique,
 } from "@/lib/reservationsPublic";
 import { lirePlanEtab, lireReglagesEtab } from "../../reservations/acces";
 import { clientConnu } from "../../reservations/clients";
+import { envoyerConfirmation } from "../../reservations/courriel";
 import { avecVerrou, BAIL_JOURNEE, VerrouOccupe } from "./verrou";
 
 export const runtime = "nodejs";
@@ -35,7 +34,6 @@ const PANNE = "La réservation en ligne ne répond pas pour le moment. Réessaye
 const MAX_DEMANDES = 20;
 const FENETRE_MS = 10 * 60 * 1000;
 const TROP = "Trop de demandes en ce moment. Réessayez dans quelques minutes ou appelez-nous.";
-const FROM_EMAIL = process.env.RESEND_FROM ?? "commande@bellomio.fr";
 
 const json = (corps: unknown, status = 200) => NextResponse.json(corps, { status, headers: { "Cache-Control": "no-store" } });
 
@@ -135,7 +133,8 @@ async function enregistrer(etabSlug: unknown, d: DemandePublique, bailTenu: () =
   ]);
   if (recentes.error) throw new Error(recentes.error.message);
   if ((recentes.count ?? 0) >= MAX_DEMANDES) return { status: 429, corps: { error: TROP } };
-  const rep = repondre({ jour: d.jour, heure: d.heure, couverts: d.couverts }, { reglages: o.reglages, plan, liste, maintenant: maintenantParis(new Date()) });
+  const maintenant = maintenantParis(new Date());
+  const rep = repondre({ jour: d.jour, heure: d.heure, couverts: d.couverts }, { reglages: o.reglages, plan, liste, maintenant });
   if (!rep.ok) return { status: 409, corps: { error: rep.message } };
   // Le doublon ne se dit qu'après la décision du moteur, donc pour un horaire à venir et encore réservable : sur un jour
   // passé ou fermé, la réponse est la même que le numéro ait eu une table ou non, et on ne peut pas sonder les venues de quelqu'un
@@ -156,26 +155,9 @@ async function enregistrer(etabSlug: unknown, d: DemandePublique, bailTenu: () =
   if (error) throw new Error(error.message);
   return {
     status: 200, corps: { ok: true, statut: rep.statut, jour: d.jour, heure: d.heure, couverts: d.couverts },
-    mail: o.reglages.enLigne.emails === true ? { etabNom: o.nom, demande: d, statut: rep.statut } : undefined,
+    mail: doitConfirmer({ emailsActifs: o.reglages.enLigne.emails, email: d.email, origine: "en_ligne", statutApres: rep.statut, jour: d.jour, heure: d.heure, maintenant })
+      ? { etabNom: o.nom, demande: d, statut: rep.statut } : undefined,
   };
-}
-
-/** L'e-mail de confirmation. Il ne part que si le réglage le demande et si la clé d'envoi existe ; son échec ne défait pas la réservation. */
-async function envoyerConfirmation(m: NonNullable<Issue["mail"]>): Promise<void> {
-  const cle = process.env.RESEND_API_KEY;
-  if (!cle) return;
-  // Hors production (aperçu, poste local), rien ne part vers une adresse extérieure
-  if (destinatairesBloques([m.demande.email]).length > 0) return;
-  try {
-    const { objet, texte, html } = texteConfirmation({
-      etabNom: m.etabNom, prenom: m.demande.prenom, jour: m.demande.jour, heure: m.demande.heure, couverts: m.demande.couverts,
-      statut: m.statut, jardinSouhaite: m.demande.jardin_souhaite,
-    });
-    const { error } = await new Resend(cle).emails.send({ from: `${m.etabNom} <${FROM_EMAIL}>`, to: [m.demande.email], replyTo: ADRESSE_CONTACT, subject: objet, text: texte, html });
-    if (error) console.error("[reservation en ligne] e-mail non envoyé :", error);
-  } catch (e) {
-    console.error("[reservation en ligne] e-mail non envoyé :", e);
-  }
 }
 
 export async function POST(req: NextRequest) {
@@ -190,7 +172,14 @@ export async function POST(req: NextRequest) {
     // Un seul bail pour la journée, midi et soir ensemble : le moteur compte les tables prises sur tout le jour
     // (un midi tardif peut chevaucher le début du soir), deux demandes du même jour passent donc l'une après l'autre
     const issue = await avecVerrou(o.etabId, d.jour, BAIL_JOURNEE, (bailTenu) => enregistrer(corps?.etab, d, bailTenu));
-    if (issue.mail) await envoyerConfirmation(issue.mail);
+    // L'e-mail de confirmation (voir courriel.ts) : son échec ne défait pas la réservation, et le site n'en dit rien
+    if (issue.mail) {
+      const m = issue.mail;
+      await envoyerConfirmation({
+        etabNom: m.etabNom, email: m.demande.email, prenom: m.demande.prenom, jour: m.demande.jour, heure: m.demande.heure, couverts: m.demande.couverts,
+        statut: m.statut, jardinSouhaite: m.demande.jardin_souhaite,
+      });
+    }
     return json(issue.corps, issue.status);
   } catch (e) {
     if (e instanceof VerrouOccupe) return json({ error: e.message }, 503);
