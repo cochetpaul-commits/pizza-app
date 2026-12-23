@@ -43,8 +43,7 @@ const COULEUR_PREP = "#5e7a5e";
 /** Familles de préparations : la sous-catégorie de la fiche, dans cet ordre dans le sous-menu */
 const FAMILLES_PREP = ["Sauces et crèmes", "Pestos et condiments", "Entrées", "Plats et garnitures", "Desserts", "Pizza"];
 const A_CLASSER = "À classer";
-const ANCIEN_MODULE = "Ancien module";
-const rangFamille = (f: string) => { const i = FAMILLES_PREP.indexOf(f); return i >= 0 ? i : f === A_CLASSER ? 98 : f === ANCIEN_MODULE ? 99 : 50; };
+const rangFamille = (f: string) => { const i = FAMILLES_PREP.indexOf(f); return i >= 0 ? i : f === A_CLASSER ? 98 : 50; };
 
 const euros = (n: number) => `${n.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
 const poidsTexte = (g: number) => (g >= 1000 ? `${(g / 1000).toLocaleString("fr-FR", { maximumFractionDigits: 2 })} kg` : `${Math.round(g)} g`);
@@ -183,12 +182,6 @@ function construire(d: ReponseCarte, piccola = false, salle = false): { lignes: 
       groupePrep();
       for (const e of d.empatements) {
         lignes.push({ id: `emp-${e.id}`, groupe: "preparations", famille: "Pizza", nom: e.nom, sous: e.patons && e.poids ? `${e.patons} pâton${e.patons > 1 ? "s" : ""} × ${e.poids} g` : null, statut: null, nbIngredients: null, cout: null, coutLibelle: null, prix: null, prixLibelle: null, foodCost: null, fiche: null, href: `/recettes/empatement/${e.id}` });
-      }
-    }
-    if (d.preparations_anciennes.length) {
-      groupePrep();
-      for (const p of d.preparations_anciennes) {
-        lignes.push({ id: `prep-${p.id}`, groupe: "preparations", famille: ANCIEN_MODULE, nom: p.nom, sous: p.poids_g ? `${p.poids_g} g` : null, statut: null, nbIngredients: null, cout: null, coutLibelle: null, prix: null, prixLibelle: null, foodCost: null, fiche: null, href: `/prep/${p.id}` });
       }
     }
   }
