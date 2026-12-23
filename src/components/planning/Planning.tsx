@@ -14,6 +14,7 @@ import { useVoirMontants } from "@/lib/useVoirMontants";
 import { Tuile } from "@/components/ui/Tuile";
 import { EtatVide } from "@/components/ui/EtatVide";
 import { VoletDroit } from "@/components/produits/BaseProduits";
+import PublicationSemaines from "@/components/planning/PublicationSemaines";
 import { ACCENT, ATTENTION, BON, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, FAIBLE, FOND_SURVOL, INFO, INTERTITRE, MAUVAIS, MUTED, OSWALD, SOMBRE, TH, alpha, filtre, h1, pastille } from "@/components/ui/charte";
 import { couleurTexteSur, degradeCategorie, stylePastilleBarre } from "@/lib/styleCategories";
 import type { ContratInput } from "@/hooks/useConventionLegale";
@@ -170,6 +171,7 @@ export function Planning() {
   const [options, setOptions] = useState<OptionsAffichage>(() => { try { const o = JSON.parse(lireLocal(CLE_OPTIONS) ?? "{}") as Partial<OptionsAffichage>; return { grouper: o.grouper !== false, absences: o.absences !== false, aPourvoir: o.aPourvoir !== false }; } catch { return { grouper: true, absences: true, aPourvoir: true }; } });
   const [voletAffichage, setVoletAffichage] = useState(false);
   const [voletPlus, setVoletPlus] = useState(false);
+  const [voletPublication, setVoletPublication] = useState(false);
   const [occupe, setOccupe] = useState(false);
   const [survol, setSurvol] = useState<string | null>(null);
   const [vue, setVue] = useState<Vue>(() => (lireLocal(CLE_VUE) === "semaine" ? "semaine" : "jour"));
@@ -921,6 +923,7 @@ export function Planning() {
           <button type="button" aria-label="Autres actions" title="Autres actions" aria-expanded={menuBarre} style={{ ...ICONE_BARRE, ...(menuBarre ? ICONE_ACTIVE : null) }} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setPosMenu({ top: r.bottom + 6, left: Math.max(8, Math.min(r.right - 250, window.innerWidth - 258)) }); setMenuBarre(!menuBarre); }}><MoreHorizontal size={17} /></button>
           {menuBarre && (
             <span role="menu" style={{ position: "fixed", top: posMenu.top, left: posMenu.left, zIndex: 30, width: 250, display: "grid", padding: 6, background: "#fff", border: `1px solid ${BORD}`, borderRadius: 12, boxShadow: "0 8px 24px rgba(0,0,0,.14)" }}>
+              <button type="button" role="menuitem" className="barre-sous-categorie" onClick={() => { setMenuBarre(false); setVoletPublication(true); }} style={LIGNE_MENU}>Publier plusieurs semaines</button>
               <button type="button" role="menuitem" className="barre-sous-categorie" onClick={() => { setMenuBarre(false); setVoletSemaines(true); }} style={LIGNE_MENU}>Semaines favorites</button>
               <button type="button" role="menuitem" className="barre-sous-categorie" disabled={etat !== "vide" || occupe} title={etat === "vide" ? undefined : "Possible seulement sur une semaine vide"} onClick={() => { setMenuBarre(false); void copierSemaineAvant(); }} style={{ ...LIGNE_MENU, opacity: etat === "vide" && !occupe ? 1 : 0.45 }}>Copier la semaine d&apos;avant</button>
               <button type="button" role="menuitem" className="barre-sous-categorie" disabled={occupe} title="Recopie dans ce planning la semaine telle qu'elle est dans Combo, avec ses absences, pour comparer les exports. Plus rien n'est recopié automatiquement. Les shifts créés ici ne sont pas touchés." onClick={() => { setMenuBarre(false); void recopierCombo(); }} style={{ ...LIGNE_MENU, opacity: occupe ? 0.45 : 1 }}>Recopier Combo</button>
@@ -1104,6 +1107,10 @@ export function Planning() {
           alertes={visibles.flatMap((l) => l.alertes.map((a) => ({ nom: l.nom, libelle: a.libelle, detail: a.detail, bloquante: a.bloquante, jour: a.date ? `${JOURS_COURTS[jourSemaine(a.date)]} ${numeroJour(a.date)}` : "Semaine" })))}
           publies={publiesGerables.length} occupe={occupe} onDepublier={() => void depublier()} onFermer={() => setVoletPlus(false)}
         />
+      )}
+      {voletPublication && etabId && (
+        <PublicationSemaines etabId={etabId} lundi={lundi} equipes={equipes.filter((n) => peutGerer(gerees, n))} equipeParEmploye={new Map(lignes.map((l) => [l.employe.id, l.equipe]))}
+          toutGere={gerees === null} blocageAffiche={blocage(null)?.texte ?? null} onChange={() => void chargerSemaine()} onFermer={() => setVoletPublication(false)} />
       )}
       {voletSemaines && (
         <SemainesFavorites favorites={semainesFav} personnes={lignes.filter((l) => peutGerer(gerees, l.equipe)).map((l) => ({ id: l.employe.id, nom: l.nom }))} avecShifts={new Set(shiftsSemaine.map((x) => x.employe_id))}
