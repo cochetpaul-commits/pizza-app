@@ -2,7 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { VENUS, type StatutResa, champManquant, estPassage, decalerJour, estJour, normaliserTelephone, validerSaisie, type SaisieResa } from "@/lib/reservations";
 import { accesReservations as acces, lireCapacites, lirePlanEtab, lireReglagesEtab } from "./acces";
+import { doitConfirmer, maintenantParis, prenomPourCourriel } from "@/lib/reservationsPublic";
 import { clientConnu, rattacherClient } from "./clients";
+import { envoyerConfirmation, type IssueCourriel } from "./courriel";
 
 export const runtime = "nodejs";
 
@@ -12,6 +14,9 @@ export const runtime = "nodejs";
  * GET ?du=AAAA-MM-JJ&au=AAAA-MM-JJ : les réservations de la période, les places et les réglages de l'établissement.
  * GET ?telephone=… : le client connu sous ce numéro, ses venues, sa dernière visite.
  * POST { jour, heure, couverts, nom, … } : nouvelle réservation. PATCH { id, … } : modification ou statut.
+ * E-mail de confirmation (réglage « Envoyer un e-mail de confirmation au client ») : il part après l'écriture quand
+ * `doitConfirmer` le dit, et la réponse porte courriel: "envoye" | "non_envoye" | "aucun". `sans_courriel: true` dans le
+ * corps l'évite pour cette écriture (rien n'en est gardé).
  * Les champs obligatoires (réglages) sont exigés ici aussi, pas seulement à l'écran.
  * DELETE ?id=… : suppression (erreur de saisie ; une annulation se note par le statut).
  */
@@ -43,6 +48,30 @@ const noteClientDe = (corps: Record<string, unknown>): string | null | undefined
   const s = typeof corps.note_client === "string" ? corps.note_client.trim().slice(0, 500) : "";
   return s || null;
 };
+
+/** La règle `doitConfirmer` pour une ligne du cahier, à l'heure qu'il est à Paris */
+const aConfirmer = (emailsActifs: boolean, r: LigneEcrite, statutAvant: string | null, sansCourriel: boolean): boolean =>
+  doitConfirmer({ emailsActifs, email: r.email, origine: r.origine, statutAvant, statutApres: r.statut, jour: r.jour, heure: r.heure, maintenant: maintenantParis(new Date()), sansCourriel });
+
+type LigneEcrite = { jour: string; heure: string; couverts: number; prenom: string | null; email: string | null; origine: string | null; statut: string; jardin_souhaite: boolean | null };
+/**
+ * Après une écriture réussie : l'e-mail de confirmation, si la règle le demande. « aucun » : rien n'était à envoyer.
+ * Rien ici ne fait échouer la réservation, déjà enregistrée ; le nom de l'établissement vient de sa fiche.
+ */
+async function confirmerParCourriel(etabId: string, emailsActifs: boolean, r: LigneEcrite, statutAvant: string | null, sansCourriel: boolean): Promise<IssueCourriel | "aucun"> {
+  if (!aConfirmer(emailsActifs, r, statutAvant, sansCourriel)) return "aucun";
+  try {
+    const { data: etab, error } = await supabaseAdmin.from("etablissements").select("nom").eq("id", etabId).maybeSingle();
+    if (error) throw new Error(error.message);
+    return await envoyerConfirmation({
+      etabNom: String(etab?.nom ?? ""), email: (r.email as string).trim(), prenom: prenomPourCourriel(r.prenom), jour: r.jour, heure: String(r.heure).slice(0, 5), couverts: r.couverts,
+      statut: r.statut as "confirmee" | "en_attente", jardinSouhaite: r.jardin_souhaite === true,
+    });
+  } catch (e) {
+    console.error("[reservations] e-mail non envoyé :", e);
+    return "non_envoye";
+  }
+}
 
 export async function GET(req: NextRequest) {
   const a = await acces(req);
@@ -104,7 +133,8 @@ export async function POST(req: NextRequest) {
   }
   const { data, error } = await supabaseAdmin.from("reservations").insert(ligne).select(COLONNES).single();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ reservation: heureCourte(data) });
+  const courriel = await confirmerParCourriel(a.etabId, reglages.enLigne.emails, data as LigneEcrite, null, corps.sans_courriel === true);
+  return NextResponse.json({ reservation: heureCourte(data), courriel });
 }
 
 export async function PATCH(req: NextRequest) {
@@ -149,9 +179,31 @@ export async function PATCH(req: NextRequest) {
     const clientId = (await clientConnu(a.etabId, avant.telephone as string)) ?? (await rattacherClient(a.etabId, avant.telephone as string, avant.nom as string, (avant.email as string | null) ?? null, undefined));
     if (clientId) maj.client_id = clientId;
   }
-  const { data, error } = await supabaseAdmin.from("reservations").update(maj).eq("id", id).eq("etablissement_id", a.etabId).select(COLONNES).single();
+  const ecrire = () => supabaseAdmin.from("reservations").update(maj).eq("id", id).eq("etablissement_id", a.etabId);
+  // Le passage d'« en attente » à « confirmée » écrit au client : il ne s'écrit que si la ligne est encore en attente.
+  // Deux appuis, ou deux postes, au même instant : un seul des deux passe ici, donc un seul e-mail part.
+  const confirme = avant.statut === "en_attente" && maj.statut === "confirmee";
+  let gagne = true;
+  let { data, error } = confirme ? await ecrire().eq("statut", "en_attente").select(COLONNES).maybeSingle() : await ecrire().select(COLONNES).maybeSingle();
+  if (!error && !data && confirme) {
+    // Un autre geste a changé l'état entre la lecture et l'écriture : le reste de la modification s'écrit, sans e-mail
+    gagne = false;
+    ({ data, error } = await ecrire().select(COLONNES).maybeSingle());
+  }
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ reservation: heureCourte(data) });
+  if (!data) return NextResponse.json({ error: "Réservation introuvable." }, { status: 404 });
+  // Les réglages ne sont relus que dans ce cas
+  let courriel: IssueCourriel | "aucun" = "aucun";
+  if (confirme && gagne && (data as LigneEcrite).statut === "confirmee") {
+    const emailsActifs = await lireReglagesEtab(a.etabId).then((r) => r.enLigne.emails, () => null);
+    const sansCourriel = corps.sans_courriel === true;
+    // Réglages illisibles : on n'écrit pas au client sans savoir si la maison le veut, et l'équipe l'apprend, seulement
+    // si un e-mail était dû (même règle que l'envoi, le réglage supposé actif)
+    courriel = emailsActifs == null
+      ? (aConfirmer(true, data as LigneEcrite, avant.statut as string, sansCourriel) ? "non_envoye" : "aucun")
+      : await confirmerParCourriel(a.etabId, emailsActifs, data as LigneEcrite, avant.statut as string, sansCourriel);
+  }
+  return NextResponse.json({ reservation: heureCourte(data), courriel });
 }
 
 export async function DELETE(req: NextRequest) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PLAN_BELLO_MIO, aMontrer, compterTables, dansSalle, ecrireTables, lirePlan, nomsPerdus, occupationTables, placesDes, plageDe, proposerTables, relibeller, tablesPrises, renommages, rezoner, sansTable, zonesChangees, tablesDe, tablesInconnues, tablesRetirees, tailleHabituelle, toutesTables } from "@/lib/reservationsPlan";
+import { PLAN_BELLO_MIO, aMontrer, bornerGroupe, compterTables, dansSalle, ecrireTables, lirePlan, nomPropre, nomsPerdus, occupationTables, placesDes, plageDe, planAvec, proposerTables, relibeller, reperesDe, reprendreReleve, suivreTables, tablesPrises, renommages, rezoner, sansTable, zonesChangees, tablesDe, tablesInconnues, tablesRetirees, tailleHabituelle, toutesTables, verifierGroupes, type PlanSalle, type TablePlan } from "@/lib/reservationsPlan";
 import { champManquant, estPassage, nomComplet } from "@/lib/reservations";
 import { ETAPE_SUIVANTE, STATUTS, compte, creneauEnCours, type StatutResa } from "@/lib/reservations";
 import { DUREES_DEFAUT, dureeTexte, enRetard, finPrevue, reglesCreneau, trancheDe } from "@/lib/reservations";
@@ -275,8 +275,10 @@ describe("cahier de réservations", () => {
     // Quatre personnes : une table de 3 à 4 ; cinq : la 20 (4 à 5)
     expect(toutesTables(PLAN_BELLO_MIO).find((t) => t.nom === proposerTables(PLAN_BELLO_MIO, [], pour("12:30", 4), r)!.tables[0])!.max).toBe(4);
     expect(proposerTables(PLAN_BELLO_MIO, [], pour("12:30", 5), r)).toEqual({ tables: ["20"], zone: "salle" });
+    // Sans aucun groupe défini dans le plan, des tables voisines se réunissent d'elles-mêmes
+    const SANS_GROUPES: PlanSalle = { ...PLAN_BELLO_MIO, groupes: [], ordre: [] };
     // Huit : aucune table seule en salle, deux tables voisines réunies qui offrent au moins 8 places
-    const p8 = proposerTables(PLAN_BELLO_MIO, [], pour("12:30", 8), r, { zone: "salle" })!;
+    const p8 = proposerTables(SANS_GROUPES, [], pour("12:30", 8), r, { zone: "salle" })!;
     expect(p8.tables).toHaveLength(2);
     expect(placesDes(p8.tables, PLAN_BELLO_MIO)).toBeGreaterThanOrEqual(8);
     // Zone demandée respectée ; jardin fermé jamais proposé sans le demander ; trop grand : rien
@@ -287,7 +289,7 @@ describe("cahier de réservations", () => {
     expect(proposerTables(PLAN_BELLO_MIO, tout, pour("12:30", 2), r)!.zone).toBe("jardin");
     // Un groupe de 8 quand la salle a déjà réuni deux tables : encore à l'abri, pas au jardin
     const deja = [resa({ id: "g", heure: "12:30", couverts: 8, table_label: ecrireTables(p8.tables) })];
-    expect(proposerTables(PLAN_BELLO_MIO, deja, pour("12:30", 8), r)!.zone).not.toBe("jardin");
+    expect(proposerTables(SANS_GROUPES, deja, pour("12:30", 8), r)!.zone).not.toBe("jardin");
     // Des clients encore assis après leur fin prévue gardent la table ; une fois terminée, elle est libre
     const tard = [resa({ id: "t", heure: "19:00", service: "soir", table_label: "1", statut: "assise" })];
     const a21 = pour("21:00", 2, "soir"), mnt = { jour: "2026-12-23", heure: "21:00" };
@@ -295,15 +297,175 @@ describe("cahier de réservations", () => {
     expect([...tablesPrises(tard, a21, r, null, mnt).keys()]).toEqual(["1"]);
     expect(tablesPrises([{ ...tard[0], statut: "terminee" }], a21, r, null, mnt).size).toBe(0);
     // Douze en salle : trois tables, pas quatre ; vingt-cinq : six tables voisines
-    expect(proposerTables(PLAN_BELLO_MIO, [], pour("12:30", 12), r, { zone: "salle" })!.tables).toHaveLength(3);
-    expect(placesDes(proposerTables(PLAN_BELLO_MIO, [], pour("12:30", 25), r, { zone: "salle" })!.tables, PLAN_BELLO_MIO)).toBeGreaterThanOrEqual(25);
+    expect(proposerTables(SANS_GROUPES, [], pour("12:30", 12), r, { zone: "salle" })!.tables).toHaveLength(3);
+    expect(placesDes(proposerTables(SANS_GROUPES, [], pour("12:30", 25), r, { zone: "salle" })!.tables, PLAN_BELLO_MIO)).toBeGreaterThanOrEqual(25);
     // Deux tables libres à huit mètres l'une de l'autre ne se réunissent pas
     const sauf = (noms: string[]) => toutesTables(PLAN_BELLO_MIO).filter((t) => t.zone === "salle" && !noms.includes(t.nom)).map((t, i) => resa({ id: `s${i}`, heure: "12:30", table_label: t.nom }));
-    expect(proposerTables(PLAN_BELLO_MIO, sauf(["101", "20"]), pour("12:30", 6), r, { zone: "salle" })).toBeNull();
+    expect(proposerTables(SANS_GROUPES, sauf(["101", "20"]), pour("12:30", 6), r, { zone: "salle" })).toBeNull();
     expect(tablesDe("20 + 20")).toEqual(["20"]);
     expect(proposerTables(PLAN_BELLO_MIO, [], pour("12:30", 200), r)).toBeNull();
     expect(placesDes(["50", "60"], PLAN_BELLO_MIO)).toBe(6);
     expect(placesDes(["999"], PLAN_BELLO_MIO)).toBeNull();
+  });
+
+  it("groupes de tables, ordre d'attribution et tables bloquées", () => {
+    const r = lireReglages(null, []);
+    const pour = (couverts: number) => ({ jour: "2026-12-23", service: "midi" as const, heure: "12:30", couverts });
+    const t = (nom: string, max: number, x: number, plus: Partial<TablePlan> = {}): TablePlan => ({ id: `t${nom}`, nom, min: 1, max, forme: "carre", l: 70, p: 70, x, y: 1, enLigne: true, ...plus });
+    // Une salle de quatre tables côte à côte : A et B (2 places), C et D (4 places)
+    const plan = (plus: Partial<PlanSalle> = {}, tables = [t("A", 2, 1), t("B", 2, 2), t("C", 4, 3), t("D", 4, 4)]): PlanSalle => ({
+      salles: [{ id: "s", nom: "Salle", zone: "salle", largeur: 8, profondeur: 4, decors: [], tables }],
+      groupes: [{ id: "cd", nom: "Grande", salle: "s", tables: ["C", "D"], min: 5, max: 8, enLigne: true }], ordre: [], ...plus,
+    });
+    const prise = (nom: string) => resa({ id: `p${nom}`, heure: "12:30", table_label: nom });
+    // Aucune table seule ne suffit pour six : le groupe, avec les noms de ses tables
+    expect(proposerTables(plan(), [], pour(6), r)).toEqual({ tables: ["C", "D"], zone: "salle" });
+    // Hors de son mini et de son maxi, le groupe ne sert pas
+    expect(proposerTables(plan(), [], pour(4), r)!.tables).toEqual(["C"]);
+    expect(proposerTables(plan(), [], pour(13), r)).toBeNull();
+    // Une de ses tables prise, ou bloquée : le groupe est ignoré
+    expect(proposerTables(plan(), [prise("D")], pour(6), r)).toBeNull();
+    expect(proposerTables(plan({}, [t("A", 2, 1), t("B", 2, 2), t("C", 4, 3), t("D", 4, 4, { bloquee: true })]), [], pour(6), r)).toBeNull();
+    // Pour un nombre de couverts qu'un groupe couvre (5 à 8), plus de réunion par voisinage : B et C sont voisines
+    // et offrent 6 places, mais seul le groupe C + D réunit pour six
+    expect(proposerTables(plan({ groupes: [] }), [prise("D")], pour(6), r)!.tables).toEqual(["B", "C"]);
+    // … sauf pour situer une réservation que l'équipe placera à la main
+    expect(proposerTables(plan(), [prise("D")], pour(6), r, { voisines: true })!.tables).toEqual(["B", "C"]);
+    // Un nombre de couverts qu'aucun groupe ne couvre se réunit encore par voisinage, groupes ou pas
+    expect(proposerTables(plan(), [prise("C"), prise("D")], pour(3), r)!.tables).toEqual(["A", "B"]);
+    expect(proposerTables(plan({ groupes: [] }), [prise("C"), prise("D")], pour(3), r)!.tables).toEqual(["A", "B"]);
+    expect(proposerTables(plan(), [], pour(9), r)!.tables).toEqual(["B", "C", "D"]);
+    // La règle vaut pour tout le plan : une seconde salle sans groupe ne réunit pas non plus pour six
+    const deuxSalles = plan();
+    deuxSalles.salles.push({ id: "s2", nom: "Fond", zone: "salle", largeur: 8, profondeur: 4, decors: [], tables: [t("E", 4, 1), t("F", 4, 2)] });
+    expect(proposerTables(deuxSalles, [prise("D")], pour(6), r)).toBeNull();
+    // Le moins de places vides d'abord ; à égalité, l'ordre de priorité ; sans ordre, celui du plan
+    expect(proposerTables(plan(), [], pour(2), r)!.tables).toEqual(["A"]);
+    expect(proposerTables(plan({ ordre: ["b", "a"] }), [], pour(2), r)!.tables).toEqual(["B"]);
+    expect(proposerTables(plan({ ordre: ["d"] }), [], pour(2), r)!.tables).toEqual(["A"]);
+    // Un groupe et une table à égalité de places vides : la table seule passe avant, même si le groupe est mieux rangé
+    const egal = (ordre: string[]) => plan({ ordre, groupes: [{ id: "ab", nom: "Duo", salle: "s", tables: ["A", "B"], min: 3, max: 4, enLigne: true }] });
+    expect(proposerTables(egal([]), [], pour(4), r)!.tables).toEqual(["C"]);
+    expect(proposerTables(egal(["g:ab", "c"]), [], pour(4), r)!.tables).toEqual(["C"]);
+    expect(proposerTables(egal(["d", "g:ab"]), [], pour(4), r)!.tables).toEqual(["D"]);
+    expect(proposerTables(egal(["g:ab"]), [prise("C"), prise("D")], pour(4), r)!.tables).toEqual(["A", "B"]);
+    // Entre deux groupes à égalité, l'ordre tranche
+    const duos = (ordre: string[]) => plan({ ordre, groupes: [{ id: "ab", nom: "Duo", salle: "s", tables: ["A", "B"], min: 3, max: 4, enLigne: true }, { id: "ba", nom: "Autre", salle: "s", tables: ["B", "A"], min: 3, max: 4, enLigne: true }] });
+    expect(proposerTables(duos(["g:ba", "g:ab"]), [prise("C"), prise("D")], pour(4), r)!.tables).toEqual(["B", "A"]);
+    // Les places vides d'un groupe sont celles de ses tables, pas son maxi déclaré : une table de 6 à 8 et un groupe de deux
+    // tables de 4 réglé de 5 à 6 laissent chacun deux places vides pour six, et la table seule passe
+    const serre = plan({ ordre: ["g:bc", "a"], groupes: [{ id: "bc", nom: "BC", salle: "s", tables: ["B", "C"], min: 5, max: 6, enLigne: true }] }, [t("A", 8, 1, { min: 6 }), t("B", 4, 2), t("C", 4, 3)]);
+    expect(proposerTables(serre, [], pour(6), r)!.tables).toEqual(["A"]);
+    expect(proposerTables(serre, [prise("A")], pour(6), r)!.tables).toEqual(["B", "C"]);
+    // Une table bloquée n'est jamais proposée, même seule à convenir et première dans l'ordre
+    const bloquee = plan({ ordre: ["a"] }, [t("A", 2, 1, { bloquee: true }), t("B", 2, 2), t("C", 4, 3), t("D", 4, 4)]);
+    expect(proposerTables(bloquee, [], pour(2), r)!.tables).toEqual(["B"]);
+    expect(proposerTables(bloquee, [prise("B"), prise("C"), prise("D")], pour(2), r)).toBeNull();
+    // Le plan de départ : GR6PAX (50 + 60) pour six, 120-130 pour trois à quatre, et l'ordre relevé commence aux pergolas
+    expect(proposerTables(PLAN_BELLO_MIO, [], pour(6), r)).toEqual({ tables: ["50", "60"], zone: "salle" });
+    expect(proposerTables(PLAN_BELLO_MIO, [], pour(2), r)).toEqual({ tables: ["180"], zone: "pergolas" });
+    expect(proposerTables(PLAN_BELLO_MIO, [], pour(3), r, { zone: "pergolas" })!.tables).toEqual(["160"]);
+    expect(proposerTables(PLAN_BELLO_MIO, [prise("160"), prise("150")], pour(3), r, { zone: "pergolas" })!.tables).toEqual(["120", "130"]);
+    // Aucun groupe du plan de départ ne couvre 5, 7, 8 ou 10 couverts : ces tailles se réunissent encore par voisinage
+    for (const n of [7, 8, 10]) expect(placesDes(proposerTables(PLAN_BELLO_MIO, [], pour(n), r)!.tables, PLAN_BELLO_MIO)).toBeGreaterThanOrEqual(n);
+    expect(proposerTables(PLAN_BELLO_MIO, [], pour(8), r, { zone: "salle" })!.tables).toHaveLength(2);
+    // Cinq couverts, la 20 prise : deux tables réunies à l'abri, pas le jardin
+    const cinq = proposerTables(PLAN_BELLO_MIO, [prise("20")], pour(5), r)!;
+    expect([cinq.zone, cinq.tables.length]).toEqual(["salle", 2]);
+    // Six couverts sont couverts par GR6PAX : la 50 prise, la salle ne réunit rien d'autre pour six
+    expect(proposerTables(PLAN_BELLO_MIO, [prise("50")], pour(6), r, { zone: "salle" })).toBeNull();
+    // Quatre couverts, les deux tables de 4 des pergolas prises : une table de 4 libre en salle avant le groupe 120-130
+    expect(proposerTables(PLAN_BELLO_MIO, [prise("150"), prise("160")], pour(4), r)).toEqual({ tables: ["3"], zone: "salle" });
+    for (const g of PLAN_BELLO_MIO.groupes) expect(placesDes(g.tables, PLAN_BELLO_MIO)).toBe(g.max);
+    expect(verifierGroupes(PLAN_BELLO_MIO, PLAN_BELLO_MIO)).toBeNull();
+
+    // Un plan enregistré avant les groupes reste valable : ni groupe, ni ordre, aucune table bloquée
+    const ancien = lirePlan({ salles: PLAN_BELLO_MIO.salles });
+    expect([ancien.groupes, ancien.ordre]).toEqual([[], []]);
+    expect(toutesTables(ancien)).toHaveLength(42);
+    expect(toutesTables(ancien).some((x) => x.bloquee)).toBe(false);
+    expect(proposerTables(ancien, [], pour(8), r, { zone: "salle" })!.tables).toHaveLength(2);
+    // Lecture tolérante : ce qui ne tient pas debout est écarté, le reste gardé
+    const lu = lirePlan({ ...plan({}, [t("A", 2, 1, { bloquee: true }), t("B", 2, 2), t("C", 4, 3), t("D", 4, 4)]), ordre: ["D", "g:cd", "zz", "d", 7, "g:seul"], groupes: [
+      { id: "cd", nom: " Grande ", salle: "s", tables: ["c", "D", "C"], min: 9, max: 2 }, { id: "seul", nom: "Seul", salle: "s", tables: ["A"] },
+      { id: "cd", nom: "Doublon", salle: "s", tables: ["A", "B"] }, { id: "x", nom: "Ailleurs", salle: "cave", tables: ["A", "B"] }, { id: "ab", tables: ["A", "B"], salle: "s", enLigne: false },
+    ] });
+    expect(lu.groupes).toEqual([
+      { id: "cd", nom: "Grande", salle: "s", tables: ["C", "D"], min: 9, max: 9, enLigne: true },
+      { id: "ab", nom: "A-B", salle: "s", tables: ["A", "B"], min: 1, max: 4, enLigne: false },
+    ]);
+    expect(lu.ordre).toEqual(["d", "g:cd"]);
+    expect(lu.salles[0].tables.map((x) => x.bloquee)).toEqual([true, undefined, undefined, undefined]);
+    expect(lirePlan(lu)).toEqual(lu);
+
+    // À l'enregistrement, on refuse plutôt que d'écarter en silence
+    const refus = (g: Record<string, unknown>, ordre: unknown[] = []) => verifierGroupes({ groupes: [{ id: "g1", nom: "G", salle: "salle", tables: ["50", "60"], min: 6, max: 6, enLigne: true, ...g }], ordre }, PLAN_BELLO_MIO);
+    expect(refus({})).toBeNull();
+    expect(refus({}, ["g:g1", "180"])).toBeNull();
+    expect(refus({ tables: ["50"] })).toMatch(/au moins deux tables/);
+    expect(refus({ tables: ["50", "50"] })).toMatch(/deux fois la table 50/);
+    expect(refus({ tables: ["50", "999"] })).toMatch(/pas dans le plan/);
+    expect(refus({ tables: ["50", "120"] })).toMatch(/salles différentes/);
+    expect(refus({ salle: "cave" })).toMatch(/salle qui n'existe plus/);
+    expect(refus({ min: 7 })).toMatch(/mini et maxi/);
+    expect(refus({ max: 61 })).toMatch(/mini et maxi/);
+    expect(refus({ nom: " " })).toMatch(/pas de nom/);
+    expect(refus({}, ["180", "180"])).toMatch(/deux fois/);
+    expect(refus({}, ["g:inconnu"])).toMatch(/n'existe pas/);
+    expect(verifierGroupes({ groupes: [PLAN_BELLO_MIO.groupes[0], { ...PLAN_BELLO_MIO.groupes[1], nom: "gr6pax" }] }, PLAN_BELLO_MIO)).toMatch(/s'appellent/);
+    expect(verifierGroupes({ groupes: [PLAN_BELLO_MIO.groupes[0], PLAN_BELLO_MIO.groupes[0]] }, PLAN_BELLO_MIO)).not.toBeNull();
+
+    // Renommer la 50 en 51 : le groupe GR6PAX suit ; renommer la 180 : sa place dans l'ordre suit
+    const renomme = PLAN_BELLO_MIO.salles.map((s) => ({ ...s, tables: s.tables.map((x) => (x.nom === "50" ? { ...x, nom: "51" } : x.nom === "180" ? { ...x, nom: "Vue Mer" } : x)) }));
+    const suivi = suivreTables(PLAN_BELLO_MIO, renomme);
+    expect(suivi.groupes.map((g) => g.tables)).toEqual([["51", "60"], ["120", "130"]]);
+    expect(suivi.ordre.slice(0, 2)).toEqual(["vue mer", "110"]);
+    expect(verifierGroupes(suivi, suivi)).toBeNull();
+    expect(lirePlan(suivi)).toEqual(suivi);
+    // Retirer la 130 : elle quitte l'ordre, et le groupe 120-130, qui n'a plus deux tables, disparaît de l'ordre aussi
+    const retire = suivreTables(PLAN_BELLO_MIO, PLAN_BELLO_MIO.salles.map((s) => ({ ...s, tables: s.tables.filter((x) => x.nom !== "130") })));
+    expect(retire.groupes.map((g) => g.id)).toEqual(["gr6pax"]);
+    expect(retire.ordre).toEqual(["180", "110", "170", "140", "120", "160", "150", "g:gr6pax"]);
+    // Échange de noms entre deux tables : chaque repère garde sa table, pas son nom
+    const echange = suivreTables(PLAN_BELLO_MIO, PLAN_BELLO_MIO.salles.map((s) => ({ ...s, tables: s.tables.map((x) => (x.nom === "50" ? { ...x, nom: "60" } : x.nom === "60" ? { ...x, nom: "50" } : x)) })));
+    expect(echange.groupes[0].tables).toEqual(["60", "50"]);
+    // Un groupe de trois qui perd une table reste un groupe de deux ; une salle retirée emporte ses groupes
+    const trois = reperesDe({ ...PLAN_BELLO_MIO, groupes: [{ ...PLAN_BELLO_MIO.groupes[0], tables: ["50", "60", "70"] }] });
+    expect(planAvec(PLAN_BELLO_MIO.salles.map((s) => ({ ...s, tables: s.tables.filter((x) => x.nom !== "60") })), trois).groupes[0].tables).toEqual(["50", "70"]);
+    expect(suivreTables(PLAN_BELLO_MIO, PLAN_BELLO_MIO.salles.filter((s) => s.id !== "pergolas"))).toMatchObject({ groupes: [{ id: "gr6pax" }], ordre: ["g:gr6pax"] });
+    // Un groupe qui perd une table est ramené aux places qui lui restent : 3 + 7 + 10 (12 places, de 9 à 12) sans la 10 → 8 places
+    const douze = reperesDe({ ...PLAN_BELLO_MIO, groupes: [{ id: "g12", nom: "Douze", salle: "salle", tables: ["3", "7", "10"], min: 9, max: 12, enLigne: true }] });
+    const sansLa10 = PLAN_BELLO_MIO.salles.map((s) => ({ ...s, tables: s.tables.filter((x) => x.nom !== "10") }));
+    expect(planAvec(sansLa10, douze).groupes[0]).toMatchObject({ tables: ["3", "7"], min: 8, max: 8 });
+    // Sans table perdue, un maxi réglé au-dessus des places (on serre) n'est pas touché
+    const serres = reperesDe({ ...PLAN_BELLO_MIO, groupes: [{ ...PLAN_BELLO_MIO.groupes[0], max: 7 }] });
+    expect(planAvec(PLAN_BELLO_MIO.salles, serres).groupes[0]).toMatchObject({ min: 6, max: 7 });
+    expect(bornerGroupe({ min: 3, max: 4 }, 6)).toEqual({ min: 3, max: 4 });
+    expect(bornerGroupe({ min: 5, max: 9 }, 4)).toEqual({ min: 4, max: 4 });
+
+    // Un nom de table ne porte pas « : » : « g:x » ne peut pas se confondre avec le groupe x dans l'ordre
+    expect(nomPropre("g:x")).toBe("gx");
+    const confus = lirePlan({ ...plan({}, [t("g:cd", 2, 1), t("B", 2, 2), t("C", 4, 3), t("D", 4, 4)]), ordre: ["g:cd", "gcd"] });
+    expect(toutesTables(confus).map((x) => x.nom)).toEqual(["gcd", "B", "C", "D"]);
+    expect(confus.ordre).toEqual(["g:cd", "gcd"]);
+
+    // Reprendre le relevé sur un plan enregistré sans groupes : les tables sont retrouvées par leur nom, salle et identifiants d'aujourd'hui
+    const enregistre = lirePlan({ salles: PLAN_BELLO_MIO.salles.map((s) => ({ ...s, id: `x-${s.id}`, tables: s.tables.map((x) => ({ ...x, id: `x-${x.id}` })) })) });
+    const repris = reprendreReleve(enregistre.salles, PLAN_BELLO_MIO);
+    expect(repris.ecartes).toEqual([]);
+    expect(planAvec(enregistre.salles, repris.reperes)).toMatchObject({ groupes: [{ id: "gr6pax", salle: "x-salle", tables: ["50", "60"], min: 6, max: 6 }, { id: "120-130", salle: "x-pergolas", tables: ["120", "130"] }], ordre: PLAN_BELLO_MIO.ordre });
+    expect(verifierGroupes(planAvec(enregistre.salles, repris.reperes), enregistre)).toBeNull();
+    // Une table du relevé retirée depuis (la 130) : son groupe est laissé de côté et nommé, sa place dans l'ordre aussi ;
+    // une table passée dans une autre salle (la 60) : pareil ; des places réduites (la 50 à une place) : le maxi suit
+    const change = enregistre.salles.map((s) => ({ ...s, tables: s.tables.filter((x) => x.nom !== "130") }));
+    const sans130 = reprendreReleve(change, PLAN_BELLO_MIO);
+    expect([sans130.ecartes, sans130.reperes.groupes.map((g) => g.id)]).toEqual([["120-130"], ["gr6pax"]]);
+    expect(planAvec(change, sans130.reperes).ordre).toEqual(["180", "110", "170", "140", "120", "160", "150", "g:gr6pax"]);
+    const la60 = enregistre.salles[0].tables.find((x) => x.nom === "60")!;
+    const deplacee = enregistre.salles.map((s, i) => (i === 0 ? { ...s, tables: s.tables.filter((x) => x !== la60) } : i === 1 ? { ...s, tables: [...s.tables, la60] } : s));
+    expect(reprendreReleve(deplacee, PLAN_BELLO_MIO).ecartes).toEqual(["GR6PAX"]);
+    const reduite = enregistre.salles.map((s) => ({ ...s, tables: s.tables.map((x) => (x.nom === "50" ? { ...x, max: 1 } : x)) }));
+    expect(reprendreReleve(reduite, PLAN_BELLO_MIO).reperes.groupes[0]).toMatchObject({ id: "gr6pax", min: 5, max: 5 });
   });
 
   it("plans de salle : lecture bornée, tables gardées dans la salle, renommage suivi", () => {

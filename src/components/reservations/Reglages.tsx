@@ -324,8 +324,9 @@ export function Reglages({ reglages, capacites, fermer, enregistres, ouvrirPlans
             </div>
           </div>
           <div style={AIDE}>
-            Après une demande faite sur le site, le client reçoit un e-mail : réservation confirmée, ou demande reçue qui attend votre réponse.
-            Quand vous confirmez ensuite une demande en attente dans le cahier, aucun e-mail ne part : prévenez le client.
+            Vaut pour le site et pour le cahier. Oui : un e-mail part à chaque réservation prise avec une adresse e-mail, sur le site comme dans le cahier,
+            et quand vous confirmez une demande en attente. Rien ne part pour un client de passage, une date passée, une annulation ou un changement de table ou d&apos;heure.
+            Dans la fiche, « E-mail de confirmation : Non » l&apos;évite pour une réservation. Le choix compte une fois les réglages enregistrés.
           </div>
           {adressePage && (
             <div style={{ display: "grid", gap: 10, marginTop: 12 }}>

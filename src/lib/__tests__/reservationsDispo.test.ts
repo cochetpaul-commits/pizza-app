@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { lireReglages, type Reservation } from "@/lib/reservations";
-import { PLAN_BELLO_MIO, proposerTables, toutesTables } from "@/lib/reservationsPlan";
-import { creneauxLibres, repondre, type ContexteDispo } from "@/lib/reservationsDispo";
+import { PLAN_BELLO_MIO, proposerTables, toutesTables, type PlanSalle } from "@/lib/reservationsPlan";
+import { avecPlacees, creneauxLibres, filtreEnLigne, repondre, type ContexteDispo } from "@/lib/reservationsDispo";
 
 /** Les réglages relevés dans l'ancien outil de réservation (audit du 23/12/2026) */
 const ouvert = (midi: boolean, soir: boolean) => ({ midi, soir });
@@ -55,12 +55,20 @@ describe("moteur de disponibilité : les dix cas de l'audit", () => {
     expect(repondre({ jour: MERCREDI, heure: "20:45", couverts: 2 }, ctx())).toMatchObject({ ok: false, refus: "pas_en_ligne" });
   });
 
-  it("5. huit personnes à 19:00 : acceptées, en attente d'une réponse", () => {
-    const r = repondre({ jour: MERCREDI, heure: "19:00", couverts: 8 }, ctx());
-    expect(r).toMatchObject({ ok: true, statut: "en_attente" });
-    expect(repondre({ jour: MERCREDI, heure: "19:00", couverts: 6 }, ctx())).toMatchObject({ statut: "confirmee" });
-    expect(repondre({ jour: MERCREDI, heure: "19:00", couverts: 7 }, ctx())).toMatchObject({ ok: true, statut: "en_attente" });
-    expect(repondre({ jour: MERCREDI, heure: "19:00", couverts: 8 }, { ...ctx(), reglages: { ...REGLAGES, enLigne: { ...REGLAGES.enLigne, confirmationAuto: null } } })).toMatchObject({ statut: "confirmee" });
+  it("5. huit personnes à 19:00 : acceptées, en attente d'une réponse, par voisinage puis par le groupe défini pour huit", () => {
+    // Le plan de départ ne connaît que GR6PAX et 120-130 : la composition des groupes de huit et de dix de l'ancien outil
+    // n'a pas été relevée. Tant qu'aucun groupe ne couvre sept, huit ou dix, le site réunit des tables voisines, comme avant.
+    for (const couverts of [7, 8, 10]) expect(repondre({ jour: MERCREDI, heure: "19:00", couverts }, ctx())).toMatchObject({ ok: true, statut: "en_attente" });
+    // Cinq couverts, la 20 prise : deux tables réunies en salle, pas un refus
+    expect(repondre({ jour: MERCREDI, heure: "19:00", couverts: 5 }, ctx([resa({ id: "v", heure: "19:00", table_label: "20" })]))).toMatchObject({ ok: true, zone: "salle" });
+    expect(repondre({ jour: MERCREDI, heure: "19:00", couverts: 6 }, ctx())).toMatchObject({ statut: "confirmee", tables: ["50", "60"] });
+    // Composition d'essai, pour le test seulement : elle ne vient pas du relevé
+    const c = { ...ctx(), plan: { ...PLAN_BELLO_MIO, groupes: [...PLAN_BELLO_MIO.groupes, { id: "essai8", nom: "Essai 8", salle: "salle", tables: ["30", "40"], min: 7, max: 8, enLigne: true }] } };
+    expect(repondre({ jour: MERCREDI, heure: "19:00", couverts: 8 }, c)).toMatchObject({ ok: true, statut: "en_attente", tables: ["30", "40"] });
+    expect(repondre({ jour: MERCREDI, heure: "19:00", couverts: 7 }, c)).toMatchObject({ ok: true, statut: "en_attente" });
+    expect(repondre({ jour: MERCREDI, heure: "19:00", couverts: 8 }, { ...c, reglages: { ...REGLAGES, enLigne: { ...REGLAGES.enLigne, confirmationAuto: null } } })).toMatchObject({ statut: "confirmee" });
+    // Un plan sans aucun groupe réunit encore des tables voisines, comme avant
+    expect(repondre({ jour: MERCREDI, heure: "19:00", couverts: 8 }, { ...ctx(), plan: { ...PLAN_BELLO_MIO, groupes: [], ordre: [] } })).toMatchObject({ ok: true, statut: "en_attente" });
   });
 
   it("6. dix couverts déjà à 19:30, trois de plus : refusés, douze au plus par horaire", () => {
@@ -119,11 +127,40 @@ describe("moteur de disponibilité : les dix cas de l'audit", () => {
   });
 
   it("des réservations sans table occupent quand même la salle", () => {
-    // Quarante-deux réservations de quatre, aucune placée : il ne reste rien à proposer en ligne
-    const nonPlacees = Array.from({ length: 42 }, (_, i) => resa({ id: `n${i}`, heure: ["19:00", "19:15", "19:45"][i % 3], couverts: 4 }));
+    // Quarante-deux réservations de deux, aucune placée : chacune prend une table, il ne reste rien à proposer en ligne
+    const nonPlacees = Array.from({ length: 42 }, (_, i) => resa({ id: `n${i}`, heure: ["19:00", "19:15", "19:45"][i % 3], couverts: 2 }));
     const c = { ...ctx(nonPlacees), reglages: { ...REGLAGES, maxParCreneau: null } };
     expect(repondre({ jour: MERCREDI, heure: "19:30", couverts: 2 }, c)).toMatchObject({ ok: false, refus: "complet" });
     expect(repondre({ jour: MERCREDI, heure: "19:30", couverts: 2 }, { ...c, liste: nonPlacees.slice(0, 3) })).toMatchObject({ ok: true });
+    // Huit personnes sans table : aucun groupe défini pour huit, mais l'équipe réunira des tables à la main. On leur garde la place.
+    const huit = avecPlacees(ctx([resa({ id: "h", heure: "19:00", couverts: 8 })]));
+    expect(huit).toHaveLength(1);
+    expect(huit[0].table_label!.split(" + ").length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("groupes de tables en ligne : le groupe et toutes ses tables doivent être en ligne", () => {
+    const six = { jour: MERCREDI, heure: "19:30", couverts: 6 };
+    const avec = (plan: PlanSalle) => repondre(six, { ...ctx(), plan });
+    // Six couverts : aucune table seule à l'abri, le groupe GR6PAX (50 + 60) est proposé
+    expect(avec(PLAN_BELLO_MIO)).toMatchObject({ ok: true, tables: ["50", "60"], zone: "salle" });
+    // Le groupe réservé au téléphone : refusé par le site, toujours proposé à l'équipe
+    const horsLigne = { ...PLAN_BELLO_MIO, groupes: PLAN_BELLO_MIO.groupes.map((g) => ({ ...g, enLigne: false })) };
+    expect(avec(horsLigne)).toMatchObject({ ok: false, refus: "complet" });
+    const pour = { jour: MERCREDI, service: "soir" as const, heure: "19:30", couverts: 6 };
+    expect(proposerTables(horsLigne, [], pour, REGLAGES)!.tables).toEqual(["50", "60"]);
+    expect(proposerTables(horsLigne, [], pour, REGLAGES, { filtre: filtreEnLigne("soir", REGLAGES) })).toBeNull();
+    // Le groupe en ligne, mais une de ses tables au téléphone seulement, ou bloquée : refusé aussi
+    const table = (nom: string, plus: { enLigne?: boolean; bloquee?: boolean }) => ({ ...PLAN_BELLO_MIO, salles: PLAN_BELLO_MIO.salles.map((s) => ({ ...s, tables: s.tables.map((t) => (t.nom === nom ? { ...t, ...plus } : t)) })) });
+    expect(avec(table("60", { enLigne: false }))).toMatchObject({ ok: false, refus: "complet" });
+    expect(avec(table("50", { bloquee: true }))).toMatchObject({ ok: false, refus: "complet" });
+    // Une table bloquée n'est jamais proposée en ligne : la 180 bloquée, la suivante en ligne dans l'ordre est la 140
+    expect(repondre({ ...six, couverts: 2 }, ctx())).toMatchObject({ ok: true, tables: ["180"] });
+    expect(repondre({ ...six, couverts: 2 }, { ...ctx(), plan: table("180", { bloquee: true }) })).toMatchObject({ ok: true, tables: ["140"] });
+    // Aucun groupe défini pour huit : le site réunit encore des tables voisines en ligne
+    expect(repondre({ ...six, couverts: 8 }, { ...ctx(), reglages: { ...REGLAGES, enLigne: { ...REGLAGES.enLigne, confirmationAuto: null } } })).toMatchObject({ ok: true, statut: "confirmee" });
+    // Un groupe défini pour sept à huit, réservé au téléphone : le site ne réunit rien d'autre pour huit
+    const auTelephone = { ...PLAN_BELLO_MIO, groupes: [{ id: "essai8", nom: "Essai 8", salle: "salle", tables: ["30", "40"], min: 7, max: 8, enLigne: false }], ordre: [] };
+    expect(repondre({ ...six, couverts: 8 }, { ...ctx(), plan: auTelephone })).toMatchObject({ ok: false, refus: "complet" });
   });
 
   it("un créneau réglé à part suit ses propres limites et durées", () => {
@@ -148,9 +185,11 @@ describe("moteur de disponibilité : les dix cas de l'audit", () => {
     expect(repondre({ jour: MERCREDI, heure: "19:30", couverts: 2 }, { ...ctx([], { jour: MERCREDI, heure: "17:01" }), reglages: regle({ delaiMinutes: 120 }) })).toMatchObject({ ok: false, refus: "trop_tard" });
     expect(repondre({ jour: "2026-12-24", heure: "19:30", couverts: 2 }, { ...ctx(), reglages: regle({ avanceMaxJours: 14 }) })).toMatchObject({ ok: true });
     expect(repondre({ jour: "2027-01-05", heure: "19:30", couverts: 2 }, { ...ctx(), reglages: regle({ avanceMaxJours: 14 }) })).toMatchObject({ ok: false, refus: "trop_tot" });
-    // La proposition de l'équipe évite seule une zone fermée
+    // La proposition de l'équipe évite seule une zone fermée ; toutes zones ouvertes, l'ordre relevé commence par la 180, aux pergolas
     const a1930 = { jour: MERCREDI, service: "soir" as const, heure: "19:30", couverts: 2 };
-    expect(proposerTables(PLAN_BELLO_MIO, [], a1930, REGLAGES)!.zone).toBe("salle");
+    expect(proposerTables(PLAN_BELLO_MIO, [], a1930, REGLAGES)).toEqual({ tables: ["180"], zone: "pergolas" });
+    const sansLesPergolas = { ...REGLAGES, enLigne: { ...REGLAGES.enLigne, zones: { ...REGLAGES.enLigne.zones, soir: { salle: "en_ligne" as const, pergolas: "fermee" as const, jardin: "main" as const } } } };
+    expect(proposerTables(PLAN_BELLO_MIO, [], a1930, sansLesPergolas)!.zone).toBe("salle");
     // Une zone fermée sur le service n'est proposée ni en ligne ni par la proposition de l'équipe
     const sansPergolas = { ...REGLAGES, enLigne: { ...REGLAGES.enLigne, zones: { ...REGLAGES.enLigne.zones, soir: { salle: "fermee" as const, pergolas: "en_ligne" as const, jardin: "main" as const } } } };
     expect(repondre({ jour: MERCREDI, heure: "19:30", couverts: 2 }, { ...ctx(), reglages: sansPergolas })).toMatchObject({ ok: true, zone: "pergolas" });

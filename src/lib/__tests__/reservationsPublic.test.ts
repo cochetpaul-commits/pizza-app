@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { enLigneDefaut, lireReglages, type Reservation } from "@/lib/reservations";
 import type { PlanSalle } from "@/lib/reservationsPlan";
 import { repondre } from "@/lib/reservationsDispo";
-import { ERREUR_GENERIQUE, MAX_ESSAIS, adresseVisiteur, couvertsMaxEnLigne, joursProposables, maintenantParis, texteConfirmation, tropDEssais, validerDemandePublique } from "@/lib/reservationsPublic";
+import { ERREUR_GENERIQUE, MAX_ESSAIS, adresseVisiteur, couvertsMaxEnLigne, doitConfirmer, joursProposables, maintenantParis, prenomPourCourriel, texteConfirmation, tropDEssais, validerDemandePublique } from "@/lib/reservationsPublic";
 import { DUREE_BAIL_SECONDES, ESSAIS, VerrouOccupe, avecVerrou, type MagasinVerrou } from "@/app/api/public/reservations/verrou";
 
 const DEMANDE = { jour: "2026-12-16", heure: "19:30", couverts: 2, nom: "Martin", prenom: "Claire", telephone: "06 12 34 56 78", email: "Claire.Martin@Exemple.fr" };
@@ -221,7 +221,7 @@ function magasinSimule(): MagasinVerrou & { baux: Map<string, string>; essais: n
 }
 
 describe("verrou : deux demandes au même instant sur la dernière table", () => {
-  const plan: PlanSalle = { salles: [{ id: "s", nom: "Salle", zone: "salle", largeur: 6, profondeur: 6, decors: [], tables: [{ id: "t1", nom: "1", min: 1, max: 2, forme: "carre", l: 70, p: 70, x: 3, y: 3, enLigne: true }] }] };
+  const plan: PlanSalle = { salles: [{ id: "s", nom: "Salle", zone: "salle", largeur: 6, profondeur: 6, decors: [], tables: [{ id: "t1", nom: "1", min: 1, max: 2, forme: "carre", l: 70, p: 70, x: 3, y: 3, enLigne: true }] }], groupes: [], ordre: [] };
   const reglages = lireReglages({ ouverture: Array.from({ length: 7 }, () => ouvert(true, true)), enLigne: { ouvert: true } });
   const maintenant = { jour: "2026-12-10", heure: "10:00" };
   /** La route, sans la base : relire le cahier, décider, écrire ; chaque étape rend la main comme le ferait un appel à la base */
@@ -304,5 +304,108 @@ describe("verrou : deux demandes au même instant sur la dernière table", () =>
     expect(m.attentes).toHaveLength(ESSAIS - 1);
     // Le bail de l'autre n'a pas été touché
     expect(m.baux.get("etab|2026-12-16|soir")).toBe("un-autre");
+  });
+});
+
+describe("texteConfirmation : sans prénom (réservation prise dans le cahier)", () => {
+  const base = { etabNom: "Bello Mio", jour: "2026-12-16", heure: "19:30", couverts: 2, statut: "confirmee" as const, jardinSouhaite: false };
+  it("prénom absent, nul ou vide : « Bonjour, » seul", () => {
+    for (const prenom of [undefined, null, "", "   "]) {
+      const { texte, html } = texteConfirmation({ ...base, prenom });
+      expect(texte.split("\n")[0]).toBe("Bonjour,");
+      expect(html).toContain("<p>Bonjour,</p>");
+      expect(texte).not.toMatch(/undefined|null|Bonjour ,/);
+    }
+  });
+  it("le reste de l'e-mail ne change pas, en attente comme confirmée", () => {
+    expect(texteConfirmation(base).texte).toBe(texteConfirmation({ ...base, prenom: "Claire" }).texte.replace("Bonjour Claire,", "Bonjour,"));
+    const attente = texteConfirmation({ ...base, statut: "en_attente" });
+    expect(attente.texte).toContain("Elle attend la réponse du restaurant. Nous revenons vers vous pour la confirmer.");
+    expect(attente.texte.split("\n").slice(-1)).toEqual(["Pierre & Paul, et toute la squadra di Bello Mio"]);
+    expect(attente.texte).not.toMatch(/[—–]|\s-\s/);
+  });
+  it("le prénom saisi par l'équipe n'ouvre l'e-mail que s'il ressemble à un prénom", () => {
+    expect(prenomPourCourriel(" Jean-Noël ")).toBe("Jean-Noël");
+    expect(prenomPourCourriel("D'Artagnan")).toBe("D'Artagnan");
+    for (const p of [null, undefined, "", "  ", "voir www.exemple.fr", "Table 4", "a".repeat(41), 12]) expect(prenomPourCourriel(p)).toBeNull();
+  });
+});
+
+describe("doitConfirmer : quand un e-mail part au client", () => {
+  const maintenant = { jour: "2026-12-23" };
+  const creation = { emailsActifs: true, email: "claire@exemple.fr", origine: "telephone", statutApres: "confirmee", jour: "2026-12-24", maintenant };
+  const confirmation = { ...creation, origine: "en_ligne", statutAvant: "en_attente", statutApres: "confirmee" };
+
+  it("création confirmée ou en attente, avec une adresse et le réglage actif", () => {
+    expect(doitConfirmer(creation)).toBe(true);
+    expect(doitConfirmer({ ...creation, statutApres: "en_attente" })).toBe(true);
+    expect(doitConfirmer({ ...creation, statutAvant: null })).toBe(true);
+    expect(doitConfirmer({ ...creation, origine: "autre" })).toBe(true);
+    expect(doitConfirmer({ ...creation, origine: "en_ligne" })).toBe(true);
+  });
+  it("le jour même compte encore, la veille non (jour de Paris)", () => {
+    expect(doitConfirmer({ ...creation, jour: "2026-12-23" })).toBe(true);
+    expect(doitConfirmer({ ...creation, jour: "2026-12-22" })).toBe(false);
+    // 23 h 30 en UTC le 23 décembre, c'est déjà 0 h 30 le 24 à Paris : le 23 est passé, le 24 est le jour même
+    expect(doitConfirmer({ ...creation, jour: "2026-12-23", maintenant: maintenantParis(new Date("2026-12-23T23:30:00Z")) })).toBe(false);
+    expect(doitConfirmer({ ...creation, jour: "2026-12-24", maintenant: maintenantParis(new Date("2026-12-23T23:30:00Z")) })).toBe(true);
+    expect(doitConfirmer({ ...creation, jour: "pas une date" })).toBe(false);
+  });
+  it("le jour même, plus rien une fois l'heure du repas passée (une demande régularisée après coup)", () => {
+    const a21h = { jour: "2026-12-23", heure: "21:00" };
+    const duJour = { ...confirmation, jour: "2026-12-23", maintenant: a21h };
+    expect(doitConfirmer({ ...duJour, heure: "20:00" })).toBe(false);
+    expect(doitConfirmer({ ...duJour, heure: "20:59:00" })).toBe(false);
+    expect(doitConfirmer({ ...duJour, heure: "21:00" })).toBe(true);
+    expect(doitConfirmer({ ...duJour, heure: "21:30:00" })).toBe(true);
+    expect(doitConfirmer({ ...creation, jour: "2026-12-23", maintenant: a21h, heure: "12:30" })).toBe(false);
+    // Un autre jour, l'heure ne joue pas ; sans heure connue, seul le jour est regardé
+    expect(doitConfirmer({ ...duJour, jour: "2026-12-24", heure: "12:00" })).toBe(true);
+    expect(doitConfirmer({ ...duJour, heure: null })).toBe(true);
+    expect(doitConfirmer({ ...duJour, maintenant: { jour: "2026-12-23" }, heure: "20:00" })).toBe(true);
+  });
+  it("réglage éteint : jamais", () => {
+    expect(doitConfirmer({ ...creation, emailsActifs: false })).toBe(false);
+    expect(doitConfirmer({ ...confirmation, emailsActifs: false })).toBe(false);
+    expect(doitConfirmer({ ...creation, emailsActifs: "oui" as unknown as boolean })).toBe(false);
+  });
+  it("sans adresse e-mail : jamais", () => {
+    for (const email of [null, undefined, "", "   "]) {
+      expect(doitConfirmer({ ...creation, email })).toBe(false);
+      expect(doitConfirmer({ ...confirmation, email })).toBe(false);
+    }
+  });
+  it("client de passage (origine sur place) : jamais", () => {
+    expect(doitConfirmer({ ...creation, origine: "sur_place" })).toBe(false);
+    expect(doitConfirmer({ ...creation, origine: "sur_place", statutApres: "assise" })).toBe(false);
+    expect(doitConfirmer({ ...confirmation, origine: "sur_place" })).toBe(false);
+  });
+  it("« E-mail de confirmation : Non » dans la fiche : rien ne part", () => {
+    expect(doitConfirmer({ ...creation, sansCourriel: true })).toBe(false);
+    expect(doitConfirmer({ ...confirmation, sansCourriel: true })).toBe(false);
+    expect(doitConfirmer({ ...creation, sansCourriel: false })).toBe(true);
+  });
+  it("création dans un autre état (assise, liste d'attente, annulée) : rien", () => {
+    for (const statutApres of ["assise", "arrivee", "liste_attente", "a_reconfirmer", "reconfirmee", "annulee", "no_show", "terminee", null, undefined]) {
+      expect(doitConfirmer({ ...creation, statutApres })).toBe(false);
+    }
+  });
+  it("modification : seulement d'« en attente » à « confirmée »", () => {
+    expect(doitConfirmer(confirmation)).toBe(true);
+    expect(doitConfirmer({ ...confirmation, origine: "telephone" })).toBe(true);
+    expect(doitConfirmer({ ...confirmation, jour: "2026-12-22" })).toBe(false);
+  });
+  it("jamais pour une annulation, une arrivée, un changement de table ou d'heure", () => {
+    // Annulation, refus, absence
+    for (const statutAvant of ["en_attente", "confirmee", "reconfirmee"]) for (const statutApres of ["annulee", "no_show"]) expect(doitConfirmer({ ...confirmation, statutAvant, statutApres })).toBe(false);
+    // Arrivée et suite du service
+    for (const [statutAvant, statutApres] of [["confirmee", "arrivee"], ["arrivee", "assise"], ["assise", "addition"], ["addition", "terminee"], ["en_attente", "arrivee"]]) {
+      expect(doitConfirmer({ ...confirmation, statutAvant, statutApres })).toBe(false);
+    }
+    // Table, heure, couverts ou note changés : l'état ne bouge pas
+    for (const statut of ["confirmee", "en_attente", "reconfirmee", "assise"]) expect(doitConfirmer({ ...confirmation, statutAvant: statut, statutApres: statut })).toBe(false);
+    // Retour en arrière (geste repris) puis autres passages vers « confirmée »
+    expect(doitConfirmer({ ...confirmation, statutAvant: "confirmee", statutApres: "en_attente" })).toBe(false);
+    for (const statutAvant of ["liste_attente", "a_reconfirmer", "annulee", "arrivee"]) expect(doitConfirmer({ ...confirmation, statutAvant, statutApres: "confirmee" })).toBe(false);
   });
 });

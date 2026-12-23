@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { ACCENT, ATTENTION, BON, BORD_LIGNE, BTN, CADRE, CHAMP, FAIBLE, INFO, INTERTITRE, MAUVAIS, MUTED, OSWALD, SOMBRE, TD, TH, filtre, h1, liseret, pastille } from "@/components/ui/charte";
+import { ACCENT, ATTENTION, BON, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, FAIBLE, INFO, INTERTITRE, MAUVAIS, MUTED, OSWALD, SOMBRE, TD, TH, filtre, h1, liseret, pastille } from "@/components/ui/charte";
 import { Tuile } from "@/components/ui/Tuile";
 import { EtatVide } from "@/components/ui/EtatVide";
 import { CelluleProduit, TableauMobile } from "@/components/ui/TableauMobile";
@@ -16,6 +16,7 @@ import { useBureau } from "@/hooks/useBureau";
 import { useEtablissement } from "@/lib/EtablissementContext";
 import { fetchApi } from "@/lib/fetchApi";
 import { getParisDate } from "@/lib/dateHelpers";
+import { doitConfirmer } from "@/lib/reservationsPublic";
 import {
   LIBELLE_ORIGINE, LIBELLE_STATUT, LIBELLE_ZONE, ORIGINES, STATUTS, ZONES, afficherTelephone, compte, couvertsParCreneau, creneaux, decalerJour, fermetureDu,
   jourFerme, lireHeure, normaliserTelephone, CIVILITES, LIBELLE_CIVILITE, ETAPE_SUIVANTE, champManquant, estPassage, nomComplet, type CiviliteResa, creneauEnCours, dureeTexte, enRetard, finPrevue, occupation, reglagesDefaut, reglesCreneau, reglesDu, trancheDe, semaineDe, serviceDe, totalService, trier, zoneComptee,
@@ -65,6 +66,10 @@ async function lireErreur(res: Response): Promise<string> {
   return j?.error ?? "L'enregistrement n'a pas abouti. Réessayez.";
 }
 
+/** Ce que le serveur dit de l'e-mail de confirmation après une écriture ; « aucun » : rien n'était à envoyer */
+type Courriel = "envoye" | "non_envoye" | "aucun";
+type Ecrite = { reservation: Reservation; courriel?: Courriel };
+
 async function lireClient(telephone: string): Promise<ClientConnu | null> {
   const res = await fetchApi(`/api/reservations?telephone=${encodeURIComponent(telephone)}`).catch(() => null);
   const j = res && res.ok ? ((await res.json()) as { client: ClientConnu | null }) : null;
@@ -82,6 +87,20 @@ export function Cahier() {
   const [donnees, setDonnees] = useState<Donnees>({ cle: "", liste: [], capacites: SANS_PLACES, reglages: null, equipe: [], plan: PLAN_BELLO_MIO, planDispose: false, planVersion: null, planIllisible: true, modifiable: false });
   const [reglagesOuverts, setReglagesOuverts] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
+  // Ce qu'il est advenu de l'e-mail de confirmation, dit en bas de l'écran après l'enregistrement : « envoyé » s'efface
+  // seul après dix secondes, « non envoyé » reste jusqu'à ce qu'on le ferme (c'est celui qu'il ne faut pas manquer)
+  const [avisCourriel, setAvisCourriel] = useState<{ texte: string; couleur: string; reste: boolean } | null>(null);
+  useEffect(() => {
+    if (!avisCourriel || avisCourriel.reste) return;
+    const t = setTimeout(() => setAvisCourriel(null), 10000);
+    return () => clearTimeout(t);
+  }, [avisCourriel]);
+  const direCourriel = useCallback((courriel: Courriel | undefined, r: Pick<Reservation, "nom" | "email"> | null | undefined) => {
+    if (courriel === "envoye") setAvisCourriel({ texte: `E-mail de confirmation envoyé à ${r?.email ?? "l'adresse du client"}`, couleur: BON, reste: false });
+    else if (courriel === "non_envoye") setAvisCourriel({ texte: `E-mail de confirmation non envoyé${r?.nom ? ` (${r.nom})` : ""}`, couleur: ATTENTION, reste: true });
+    // Un geste sans e-mail n'efface pas un « non envoyé » encore affiché
+    else setAvisCourriel((a) => (a?.reste ? a : null));
+  }, []);
   const [fiche, setFiche] = useState<{ resa: Reservation | null; service?: ServiceResa; passage?: boolean; table?: TableSituee } | null>(null);
   // Le plan montre un service à la fois : celui de l'heure qu'il est, tant qu'on n'en choisit pas un autre
   // Ce choix ne vaut que pour le jour et le moment où il a été fait : le lendemain, ou le soir venu, le plan suit de nouveau l'heure
@@ -173,12 +192,25 @@ export function Cahier() {
     const t = setTimeout(() => setDernier(null), 8000);
     return () => clearTimeout(t);
   }, [dernier]);
+  // Les réservations dont un changement d'état est parti et n'a pas encore sa réponse : un second appui est ignoré
+  const enCours = useRef(new Set<string>());
+  const emailsActifs = reglages.enLigne.emails;
   const changerStatut = useCallback(async (r: Reservation, statut: StatutResa, reprise = false) => {
-    const res = await fetchApi("/api/reservations", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: r.id, statut }) }).catch(() => null);
-    if (!res || !res.ok) { setErreur(res ? await lireErreur(res) : "Connexion perdue : le changement n'est pas enregistré."); return; }
-    setDernier(reprise ? null : { id: r.id, avant: r.statut });
-    appliquer(((await res.json()) as { reservation: Reservation }).reservation);
-  }, [appliquer]);
+    if (enCours.current.has(r.id)) return;
+    // Ce geste écrirait au client (même règle que le serveur) : on le demande avant, un e-mail parti ne se reprend pas
+    const ecrit = doitConfirmer({ emailsActifs, email: r.email, origine: r.origine, statutAvant: r.statut, statutApres: statut, jour: r.jour, heure: r.heure, maintenant: { jour: getParisDate(), heure: maintenant() } });
+    if (ecrit && !window.confirm(`Confirmer la réservation de ${r.nom} et envoyer l'e-mail de confirmation à ${r.email} ?`)) return;
+    enCours.current.add(r.id);
+    try {
+      const res = await fetchApi("/api/reservations", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: r.id, statut }) }).catch(() => null);
+      if (!res || !res.ok) { setErreur(res ? await lireErreur(res) : "Connexion perdue : le changement n'est pas enregistré."); return; }
+      const j = (await res.json()) as Ecrite;
+      // Pas de reprise en un appui quand le geste a écrit au client : revenir en attente puis reconfirmer lui écrirait deux fois
+      setDernier(reprise || j.courriel === "envoye" ? null : { id: r.id, avant: r.statut });
+      direCourriel(j.courriel, j.reservation);
+      appliquer(j.reservation);
+    } finally { enCours.current.delete(r.id); }
+  }, [appliquer, direCourriel, emailsActifs]);
   const annulerPour = (r: Reservation) => (dernier?.id === r.id ? () => void changerStatut(r, dernier.avant, true) : undefined);
 
   const marge = bureau ? "18px 28px 80px" : "12px 14px 80px";
@@ -328,7 +360,7 @@ export function Cahier() {
 
       {fiche && (
         <Fiche key={fiche.resa?.id ?? (fiche.passage ? "passage" : `nouvelle-${fiche.table?.nom ?? ""}`)} resa={fiche.resa} plan={donnees.plan} tableDepart={fiche.table} jour={fiche.passage ? aujourdhui : jour} semaine={semaine} service={fiche.service} passage={!!fiche.passage} duJour={donnees.liste} capacites={donnees.capacites} reglages={reglages} equipe={donnees.equipe} charge={!chargement}
-          fermer={() => setFiche(null)} enregistree={(r, retiree) => { setFiche(null); appliquer(r, retiree); if (r && r.jour !== jour) setJour(r.jour); }} />
+          fermer={() => setFiche(null)} heureActuelle={heureActuelle} enregistree={(r, retiree, courriel) => { setFiche(null); direCourriel(courriel, r); appliquer(r, retiree); if (r && r.jour !== jour) setJour(r.jour); }} />
       )}
       {reglagesOuverts && (
         <Reglages reglages={reglages} capacites={donnees.capacites} section={versEnLigne ? "en-ligne" : undefined} fermer={() => { setReglagesOuverts(false); setVersEnLigne(false); }}
@@ -342,6 +374,15 @@ export function Cahier() {
           service={svcPlan} changerService={(x) => setServicePlan({ s: x, jour, auto: serviceAuto })} survol={survol} surSurvol={setSurvol}
           ouvrirResa={(r) => { setSurvol(null); setFiche({ resa: r }); }} nouvelleSur={(t) => { setSurvol(null); setFiche({ resa: null, service: svcPlan, table: t }); }}
           ouvrirAtelier={() => setAtelier(true)} />
+      </div>
+    )}
+    {avisCourriel && (
+      // En bas de l'écran, par-dessus la liste : visible même quand le geste est fait loin sous l'en-tête, sur téléphone
+      <div style={{ position: "fixed", left: 12, right: 12, bottom: 16, zIndex: 900, display: "flex", justifyContent: "center", pointerEvents: "none" }}>
+        <div role="status" style={{ ...message(avisCourriel.couleur), border: `1px solid ${BORD}`, width: "100%", maxWidth: 560, boxSizing: "border-box", display: "flex", alignItems: "center", gap: 10, pointerEvents: "auto" }}>
+          <span style={{ flex: 1, minWidth: 0, fontWeight: 600 }}>{avisCourriel.texte}</span>
+          <button type="button" style={{ ...BTN, padding: "4px 10px", fontSize: 12.5 }} onClick={() => setAvisCourriel(null)}>Fermer</button>
+        </div>
       </div>
     )}
     {atelier && (
@@ -445,7 +486,7 @@ function LigneMobile({ r, retard, ouvrir, changerStatut, annuler }: { r: Reserva
 }
 
 /** Volet de saisie : nouvelle réservation ou modification */
-function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, reglages, equipe, plan, tableDepart, charge, fermer, enregistree }: {
+function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, reglages, equipe, plan, tableDepart, charge, heureActuelle, fermer, enregistree }: {
   resa: Reservation | null;
   jour: string;
   /** Les sept jours chargés à l'écran */
@@ -463,8 +504,10 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
   /** Table touchée sur le plan pour ouvrir cette fiche */
   tableDepart?: TableSituee;
   charge: boolean;
+  /** L'heure qu'il est à Paris, celle du cahier */
+  heureActuelle: string;
   fermer: () => void;
-  enregistree: (r: Reservation | null, retiree?: string) => void;
+  enregistree: (r: Reservation | null, retiree?: string, courriel?: Courriel) => void;
 }) {
   const [date, setDate] = useState(resa?.jour ?? jour);
   const [heure, setHeure] = useState(resa?.heure ?? (passage ? creneauEnCours(maintenant(), jour, reglages) : ""));
@@ -488,6 +531,10 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
   const [client, setClient] = useState<ClientConnu | null>(null);
   const [noteClient, setNoteClient] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
+  // E-mail de confirmation : Oui quand l'adresse vient d'être dictée et tapée ; Non quand elle s'est remplie seule depuis la
+  // fiche d'un client connu (un essai sur le numéro d'un vrai client ne lui écrit pas), tant que l'équipe n'a pas choisi
+  const [courrielChoisi, setCourrielChoisi] = useState<boolean | null>(null);
+  const [emailFiche, setEmailFiche] = useState("");
   const [erreur, setErreur] = useState<string | null>(null);
   const [aSupprimer, setASupprimer] = useState(false);
   const cherche = useRef("");
@@ -502,6 +549,7 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
     const avant = rempli.current, apres = { nom: c?.nom ?? (passage ? PASSAGE : ""), email: c?.email ?? "" };
     setNom((n) => (!n.trim() || n === avant.nom ? apres.nom : n));
     setEmail((m) => (!m.trim() || m === avant.email ? apres.email : m));
+    setEmailFiche(apres.email);
     rempli.current = apres;
   }, [passage]);
   const chercher = async (brut: string) => {
@@ -581,6 +629,7 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
   const proposition = useMemo(() => (connu && occupe && pour ? proposerTables(plan, duJour, pour, reglages, { zone, sauf: resa?.id, maintenant: { jour: aujourdhui, heure: maintenant() } }) : null), [connu, occupe, pour, plan, duJour, reglages, zone, resa, aujourdhui]);
   const choisies = tablesDe(table).map(cleNom);
   const inconnues = tablesInconnues(table, plan);
+  const bloquees = tablesPlan.filter((t) => t.bloquee && choisies.includes(cleNom(t.nom))).map((t) => t.nom);
   const basculerTable = (nom: string) => {
     const actuelles = tablesDe(table);
     const reste = actuelles.filter((n) => cleNom(n) !== cleNom(nom));
@@ -588,6 +637,11 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
     if (!zone) { const t = tablesPlan.find((x) => x.nom === nom); if (t && reste.length === actuelles.length) setZone(t.zone); }
   };
 
+  // La ligne « E-mail de confirmation » : à la création seulement, quand le réglage est actif, qu'une adresse est saisie et
+  // que le serveur écrirait bien au client (même règle que doitConfirmer : pas de client de passage, pas de date passée)
+  const courrielPropose = !resa && !passage && doitConfirmer({ emailsActifs: reglages.enLigne.emails, email, origine, statutApres: statut, jour: date, heure: heureLue, maintenant: { jour: aujourdhui, heure: heureActuelle } });
+  const adresseReprise = emailFiche !== "" && email === emailFiche;
+  const avecCourriel = courrielChoisi ?? !adresseReprise;
   // Un client de passage n'a rien à fournir
   const sansExigence = estPassage(origine, statut);
   const exige = { prenom: reglages.obligatoires.prenom && !sansExigence, telephone: reglages.obligatoires.telephone && !sansExigence, email: reglages.obligatoires.email && !sansExigence, prisPar: reglages.obligatoires.prisPar && !sansExigence };
@@ -608,6 +662,7 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
     setEnvoi(true); setErreur(null);
     const corps: Record<string, unknown> = { jour: date, heure: heureLue, couverts, nom, prenom, civilite, pris_par: prisPar, jardin_souhaite: jardin, telephone, email, zone, table_label: table, notes, origine, statut };
     if (telValide && noteClient !== null && noteClient !== (client?.notes ?? "")) corps.note_client = noteClient;
+    if (courrielPropose && !avecCourriel) corps.sans_courriel = true;
     if (resa) {
       // Seulement ce qui a changé : la fiche a pu rester ouverte pendant qu'un autre poste notait l'arrivée
       const depart: Record<string, unknown> = { jour: resa.jour, heure: resa.heure, couverts: resa.couverts, nom: resa.nom, prenom: resa.prenom ?? "", civilite: resa.civilite, pris_par: resa.pris_par ?? "", jardin_souhaite: resa.jardin_souhaite ?? false, telephone: afficherTelephone(resa.telephone), email: resa.email ?? "", zone: resa.zone, table_label: resa.table_label ?? "", notes: resa.notes ?? "", origine: resa.origine, statut: resa.statut };
@@ -625,7 +680,8 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
     const res = await fetchApi("/api/reservations", { method: resa ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corps) }).catch(() => null);
     setEnvoi(false);
     if (!res || !res.ok) { setErreur(res ? await lireErreur(res) : "Connexion perdue : la réservation n'est pas enregistrée."); return; }
-    enregistree(((await res.json()) as { reservation: Reservation }).reservation);
+    const ecrite = (await res.json()) as Ecrite;
+    enregistree(ecrite.reservation, undefined, ecrite.courriel);
   };
 
   const supprimer = async () => {
@@ -756,6 +812,21 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
 
         <label><span style={ETIQUETTE}>E-mail{exige.email ? " *" : ""}</span><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" style={large} /></label>
 
+        {courrielPropose && (
+          <div>
+            <span style={ETIQUETTE}>E-mail de confirmation</span>
+            <div style={rangee}>
+              <button type="button" aria-pressed={avecCourriel} style={filtre(avecCourriel)} onClick={() => setCourrielChoisi(true)}>Oui</button>
+              <button type="button" aria-pressed={!avecCourriel} style={filtre(!avecCourriel)} onClick={() => setCourrielChoisi(false)}>Non</button>
+            </div>
+            <div style={{ color: MUTED, fontSize: 12.5, marginTop: 4 }}>
+              {avecCourriel ? "Le client reçoit sa confirmation à cette adresse à l'enregistrement."
+                : courrielChoisi === null ? "Adresse reprise de la fiche du client : aucun e-mail ne part, sauf si vous choisissez Oui."
+                : "Aucun e-mail ne part pour cette réservation."}
+            </div>
+          </div>
+        )}
+
         <div>
           <span style={ETIQUETTE}>Installation au jardin si la météo le permet ?</span>
           <div style={rangee}>
@@ -784,6 +855,7 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
           <div key={n} style={{ color: ATTENTION, fontSize: 12.5 }}>La table {n} est déjà prise à {tablesPrises.get(cleNom(n))!.map((r) => `${r.heure} (${r.nom})`).join(", ")}.</div>
         ))}
         {pour && (placesDes(tablesDe(table), plan) ?? Infinity) < pour.couverts && <div style={{ color: ATTENTION, fontSize: 12.5 }}>{placesDes(tablesDe(table), plan)} places pour {pour.couverts} couverts.</div>}
+        {bloquees.length > 0 && <div style={{ color: ATTENTION, fontSize: 12.5 }}>{bloquees.length > 1 ? `Les tables ${bloquees.join(", ")} sont bloquées` : `La table ${bloquees[0]} est bloquée`} dans le plan de salle : elle{bloquees.length > 1 ? "s ne sont" : " n'est"} jamais proposée{bloquees.length > 1 ? "s" : ""} d&apos;office. Vous pouvez quand même y placer cette réservation.</div>}
         {inconnues.length > 0 && <div style={{ color: ATTENTION, fontSize: 12.5 }}>{inconnues.join(", ")} : pas dans le plan de salle. Pour réunir des tables, séparez-les par +.</div>}
 
         {tablesZone.length > 0 && (
@@ -793,14 +865,14 @@ function Fiche({ resa, jour, semaine, service, passage, duJour, capacites, regla
               {tablesZone.map((t) => {
                 const choisie = choisies.includes(cleNom(t.nom)), prise = tablesPrises.get(cleNom(t.nom));
                 return (
-                  <button key={t.id} type="button" title={prise ? `Déjà prise à ${prise.map((r) => r.heure).join(", ")}` : undefined}
-                    style={{ ...filtre(choisie), opacity: prise && !choisie ? 0.5 : 1, minWidth: 54 }} onClick={() => basculerTable(t.nom)}>
-                    <b>{t.nom}</b> <span style={{ color: MUTED, fontWeight: 400 }}>{t.max} p{prise ? ` · ${prise[0].heure}` : ""}</span>
+                  <button key={t.id} type="button" title={prise ? `Déjà prise à ${prise.map((r) => r.heure).join(", ")}` : t.bloquee ? "Table bloquée dans le plan de salle" : undefined}
+                    style={{ ...filtre(choisie), opacity: prise && !choisie ? 0.5 : 1, minWidth: 54, ...(t.bloquee ? { borderStyle: "dashed", color: choisie ? SOMBRE : FAIBLE } : {}) }} onClick={() => basculerTable(t.nom)}>
+                    <b>{t.nom}</b> <span style={{ color: t.bloquee ? FAIBLE : MUTED, fontWeight: 400 }}>{t.max} p{prise ? ` · ${prise[0].heure}` : t.bloquee ? " · bloquée" : ""}</span>
                   </button>
                 );
               })}
             </div>
-            <div style={{ color: MUTED, fontSize: 12.5, marginTop: 4 }}>Plusieurs tables peuvent être réunies. Une table grisée est prise pendant le temps de table de cette réservation.</div>
+            <div style={{ color: MUTED, fontSize: 12.5, marginTop: 4 }}>Plusieurs tables peuvent être réunies. Une table grisée est prise pendant le temps de table de cette réservation.{tablesZone.some((t) => t.bloquee) ? " Une table en pointillé est bloquée dans le plan de salle." : ""}</div>
           </div>
         )}
 
