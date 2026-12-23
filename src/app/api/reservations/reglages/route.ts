@@ -2,12 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { PLAFOND, lireReglages } from "@/lib/reservations";
 import { accesReservations, CLE_REGLAGES, lireCapacites, lireReglagesEtab } from "../acces";
+import { origineSuivi } from "../courriel";
 
 export const runtime = "nodejs";
 
 /**
  * Réglages du cahier de réservations (23/12/2026) : horaires, jours d'ouverture, créneaux, limites, fermetures.
- * GET : les réglages et les places. PUT { reglages, capacites } : réservé aux managers et à la direction.
+ * GET : les réglages et les places (et `lienSuivi` : les e-mails peuvent-ils porter le lien de suivi du client ?). PUT { reglages, capacites } : réservé aux managers et à la direction.
  * Les places à l'abri (salle et pergolas ensemble) et au jardin restent celles d'Objectifs : une seule valeur pour
  * le cahier et le taux de remplissage. La part des pergolas, elle, est un réglage du cahier.
  */
@@ -17,7 +18,7 @@ export async function GET(req: NextRequest) {
   try {
     const reglages = await lireReglagesEtab(a.etabId);
     const capacites = await lireCapacites(a.etabId, reglages);
-    return NextResponse.json({ reglages, capacites, modifiable: a.manager });
+    return NextResponse.json({ reglages, capacites, modifiable: a.manager, lienSuivi: origineSuivi() != null });
   } catch {
     return NextResponse.json({ error: "Les réglages du cahier n'ont pas pu être lus. Réessayez." }, { status: 500 });
   }
@@ -74,13 +75,26 @@ export async function PUT(req: NextRequest) {
   for (const cle of ["confirmationAuto", "avanceMaxJours", "delaiMinutes"] as const) if (!(cle in e)) (fusion[cle] as number | null) = enLigne[cle];
   // L'ouverture au public et les e-mails ne changent que sur un oui ou un non explicite : une page restée ouverte
   // sur une version d'avant ne referme pas (et n'ouvre pas) la réservation en ligne en enregistrant
-  for (const cle of ["ouvert", "emails"] as const) fusion[cle] = typeof e[cle] === "boolean" ? (e[cle] as boolean) : enLigne[cle];
+  for (const cle of ["ouvert", "emails", "rappel"] as const) fusion[cle] = typeof e[cle] === "boolean" ? (e[cle] as boolean) : enLigne[cle];
   // Ouvrir au public sans le verrou ni le compteur d'essais en base, c'est une page qui propose des horaires et refuse
   // toutes les demandes : on le dit ici plutôt qu'au premier client
   if (fusion.ouvert && !enLigne.ouvert) {
     const sondes = await Promise.all((["reservation_verrous", "reservation_essais"] as const).map((table) => supabaseAdmin.from(table).select("*", { count: "exact", head: true })));
     if (sondes.some((r) => r.error)) {
       return NextResponse.json({ error: "La réservation en ligne ne peut pas encore être ouverte : la base n'est pas prête (migration « reservations_en_ligne » à appliquer). Rien n'est enregistré." }, { status: 409 });
+    }
+  }
+  // Le rappel de la veille ne part qu'avec le journal (un seul rappel par réservation) et le jeton du lien de suivi
+  if (fusion.rappel && !enLigne.rappel) {
+    const [journal, jeton] = await Promise.all([
+      supabaseAdmin.from("reservation_journal").select("*", { count: "exact", head: true }),
+      supabaseAdmin.from("reservations").select("jeton", { count: "exact", head: true }),
+    ]);
+    if (journal.error || jeton.error) {
+      return NextResponse.json({ error: "Le rappel de la veille ne peut pas encore être activé : la base n'est pas prête (migration « reservations_suivi » à appliquer). Rien n'est enregistré." }, { status: 409 });
+    }
+    if (!origineSuivi()) {
+      return NextResponse.json({ error: "Le rappel de la veille ne peut pas encore être activé : l'adresse publique de l'application n'est pas réglée, le lien de confirmation ne peut pas être fabriqué. Rien n'est enregistré." }, { status: 409 });
     }
   }
   for (const sv of ["midi", "soir"] as const) for (const zone of ["salle", "pergolas", "jardin"] as const) if (!["en_ligne", "main", "fermee"].includes(z[sv]?.[zone] as string)) fusion.zones[sv][zone] = enLigne.zones[sv][zone];
@@ -98,5 +112,5 @@ export async function PUT(req: NextRequest) {
   if (error) return NextResponse.json({ error: "Les places sont enregistrées, mais pas les horaires, les alertes ni les exceptions. Réessayez." }, { status: 500 });
   const capacites = await lireCapacites(a.etabId, reglages).catch(() => null);
   if (!capacites) return NextResponse.json({ error: "Réglages enregistrés, mais leur relecture a échoué. Rechargez la page." }, { status: 500 });
-  return NextResponse.json({ reglages, capacites, modifiable: true });
+  return NextResponse.json({ reglages, capacites, modifiable: true, lienSuivi: origineSuivi() != null });
 }

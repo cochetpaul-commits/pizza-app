@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState, type CSSProperties } from "react";
-import { ACCENT, BORD, BTN, CHAMP, INTERTITRE, MAUVAIS, MUTED, TD, TH, filtre } from "@/components/ui/charte";
+import { ACCENT, ATTENTION, BORD, BTN, CHAMP, INTERTITRE, MAUVAIS, MUTED, TD, TH, filtre } from "@/components/ui/charte";
 import { VoletDroit } from "@/components/produits/BaseProduits";
 import { fetchApi } from "@/lib/fetchApi";
 import { useEtablissement } from "@/lib/EtablissementContext";
@@ -44,7 +44,9 @@ const saisieDesCreneaux = (m: Record<string, ReglageCreneau>) => Object.fromEntr
 type Saisie = { du: string; au: string; service: ServiceResa; ferme: boolean; debut: string; fin: string; max: string; motif: string };
 const enSaisie = (e: ExceptionResa): Saisie => ({ du: e.du, au: e.au, service: e.service, ferme: e.ferme, debut: e.debut ?? "", fin: e.fin ?? "", max: nombre(e.maxParCreneau), motif: e.motif });
 
-export function Reglages({ reglages, capacites, fermer, enregistres, ouvrirPlans, section }: {
+export function Reglages({ reglages, capacites, fermer, enregistres, ouvrirPlans, section, lienSuivi = true }: {
+  /** Faux : l'adresse publique de l'application n'est pas réglée, les e-mails partent sans lien et le rappel ne peut pas partir */
+  lienSuivi?: boolean;
   /** « en-ligne » : le volet s'ouvre sur la réservation en ligne (Paramètres, ?reglage=en-ligne) */
   section?: "en-ligne";
   /** Ouvre l'atelier des plans de salle ; absent si les plans n'ont pas pu être lus */
@@ -75,6 +77,7 @@ export function Reglages({ reglages, capacites, fermer, enregistres, ouvrirPlans
   const [delai, setDelai] = useState(String(reglages.enLigne.delaiMinutes));
   const [enLigneOuvert, setEnLigneOuvert] = useState(reglages.enLigne.ouvert);
   const [emails, setEmails] = useState(reglages.enLigne.emails);
+  const [rappel, setRappel] = useState(reglages.enLigne.rappel === true);
   const [copie, setCopie] = useState<"adresse" | "code" | null>(null);
   const { current: etab } = useEtablissement();
   const blocEnLigne = useRef<HTMLElement | null>(null);
@@ -155,9 +158,9 @@ export function Reglages({ reglages, capacites, fermer, enregistres, ouvrirPlans
       reglages: { horaires, ouverture, pas, maxParCreneau: maxParCreneau.trim() ? Number(maxParCreneau) : null, groupeMax: groupeMax.trim() ? Number(groupeMax) : null, fermetures,
         obligatoires, jardinOuvert, durees,
         enLigne: { zones: zonesService, confirmationAuto: confirmationAuto.trim() ? Number(confirmationAuto) : null, avanceMaxJours: Number(avanceMax), delaiMinutes: Number(delai),
-          // L'ouverture au public et les e-mails ne partent que s'ils ont été changés dans ce volet : un volet resté ouvert
+          // L'ouverture au public, les e-mails et le rappel ne partent que s'ils ont été changés dans ce volet : un volet resté ouvert
           // sur un autre poste ne rouvre pas (et ne referme pas) la réservation en ligne en enregistrant autre chose
-          ...(enLigneOuvert !== reglages.enLigne.ouvert ? { ouvert: enLigneOuvert } : {}), ...(emails !== reglages.enLigne.emails ? { emails } : {}) }, maxParReservation: maxParReservation.trim() ? Number(maxParReservation) : null, retardMinutes: retard.trim() ? Number(retard) : null,
+          ...(enLigneOuvert !== reglages.enLigne.ouvert ? { ouvert: enLigneOuvert } : {}), ...(emails !== reglages.enLigne.emails ? { emails } : {}), ...(rappel !== (reglages.enLigne.rappel === true) ? { rappel } : {}) }, maxParReservation: maxParReservation.trim() ? Number(maxParReservation) : null, retardMinutes: retard.trim() ? Number(retard) : null,
         // Seuls les créneaux encore proposés partent : changer les horaires ou l'écart ne laisse pas de réglage orphelin
         creneaux: Object.fromEntries(SERVICES.map((s) => [s, Object.fromEntries(listeCreneaux(s).filter((h) => parCreneau[s][h]).map((h) => {
           const c = parCreneau[s][h];
@@ -325,9 +328,28 @@ export function Reglages({ reglages, capacites, fermer, enregistres, ouvrirPlans
           </div>
           <div style={AIDE}>
             Vaut pour le site et pour le cahier. Oui : un e-mail part à chaque réservation prise avec une adresse e-mail, sur le site comme dans le cahier,
-            et quand vous confirmez une demande en attente. Rien ne part pour un client de passage, une date passée, une annulation ou un changement de table ou d&apos;heure.
+            et quand vous confirmez une demande en attente. Rien ne part pour un client de passage, une date passée, une annulation faite par l&apos;équipe ou un changement de table ou d&apos;heure.
+            Si le client annule depuis son lien, un e-mail le lui confirme.
             Dans la fiche, « E-mail de confirmation : Non » l&apos;évite pour une réservation. Le choix compte une fois les réglages enregistrés.
+            {lienSuivi && " L'e-mail porte un lien : le client annule sa réservation d'un appui, sans téléphoner."}
           </div>
+          <div style={{ display: "grid", gap: 4, fontSize: 13, marginTop: 12 }}>Rappel la veille avec demande de reconfirmation
+            <div style={{ display: "flex", gap: 6 }}>
+              <button type="button" aria-pressed={rappel} disabled={!lienSuivi && !rappel} style={{ ...filtre(rappel), ...(!lienSuivi && !rappel ? { opacity: 0.5, cursor: "default" } : {}) }} onClick={() => setRappel(true)}>Oui</button>
+              <button type="button" aria-pressed={!rappel} style={filtre(!rappel)} onClick={() => setRappel(false)}>Non</button>
+            </div>
+          </div>
+          <div style={AIDE}>
+            Oui : la veille en fin de matinée, un e-mail part aux réservations confirmées du lendemain qui ont une adresse e-mail. La réservation passe
+            « En attente de reconfirmation ». Le client confirme sa venue ou annule d&apos;un appui : elle passe alors « Reconfirmé » ou « Annulé », et la fiche le note.
+            Un seul rappel part par réservation. Rien ne part pour un client de passage, ni pour une réservation prise après l&apos;envoi ou dans les douze heures qui le précèdent.
+            Le rappel part même si l&apos;e-mail de confirmation est sur Non. Le choix compte une fois les réglages enregistrés.
+          </div>
+          {!lienSuivi && (
+            <div style={{ ...AIDE, color: ATTENTION }}>
+              L&apos;adresse publique de l&apos;application n&apos;est pas réglée : les e-mails partent sans lien d&apos;annulation et le rappel ne peut pas être activé.
+            </div>
+          )}
           {adressePage && (
             <div style={{ display: "grid", gap: 10, marginTop: 12 }}>
               <div style={{ display: "grid", gap: 4, fontSize: 13 }}>Adresse de la page

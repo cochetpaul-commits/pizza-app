@@ -37,7 +37,70 @@ export type Reservation = {
   client_id: string | null;
   /** Quand la réservation a été prise (horodatage de la base) */
   created_at?: string | null;
+  /** Ce qui a été envoyé au client et ce qu'il a fait depuis son lien, du plus ancien au plus récent (jamais le jeton) */
+  journal?: LigneJournalResa[];
 };
+
+/** Une ligne du journal d'une réservation, telle que /api/reservations la rend */
+export type LigneJournalResa = {
+  type: "demande" | "confirmation" | "rappel" | "annulation" | "annulation_client" | "reconfirmation_client";
+  issue: "envoye" | "non_envoye" | "fait";
+  /** Horodatage ISO (UTC) */
+  cree_le: string;
+};
+const QUAND_JOURNAL = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+/** « le 24/12 à 10:32 », à l'heure de Paris ; vide si l'horodatage est illisible */
+function quandJournal(iso: string): string {
+  const d = new Date(iso);
+  if (typeof iso !== "string" || Number.isNaN(d.getTime())) return "";
+  const p = Object.fromEntries(QUAND_JOURNAL.formatToParts(d).map((x) => [x.type, x.value]));
+  return ` le ${p.day}/${p.month} à ${p.hour}:${p.minute}`;
+}
+/** Une ligne du journal en clair pour la fiche : « Confirmation envoyée le 24/12 à 10:32 » ; null pour une ligne inconnue */
+export function journalEnClair(l: LigneJournalResa): string | null {
+  const quand = quandJournal(l.cree_le), rate = l.issue === "non_envoye";
+  switch (l.type) {
+    case "demande": return `Demande reçue : e-mail ${rate ? "non envoyé" : "envoyé"}${quand}`;
+    case "confirmation": return `Confirmation ${rate ? "non envoyée" : "envoyée"}${quand}`;
+    case "rappel": return `Rappel ${rate ? "non envoyé" : "envoyé"}${quand}`;
+    case "annulation": return `E-mail d'annulation ${rate ? "non envoyé" : "envoyé"}${quand}`;
+    case "annulation_client": return `Annulée par le client${quand}`;
+    case "reconfirmation_client": return `Reconfirmée par le client${quand}`;
+    default: return null;
+  }
+}
+/**
+ * La réservation est-elle annulée parce que le client l'a annulée depuis son lien ? Vrai si elle est annulée et que
+ * le dernier geste du client au journal est une annulation.
+ */
+export function annuleeParClient(r: Pick<Reservation, "statut" | "journal">): boolean {
+  if (r.statut !== "annulee" || !Array.isArray(r.journal)) return false;
+  const gestes = r.journal.filter((l) => l.type === "annulation_client" || l.type === "reconfirmation_client");
+  return gestes.length > 0 && gestes[gestes.length - 1].type === "annulation_client";
+}
+
+/**
+ * Ce qu'une modification faite dans le cahier entraîne pour le suivi par le client (règle pure, appliquée par le PATCH) :
+ * - l'adresse e-mail change : le lien de suivi déjà envoyé à l'ancienne adresse ne doit plus rien ouvrir (jeton neuf) ;
+ * - la date change : le rappel de la veille et la reconfirmation valaient pour l'ancienne date. Le rappel se retire du
+ *   journal (il repartira la veille de la nouvelle date) et, si l'équipe ne choisit pas elle-même un état, une
+ *   réservation « à reconfirmer » ou « reconfirmée » redevient « confirmée » ;
+ * - l'équipe rétablit une réservation annulée : l'annulation du client ne vaut plus, elle se retire du journal.
+ */
+export function suiteModification(
+  avant: { statut: string | null | undefined; jour: string | null | undefined; email: string | null | undefined },
+  valeurs: Record<string, unknown>,
+): { statut: "confirmee" | null; nouveauJeton: boolean; retirer: ("rappel" | "annulation_client")[] } {
+  const adresse = (v: unknown) => (typeof v === "string" ? v.trim().toLowerCase() : "");
+  const nouveauJeton = "email" in valeurs && adresse(valeurs.email) !== adresse(avant.email);
+  const dateChange = typeof valeurs.jour === "string" && valeurs.jour !== avant.jour;
+  const statutVoulu = typeof valeurs.statut === "string" ? valeurs.statut : null;
+  const retirer: ("rappel" | "annulation_client")[] = [];
+  if (dateChange) retirer.push("rappel");
+  if (avant.statut === "annulee" && statutVoulu && statutVoulu !== "annulee") retirer.push("annulation_client");
+  const statut = dateChange && !statutVoulu && (avant.statut === "a_reconfirmer" || avant.statut === "reconfirmee") ? "confirmee" as const : null;
+  return { statut, nouveauJeton, retirer };
+}
 
 export type CiviliteResa = "mme" | "m";
 export const CIVILITES: CiviliteResa[] = ["mme", "m"];
@@ -136,9 +199,11 @@ export type ReglagesEnLigne = {
   ouvert: boolean;
   /** Envoyer un e-mail de confirmation au client après une demande en ligne */
   emails: boolean;
+  /** Envoyer un rappel la veille, avec demande de reconfirmation (la réservation passe « à reconfirmer ») */
+  rappel: boolean;
 };
 const zonesDefaut = (): Record<ZoneResa, EtatZone> => ({ salle: "en_ligne", pergolas: "en_ligne", jardin: "main" });
-export const enLigneDefaut = (): ReglagesEnLigne => ({ zones: { midi: zonesDefaut(), soir: zonesDefaut() }, confirmationAuto: 6, avanceMaxJours: 31, delaiMinutes: 30, ouvert: false, emails: false });
+export const enLigneDefaut = (): ReglagesEnLigne => ({ zones: { midi: zonesDefaut(), soir: zonesDefaut() }, confirmationAuto: 6, avanceMaxJours: 31, delaiMinutes: 30, ouvert: false, emails: false, rappel: false });
 /** Tailles de groupe pour la durée d'une table */
 export const TRANCHES: { min: number; libelle: string }[] = [
   { min: 1, libelle: "1 à 2" }, { min: 3, libelle: "3 à 4" }, { min: 5, libelle: "5 à 6" }, { min: 7, libelle: "7 à 8" }, { min: 9, libelle: "9 à 10" }, { min: 11, libelle: "11 et plus" },
@@ -284,6 +349,7 @@ export function lireReglages(brut: unknown, joursFermeture: number[] = []): Regl
     // Seul un « vrai » franc ouvre au public ou envoie des e-mails : toute autre valeur laisse fermé
     d.enLigne.ouvert = e.ouvert === true;
     d.enLigne.emails = e.emails === true;
+    d.enLigne.rappel = e.rappel === true;
   }
   const parService = (b.creneaux ?? {}) as Record<string, unknown>;
   for (const s of ["midi", "soir"] as ServiceResa[]) {
