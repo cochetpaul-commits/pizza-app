@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState, type CSSPrope
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ACCENT, ATTENTION, BON, BORD_LIGNE, BTN, CADRE, CHAMP, FAIBLE, INFO, INTERTITRE, MAUVAIS, MUTED, OSWALD, OCRE_FONCE, SOMBRE, TD, TH, filtre, h1, ligneSurlignee, pastille } from "@/components/ui/charte";
+import { Bolt, BookOpen, UserPlus } from "lucide-react";
 import { Tuile } from "@/components/ui/Tuile";
 import { EtatVide } from "@/components/ui/EtatVide";
 import { MenuFlottant, ancreDe, type LigneMenu } from "@/components/ui/MenuFlottant";
@@ -32,7 +33,7 @@ import { FicheClientCahier } from "@/components/reservations/FicheClientCahier";
 import { FenetreHoraire, FenetreMessage, noteEchange } from "@/components/reservations/FenetresEchanges";
 import {
   LIBELLE_STATUT, LIBELLE_ZONE, VENUS, afficherTelephone, annuleeParClient, avecPrenomFiche, compte, decalerJour, fermetureDu,
-  jardinDu, meteoManquante, sansPrevisionsPassees, texteZone, jourFerme, ETAPE_SUIVANTE, etatsProposes, estPassage, sousOption, nomComplet, enRetard, occupation, reglagesDefaut, reglesCreneau, reglesDu, semaineDe, serviceDe, totalService, trier,
+  jardinDu, meteoManquante, sansPrevisionsPassees, texteZone, jourFerme, ETAPE_SUIVANTE, etatsProposes, estPassage, sousOption, nomComplet, ouEnBref, enRetard, occupation, reglagesDefaut, reglesCreneau, reglesDu, semaineDe, serviceDe, totalService, trier,
   type Capacites, type ReglagesResa, type Reservation, type ServiceResa, type StatutResa,
 } from "@/lib/reservations";
 
@@ -50,6 +51,15 @@ const SANS_PLACES: Capacites = { salle: null, pergolas: null, jardin: null };
 
 const jourLong = (jour: string) => new Date(`${jour}T12:00:00`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 const couvertsTexte = (n: number) => `${n} couvert${n > 1 ? "s" : ""}`;
+
+/** Un bouton de l'en-tête réduit à son picto : 44 px de côté, pour le doigt */
+const PICTO: CSSProperties = { ...BTN, boxSizing: "border-box", width: 44, height: 44, padding: 0, borderRadius: 12, display: "inline-flex", alignItems: "center", justifyContent: "center", flex: "none", textDecoration: "none" };
+/** Un bonhomme qui marche : lucide-react n'en a pas, celui-ci reprend son trait */
+const Marcheur = () => (
+  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <circle cx="13.5" cy="4" r="2" /><path d="M12.5 9 11 14.5l3.5 3L16 22" /><path d="M10.5 16.5 9.5 19 7 22" /><path d="m6.5 13 1.7-3 4.3-1.5 2.2 2.8 3.3 1.2" />
+  </svg>
+);
 
 export function Cahier() {
   const bureau = useBureau();
@@ -409,9 +419,18 @@ export function Cahier() {
       {/* Le retard clignote doucement ; sans animation pour qui l'a demandé dans son système.
           Écran large : la liste à gauche, le plan de salle à droite ; sinon le plan passe sous la liste. */}
       <style>{".resa-page{max-width:900px;display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}@media (min-width:1560px){.resa-page{max-width:1700px;grid-template-columns:minmax(0,1.25fr) minmax(480px,1fr)}.resa-plan{position:sticky;top:72px;align-self:start}}@keyframes resa-retard{50%{opacity:.3}}.resa-retard{animation:resa-retard 1.2s ease-in-out infinite}.resa-etat:focus-visible{outline:2px solid #1a1a1a;outline-offset:-10px}.resa-nom{border:0;background:none;padding:0;margin:0;font:inherit;color:inherit;text-align:left;cursor:pointer;overflow-wrap:anywhere}.resa-nom:focus-visible{outline:2px solid #1a1a1a;outline-offset:2px}@media (prefers-reduced-motion:reduce){.resa-retard{animation:none}}"}</style>
-      <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+      <div>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+          <h1 style={{ ...h1(bureau), ...(bureau ? {} : { fontSize: "clamp(14px, calc((100vw - 218px) / 7), 22px)" }), minWidth: 0 }}>Réservations</h1>
+          {/* Des pictos à la place des mots (demande de Paul du 24/12/2026) ; le nom de chacun se lit au survol et par un lecteur d'écran */}
+          <div style={{ display: "flex", gap: bureau ? 8 : 6, flex: "none" }}>
+            {donnees.modifiable && !chargement && <Link href={lienReglagesCahier()} title="Réglages" aria-label="Réglages" style={PICTO}><Bolt size={22} aria-hidden="true" /></Link>}
+            {donnees.modifiable && !chargement && <Link href="/reservations/clients" title="Fichier clients" aria-label="Fichier clients" style={PICTO}><BookOpen size={22} aria-hidden="true" /></Link>}
+            <button type="button" title="Client de passage" aria-label="Client de passage" style={PICTO} onClick={() => { setJour(aujourdhui); setFiche({ resa: null, passage: true }); }}><Marcheur /></button>
+            <button type="button" title="Nouvelle réservation" aria-label="Nouvelle réservation" style={{ ...PICTO, background: ACCENT, border: `1px solid ${ACCENT}`, color: "#fff" }} onClick={() => setFiche({ resa: null, service: service ?? undefined })}><UserPlus size={22} aria-hidden="true" /></button>
+          </div>
+        </div>
         <div>
-          <h1 style={h1(bureau)}>Réservations</h1>
           <div style={{ color: MUTED, fontSize: 13, marginTop: 4 }}>{jourLong(jour)}{etatJour}</div>
           {exceptionsDuJour.map((e) => <div key={e} style={{ color: ATTENTION, fontSize: 13, fontWeight: 600, marginTop: 2 }}>{e}</div>)}
           {!chargement && (jardinUneLigne ? jardinDuJour.slice(0, 1) : jardinDuJour).map(({ s, etat }) => {
@@ -428,12 +447,6 @@ export function Cahier() {
           {!chargement && meteoNonLue.length > 0 && (
             <div style={{ color: MUTED, fontSize: 13, marginTop: 2 }}>Météo non lue{meteoNonLue.length < SERVICES.filter((s) => reglesDu(jour, s, reglages).ouvert).length ? ` pour le ${LIBELLE_SERVICE[meteoNonLue[0]].toLowerCase()}` : ""} : le jardin suit son réglage, la pluie ne le ferme pas.</div>
           )}
-        </div>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          {donnees.modifiable && !chargement && <Link href={lienReglagesCahier()} style={{ ...BTN, textDecoration: "none" }}>Réglages</Link>}
-          {donnees.modifiable && !chargement && <Link href="/reservations/clients" style={{ ...BTN, textDecoration: "none" }}>Fichier clients</Link>}
-          <button type="button" style={BTN} onClick={() => { setJour(aujourdhui); setFiche({ resa: null, passage: true }); }}>Client de passage</button>
-          <button type="button" style={PRINCIPAL} onClick={() => setFiche({ resa: null, service: service ?? undefined })}>Nouvelle réservation</button>
         </div>
       </div>
 
@@ -497,7 +510,7 @@ export function Cahier() {
                       <th style={TH}>Client</th>
                       <th style={{ ...TH, textAlign: "right", width: 80 }}>Couverts</th>
                       <th style={{ ...TH, width: 110 }}>Zone</th>
-                      <th style={{ ...TH, width: 70, textAlign: "center" }}>Table</th>
+                      <th style={{ ...TH, width: 96, textAlign: "center" }}>Table</th>
                       <th style={{ ...TH, width: 100 }}>État</th>
                       <th style={{ ...TH, width: 110 }} />
                     </tr>
@@ -529,7 +542,7 @@ export function Cahier() {
       {fiche && (
         <FicheReservation key={fiche.resa?.id ?? (fiche.modele ? `copie-${fiche.modele.id ?? fiche.modele.telephone}` : fiche.passage ? "passage" : `nouvelle-${fiche.table?.nom ?? ""}`)} resa={resaFiche} modele={fiche.modele} plan={donnees.plan} tableDepart={fiche.table} jour={fiche.passage ? aujourdhui : jour} semaine={semaine} service={fiche.service} passage={!!fiche.passage} duJour={donnees.liste} capacites={donnees.capacites} reglages={reglages} equipe={donnees.equipe} charge={!chargement}
           fermer={() => setFiche(null)} enrichie={donnees.enrichie} catalogueResa={donnees.catalogueResa} manager={donnees.modifiable} heureActuelle={heureActuelle} relire={charger} lienSuivi={donnees.lienSuivi}
-          echanger={(quoi) => { const r = fiche.resa; if (!r) return; if (quoi === "retirer") void retirerProposition(r); else setEchange({ id: r.id, quoi }); }} enregistree={(r, retiree, courriel, accords) => { fichesLues.current.clear(); setFiche(null); direCourriel(courriel, r); if (accords) dire(`Réservation enregistrée. ${courriel === "non_envoye" ? "E-mail de confirmation non envoyé. " : ""}${accords}`, ATTENTION); appliquer(r, retiree); if (r && r.jour !== jour) setJour(r.jour); }} />
+          echanger={(quoi) => { const r = fiche.resa; if (!r) return; if (quoi === "retirer") void retirerProposition(r); else setEchange({ id: r.id, quoi }); }} enregistree={(r, retiree, courriel, accords, place) => { fichesLues.current.clear(); setFiche(null); direCourriel(courriel, r); if (accords || place) dire([place?.texte ?? "Réservation enregistrée.", courriel === "non_envoye" ? "E-mail de confirmation non envoyé." : courriel === "envoye" ? `E-mail de confirmation envoyé à ${r?.email ?? "l'adresse du client"}.` : null, accords].filter(Boolean).join(" "), accords || place?.alerte || courriel === "non_envoye" ? ATTENTION : BON); appliquer(r, retiree); if (r && r.jour !== jour) setJour(r.jour); }} />
       )}
     </div>
     {!chargement && (
@@ -552,7 +565,7 @@ export function Cahier() {
     {(() => {
       // La réservation du menu, relue dans la liste du jour : si elle n'y est plus (autre jour, supprimée ailleurs), le menu ne s'affiche pas
       const r = menu ? duJour.find((x) => x.id === menu.id) : undefined;
-      return menu && r && <MenuFlottant nom={`Réservation de ${nomComplet(r)}`} titre={`${nomComplet(r)} · ${r.heure} · ${couvertsTexte(r.couverts)}`} lignes={lignesMenu(r)} ancre={menu.ancre} fermer={fermerMenu} />;
+      return menu && r && <MenuFlottant nom={`Réservation de ${nomComplet(r)}`} titre={[nomComplet(r), r.heure, couvertsTexte(r.couverts), ouEnBref(r.zone, r.table_label)].filter(Boolean).join(" · ")} lignes={lignesMenu(r)} ancre={menu.ancre} fermer={fermerMenu} />;
     })()}
     {(() => {
       const r = bulle ? duJour.find((x) => x.id === bulle.id) : undefined;
@@ -584,7 +597,7 @@ export function Cahier() {
 }
 
 function place(r: Reservation): string {
-  return [r.zone ? LIBELLE_ZONE[r.zone] : null, r.jardin_souhaite && r.zone !== "jardin" ? "jardin si beau" : null, r.table_label ? `table ${r.table_label}` : null].filter(Boolean).join(" · ");
+  return [ouEnBref(r.zone, r.table_label), r.jardin_souhaite && r.zone !== "jardin" ? "jardin si beau" : null].filter(Boolean).join(" · ");
 }
 
 /** La journée se lit créneau par créneau : l'heure, le nombre de réservations, les couverts face à la limite du créneau */

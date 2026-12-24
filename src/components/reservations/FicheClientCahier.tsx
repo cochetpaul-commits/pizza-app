@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ACCENT, ATTENTION, BON, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, MAUVAIS, MUTED, OSWALD, SOMBRE, filtre, pastille, surligne, teinte } from "@/components/ui/charte";
 import { fetchApi } from "@/lib/fetchApi";
-import { CIVILITES, LIBELLE_CIVILITE, LIBELLE_STATUT, LIBELLE_ZONE, afficherTelephone, type CiviliteResa, type StatutResa, type ZoneResa } from "@/lib/reservations";
+import { CIVILITES, LIBELLE_CIVILITE, LIBELLE_STATUT, afficherTelephone, ouEnBref, type CiviliteResa, type StatutResa, type ZoneResa } from "@/lib/reservations";
 import { BORNES, accordEnClair, langueEnClair, memeAdresse } from "@/lib/reservationsImport";
 import { LANGUES_FICHE } from "@/lib/reservationsFichier";
 import type { CatalogueEtiquettes } from "@/lib/reservationsEtiquettes";
@@ -449,7 +449,7 @@ function Reservations({ client, total }: { client: ClientConnu; total: number })
       <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 340px), 1fr))", gap: 10 }}>
         {liste.map((r, i) => {
           const statut = r.statut as StatutResa, couleur = COULEUR_STATUT[statut] ?? SOMBRE, note = prise(r);
-          const ou = [r.zone ? LIBELLE_ZONE[r.zone as ZoneResa] ?? r.zone : null, r.table_label ? `table ${r.table_label}` : "sans table"].filter(Boolean).join(", ");
+          const ou = [ouEnBref(r.zone as ZoneResa | null, r.table_label), r.table_label ? null : "sans table"].filter(Boolean).join(", ");
           return (
             <li key={`${r.jour}-${r.heure}-${i}`} style={{ ...CADRE, ...surligne(couleur), padding: "12px 14px", display: "grid", gap: 4, minWidth: 0 }}>
               <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10 }}>

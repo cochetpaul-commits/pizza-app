@@ -821,8 +821,16 @@ export function resumeReservation(r: { couverts: number | null; jour: string | n
   const jour = r.jour ? new Date(`${r.jour}T12:00:00`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", ...(r.jour.slice(0, 4) === aujourdhui.slice(0, 4) ? {} : { year: "numeric" }) }) : null;
   return [
     r.couverts ? `${r.couverts} couvert${r.couverts > 1 ? "s" : ""}` : null, jour, r.heure,
-    r.zone ? LIBELLE_ZONE[r.zone] : null, r.table?.trim() ? `table ${r.table.trim()}` : null,
+    ouEnBref(r.zone, r.table),
   ].filter(Boolean).join(", ");
+}
+/**
+ * « Salle · 50 + 60 » : la zone et le numéro, sans le mot « table », que l'équipe n'a pas besoin de lire (demande de Paul du
+ * 24/12/2026). Sans zone, un numéro seul ne se comprendrait pas : le mot reste. null : ni zone ni table.
+ */
+export function ouEnBref(zone: ZoneResa | null | undefined, table: string | null | undefined): string | null {
+  const t = table?.trim(), z = zone ? LIBELLE_ZONE[zone] : null;
+  return t ? (z ? `${z} · ${t}` : `table ${t}`) : z;
 }
 
 /**

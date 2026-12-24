@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ATTENTION, BON, BORD, BTN, CADRE, FAIBLE, INFO, INTERTITRE, MAUVAIS, MUTED, filtre } from "@/components/ui/charte";
-import { LIBELLE_STATUT, compte, nomComplet, type Reservation, type ServiceResa, type StatutResa } from "@/lib/reservations";
+import { LIBELLE_STATUT, compte, nomComplet, ouEnBref, type Reservation, type ServiceResa, type StatutResa } from "@/lib/reservations";
 import { EtiquettesResa, PastilleOption, type InstantParis } from "@/components/reservations/Reperes";
 import { COULEUR_TEINTE, type CatalogueEtiquettes } from "@/lib/reservationsEtiquettes";
 import type { PointSouris } from "@/lib/menuFlottant";
@@ -158,7 +158,7 @@ export function PlanSalle({ plan, dispose, modifiable, liste, jour, instant, cat
           {reperees.map((r) => (
             <button key={r.id} type="button" aria-haspopup="dialog" onClick={(e) => ouvrirResa(r, e.currentTarget)} {...survole(r)}
               style={{ ...BTN, borderRadius: 10, minHeight: 40, fontWeight: 500, whiteSpace: "normal", textAlign: "left", display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
-              <span>{r.heure} · {nomComplet(r)}{r.table_label ? ` · table ${r.table_label}` : ""}</span><PastilleOption r={r} instant={instant} /><EtiquettesResa r={r} catalogue={catalogue} />
+              <span>{r.heure} · {nomComplet(r)}{r.table_label ? ` · ${ouEnBref(r.zone, r.table_label)}` : ""}</span><PastilleOption r={r} instant={instant} /><EtiquettesResa r={r} catalogue={catalogue} />
             </button>
           ))}
         </div>

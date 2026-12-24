@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { STATUTS, sousOption, champManquant, suiteModification, estPassage, decalerJour, estJour, normaliserTelephone, validerSaisie, type SaisieResa } from "@/lib/reservations";
+import { STATUTS, sousOption, champManquant, suiteModification, estPassage, decalerJour, estJour, normaliserTelephone, validerSaisie, type Reservation, type SaisieResa, type StatutResa, type ZoneResa } from "@/lib/reservations";
 import { accesReservations as acces, lireCapacites, lirePlanEtab, lireReglagesAvecMeteo, lireReglagesEtab } from "./acces";
 import { doitConfirmer, lienSuivi, maintenantParis, prenomPourCourriel } from "@/lib/reservationsPublic";
 import { clientConnu, lireClientsPeriode, lireFicheClient, noterAccords, rattacherClient } from "./clients";
@@ -10,7 +10,9 @@ import { CLES_PROPOSITION, COLONNES_ENRICHIES, MIGRATION_ENRICHIE_ABSENTE, UUID,
 import { PROPOSITION_VIDE, propositionCaduque } from "@/lib/reservationsEchanges";
 import { ERREUR_ETIQUETTES_CHANGEES, catalogueVisible, etiquettesEquipier, etiquettesOntChange, etiquettesVisibles, familleClients, familleReservations } from "@/lib/reservationsEtiquettes";
 import { MAX_ETIQUETTES_RESA, validerAccords, validerEnrichie } from "@/lib/reservationsPrise";
+import { occupeUneTable } from "@/lib/reservationsPlacement";
 import { lireCatalogueEtab } from "./etiquettes";
+import { lireDemandeAuto, placerAuto, refusTropPetit, seulSurLeJour } from "./placement";
 
 export const runtime = "nodejs";
 
@@ -45,6 +47,12 @@ export const runtime = "nodejs";
  * `accords: { email?, sms? }` : les cases que l'équipe a touchées à la prise. Écrits avec leur date sur la FICHE du client
  *   (noterAccords), jamais sur la réservation ; 400 sans numéro. La réponse porte `accords` : null si c'est noté, sinon la
  *   phrase à montrer (la réservation est enregistrée quand même). Ne dépend d'aucune migration nouvelle.
+ * TABLES (24/12/2026) : `attribution_auto: true` à la création dit que la table vient de l'attribution automatique, avec
+ *   `zone_voulue` (la zone demandée par l'équipe) et `table_depart` (la table touchée sur le plan). Le serveur la garde si
+ *   elle est encore libre, sinon en reprend une autre par la même règle, sous le bail de la journée ; la réponse porte
+ *   `attribution: { table_label, zone }` (null si la table a été choisie à la main). Des tables choisies à la main trop
+ *   petites sont refusées (400) sauf `placer_quand_meme: true`, à la création et quand une modification change les
+ *   couverts ou la table ; un changement d'état ou de note n'est jamais refusé pour cela.
  * Le GET porte aussi, pour la liste du jour : `venues`, `avant`, `vip` et `fiches` (nom et prénom) par client (lireClientsPeriode).
  * Les champs obligatoires (réglages) sont exigés ici aussi, pas seulement à l'écran.
  * DELETE ?id=… : suppression (erreur de saisie ; une annulation se note par le statut).
@@ -94,7 +102,7 @@ const noteClientDe = (corps: Record<string, unknown>): string | null | undefined
 const aConfirmer = (emailsActifs: boolean, r: LigneEcrite, statutAvant: string | null, sansCourriel: boolean): boolean =>
   doitConfirmer({ emailsActifs, email: r.email, origine: r.origine, statutAvant, statutApres: r.statut, jour: r.jour, heure: r.heure, maintenant: maintenantParis(new Date()), sansCourriel, option: r.option_jusqu_au });
 
-type LigneAvant = { id: string; nom: string; prenom: string | null; pris_par: string | null; telephone: string | null; email: string | null; origine: string | null; statut: string; client_id: string | null; jour: string; heure: string; updated_at: string | null; etiquettes?: unknown; option_jusqu_au?: string | null };
+type LigneAvant = { couverts: number; table_label: string | null; id: string; nom: string; prenom: string | null; pris_par: string | null; telephone: string | null; email: string | null; origine: string | null; statut: string; client_id: string | null; jour: string; heure: string; updated_at: string | null; etiquettes?: unknown; option_jusqu_au?: string | null };
 type LigneEcrite = { id: string; jour: string; heure: string; couverts: number; prenom: string | null; email: string | null; origine: string | null; statut: string; jardin_souhaite: boolean | null; client_id?: string | null; option_jusqu_au?: string | null };
 /**
  * Après une écriture réussie : l'e-mail de confirmation, si la règle le demande. « aucun » : rien n'était à envoyer.
@@ -192,6 +200,11 @@ export async function POST(req: NextRequest) {
   try { reglages = await lireReglagesEtab(a.etabId); } catch { return NextResponse.json({ error: "Les réglages du cahier n'ont pas pu être lus. Réessayez." }, { status: 500 }); }
   const manque = champManquant(v.valeurs, reglages.obligatoires, estPassage(v.valeurs.origine, v.valeurs.statut));
   if (manque) return NextResponse.json({ error: manque }, { status: 400 });
+  const auto = lireDemandeAuto(corps), aPlacer = occupeUneTable((v.valeurs.statut as StatutResa | undefined) ?? "confirmee");
+  if (!auto && aPlacer && corps.placer_quand_meme !== true) {
+    const petit = await refusTropPetit(a.etabId, v.valeurs.table_label, v.valeurs.couverts as number);
+    if (petit) return refus(petit, 400);
+  }
   const ligne: Record<string, unknown> = { ...v.valeurs, ...plus.valeurs, etablissement_id: a.etabId, created_by: a.userId, updated_by: a.userId };
   if (typeof ligne.telephone === "string") {
     const clientId = await rattacherClient(a.etabId, ligne.telephone, ligne.nom as string, (ligne.email as string | null | undefined) ?? null, noteClientDe(corps));
@@ -201,13 +214,29 @@ export async function POST(req: NextRequest) {
   // « reservations_suivi » non appliquée), la réservation s'enregistre sans lui.
   const passage = estPassage(v.valeurs.origine, v.valeurs.statut);
   const inserer = (l: Record<string, unknown>) => avecProposition((colonnes) => supabaseAdmin.from("reservations").insert(l).select(colonnes).single());
-  let { data, error } = await inserer(passage ? ligne : { ...ligne, jeton: nouveauJeton() });
-  if (error && !passage && absentEnBase(error)) ({ data, error } = await inserer(ligne));
+  const ecrire = async () => {
+    const r = await inserer(passage ? ligne : { ...ligne, jeton: nouveauJeton() });
+    return r.error && !passage && absentEnBase(r.error) ? inserer(ligne) : r;
+  };
+  let attribution: { table_label: string | null; zone: ZoneResa | null } | null = null, ecriture;
+  try {
+    ecriture = !auto || !aPlacer ? await ecrire() : await seulSurLeJour(a.etabId, ligne.jour as string, async () => {
+      const place = await placerAuto(a.etabId, reglages, ligne as Pick<Reservation, "jour" | "service" | "heure" | "couverts">,
+        (ligne.table_label as string | null | undefined) ?? null, auto, (ligne.client_id as string | undefined) ?? null);
+      attribution = { table_label: place.label, zone: place.zone };
+      Object.assign(ligne, attribution);
+      return ecrire();
+    });
+  } catch (e) {
+    console.error("[reservations] attribution :", e);
+    return refus("Les tables libres n'ont pas pu être vérifiées : rien n'est enregistré. Réessayez.", 500);
+  }
+  const { data, error } = ecriture;
   if (error || !data) return NextResponse.json({ error: error?.message ?? "La réservation n'a pas pu être enregistrée." }, { status: 500 });
   const ecrite = data as unknown as LigneEcrite;
   const courriel = await confirmerParCourriel(a.etabId, { emails: reglages.enLigne.emails, telephone: reglages.telephoneRestaurant }, ecrite, null, corps.sans_courriel === true);
   const accords = voulus.accords ? await noterAccords(a.etabId, (ligne.client_id as string | undefined) ?? null, voulus.accords, ecrite.email) : null;
-  return NextResponse.json({ reservation: { ...heureCourte(ecrite, vue), journal: await lireJournalDe(a.etabId, ecrite.id) }, courriel, accords });
+  return NextResponse.json({ reservation: { ...heureCourte(ecrite, vue), journal: await lireJournalDe(a.etabId, ecrite.id) }, courriel, accords, attribution });
 }
 
 export async function PATCH(req: NextRequest) {
@@ -221,7 +250,7 @@ export async function PATCH(req: NextRequest) {
   const plus = validerEnrichie(corps), voulus = validerAccords(corps.accords);
   if ("erreur" in plus) return refus(plus.erreur, 400);
   if ("erreur" in voulus) return refus(voulus.erreur, 400);
-  const A_LIRE = "id, nom, prenom, pris_par, telephone, email, origine, statut, client_id, jour, heure, updated_at";
+  const A_LIRE = "id, nom, prenom, pris_par, telephone, email, origine, statut, client_id, jour, heure, couverts, table_label, updated_at";
   const lireAvant = (colonnes: string) => supabaseAdmin.from("reservations").select(colonnes).eq("id", id).eq("etablissement_id", a.etabId).maybeSingle();
   let lue = await lireAvant(`${A_LIRE}, ${COLONNES_ENRICHIES}`);
   if (lue.error && absentEnBase(lue.error)) {
@@ -244,6 +273,13 @@ export async function PATCH(req: NextRequest) {
       ? champManquant({ ...avant, ...v.valeurs }, reglages.obligatoires, false)
       : champManquant(v.valeurs, reglages.obligatoires, estPassage(v.valeurs.origine ?? avant.origine, avant.statut), true);
     if (manque) return NextResponse.json({ error: manque }, { status: 400 });
+  }
+
+  // Les couverts ou la table changent : la réservation doit tenir sur ses tables, sauf « Placer quand même »
+  const couverts = (v.valeurs.couverts as number | undefined) ?? avant.couverts, label = v.valeurs.table_label !== undefined ? (v.valeurs.table_label as string | null) : avant.table_label;
+  if ((couverts !== avant.couverts || (label ?? "") !== (avant.table_label ?? "")) && corps.placer_quand_meme !== true && occupeUneTable((v.valeurs.statut ?? avant.statut) as StatutResa)) {
+    const petit = await refusTropPetit(a.etabId, label, couverts);
+    if (petit) return refus(petit, 400);
   }
 
   const maj: Record<string, unknown> = { ...v.valeurs, ...plus.valeurs, updated_by: a.userId, updated_at: new Date().toISOString() };
