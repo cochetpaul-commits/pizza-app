@@ -11,16 +11,17 @@ import { PiluleEtiquette } from "@/components/reservations/PiluleEtiquette";
 import { ReglagesEtiquettes } from "@/components/reservations/ReglagesEtiquettes";
 import { useBureau, useLargeurMin } from "@/hooks/useBureau";
 import { choisirReglage, useReglageNomme } from "@/hooks/useReglageDemande";
+import { getParisDate } from "@/lib/dateHelpers";
 import { fetchApi } from "@/lib/fetchApi";
 import { useEtablissement } from "@/lib/EtablissementContext";
 import { useProfile } from "@/lib/ProfileContext";
 import {
   CADRES_REGLAGES, ETATS_ZONE, LIBELLE_ETAT_ZONE, LIBELLE_OBLIGATOIRE, LIBELLE_POSITION_JARDIN, LIBELLE_TYPE_PLUIE, LIBELLE_ZONE, PAS_POSSIBLES, POSITIONS_JARDIN,
-  TRANCHES, TYPES_PLUIE, ZONES, dureeTexte, estJourMois, jourMoisEnClair, miseAJourDuCadre,
+  TRANCHES, TYPES_PLUIE, ZONES, debutFermeture, dureeTexte, estJourMois, fermetureEnClair, finFermeture, jourMoisEnClair, miseAJourDuCadre,
   type CadreReglages, type Capacites, type Fermeture, type Obligatoires, type ReglagesResa, type ServiceResa, type ZoneResa,
 } from "@/lib/reservations";
 import {
-  CRENEAU_VIDE, EXCEPTION_VIDE, NIVEAU_VIDE, apresEnregistrement, brouillonsDe, cleOrdreGarde, cleSaisieGardee, controlerCadre, corpsCadre, creneauxProposes, lienReglagesCahier, listeCreneaux, memeBrouillon,
+  CRENEAU_VIDE, EXCEPTION_VIDE, FERMETURE_VIDE, NIVEAU_VIDE, apresEnregistrement, brouillonsDe, changerFermeture, cleOrdreGarde, cleSaisieGardee, controlerCadre, corpsCadre, creneauxProposes, lienReglagesCahier, listeCreneaux, memeBrouillon,
   poserBrouillon, reprendreOrdre, reprendreSaisie, retirerBrouillon, sujetDemande, sujetsDesCadres, sujetsVisibles, texteOrdre, texteSaisie,
   type AncreReglages, type Brouillons, type ContexteReglages, type DatesAvant, type SaisieCreneau, type SaisieException, type SaisieNiveau, type SaisieReglages,
 } from "@/lib/reservationsReglages";
@@ -359,7 +360,7 @@ function Cadres({ donnees, slug, direction, sujet, nomme, relire, enregistres, p
           <CadreReglage titre="Exceptions sur un service"
             sous="Pour un jour ou une période : un service fermé, ou ouvert avec d'autres horaires ou une autre limite par créneau. Ce qui est laissé vide garde le réglage habituel. Une exception « ouvert » ouvre aussi un jour habituellement fermé. Si un créneau a sa propre limite de couverts, la plus stricte des deux s'applique."
             {...commun("exceptions-service")}><CadreExceptions {...passe("exceptions-service")} /></CadreReglage>
-          <CadreReglage titre="Fermetures exceptionnelles" sous="Le restaurant entier est fermé ces jours-là, midi et soir (congés, privatisation…)." {...commun("fermetures")}><CadreFermetures {...passe("fermetures")} /></CadreReglage>
+          <CadreReglage titre="Fermetures exceptionnelles" sous="Le restaurant entier est fermé, du premier service choisi au dernier compris (congés, privatisation…). Ouvert le midi et fermé le soir d'un jour : ce jour des deux côtés, « Soir » des deux côtés." {...commun("fermetures")}><CadreFermetures {...passe("fermetures")} /></CadreReglage>
         </>
       );
       case "en-ligne": return (
@@ -790,20 +791,41 @@ function CadreExceptions({ b, poser }: PropsCadre<"exceptions-service">) {
 }
 
 function CadreFermetures({ b, poser }: PropsCadre<"fermetures">) {
-  const changerFermeture = (i: number, champ: keyof Fermeture, v: string) => poser({ fermetures: b.fermetures.map((x, k) => (k === i ? { ...x, [champ]: v, ...(champ === "du" && (!x.au || x.au < v) ? { au: v } : {}) } : x)) });
+  const changer = (i: number, maj: Partial<Fermeture>) => poser({ fermetures: b.fermetures.map((x, k) => (k === i ? changerFermeture(x, maj) : x)) });
+  const annee = getParisDate().slice(0, 4);
+  const choixService = (valeur: ServiceResa, libelle: string, choisir: (s: ServiceResa) => void) => (
+    <div role="group" aria-label={libelle} style={{ display: "flex", gap: 6 }}>
+      {SERVICES.map((s) => <button key={s} type="button" aria-pressed={valeur === s} style={{ ...filtre(valeur === s), minHeight: 36 }} onClick={() => choisir(s)}>{LIBELLE[s]}</button>)}
+    </div>
+  );
   return (
     <Bloc>
       {b.fermetures.length === 0 && <span style={{ fontSize: 13, color: MUTED }}>Aucune fermeture prévue.</span>}
-      {b.fermetures.map((f, i) => (
-        <div key={i} style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", minWidth: 0 }}>
-          <input type="date" value={f.du} onChange={(e) => changerFermeture(i, "du", e.target.value)} style={DATE} aria-label="Premier jour de fermeture" />
-          <span style={{ color: MUTED, fontSize: 13 }}>au</span>
-          <input type="date" value={f.au} min={f.du || undefined} onChange={(e) => changerFermeture(i, "au", e.target.value)} style={DATE} aria-label="Dernier jour de fermeture" />
-          <input value={f.motif} onChange={(e) => changerFermeture(i, "motif", e.target.value)} placeholder="Motif (congés, privatisation…)" style={{ ...CHAMP, flex: "1 1 140px", minWidth: 0 }} aria-label="Motif de la fermeture" />
-          <button type="button" style={RETIRER} onClick={() => poser({ fermetures: b.fermetures.filter((_, k) => k !== i) })}>Retirer</button>
-        </div>
-      ))}
-      <div><button type="button" style={BTN} onClick={() => poser({ fermetures: [...b.fermetures, { du: "", au: "", motif: "" }] })}>Ajouter une fermeture</button></div>
+      {b.fermetures.map((f, i) => {
+        const phrase = fermetureEnClair(f, annee);
+        return (
+          <div key={i} style={{ display: "grid", gap: 8, background: "#f7f3ec", borderRadius: 10, padding: "10px 12px", minWidth: 0 }}>
+            <div style={{ display: "flex", gap: "8px 16px", alignItems: "center", flexWrap: "wrap" }}>
+              <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                <span style={{ color: MUTED, fontSize: 13, width: 20 }}>Du</span>
+                <input type="date" value={f.du} onChange={(e) => changer(i, { du: e.target.value })} style={DATE} aria-label="Premier jour de fermeture" />
+                {choixService(debutFermeture(f), "Premier service fermé", (duService) => changer(i, { duService }))}
+              </div>
+              <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                <span style={{ color: MUTED, fontSize: 13, width: 20 }}>au</span>
+                <input type="date" value={f.au} min={f.du || undefined} onChange={(e) => changer(i, { au: e.target.value })} style={DATE} aria-label="Dernier jour de fermeture" />
+                {choixService(finFermeture(f), "Dernier service fermé", (auService) => changer(i, { auService }))}
+              </div>
+            </div>
+            <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+              <input value={f.motif} onChange={(e) => changer(i, { motif: e.target.value })} placeholder="Motif (congés, privatisation…)" style={{ ...CHAMP, flex: "1 1 140px", minWidth: 0 }} aria-label="Motif de la fermeture" />
+              <button type="button" style={RETIRER} onClick={() => poser({ fermetures: b.fermetures.filter((_, k) => k !== i) })}>Retirer</button>
+            </div>
+            {phrase && <span style={{ fontSize: 13, fontWeight: 600 }}>Fermé : {phrase[0].toLowerCase()}{phrase.slice(1)}.</span>}
+          </div>
+        );
+      })}
+      <div><button type="button" style={BTN} onClick={() => poser({ fermetures: [...b.fermetures, { ...FERMETURE_VIDE }] })}>Ajouter une fermeture</button></div>
     </Bloc>
   );
 }

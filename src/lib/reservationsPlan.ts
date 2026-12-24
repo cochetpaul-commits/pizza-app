@@ -1,5 +1,5 @@
 import { tableOuverte } from "@/lib/reservationsHeures";
-import { ZONES, compte, jardinDu, minutes, reglesCreneau, trancheDe, type ReglagesResa, type Reservation, type ServiceResa, type ZoneResa } from "@/lib/reservations";
+import { ZONES, compte, jardinDu, minutes, reglesCreneau, trancheDe, type ReglagesResa, type Reservation, type ServiceResa, type StatutResa, type ZoneResa } from "@/lib/reservations";
 
 /**
  * Plans de salle du cahier de réservations (23/12/2026). Un établissement a une ou plusieurs salles ; chacune a
@@ -432,9 +432,9 @@ export function plageDe(r: Pick<Reservation, "jour" | "service" | "heure" | "cou
 export type Maintenant = { jour: string; heure: string };
 const DEBARRASSER = 15;
 /** Le temps de table réel d'une réservation : sa durée prévue, prolongée tant que ses clients sont encore là */
-function tempsDeTable(r: Reservation, reglages: ReglagesResa, maintenant?: Maintenant): { debut: number; fin: number } {
+function tempsDeTable(r: Pick<Reservation, "jour" | "service" | "heure" | "couverts"> & { statut?: StatutResa }, reglages: ReglagesResa, maintenant?: Maintenant): { debut: number; fin: number } {
   const p = plageDe(r, reglages);
-  if (maintenant && r.jour === maintenant.jour && PRESENTS.includes(r.statut)) p.fin = Math.max(p.fin, minutes(maintenant.heure) + DEBARRASSER);
+  if (maintenant && r.jour === maintenant.jour && r.statut && PRESENTS.includes(r.statut)) p.fin = Math.max(p.fin, minutes(maintenant.heure) + DEBARRASSER);
   return p;
 }
 /**
@@ -454,10 +454,10 @@ export function couvertsPresents(liste: readonly Reservation[], jour: string, he
  * Les tables prises pendant qu'une réservation occuperait la sienne : pour chaque nom de table, les réservations
  * du jour qui comptent, ne sont pas terminées, et dont le temps de table chevauche le sien, dans l'ordre de leur heure.
  * Avec l'heure qu'il est : des clients encore à table après leur fin prévue la gardent jusqu'à maintenant, plus le
- * temps de débarrasser.
+ * temps de débarrasser. La même règle vaut pour celle qu'on place, si son état est donné : ses clients encore là la suivent.
  */
-export function tablesPrises(liste: Reservation[], pour: Pick<Reservation, "jour" | "service" | "heure" | "couverts">, reglages: ReglagesResa, sauf?: string | null, maintenant?: Maintenant): Map<string, Reservation[]> {
-  const moi = plageDe(pour, reglages), m = new Map<string, Reservation[]>();
+export function tablesPrises(liste: Reservation[], pour: Pick<Reservation, "jour" | "service" | "heure" | "couverts"> & { statut?: StatutResa }, reglages: ReglagesResa, sauf?: string | null, maintenant?: Maintenant): Map<string, Reservation[]> {
+  const moi = tempsDeTable(pour, reglages, maintenant), m = new Map<string, Reservation[]>();
   for (const r of [...liste].sort((a, b) => a.heure.localeCompare(b.heure))) {
     if (r.id === sauf || r.jour !== pour.jour || !compte(r) || r.statut === "terminee") continue;
     const p = tempsDeTable(r, reglages, maintenant);
@@ -516,7 +516,7 @@ export type FiltrePlan = { table: (t: TablePlan, s: SallePlan) => boolean; group
  * pour un client que l'équipe a reconnu ; la réservation en ligne ne la passe jamais (rien n'y identifie le client de façon
  * sûre : un numéro tapé suffirait à prendre la table d'un habitué).
  */
-export function proposerTables(plan: PlanSalle, liste: Reservation[], pour: Pick<Reservation, "jour" | "service" | "heure" | "couverts">, reglages: ReglagesResa,
+export function proposerTables(plan: PlanSalle, liste: Reservation[], pour: Pick<Reservation, "jour" | "service" | "heure" | "couverts"> & { statut?: StatutResa }, reglages: ReglagesResa,
   options: { zone?: ZoneResa | null; sauf?: string | null; maintenant?: Maintenant; filtre?: FiltrePlan; voisines?: boolean; preferees?: readonly string[] | null; horsHeures?: boolean } = {}): { tables: string[]; zone: ZoneResa; preferee?: true } | null {
   const prises = tablesPrises(liste, pour, reglages, options.sauf, options.maintenant);
   const f = options.filtre;
@@ -568,24 +568,32 @@ function chercher(plan: PlanSalle, parZone: SallePlan[][], libre: (t: TablePlan,
   for (const libres of zones) { const r = reunirVoisines(libres, n); if (r) return r; }
   return null;
 }
+/**
+ * Depuis une table, les voisines à lui ajouter une à une (parmi `tables`, de la même salle) jusqu'à ce que `n` couverts
+ * tiennent ; null si elles n'y suffisent pas. Celle qui fait tenir le groupe au plus juste si elle existe, sinon la plus
+ * grande : c'est ce qui réunit le moins de tables.
+ */
+export function voisinesDepuis(depart: TablePlan, tables: readonly TablePlan[], n: number): { groupe: TablePlan[]; places: number; ecart: number } | null {
+  const groupe = [depart], reste = tables.filter((t) => t !== depart);
+  let places = depart.max, ecart = 0;
+  while (places < n && reste.length > 0 && groupe.length < MAX_REUNIES) {
+    const dist = (t: TablePlan) => Math.min(...groupe.map((g) => ecartEntre(g, t)));
+    const proches = reste.filter((t) => dist(t) <= ECART_VOISINES);
+    if (proches.length === 0) break;
+    const manque = n - places, suffit = proches.filter((t) => t.max >= manque);
+    const suivante = suffit.length > 0 ? suffit.sort((a, b) => a.max - b.max || dist(a) - dist(b))[0] : proches.sort((a, b) => b.max - a.max || dist(a) - dist(b))[0];
+    reste.splice(reste.indexOf(suivante), 1);
+    ecart += dist(suivante); places += suivante.max; groupe.push(suivante);
+  }
+  return places < n ? null : { groupe, places, ecart };
+}
 /** Des tables voisines d'une même salle, réunies pour ce nombre de couverts ; null si aucune réunion n'y suffit */
 function reunirVoisines(libres: Libres, n: number): Choisies | null {
-  // Des tables à réunir : depuis chaque table libre, on ajoute une voisine jusqu'à ce que le groupe tienne.
-  // Celle qui fait tenir le groupe au plus juste si elle existe, sinon la plus grande : c'est ce qui réunit le moins de tables.
   let mieux: { noms: string[]; zone: ZoneResa; cout: number } | null = null;
   for (const [place, { salle, tables }] of libres.entries()) for (const depart of tables) {
-    const groupe = [depart], reste = tables.filter((t) => t !== depart);
-    let places = depart.max, ecart = 0;
-    while (places < n && reste.length > 0 && groupe.length < MAX_REUNIES) {
-      const dist = (t: TablePlan) => Math.min(...groupe.map((g) => ecartEntre(g, t)));
-      const proches = reste.filter((t) => dist(t) <= ECART_VOISINES);
-      if (proches.length === 0) break;
-      const manque = n - places, suffit = proches.filter((t) => t.max >= manque);
-      const suivante = suffit.length > 0 ? suffit.sort((a, b) => a.max - b.max || dist(a) - dist(b))[0] : proches.sort((a, b) => b.max - a.max || dist(a) - dist(b))[0];
-      reste.splice(reste.indexOf(suivante), 1);
-      ecart += dist(suivante); places += suivante.max; groupe.push(suivante);
-    }
-    if (places < n) continue;
+    const reunies = voisinesDepuis(depart, tables, n);
+    if (!reunies) continue;
+    const { groupe, places, ecart } = reunies;
     // Le moins de tables, puis la première salle du plan, puis les plus proches, puis le moins de places vides
     const cout = groupe.length * 10000 + place * 1000 + ecart * 10 + (places - n);
     if (!mieux || cout < mieux.cout) mieux = { noms: groupe.map((t) => t.nom), zone: salle.zone, cout };

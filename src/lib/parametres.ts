@@ -755,7 +755,7 @@ const CATALOGUE: ModuleParametres[] = [
       },
       {
         intitule: "Exceptions et fermetures",
-        detail: "Un service fermé ou ouvert autrement pour un jour ou une période, et les fermetures exceptionnelles du restaurant.",
+        detail: "Un service fermé ou ouvert autrement pour un jour ou une période, et les fermetures exceptionnelles du restaurant, au service près (ouvert le midi, fermé le soir).",
         href: reglageCahier("exceptions"),
         roles: ["group_admin", "manager"],
         motsCles: ["exceptions", "congés", "privatisation", "réveillon", "jour férié", "fermeture"],

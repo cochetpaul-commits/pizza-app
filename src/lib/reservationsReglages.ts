@@ -1,5 +1,5 @@
 import {
-  CADRES_REGLAGES, DUREES_DEFAUT, PLAFOND, afficherTelephone, creneaux, estJourMois, lireHeure, normaliserTelephone,
+  CADRES_REGLAGES, DUREES_DEFAUT, PLAFOND, afficherTelephone, creneaux, estJourMois, lireHeure, normaliserTelephone, verifierFermetures,
   type CadreReglages, type Capacites, type EtatZone, type ExceptionResa, type Fermeture, type Obligatoires, type PositionJardin,
   type ReglageCreneau, type ReglagesResa, type ServiceResa, type TypePluie, type ZoneResa,
 } from "@/lib/reservations";
@@ -31,6 +31,15 @@ const sansEffet = (c: SaisieCreneau) => c.enLigne && !c.maxResa.trim() && !c.max
 export type SaisieException = { du: string; au: string; service: ServiceResa; ferme: boolean; debut: string; fin: string; max: string; motif: string };
 export const EXCEPTION_VIDE: SaisieException = { du: "", au: "", service: "soir", ferme: false, debut: "", fin: "", max: "", motif: "" };
 const exceptionEnSaisie = (e: ExceptionResa): SaisieException => ({ du: e.du, au: e.au, service: e.service, ferme: e.ferme, debut: e.debut ?? "", fin: e.fin ?? "", max: nombre(e.maxParCreneau), motif: e.motif });
+/** Une fermeture qu'on ajoute : la journée entière, tant qu'on ne choisit pas un autre service */
+export const FERMETURE_VIDE: Required<Fermeture> = { du: "", duService: "midi", au: "", auService: "soir", motif: "" };
+/** Changer un bout d'une fermeture : l'autre suit quand elle finirait sinon avant de commencer */
+export function changerFermeture(f: Fermeture, maj: Partial<Fermeture>): Fermeture {
+  const x = { ...f, ...maj };
+  if (x.du && (!x.au || x.au < x.du)) { if (maj.au !== undefined && maj.du === undefined) return x; x.au = x.du; }
+  if (x.du && x.du === x.au && x.duService === "soir" && x.auService === "midi") { if (maj.auService !== undefined && maj.duService === undefined) x.duService = "midi"; else x.auService = "soir"; }
+  return x;
+}
 /** Un niveau d'habitués en cours de saisie : le nombre de venues reste du texte tant qu'on tape */
 export type SaisieNiveau = { nom: string; des: string; couleur: TeinteEtiquette };
 export const NIVEAU_VIDE: SaisieNiveau = { nom: "", des: "", couleur: "gris" };
@@ -220,6 +229,8 @@ export function reprendreSaisie(texte: string | null | undefined, base: Brouillo
     if (c === "exceptions-service" && !(b as Brouillons["exceptions-service"]).exceptions.every((e) => memeForme(e, EXCEPTION_VIDE))) continue;
     if (c === "habitues" && !(b as Brouillons["habitues"]).niveaux.every((n) => memeForme(n, NIVEAU_VIDE))) continue;
     if (c === "heures-tables" && !(b as Brouillons["heures-tables"]).regles.every(regleLisible)) continue;
+    // Une saisie gardée avant que les fermetures aient leurs services : elle ne dit pas lesquels, elle n'est pas reprise
+    if (c === "fermetures" && !(b as Brouillons["fermetures"]).fermetures.every((f) => memeForme(f, FERMETURE_VIDE))) continue;
     if (memeBrouillon(c, b as Brouillons[typeof c], base[c], proposes)) continue;
     (sortie.brouillons as Record<string, unknown>)[c] = b;
     sortie.vus[c] = vu;
@@ -299,11 +310,7 @@ const CONTROLES: { [C in CadreReglages]: (b: Brouillons[C], ctx: ContexteReglage
     return null;
   },
   fermetures: (b) => {
-    for (const f of b.fermetures) {
-      if (!f.du || !f.au) return "Une fermeture exceptionnelle n'a pas ses deux dates.";
-      if (f.au < f.du) return "Une fermeture exceptionnelle finit avant de commencer.";
-    }
-    return null;
+    return verifierFermetures(b.fermetures);
   },
   "regles-en-ligne": (b) => {
     if (!entier(b.avanceMax) || Number(b.avanceMax) < 1 || Number(b.avanceMax) > 365) return "Indiquez entre 1 et 365 jours à l'avance.";

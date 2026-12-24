@@ -1,5 +1,5 @@
 import {
-  compte, couvertsParCreneau, creneaux, decalerJour, finPrevue, jardinDu, minutes, ouverture, reglesCreneau, reglesDu, serviceDe, trancheDe,
+  compte, couvertsParCreneau, creneaux, decalerJour, finPrevue, jardinDu, jourFerme, minutes, ouverture, reglesCreneau, reglesDu, serviceDe, trancheDe,
   type ReglagesResa, type Reservation, type ServiceResa, type ZoneResa,
 } from "@/lib/reservations";
 import { proposerTables, tablesDe, type FiltrePlan, type PlanSalle } from "@/lib/reservationsPlan";
@@ -62,7 +62,7 @@ export function repondre(d: Demande, c: ContexteDispo): Reponse {
   if (d.jour < maintenant.jour || (d.jour === maintenant.jour && d.heure <= maintenant.heure)) return non("passe", "Cet horaire est passé.");
   if (d.jour > decalerJour(maintenant.jour, r.enLigne.avanceMaxJours)) return non("trop_tot", "Les réservations ne sont pas encore ouvertes pour cette date.");
   const service = serviceDe(d.heure), o = ouverture(d.jour, service, r);
-  if (!o.ouvert) return non("ferme", "Le restaurant est fermé à cette date.");
+  if (!o.ouvert) return non("ferme", jourFerme(d.jour, r) ? "Le restaurant est fermé à cette date." : `Le restaurant est fermé ce jour-là pour le service du ${service}.`);
   if (!creneaux(service, r, d.jour).includes(d.heure)) return non("hors_creneau", "Cet horaire n'est pas proposé.");
   const regles = reglesCreneau(d.jour, service, d.heure, r);
   if (!regles.enLigne) return non("pas_en_ligne", "Cet horaire se réserve par téléphone.");

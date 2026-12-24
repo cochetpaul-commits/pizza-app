@@ -210,7 +210,12 @@ export const LIBELLE_ORIGINE: Record<OrigineResa, string> = { telephone: "Télé
  * Réglages du cahier, par établissement (table etablissement_params, clé « reservations »).
  * Le cahier prévient quand une réservation sort de ces règles, il ne bloque pas : l'équipe décide.
  */
-export type Fermeture = { du: string; au: string; motif: string };
+/**
+ * Une fermeture exceptionnelle de tout le restaurant, au service près : du service `duService` du premier jour au service
+ * `auService` du dernier, bornes comprises. Sans eux (fermeture enregistrée avant le 24/12/2026) : du midi du premier jour
+ * au soir du dernier. `lireReglages` les remplit toujours ; tout le code passe par `fermetureCouvre`.
+ */
+export type Fermeture = { du: string; duService?: ServiceResa; au: string; auService?: ServiceResa; motif: string };
 /**
  * Exception sur un service, pour un jour ou une période (bornes comprises) : le service est fermé, ou ouvert
  * avec d'autres horaires ou une autre limite par créneau. Une exception « ouvert » ouvre aussi un jour
@@ -233,7 +238,7 @@ export type ReglagesResa = {
   maxParCreneau: number | null;
   /** Au-delà, la réservation est signalée comme un groupe ; null = pas de seuil */
   groupeMax: number | null;
-  /** Fermetures exceptionnelles (congés, privatisation), bornes comprises */
+  /** Fermetures exceptionnelles (congés, privatisation), au service près, bornes comprises */
   fermetures: Fermeture[];
   /** Exceptions par date sur un service */
   exceptions: ExceptionResa[];
@@ -338,7 +343,7 @@ const contenuCadre = (r: ReglagesResa, c: Capacites): Record<CadreReglages, unkn
   zones: (["midi", "soir"] as ServiceResa[]).map((s) => ZONES.map((z) => r.enLigne.zones[s][z])),
   prise: [r.obligatoires.prenom, r.obligatoires.telephone, r.obligatoires.email, r.obligatoires.prisPar, r.maxParReservation, r.groupeMax, r.retardMinutes],
   "exceptions-service": r.exceptions.map((e) => [e.du, e.au, e.service, e.ferme, e.debut, e.fin, e.maxParCreneau, e.motif]),
-  fermetures: r.fermetures.map((f) => [f.du, f.au, f.motif]),
+  fermetures: r.fermetures.map((f) => [f.du, debutFermeture(f), f.au, finFermeture(f), f.motif]),
   "regles-en-ligne": [r.enLigne.ouvert, r.enLigne.confirmationAuto, r.enLigne.avanceMaxJours, r.enLigne.delaiMinutes],
   emails: [r.enLigne.emails, r.enLigne.rappel],
   telephone: r.telephoneRestaurant,
@@ -646,9 +651,10 @@ export function lireReglages(brut: unknown, joursFermeture: number[] = []): Regl
   if (Array.isArray(b.fermetures)) {
     d.fermetures = b.fermetures
       .map((f) => (f ?? {}) as Record<string, unknown>)
-      .filter((f) => estJour(f.du) && estJour(f.au) && (f.du as string) <= (f.au as string))
-      .map((f) => ({ du: f.du as string, au: f.au as string, motif: typeof f.motif === "string" ? f.motif.trim().slice(0, 80) : "" }))
-      .sort((x, y) => x.du.localeCompare(y.du))
+      .filter((f) => estJour(f.du) && estJour(f.au))
+      .map((f) => ({ du: f.du as string, duService: serviceOu(f.duService, "midi"), au: f.au as string, auService: serviceOu(f.auService, "soir"), motif: typeof f.motif === "string" ? f.motif.trim().slice(0, 80) : "" }))
+      .filter((f) => !fermetureALEnvers(f))
+      .sort((x, y) => cleService(x.du, x.duService).localeCompare(cleService(y.du, y.duService)))
       // Au-delà de la limite, ce sont les plus anciennes qui tombent
       .slice(-60);
   }
@@ -775,7 +781,7 @@ export type ReglesService = { ouvert: boolean; motif: string; debut: string; fin
  */
 export function reglesDu(jour: string, service: ServiceResa, r: ReglagesResa): ReglesService {
   const base = { ...r.horaires[service], maxParCreneau: r.maxParCreneau };
-  const f = fermetureDu(jour, r);
+  const f = fermetureDu(jour, service, r);
   if (f) return { ...base, ouvert: false, motif: f.motif ? `fermeture exceptionnelle (${f.motif})` : "fermeture exceptionnelle", exception: null };
   const e = exceptionDu(jour, service, r);
   const nom = service === "midi" ? "le midi" : "le soir";
@@ -786,8 +792,59 @@ export function reglesDu(jour: string, service: ServiceResa, r: ReglagesResa): R
   return { ...base, ouvert: true, motif: "", exception: null };
 }
 
-/** La fermeture exceptionnelle qui couvre ce jour, s'il y en a une */
-export const fermetureDu = (jour: string, r: ReglagesResa): Fermeture | null => r.fermetures.find((f) => f.du <= jour && jour <= f.au) ?? null;
+const serviceOu = (v: unknown, defaut: ServiceResa): ServiceResa => (v === "midi" || v === "soir" ? v : defaut);
+export const debutFermeture = (f: Pick<Fermeture, "duService">): ServiceResa => f.duService ?? "midi";
+export const finFermeture = (f: Pick<Fermeture, "auService">): ServiceResa => f.auService ?? "soir";
+/** Un service dans le calendrier, à comparer comme du texte : le midi d'un jour passe avant son soir */
+const cleService = (jour: string, s: ServiceResa): string => `${jour} ${s === "midi" ? 0 : 1}`;
+const cleDebut = (f: Fermeture) => cleService(f.du, debutFermeture(f)), cleFin = (f: Fermeture) => cleService(f.au, finFermeture(f));
+/** Elle finit avant de commencer : un jour d'avant, ou le midi d'un jour où elle commence le soir. Le même service aux deux bouts est permis. */
+export const fermetureALEnvers = (f: Fermeture): boolean => cleFin(f) < cleDebut(f);
+/** LA règle d'une fermeture exceptionnelle : ce service de ce jour est-il fermé par elle ? */
+export function fermetureCouvre(f: Fermeture, jour: string, service: ServiceResa): boolean {
+  const cle = cleService(jour, service);
+  return cleDebut(f) <= cle && cle <= cleFin(f);
+}
+/** La fermeture exceptionnelle qui couvre ce service, s'il y en a une */
+export const fermetureDu = (jour: string, service: ServiceResa, r: Pick<ReglagesResa, "fermetures">): Fermeture | null => r.fermetures.find((f) => fermetureCouvre(f, jour, service)) ?? null;
+/** « Le 24 décembre, soir », « Du 24 décembre, soir, au 4 janvier, soir » ; l'année n'y est que si les deux diffèrent d'`annee`. Vide sans ses deux dates. */
+export function fermetureEnClair(f: Fermeture, annee?: string): string {
+  if (!estJour(f.du) || !estJour(f.au) || fermetureALEnvers(f)) return "";
+  const date = (j: string) => new Date(`${j}T12:00:00Z`).toLocaleDateString("fr-FR", { timeZone: "UTC", day: "numeric", month: "long", ...(annee === j.slice(0, 4) || annee === undefined ? {} : { year: "numeric" }) });
+  const de = debutFermeture(f), a = finFermeture(f);
+  if (f.du === f.au) return `Le ${date(f.du)}, ${de === a ? `${de} seulement` : "toute la journée"}`;
+  return `Du ${date(f.du)}, ${de}, au ${date(f.au)}, ${a}`;
+}
+/** Ce qui empêche d'enregistrer des fermetures, en une phrase, à l'écran comme sur le serveur ; null si tout est en règle */
+export function verifierFermetures(brut: unknown): string | null {
+  if (!Array.isArray(brut)) return "Les fermetures exceptionnelles sont illisibles.";
+  for (const b of brut) {
+    const f = (b ?? {}) as Fermeture;
+    if (!estJour(f.du) || !estJour(f.au)) return "Une fermeture exceptionnelle n'a pas ses deux dates.";
+    for (const s of [f.duService, f.auService] as unknown[]) if (s !== undefined && s !== "midi" && s !== "soir") return "Une fermeture exceptionnelle a un service illisible : choisissez Midi ou Soir.";
+    if (fermetureALEnvers(f)) return f.au < f.du ? "Une fermeture exceptionnelle finit avant de commencer." : "Une fermeture exceptionnelle finit avant de commencer : le même jour, elle ne peut pas aller du soir au midi.";
+  }
+  return null;
+}
+/**
+ * Une page restée ouverte sur la version d'avant envoie des fermetures sans leurs services, qui vaudraient alors la journée
+ * entière. Vrai si l'une d'elles n'en porte pas alors qu'une fermeture enregistrée commence un soir ou finit un midi :
+ * l'enregistrer l'élargirait en silence. Sans fermeture au service près en base, « la journée entière » est bien ce que la page montrait.
+ */
+export function fermeturesElargies(recues: unknown, enregistrees: readonly Fermeture[]): boolean {
+  if (!Array.isArray(recues) || !enregistrees.some((f) => debutFermeture(f) === "soir" || finFermeture(f) === "midi")) return false;
+  return recues.some((f) => { const x = (f ?? {}) as Partial<Fermeture>; return x.duService === undefined || x.auService === undefined; });
+}
+/**
+ * Ce que l'en-tête du cahier dit d'un jour où une fermeture exceptionnelle ou la semaine type ferme quelque chose : toute la
+ * journée, ou le seul service que la fermeture couvre. null : rien à dire d'ici (une exception sur un service a sa propre ligne).
+ */
+export function fermetureDuJour(jour: string, r: ReglagesResa): string | null {
+  const midi = fermetureDu(jour, "midi", r), soir = fermetureDu(jour, "soir", r);
+  const motifs = [...new Set([midi?.motif, soir?.motif].filter(Boolean))].join(", "), pourquoi = motifs ? ` (${motifs})` : "";
+  if (jourFerme(jour, r)) return midi || soir ? `fermeture exceptionnelle${pourquoi}` : "jour de fermeture";
+  return midi || soir ? `fermeture exceptionnelle le ${midi ? "midi" : "soir"}${pourquoi}` : null;
+}
 
 /** Le service est-il ouvert ce jour-là ? Sinon, la raison à afficher. */
 export function ouverture(jour: string, service: ServiceResa, r: ReglagesResa): { ouvert: true } | { ouvert: false; motif: string } {

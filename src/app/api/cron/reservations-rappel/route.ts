@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { cronUnauthorized } from "@/lib/cronAuth";
-import { decalerJour } from "@/lib/reservations";
+import { decalerJour, fermetureDu, serviceDe, type Fermeture } from "@/lib/reservations";
 import { doitRappeler, lienSuivi, maintenantParis, prenomPourCourriel, texteRappel } from "@/lib/reservationsPublic";
 import { lireReglagesEtab } from "../../reservations/acces";
 import { absentEnBase, envoyerSuivi, jetonDe, origineSuivi, rappelParti } from "../../reservations/courriel";
@@ -20,6 +20,7 @@ const BUDGET_MS = maxDuration * 800;
  * Sans adresse publique de l'appli, le lien ne peut pas être fabriqué : aucun rappel ne part, et le compte rendu le dit.
  * Une réservation sous option n'a pas de rappel et garde son état : rien n'est confirmé au client avant l'équipe.
  * Une réservation prise depuis moins de douze heures vient de recevoir sa confirmation : elle n'a pas de rappel.
+ * Une réservation dont le service est couvert par une fermeture exceptionnelle n'a pas de rappel non plus : le compte rendu le dit.
  * Les envois se font un par un : si le temps manque, la tâche s'arrête avant d'être coupée et compte ce qui reste
  * (`restants`) ; relancée, elle reprend sans doublon. Un rappel parti dont l'état n'a pas pu être changé est réparé au
  * passage suivant. Le compte rendu ne porte que des nombres : ni nom, ni adresse.
@@ -45,6 +46,8 @@ export async function GET(req: NextRequest) {
   const demain = decalerJour(maintenant.jour, 1);
   const origine = origineSuivi();
   const compte = { jour: demain, etablissements: 0, envoyes: 0, ignores: 0, echecs: 0, restants: 0, motif: null as string | null };
+  // Dit en dernier, si rien d'autre n'est à dire : une fermeture ne cache pas une panne
+  let surFermeture = false;
   const ETAT_NON_CHANGE = "Un rappel au moins est parti sans que l'état de la réservation ait pu être changé.";
 
   const { data: etabs, error } = await supabaseAdmin.from("etablissements").select("id, nom").eq("actif", true);
@@ -52,8 +55,8 @@ export async function GET(req: NextRequest) {
 
   for (const etab of etabs ?? []) {
     const etabId = etab.id as string, etabNom = String(etab.nom ?? "");
-    let rappelActif: boolean, telephone: string;
-    try { const reglages = await lireReglagesEtab(etabId); rappelActif = reglages.enLigne.rappel === true; telephone = reglages.telephoneRestaurant; } catch { compte.echecs++; continue; }
+    let rappelActif: boolean, telephone: string, fermetures: Fermeture[];
+    try { const reglages = await lireReglagesEtab(etabId); rappelActif = reglages.enLigne.rappel === true; telephone = reglages.telephoneRestaurant; fermetures = reglages.fermetures; } catch { compte.echecs++; continue; }
     if (!rappelActif) continue;
     compte.etablissements++;
     if (!origine) { compte.motif = "L'adresse publique de l'application n'est pas réglée : le lien de suivi ne peut pas être fabriqué, aucun rappel n'est parti."; continue; }
@@ -71,7 +74,9 @@ export async function GET(req: NextRequest) {
         compte.motif = "Le temps a manqué : des réservations n'ont pas été traitées. Relancez la tâche, elle reprend sans doublon.";
         break;
       }
-      if (!doitRappeler({ rappelActif, email: r.email, origine: r.origine, statut: r.statut, jour: r.jour, maintenant, creeLe: r.created_at, instant: depart, option: r.option_jusqu_au })) { compte.ignores++; continue; }
+      const ferme = fermetureDu(r.jour, serviceDe(String(r.heure).slice(0, 5)), { fermetures }) !== null;
+      if (ferme) surFermeture = true;
+      if (!doitRappeler({ rappelActif, email: r.email, origine: r.origine, statut: r.statut, jour: r.jour, maintenant, creeLe: r.created_at, instant: depart, option: r.option_jusqu_au, ferme })) { compte.ignores++; continue; }
       // Sans lien, le rappel n'aurait pas de bouton : il ne part pas
       const lien = lienSuivi(origine, await jetonDe(r.id));
       if (!lien) { compte.echecs++; compte.motif ??= "Le lien de suivi n'a pas pu être fabriqué pour une réservation au moins (migration « reservations_suivi » à appliquer ?)."; continue; }
@@ -90,5 +95,6 @@ export async function GET(req: NextRequest) {
       if (!(await demanderReconfirmation(r.id))) compte.motif ??= ETAT_NON_CHANGE;
     }
   }
+  if (surFermeture) compte.motif ??= "Des réservations de demain tombent sur une fermeture exceptionnelle : aucun rappel pour elles, voyez le cahier.";
   return NextResponse.json(compte, { headers: { "Cache-Control": "no-store" } });
 }

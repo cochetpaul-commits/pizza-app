@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { CADRES_REGLAGES, PLAFOND, POSITIONS_JARDIN, TYPES_PLUIE, ancienCadreDepasse, cadresChanges, estAncienCadre, estJourMois, fusionnerTelephoneRestaurant, lireJardin, lireReglages, type CadreReglages, type Capacites, type ModifsReglages, type PositionJardin, type ReglagesResa, type TypePluie } from "@/lib/reservations";
+import { CADRES_REGLAGES, PLAFOND, POSITIONS_JARDIN, TYPES_PLUIE, ancienCadreDepasse, cadresChanges, estAncienCadre, estJourMois, fermeturesElargies, fusionnerTelephoneRestaurant, lireJardin, lireReglages, type CadreReglages, type Capacites, type ModifsReglages, type PositionJardin, type ReglagesResa, type TypePluie, verifierFermetures } from "@/lib/reservations";
 import { validerNiveaux } from "@/lib/reservationsNiveaux";
 import { nettoyerRegles, validerHeuresTables } from "@/lib/reservationsHeures";
 import { toutesTables } from "@/lib/reservationsPlan";
@@ -92,6 +92,9 @@ export async function PUT(req: NextRequest) {
   // Les heures d'ouverture des tables : dites ici règle par règle, la relecture laisserait tomber une règle bancale
   const heures = recus.heuresTables === undefined ? null : validerHeuresTables(recus.heuresTables);
   if (heures && "erreur" in heures) return refus(`${heures.erreur} Rien n'est enregistré.`, 400);
+  // Les fermetures : une date qui manque ou une fin avant le début est dite ici, la relecture laisserait tomber la ligne
+  const fermetures = recus.fermetures === undefined ? null : verifierFermetures(recus.fermetures);
+  if (fermetures) return refus(`${fermetures} Rien n'est enregistré.`, 400);
   const cadre = CADRES_REGLAGES.includes(corps.cadre as CadreReglages) ? (corps.cadre as CadreReglages) : null;
   // Une page restée ouverte sur la version d'avant les sous-menus envoie le nom d'un ancien cadre, avec tous ses champs
   const ancien = estAncienCadre(corps.cadre) ? corps.cadre : null;
@@ -118,6 +121,10 @@ export async function PUT(req: NextRequest) {
     // passer par-dessus ce qu'un cadre d'aujourd'hui, né de sa découpe, a enregistré depuis
     if (ancien && ancienCadreDepasse(avant.modifs, ancien, vu)) {
       return { reponse: refus(`Cette page est restée ouverte sur une ancienne version des réglages, et ce cadre a été changé depuis. ${placesEcrites ? "Les places sont enregistrées, mais pas le reste" : "Rien n'est enregistré"} : rechargez la page, puis refaites votre changement.`, 409, { conflit: true, cadreChange: true }) };
+    }
+    // Une page d'avant les fermetures au service près ne connaît pas leurs services : « fermé à partir du soir » deviendrait la journée entière
+    if (fermeturesElargies(recus.fermetures, avant.fermetures)) {
+      return { reponse: refus(`Cette page est restée ouverte sur une ancienne version des réglages, qui ne connaît pas les fermetures d'un seul service. ${placesEcrites ? "Les places sont enregistrées, mais pas le reste" : "Rien n'est enregistré"} : rechargez la page, puis refaites votre changement.`, 409, { conflit: true, cadreChange: true }) };
     }
     const pergolas = corps.capacites && "pergolas" in corps.capacites ? lues.pergolas : avant.placesPergolas;
     // Objectifs garde l'abri entier (salle et pergolas ensemble) : le taux de remplissage des analyses ne change pas

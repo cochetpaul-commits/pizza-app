@@ -1,17 +1,18 @@
 "use client";
 
 import React, { type CSSProperties } from "react";
-import { ATTENTION, BON, BORD, BTN, INFO, MAUVAIS, MUTED, OCRE_FONCE, OSWALD, SOMBRE, alpha, pastille, teinte } from "@/components/ui/charte";
+import { AtSign, CircleHelp, Phone, Store } from "lucide-react";
+import { BORD, BTN, MAUVAIS, MUTED, OCRE_FONCE, SOMBRE, alpha, pastille, teinte } from "@/components/ui/charte";
 import { ListeEtiquettes } from "@/components/reservations/PiluleEtiquette";
 import type { ClientConnu } from "@/components/reservations/commun";
 import { accordEnClair, memeAdresse } from "@/lib/reservationsImport";
 import { COULEUR_TEINTE, LIBELLE_TEINTE, TEINTES, type CatalogueEtiquettes, type TeinteEtiquette } from "@/lib/reservationsEtiquettes";
-import { PHRASE_ACCORD, etatOption, type AccordsPrise, type Compteur, type CompteursService } from "@/lib/reservationsPrise";
+import { PHRASE_ACCORD, etatOption, type AccordsPrise } from "@/lib/reservationsPrise";
 import { LIBELLE_ORIGINE, type Reservation } from "@/lib/reservations";
 
 /**
  * Ce qui aide à repérer une réservation d'un coup d'œil (27/12/2026) : ses étiquettes, sa couleur, son option, d'où elle
- * vient, et les compteurs du service. Partagé par la liste du jour, le plan et la fiche. Une couleur se montre par un
+ * vient. Partagé par la liste du jour, le plan et la fiche. Une couleur se montre par un
  * fond teinté ou un point, jamais par une bande sur un côté ; la couleur de l'état reste toujours lisible.
  */
 export type InstantParis = { jour: string; heure: string };
@@ -29,6 +30,13 @@ export function PastilleOption({ r, instant }: { r: Pick<Reservation, "statut" |
 /** D'où vient la réservation, en toutes lettres et en retrait */
 export const PastilleOrigine = ({ origine }: { origine: Reservation["origine"] }) => <span style={pastille(MUTED)}>{LIBELLE_ORIGINE[origine] ?? LIBELLE_ORIGINE.autre}</span>;
 
+const PICTO_ORIGINE = { telephone: Phone, en_ligne: AtSign, sur_place: Store, autre: CircleHelp };
+/** D'où elle vient, en un picto, sur une ligne serrée ; le mot se lit au survol et par un lecteur d'écran */
+export function PictoOrigine({ origine }: { origine: Reservation["origine"] }) {
+  const Picto = PICTO_ORIGINE[origine] ?? CircleHelp, nom = LIBELLE_ORIGINE[origine] ?? LIBELLE_ORIGINE.autre;
+  return <span role="img" aria-label={nom} title={nom} style={{ display: "inline-flex", color: MUTED, flex: "none" }}><Picto size={16} aria-hidden="true" /></span>;
+}
+
 /** Les étiquettes de la réservation, en pilules à la couleur de leur catégorie */
 export const EtiquettesResa = ({ r, catalogue, max }: { r: Pick<Reservation, "etiquettes">; catalogue: CatalogueEtiquettes | null; max?: number }) =>
   ((r.etiquettes ?? []).length > 0 ? <ListeEtiquettes catalogue={catalogue ?? VIDE} noms={r.etiquettes ?? []} max={max} /> : null);
@@ -44,34 +52,6 @@ export function ChoixCouleur({ valeur, choisir }: { valeur: TeinteEtiquette | nu
           <span aria-hidden="true" style={{ width: 14, height: 14, borderRadius: 7, background: COULEUR_TEINTE[t], flex: "none" }} />{LIBELLE_TEINTE[t]}
         </button>
       ))}
-    </div>
-  );
-}
-
-const COMPTEURS: { cle: Compteur; libelle: string; couleur: string }[] = [
-  { cle: "aVenir", libelle: "À venir", couleur: INFO }, { cle: "enSalle", libelle: "En salle", couleur: BON },
-  { cle: "terminees", libelle: "Terminées", couleur: MUTED }, { cle: "enAttente", libelle: "En attente", couleur: ATTENTION },
-];
-/** En tête d'un service : réservations et couverts par moment du service ; le total est dans le titre du service */
-export function Compteurs({ compteurs, listeAttente, bureau }: { compteurs: CompteursService; /** Réservations en liste d'attente, hors du total */ listeAttente: number; bureau: boolean }) {
-  return (
-    <div style={{ display: "grid", gap: 6 }}>
-      <dl style={{ margin: 0, display: "grid", gridTemplateColumns: `repeat(${bureau ? 4 : 2}, minmax(0, 1fr))`, gap: bureau ? 8 : 6 }}>
-        {COMPTEURS.map(({ cle, libelle, couleur }) => {
-          const { reservations, couverts } = compteurs[cle];
-          return (
-            <div key={cle} style={{ background: "#fff", border: `1px solid ${BORD}`, borderRadius: 10, padding: bureau ? "7px 10px" : "4px 10px", minWidth: 0, ...(bureau ? {} : { display: "flex", flexWrap: "wrap", alignItems: "center", columnGap: 8 }) }}>
-              <dt style={{ fontSize: 12, fontWeight: 600, color: MUTED, display: "flex", alignItems: "center", gap: 6 }}>
-                <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 4, background: couleur, flex: "none" }} />{libelle}
-              </dt>
-              <dd style={{ margin: 0, color: SOMBRE, fontVariantNumeric: "tabular-nums" }}>
-                <b style={{ fontFamily: OSWALD, fontSize: 18, lineHeight: 1.3 }}>{reservations}</b> <span style={{ fontSize: 12, color: MUTED }}>rés. · {couverts} couv.</span>
-              </dd>
-            </div>
-          );
-        })}
-      </dl>
-      {listeAttente > 0 && <span style={{ fontSize: 12.5, color: MUTED }}>{listeAttente} en liste d&apos;attente, hors du total.</span>}
     </div>
   );
 }

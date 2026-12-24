@@ -146,6 +146,9 @@ Aucune tâche automatique n'appartient à ce domaine. Il fournit en revanche leu
   - `GET /api/reservations` rend en plus, par client de la semaine : venues d'avant et étiquettes VIP (filtrées selon le rôle). La page de suivi publique lit la limite d'option mais ne la rend pas ;
   - les accords e-mail et SMS (`optin_*`, colonnes existantes) peuvent maintenant être notés ou retirés depuis la prise de réservation, par toute l'équipe du cahier ;
   - la clé `reservations_etiquettes` gagne la famille `reservations` ; `POST /api/reservations/etiquettes/renommer` peut écrire sur `reservations` (managers et direction).
+- Réservations, changement de table (24/12/2026, **à relire par la discussion Sécurité avant mise en ligne** ; détail dans `4-reservations-clients.md`) :
+  - nouvelle route `POST /api/reservations/tables`, connectée, bornée à l'établissement, sous l'autorisation du cahier (équipiers et tablette compris), comme la modification d'une réservation. Elle n'écrit que `table_label`, `zone` et la trace (`updated_by`, `updated_at`) d'une ou deux réservations d'une même journée, et seulement si elles sont encore dans l'état montré à l'écran ;
+  - un refus peut citer le nom, les couverts et l'heure de qui occupe la table : ce que le cahier montre déjà aux mêmes personnes. Aucun e-mail, aucun changement de base ni de règle d'accès.
 - Achats et stock, Cuisine : actions signées par l'employé de la tablette ; montants cachés sur la tablette.
 - Pilotage et ventes : permissions `performances.*` ; widget du chiffre d'affaires ; analyses de `/api/claude/insights`.
 - Tâches automatiques de tous les domaines : garde `cronAuth.ts` et déclaration dans `vercel.json`.

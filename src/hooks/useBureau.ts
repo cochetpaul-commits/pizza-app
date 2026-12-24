@@ -51,3 +51,19 @@ export function useLargeurMin(px: number): boolean {
   }, [requete]);
   return useSyncExternalStore(abonnement, () => window.matchMedia(requete).matches, () => false);
 }
+
+const REQUETE_DEUX_VOLETS = "(min-width: 1100px), (min-width: 1000px) and (orientation: landscape)";
+
+function abonnerDeuxVolets(rappel: () => void) {
+  const mq = window.matchMedia(REQUETE_DEUX_VOLETS);
+  mq.addEventListener("change", rappel);
+  return () => mq.removeEventListener("change", rappel);
+}
+
+/**
+ * Vrai sur un ordinateur ou un iPad couché : deux volets tiennent côte à côte à droite de la barre latérale (la liste et le
+ * plan de salle du cahier). Faux sur un iPad debout, même le grand (1024 px de large), et sur téléphone. Côté serveur : faux.
+ */
+export function useDeuxVolets(): boolean {
+  return useSyncExternalStore(abonnerDeuxVolets, () => window.matchMedia(REQUETE_DEUX_VOLETS).matches, () => false);
+}

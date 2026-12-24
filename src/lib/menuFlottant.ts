@@ -16,6 +16,10 @@ export const TITRE_MENU = 34, SEPARATION_MENU = 9, MARGE_MENU = 6, BORD_ECRAN = 
 export const hauteurMenu = (lignes: number, separations: number, titre: boolean): number =>
   lignes * LIGNE_MENU + separations * SEPARATION_MENU + (titre ? TITRE_MENU : 0) + 2 * MARGE_MENU + 2;
 
+/** La hauteur, estimée, d'une phrase en tête du menu ou d'une raison sous une ligne : elle passe à la ligne au lieu d'être coupée */
+export const hauteurPhrase = (texte: string, parLigne = 36, interligne = 19): number => Math.max(1, Math.ceil(texte.length / parLigne)) * interligne;
+export const MARGE_PHRASE = 18;
+
 /** L'écart entre le bouton et le menu */
 export const ECART_MENU = 4;
 

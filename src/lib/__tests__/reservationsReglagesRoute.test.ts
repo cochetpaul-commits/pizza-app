@@ -45,3 +45,30 @@ describe("réglages : ordre des zones, deuxième service, heures des tables", ()
     expect(base.ecrit).toBeNull();
   });
 });
+
+describe("réglages : fermetures au service près", () => {
+  const demie = { du: "2099-12-24", duService: "soir", au: "2100-01-04", auService: "soir", motif: "Congés" };
+  it("les services sont gardés, et le cadre est daté quand seul un service change", async () => {
+    base.reglages = lireReglages({ fermetures: [{ ...demie, duService: "midi" }] });
+    const r = await envoyer({ fermetures: [demie] }, "fermetures");
+    expect(r.corps.reglages?.fermetures).toEqual([demie]);
+    expect(r.corps.reglages?.modifs.fermetures?.le).toBeTruthy();
+  });
+  it("une page d'avant, sans les services, n'élargit pas une fermeture en silence", async () => {
+    base.reglages = lireReglages({ fermetures: [demie] });
+    const r = await envoyer({ fermetures: [{ du: demie.du, au: demie.au, motif: "Congés de Noël" }] }, "fermetures");
+    expect(r.status).toBe(409);
+    expect(r.corps.error).toMatch(/rechargez la page/);
+    expect(base.ecrit).toBeNull();
+  });
+  it("la même page passe tant qu'aucune fermeture enregistrée n'est au service près, et vaut la journée entière", async () => {
+    base.reglages = lireReglages({ fermetures: [{ du: demie.du, au: demie.au, motif: "" }] });
+    const r = await envoyer({ fermetures: [{ du: demie.du, au: demie.au, motif: "Congés" }] }, "fermetures");
+    expect(r.corps.reglages?.fermetures).toEqual([{ ...demie, duService: "midi" }]);
+  });
+  it("la fin avant le début est refusée, même service compris", async () => {
+    const r = await envoyer({ fermetures: [{ du: demie.du, duService: "soir", au: demie.du, auService: "midi", motif: "" }] }, "fermetures");
+    expect([r.status, r.corps.error]).toEqual([400, "Une fermeture exceptionnelle finit avant de commencer : le même jour, elle ne peut pas aller du soir au midi. Rien n'est enregistré."]);
+    expect(base.ecrit).toBeNull();
+  });
+});

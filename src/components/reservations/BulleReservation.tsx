@@ -103,7 +103,7 @@ const RANGEE: CSSProperties = { display: "flex", flexWrap: "wrap", gap: 6, align
 const court = (lignes: number): CSSProperties => ({ display: "-webkit-box", WebkitLineClamp: lignes, WebkitBoxOrient: "vertical", overflow: "hidden", overflowWrap: "anywhere" });
 const BOUTON: CSSProperties = { minHeight: 44, fontSize: 14.5, width: "100%", boxSizing: "border-box", display: "flex", alignItems: "center", justifyContent: "center", textDecoration: "none", whiteSpace: "normal" };
 
-export function BulleReservation({ bulle, r, ou, retard, instant, vip, venues, niveaux, catalogueResa, note, lire, retenir, quitter, fermer, voirClient, modifier }: {
+export function BulleReservation({ bulle, r, ou, retard, instant, vip, venues, niveaux, catalogueResa, note, lire, retenir, quitter, fermer, voirClient, modifier, changerTable }: {
   bulle: Bulle; r: Reservation;
   /** Zone et table, en clair */
   ou: string; retard: boolean; instant: InstantParis;
@@ -116,6 +116,8 @@ export function BulleReservation({ bulle, r, ou, retard, instant, vip, venues, n
   retenir: () => void; quitter: () => void;
   fermer: (rendreFocus: boolean) => void;
   voirClient: () => void; modifier: () => void;
+  /** Choisir une autre table dans une liste : ce que le glisser fait, pour le clavier et le lecteur d'écran. null : elle n'occupe pas de table */
+  changerTable: (() => void) | null;
 }) {
   const { fixe } = bulle, clientId = r.client_id;
   const cadre = useRef<HTMLDivElement>(null), arme = useRef(false);
@@ -199,6 +201,7 @@ export function BulleReservation({ bulle, r, ou, retard, instant, vip, venues, n
           <div style={{ display: "grid", gap: 8 }}>
             {clientId && <button type="button" style={{ ...BTN, ...BOUTON }} onClick={voirClient}>Voir la fiche client</button>}
             <button type="button" style={{ ...PRINCIPAL, ...BOUTON }} onClick={modifier}>Modifier la réservation</button>
+            {changerTable && <button type="button" style={{ ...BTN, ...BOUTON }} onClick={changerTable}>{r.table_label ? "Changer de table" : "Choisir une table"}</button>}
             {r.telephone && <a href={`tel:${r.telephone}`} style={{ ...BTN, ...BOUTON, borderRadius: 10 }}>Appeler&nbsp;<span style={{ color: MUTED, fontWeight: 500 }}>{afficherTelephone(r.telephone)}</span></a>}
           </div>
         </div>

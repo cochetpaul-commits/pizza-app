@@ -360,7 +360,9 @@ export const HEURES_AVANT_RAPPEL = 12;
 export function doitRappeler(c: {
   rappelActif: boolean; email: string | null | undefined; origine: string | null | undefined; statut: string | null | undefined; jour: string; maintenant: { jour: string };
   creeLe?: string | null; instant?: number; /** Sa limite d'option : sous option, aucun rappel */ option?: string | null;
+  /** Son service est couvert par une fermeture exceptionnelle : on ne demande pas au client de confirmer sa venue dans un restaurant fermé */ ferme?: boolean;
 }): boolean {
+  if (c.ferme) return false;
   if (c.option) return false;
   if (c.rappelActif !== true) return false;
   if (typeof c.email !== "string" || !c.email.trim()) return false;

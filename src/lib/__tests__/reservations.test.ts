@@ -556,7 +556,7 @@ describe("cahier de réservations", () => {
     expect(r.pas).toBe(30);
     expect(r.maxParCreneau).toBe(20);
     expect(r.groupeMax).toBeNull();
-    expect(r.fermetures).toEqual([{ du: "2026-12-24", au: "2026-12-25", motif: "" }, { du: "2027-02-01", au: "2027-02-14", motif: "Congés" }]);
+    expect(r.fermetures).toEqual([{ du: "2026-12-24", duService: "midi", au: "2026-12-25", auService: "soir", motif: "" }, { du: "2027-02-01", duService: "midi", au: "2027-02-14", auService: "soir", motif: "Congés" }]);
     expect(creneaux("midi", r)).toEqual(["11:45", "12:15", "12:45", "13:15", "13:45", "14:15"]);
   });
 
@@ -570,7 +570,7 @@ describe("cahier de réservations", () => {
     expect(ouverture("2026-12-21", "midi", r)).toEqual({ ouvert: true });
     expect(ouverture("2026-12-21", "soir", r)).toEqual({ ouvert: false, motif: "fermé le soir ce jour-là" });
     expect(ouverture("2026-12-24", "midi", r)).toEqual({ ouvert: false, motif: "fermeture exceptionnelle (Noël)" });
-    expect(fermetureDu("2026-12-26", r)).toBeNull();
+    expect(fermetureDu("2026-12-26", "midi", r)).toBeNull();
     expect(jourFerme("2026-12-20", r)).toBe(true);
     expect(jourFerme("2026-12-21", r)).toBe(false);
     expect(jourFerme("2026-12-25", r)).toBe(true);
