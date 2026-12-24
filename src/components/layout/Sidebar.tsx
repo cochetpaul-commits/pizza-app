@@ -316,7 +316,7 @@ export function SidebarContent({ onNaviguer, garderOuvert }: { onNaviguer?: () =
 export function Sidebar() {
   return (
     <>
-      <aside className="sidebar-desktop" style={{ position: "fixed", top: 0, left: 0, bottom: 0, zIndex: 40, overflowY: "auto", overflowX: "hidden" }}>
+      <aside id="menu-gauche" aria-label="Menu" className="sidebar-desktop" style={{ position: "fixed", top: 0, left: 0, bottom: 0, zIndex: 40, overflowY: "auto", overflowX: "hidden" }}>
         <SidebarContent />
       </aside>
     </>

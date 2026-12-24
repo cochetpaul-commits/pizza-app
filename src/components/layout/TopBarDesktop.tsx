@@ -8,13 +8,14 @@ import { useProfile } from "@/lib/ProfileContext";
 import { useEtablissement } from "@/lib/EtablissementContext";
 import { NotificationBell } from "@/components/NotificationBell";
 import { GlobalSearch } from "./GlobalSearch";
+import { replierMenu, useMenuReplie } from "@/lib/menuReplie";
 import { EmployeTabletteBouton } from "@/components/tablette/EmployeTabletteBouton";
 
 /**
  * Barre du haut, bureau uniquement (classe .topbar-desktop, masquée sur mobile où
  * MobileHeader fait ce travail). Fixe au-dessus de toutes les pages : recherche
  * globale, établissement courant, cloche, profil. Le choix d'établissement se fait
- * dans la barre latérale.
+ * dans la barre latérale, que le burger rétracte pour donner toute la largeur à la page.
  */
 
 function initiales(nom: string | null | undefined): string {
@@ -106,6 +107,16 @@ function Profil() {
   );
 }
 
+function BurgerMenu() {
+  const replie = useMenuReplie(), dit = replie ? "Afficher le menu" : "Rétracter le menu";
+  return (
+    <button type="button" onClick={() => replierMenu(!replie)} aria-label={dit} title={dit} aria-expanded={!replie} aria-controls="menu-gauche"
+      style={{ width: 44, height: 44, borderRadius: 12, border: "1px solid rgba(0,0,0,0.08)", background: "#fff", color: "#1a1a1a", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, padding: 0 }}>
+      <svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7" /><line x1="4" y1="12" x2="20" y2="12" /><line x1="4" y1="17" x2="20" y2="17" /></svg>
+    </button>
+  );
+}
+
 export function TopBarDesktop() {
   const { current, isGroupView, loading } = useEtablissement();
   const couleur = isGroupView ? "#b45f57" : (current?.couleur ?? "#b45f57");
@@ -120,6 +131,7 @@ export function TopBarDesktop() {
       borderBottom: "1px solid rgba(0,0,0,0.06)",
       fontFamily: "var(--font-dm-sans), 'DM Sans', sans-serif",
     }}>
+      <BurgerMenu />
       <GlobalSearch />
       <div style={{ flex: 1 }} />
       {!loading && nom && (
