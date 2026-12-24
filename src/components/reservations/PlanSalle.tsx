@@ -25,7 +25,7 @@ const LIBELLE_SERVICE: Record<ServiceResa, string> = { midi: "Midi", soir: "Soir
 /** En dessous, un nom ne se lit plus sur une table de deux : la salle garde cette taille et défile de côté */
 const PX_PAR_METRE_MIN = 72;
 /** Un peu plus serrée, elle est montrée en entier : mieux vaut un nom un peu petit que quelques centimètres cachés */
-const PX_PAR_METRE_ENTIERE = 64;
+const PX_PAR_METRE_ENTIERE = 54;
 const places = (t: TablePlan) => (t.min === t.max ? `${t.max} p` : `${t.min}-${t.max} p`);
 
 /** La largeur d'un cadre en pixels, suivie quand la fenêtre change : sert à dessiner la salle à l'échelle */

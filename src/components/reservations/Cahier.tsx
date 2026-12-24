@@ -517,13 +517,14 @@ export function Cahier() {
               <>
                 <div style={{ ...RANG, flexWrap: "wrap" }}>{choixJour}{bureau && versAujourdhui}{pictos}</div>
                 <div style={{ ...RANG, marginTop: 6, flexWrap: "wrap" }}>
-                  {choixService}{bureau ? couvertsPlaces : versAujourdhui}
-                  <button ref={boutonPlan} type="button" aria-haspopup="dialog" onClick={() => { refermerBulle(); setPlanOuvert(true); }} style={{ ...BTN, minHeight: 44, padding: bureau ? "0 16px" : "0 12px", marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 6 }}><LayoutGrid size={18} aria-hidden="true" />Plan de salle</button>
+                  {choixService}{bureau ? couvertsPlaces : versAujourdhui || couvertsPlaces}
+                  <button ref={boutonPlan} type="button" aria-haspopup="dialog" aria-label="Plan de salle" onClick={() => { refermerBulle(); setPlanOuvert(true); }} style={{ ...BTN, minHeight: 44, padding: bureau ? "0 16px" : "0 12px", marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 6 }}><LayoutGrid size={18} aria-hidden="true" />{bureau ? "Plan de salle" : "Plan"}</button>
                 </div>
               </>
             )}
         </div>
-        {(alertes.length > 0 || !bureau) && <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px 16px", fontSize: 13, lineHeight: 1.4 }}>{!bureau && couvertsPlaces}{alertes}</div>}
+        {/* Téléphone : un autre jour qu'aujourd'hui, « Aujourd'hui » prend la place des couverts, qui passent dessous */}
+        {(alertes.length > 0 || (!bureau && versAujourdhui)) && <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px 16px", fontSize: 13, lineHeight: 1.4 }}>{!bureau && versAujourdhui && couvertsPlaces}{alertes}</div>}
         {erreur && <div role="alert" style={message(MAUVAIS)}>{erreur}</div>}
 
         <div className="resa-volets">

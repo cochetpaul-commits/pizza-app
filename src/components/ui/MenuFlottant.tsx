@@ -91,8 +91,8 @@ export function MenuFlottant({ titre, message, nom, lignes, ancre, fermer }: {
   return (
     <>
       <style>{".menu-flottant [role=menuitem]:hover,.menu-flottant [role=menuitem]:focus-visible{background:#f7f3ec;outline:none}.menu-flottant [role=menuitem]:focus-visible{box-shadow:inset 0 0 0 2px #1a1a1a}"}</style>
-      {/* Toucher ailleurs ferme le menu, sans ouvrir ce qui se trouve dessous */}
-      <div style={{ position: "fixed", inset: 0, zIndex: 950 }} onClick={(e) => { e.stopPropagation(); fermer(true); }} />
+      {/* Toucher ailleurs ferme le menu, sans ouvrir ce qui se trouve dessous. Pas de `inset: 0` : globals.css y floute la page, et les tables à comparer ne se verraient plus */}
+      <div style={{ position: "fixed", top: 0, left: 0, width: "100vw", height: "100dvh", zIndex: 950 }} onClick={(e) => { e.stopPropagation(); fermer(true); }} />
       <div ref={cadre} className="menu-flottant" role="menu" aria-label={message ? `${nom}. ${message}` : nom} onKeyDown={auClavier} onClick={(e) => e.stopPropagation()}
         style={{ position: "fixed", zIndex: 951, ...place, boxSizing: "border-box", overflowY: "auto", overscrollBehavior: "contain", background: "#fff", border: `1px solid ${BORD}`, borderRadius: 16, boxShadow: "0 6px 20px rgba(26,26,26,.10)", padding: MARGE_MENU }}>
         {titre && <div style={{ height: TITRE_MENU, boxSizing: "border-box", padding: "8px 12px 0", fontSize: 12.5, color: MUTED, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{titre}</div>}

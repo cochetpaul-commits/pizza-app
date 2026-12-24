@@ -42,14 +42,14 @@ export function VoletListe({ defile, haut, tete, children }: { defile: boolean; 
 export function OngletsListe({ compteurs, onglet, choisir, chercher }: { compteurs: CompteursService; onglet: Onglet; choisir: (o: Onglet) => void; /** Ouvre la recherche */ chercher: () => void }) {
   return (
     <div style={{ display: "flex", gap: 4, padding: "8px 8px", alignItems: "stretch" }}>
-      <button type="button" aria-label="Chercher un nom ou un numéro" title="Chercher" onClick={chercher} style={{ ...BTN, boxSizing: "border-box", width: 44, minHeight: 48, padding: 0, flex: "none", display: "inline-flex", alignItems: "center", justifyContent: "center" }}><Search size={19} aria-hidden="true" /></button>
-      <div role="group" aria-label="Filtrer la liste" style={{ flex: 1, minWidth: 0, overflowX: "auto", scrollbarWidth: "none", display: "grid", gridTemplateColumns: `repeat(${ONGLETS.length}, minmax(56px, 1fr))`, gap: 4 }}>
+      <button type="button" aria-label="Chercher un nom ou un numéro" title="Chercher" onClick={chercher} style={{ ...BTN, boxSizing: "border-box", width: 40, minHeight: 48, padding: 0, flex: "none", display: "inline-flex", alignItems: "center", justifyContent: "center" }}><Search size={19} aria-hidden="true" /></button>
+      <div role="group" aria-label="Filtrer la liste" style={{ flex: 1, minWidth: 0, overflowX: "auto", scrollbarWidth: "none", display: "grid", gridTemplateColumns: `repeat(${ONGLETS.length}, minmax(54px, 1fr))`, gap: 3 }}>
         {ONGLETS.map(({ cle, libelle }) => {
           const { reservations: n, couverts: c } = compteurs[cle];
           return (
             <button key={cle} type="button" aria-pressed={onglet === cle} aria-label={`${libelle} : ${n} réservation${n > 1 ? "s" : ""}, ${c} couvert${c > 1 ? "s" : ""}`} title={`${n} réservation${n > 1 ? "s" : ""}, ${c} couvert${c > 1 ? "s" : ""}`} onClick={() => choisir(cle)}
               style={{ ...filtre(onglet === cle), minHeight: 48, padding: "4px 0", minWidth: 0, overflow: "hidden", display: "grid", alignContent: "center", justifyItems: "center", gap: 1, color: SOMBRE }}>
-              <span style={{ fontSize: 11.5, lineHeight: 1.2, fontWeight: onglet === cle ? 700 : 500, letterSpacing: "-.01em" }}>{libelle}</span>
+              <span style={{ fontSize: 11, lineHeight: 1.2, fontWeight: onglet === cle ? 700 : 500, letterSpacing: "-.02em" }}>{libelle}</span>
               <span style={{ fontVariantNumeric: "tabular-nums", lineHeight: 1.2, color: n > 0 ? SOMBRE : FAIBLE }}><b style={{ fontFamily: OSWALD, fontSize: 16 }}>{n}</b><span style={{ fontSize: 11.5, fontWeight: 500, color: n > 0 ? MUTED : FAIBLE }}> · {c} p</span></span>
             </button>
           );
