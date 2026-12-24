@@ -752,6 +752,39 @@ export function couvertsParCreneau(liste: Reservation[], jour: string, saufId?: 
   return m;
 }
 
+/** À partir de cette part de la limite, un créneau est « presque plein » */
+export const SEUIL_PRESQUE_PLEIN = 0.8;
+export type Remplissage = "libre" | "presque" | "plein";
+/** Où en est un compteur face à sa limite ; sans limite connue, il n'est jamais plein */
+export function remplissage(pris: number, limite: number | null): Remplissage {
+  if (limite == null) return "libre";
+  return pris >= limite ? "plein" : pris >= limite * SEUIL_PRESQUE_PLEIN ? "presque" : "libre";
+}
+/**
+ * Les places d'un service et les zones qu'elles couvrent : l'abri, plus le jardin quand il est ouvert et que ses places
+ * sont réglées ; une zone réglée « fermée » sur ce service n'y est pas. Les couverts mis en face doivent venir des mêmes
+ * zones (`zoneComptee`), sinon une table au jardin remplirait la salle. Pergolas sans places propres : elles restent avec
+ * la salle, qui n'est écartée que si les deux sont fermées. Places à l'abri pas réglées, ou aucune zone à compter :
+ * places inconnues (null), et toutes les zones comptent.
+ */
+export function placesOuvertes(cap: Capacites, jardinOuvert: boolean, etats: Record<ZoneResa, EtatZone>): { places: number | null; zones: ZoneResa[] } {
+  const fermee = (z: ZoneResa) => etats[z] === "fermee";
+  const zones = ZONES.filter((z) => cap[z] != null && (z === "jardin" ? jardinOuvert && !fermee(z) : z === "salle" && cap.pergolas == null ? !(fermee("salle") && fermee("pergolas")) : !fermee(z)));
+  if (cap.salle == null || zones.length === 0) return { places: null, zones: [...ZONES] };
+  return { places: zones.reduce((n, z) => n + (cap[z] ?? 0), 0), zones };
+}
+/**
+ * Une réservation en une ligne, telle qu'on la relit au client : « 4 couverts, vendredi 26 décembre, 20:00, Salle ».
+ * Ce qui n'est pas encore choisi n'y figure pas ; l'année n'est écrite que si ce n'est pas celle d'`aujourdhui`.
+ */
+export function resumeReservation(r: { couverts: number | null; jour: string | null; heure: string | null; zone: ZoneResa | null; table?: string }, aujourdhui: string): string {
+  const jour = r.jour ? new Date(`${r.jour}T12:00:00`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", ...(r.jour.slice(0, 4) === aujourdhui.slice(0, 4) ? {} : { year: "numeric" }) }) : null;
+  return [
+    r.couverts ? `${r.couverts} couvert${r.couverts > 1 ? "s" : ""}` : null, jour, r.heure,
+    r.zone ? LIBELLE_ZONE[r.zone] : null, r.table?.trim() ? `table ${r.table.trim()}` : null,
+  ].filter(Boolean).join(", ");
+}
+
 /**
  * Numéro français ramené à une seule écriture (+33612345678) pour reconnaître un client quelle que soit
  * la façon dont il a été saisi : « 06 12 34 56 78 », « 0033 6 12… », « +33 (0)6 12… ». Un numéro étranger

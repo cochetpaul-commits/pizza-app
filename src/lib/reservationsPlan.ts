@@ -410,20 +410,38 @@ export function plageDe(r: Pick<Reservation, "jour" | "service" | "heure" | "cou
   return { debut, fin: debut + reglesCreneau(r.jour, r.service, r.heure, reglages).durees[trancheDe(r.couverts)] };
 }
 
+export type Maintenant = { jour: string; heure: string };
+const DEBARRASSER = 15;
+/** Le temps de table réel d'une réservation : sa durée prévue, prolongée tant que ses clients sont encore là */
+function tempsDeTable(r: Reservation, reglages: ReglagesResa, maintenant?: Maintenant): { debut: number; fin: number } {
+  const p = plageDe(r, reglages);
+  if (maintenant && r.jour === maintenant.jour && PRESENTS.includes(r.statut)) p.fin = Math.max(p.fin, minutes(maintenant.heure) + DEBARRASSER);
+  return p;
+}
+/**
+ * Les couverts présents dans le restaurant à une heure donnée : ceux qui arrivent à cette heure et ceux arrivés plus tôt
+ * dont le temps de table n'est pas fini. Même règle que `tablesPrises` : une réservation annulée, pas venue, en liste
+ * d'attente ou terminée n'y est pas ; des clients restés au-delà de leur fin prévue y sont encore.
+ */
+export function couvertsPresents(liste: readonly Reservation[], jour: string, heure: string, reglages: ReglagesResa, sauf?: string | null, maintenant?: Maintenant): number {
+  const m = minutes(heure);
+  return liste.reduce((n, r) => {
+    if (r.id === sauf || r.jour !== jour || !compte(r) || r.statut === "terminee") return n;
+    const p = tempsDeTable(r, reglages, maintenant);
+    return p.debut <= m && m < p.fin ? n + r.couverts : n;
+  }, 0);
+}
 /**
  * Les tables prises pendant qu'une réservation occuperait la sienne : pour chaque nom de table, les réservations
  * du jour qui comptent, ne sont pas terminées, et dont le temps de table chevauche le sien, dans l'ordre de leur heure.
  * Avec l'heure qu'il est : des clients encore à table après leur fin prévue la gardent jusqu'à maintenant, plus le
  * temps de débarrasser.
  */
-export type Maintenant = { jour: string; heure: string };
-const DEBARRASSER = 15;
 export function tablesPrises(liste: Reservation[], pour: Pick<Reservation, "jour" | "service" | "heure" | "couverts">, reglages: ReglagesResa, sauf?: string | null, maintenant?: Maintenant): Map<string, Reservation[]> {
   const moi = plageDe(pour, reglages), m = new Map<string, Reservation[]>();
   for (const r of [...liste].sort((a, b) => a.heure.localeCompare(b.heure))) {
     if (r.id === sauf || r.jour !== pour.jour || !compte(r) || r.statut === "terminee") continue;
-    const p = plageDe(r, reglages);
-    if (maintenant && r.jour === maintenant.jour && PRESENTS.includes(r.statut)) p.fin = Math.max(p.fin, minutes(maintenant.heure) + DEBARRASSER);
+    const p = tempsDeTable(r, reglages, maintenant);
     if (p.debut >= moi.fin || moi.debut >= p.fin) continue;
     for (const nom of tablesDe(r.table_label)) m.set(cleNom(nom), [...(m.get(cleNom(nom)) ?? []), r]);
   }

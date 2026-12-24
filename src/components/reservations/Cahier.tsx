@@ -9,28 +9,25 @@ import { EtatVide } from "@/components/ui/EtatVide";
 import { MenuFlottant, ancreDe, type LigneMenu } from "@/components/ui/MenuFlottant";
 import type { AncreMenu } from "@/lib/menuFlottant";
 import { CelluleProduit, TableauMobile } from "@/components/ui/TableauMobile";
-import { VoletDroit } from "@/components/produits/BaseProduits";
-import { StepperInput } from "@/components/StepperInput";
 import { PlanSalle } from "@/components/reservations/PlanSalle";
 import { AtelierPlan } from "@/components/reservations/AtelierPlan";
 import { useReglageDemande, useReglageNomme } from "@/hooks/useReglageDemande";
 import { estAncreReglages, lienReglagesCahier } from "@/lib/reservationsReglages";
-import { LIBELLE_TABLE_PREFEREE, PLAN_BELLO_MIO, cleNom, ecrireTables, lirePlan, occupationTables, placesDes, proposerTables, tablesDe, tablesInconnues, tablesPrises as tablesPrisesA, toutesTables, type PlanSalle as Plan, type TableSituee } from "@/lib/reservationsPlan";
+import { PLAN_BELLO_MIO, lirePlan, type PlanSalle as Plan, type TableSituee } from "@/lib/reservationsPlan";
 import { useBureau } from "@/hooks/useBureau";
 import { useEtablissement } from "@/lib/EtablissementContext";
 import { fetchApi } from "@/lib/fetchApi";
 import { getParisDate } from "@/lib/dateHelpers";
 import { doitConfirmer } from "@/lib/reservationsPublic";
-import { ERREUR_FICHE_DEPASSEE, ficheDepassee, messagePossible, propositionEnAttente, propositionPossible } from "@/lib/reservationsEchanges";
-import type { CatalogueEtiquettes } from "@/lib/reservationsEtiquettes";
-import { ListePlats } from "@/components/reservations/PreferencesClient";
-import { COULEUR_STATUT, ETIQUETTE, PRINCIPAL, ResumeClient, jourCourt, lireErreur, message, plein, type ClientConnu } from "@/components/reservations/commun";
+import { messagePossible, propositionEnAttente, propositionPossible } from "@/lib/reservationsEchanges";
+import { COULEUR_STATUT, LIBELLE_SERVICE, PRINCIPAL, SERVICES, lireErreur, maintenant, message, plein, type ClientConnu } from "@/components/reservations/commun";
+import { FicheReservation, modeleClient, type Courriel, type Ecrite, type Modele } from "@/components/reservations/FicheReservation";
 import { FicheClientCahier } from "@/components/reservations/FicheClientCahier";
-import { EchangesClient, FenetreHoraire, FenetreMessage, noteEchange } from "@/components/reservations/FenetresEchanges";
+import { FenetreHoraire, FenetreMessage, noteEchange } from "@/components/reservations/FenetresEchanges";
 import {
-  LIBELLE_ORIGINE, LIBELLE_STATUT, LIBELLE_ZONE, ORIGINES, STATUTS, ZONES, afficherTelephone, annuleeParClient, journalEnClair, compte, couvertsParCreneau, creneaux, decalerJour, fermetureDu,
-  jardinDu, meteoManquante, sansPrevisionsPassees, texteZone, jourFerme, lireHeure, normaliserTelephone, CIVILITES, LIBELLE_CIVILITE, ETAPE_SUIVANTE, champManquant, etatsProposes, estPassage, nomComplet, type CiviliteResa, creneauEnCours, dureeTexte, enRetard, finPrevue, occupation, reglagesDefaut, reglesCreneau, reglesDu, trancheDe, semaineDe, serviceDe, totalService, trier, zoneComptee,
-  type Capacites, type OrigineResa, type ReglagesResa, type Reservation, type ServiceResa, type StatutResa, type ZoneResa,
+  LIBELLE_STATUT, LIBELLE_ZONE, afficherTelephone, annuleeParClient, compte, decalerJour, fermetureDu,
+  jardinDu, meteoManquante, sansPrevisionsPassees, texteZone, jourFerme, ETAPE_SUIVANTE, etatsProposes, estPassage, nomComplet, enRetard, occupation, reglagesDefaut, reglesCreneau, reglesDu, semaineDe, serviceDe, totalService, trier,
+  type Capacites, type ReglagesResa, type Reservation, type ServiceResa, type StatutResa,
 } from "@/lib/reservations";
 
 /**
@@ -41,44 +38,10 @@ import {
  */
 type Donnees = { cle: string; liste: Reservation[]; lienSuivi: boolean; capacites: Capacites; reglages: ReglagesResa | null; equipe: string[]; plan: Plan; planDispose: boolean; planVersion: string | null; planIllisible: boolean; modifiable: boolean };
 
-const SERVICES: ServiceResa[] = ["midi", "soir"];
-const LIBELLE_SERVICE: Record<ServiceResa, string> = { midi: "Midi", soir: "Soir" };
 const SANS_PLACES: Capacites = { salle: null, pergolas: null, jardin: null };
-const OU_ZONE: Record<ZoneResa, string> = { salle: "en salle", pergolas: "sous les pergolas", jardin: "au jardin" };
-/** Gros boutons de la prise de réservation : faits pour le doigt, au téléphone en plein service */
-const GROS: CSSProperties = { padding: "10px 6px", fontSize: 14.5, borderRadius: 12, minHeight: 44, whiteSpace: "normal" };
-/** Heure qu'il est à Paris, HH:MM */
-const PASSAGE = "Client de passage";
-/** L'heure qu'il est à Paris, HH:MM */
-const maintenant = () => {
-  const p = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date());
-  const h = Number(p.find((x) => x.type === "hour")?.value ?? 0), m = Number(p.find((x) => x.type === "minute")?.value ?? 0);
-  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
-};
 
 const jourLong = (jour: string) => new Date(`${jour}T12:00:00`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 const couvertsTexte = (n: number) => `${n} couvert${n > 1 ? "s" : ""}`;
-
-/** Ce que le serveur dit de l'e-mail de confirmation après une écriture ; « aucun » : rien n'était à envoyer */
-type Courriel = "envoye" | "non_envoye" | "aucun";
-type Ecrite = { reservation: Reservation; courriel?: Courriel };
-
-/**
- * Ce qu'une nouvelle fiche reprend : une réservation copiée (« Dupliquer »), ou un client seul (« Nouvelle réservation »
- * sur sa fiche : `id` et `couverts` sont alors null). Jamais la date, l'heure, la zone ni la table.
- */
-type Modele = Pick<Reservation, "nom" | "prenom" | "civilite" | "telephone" | "email" | "notes"> & { id: string | null; couverts: number | null };
-const modeleClient = (c: ClientConnu): Modele => ({
-  id: null, couverts: null, nom: c.nom, prenom: c.prenom ?? null, civilite: (CIVILITES as string[]).includes(c.civilite ?? "") ? (c.civilite as CiviliteResa) : null, telephone: c.telephone, email: c.email, notes: null,
-});
-
-/** La fiche du client de ce numéro et le catalogue des étiquettes (leurs couleurs) ; client null s'il n'en a pas, ou si la lecture n'a pas abouti */
-type ClientLu = { client: ClientConnu | null; catalogue: CatalogueEtiquettes | null };
-async function lireClient(telephone: string): Promise<ClientLu> {
-  const res = await fetchApi(`/api/reservations?telephone=${encodeURIComponent(telephone)}`).catch(() => null);
-  const j = res && res.ok ? ((await res.json().catch(() => null)) as { client: ClientConnu | null; catalogueEtiquettes?: CatalogueEtiquettes } | null) : null;
-  return { client: j?.client ?? null, catalogue: j?.catalogueEtiquettes ?? null };
-}
 
 export function Cahier() {
   const bureau = useBureau();
@@ -238,7 +201,12 @@ export function Cahier() {
   const retirerProposition = useCallback(async (r: Reservation) => {
     if (!window.confirm(`Retirer le nouvel horaire proposé à ${nomComplet(r)} ? Les boutons de son e-mail ne changeront plus rien.`)) return;
     const res = await fetchApi(`/api/reservations/proposition?id=${r.id}`, { method: "DELETE" }).catch(() => null);
-    if (!res || !res.ok) { setErreur(res ? await lireErreur(res) : "Connexion perdue : la proposition n'est pas retirée."); return; }
+    if (!res || !res.ok) {
+      const texte = res ? await lireErreur(res) : "Connexion perdue : la proposition n'est pas retirée.";
+      // Demandé depuis la fiche ouverte, le message du cahier serait caché dessous : il est dit aussi en bas de l'écran
+      setErreur(texte); dire(texte, MAUVAIS);
+      return;
+    }
     const j = (await res.json().catch(() => null)) as { reservation?: Reservation } | null;
     setErreur(null);
     if (j?.reservation) appliquer(j.reservation); else charger();
@@ -493,7 +461,7 @@ export function Cahier() {
       })}
 
       {fiche && (
-        <Fiche key={fiche.resa?.id ?? (fiche.modele ? `copie-${fiche.modele.id ?? fiche.modele.telephone}` : fiche.passage ? "passage" : `nouvelle-${fiche.table?.nom ?? ""}`)} resa={fiche.resa} modele={fiche.modele} plan={donnees.plan} tableDepart={fiche.table} jour={fiche.passage ? aujourdhui : jour} semaine={semaine} service={fiche.service} passage={!!fiche.passage} duJour={donnees.liste} capacites={donnees.capacites} reglages={reglages} equipe={donnees.equipe} charge={!chargement}
+        <FicheReservation key={fiche.resa?.id ?? (fiche.modele ? `copie-${fiche.modele.id ?? fiche.modele.telephone}` : fiche.passage ? "passage" : `nouvelle-${fiche.table?.nom ?? ""}`)} resa={fiche.resa} modele={fiche.modele} plan={donnees.plan} tableDepart={fiche.table} jour={fiche.passage ? aujourdhui : jour} semaine={semaine} service={fiche.service} passage={!!fiche.passage} duJour={donnees.liste} capacites={donnees.capacites} reglages={reglages} equipe={donnees.equipe} charge={!chargement}
           fermer={() => setFiche(null)} heureActuelle={heureActuelle} relire={charger} lienSuivi={donnees.lienSuivi}
           echanger={(quoi) => { const r = fiche.resa; if (!r) return; if (quoi === "retirer") void retirerProposition(r); else setEchange({ id: r.id, quoi }); }} enregistree={(r, retiree, courriel) => { setFiche(null); direCourriel(courriel, r); appliquer(r, retiree); if (r && r.jour !== jour) setJour(r.jour); }} />
       )}
@@ -508,7 +476,7 @@ export function Cahier() {
     )}
     {avisCourriel && (
       // En bas de l'écran, par-dessus la liste : visible même quand le geste est fait loin sous l'en-tête, sur téléphone
-      <div style={{ position: "fixed", left: 12, right: 12, bottom: 16, zIndex: 900, display: "flex", justifyContent: "center", pointerEvents: "none" }}>
+      <div style={{ position: "fixed", left: 12, right: 12, bottom: fiche ? "calc(92px + env(safe-area-inset-bottom, 0px))" : 16, zIndex: fiche ? 1100 : 900, display: "flex", justifyContent: "center", pointerEvents: "none" }}>
         <div role="status" style={{ ...message(avisCourriel.couleur), border: `1px solid ${BORD}`, width: "100%", maxWidth: 560, boxSizing: "border-box", display: "flex", alignItems: "center", gap: 10, pointerEvents: "auto" }}>
           <span style={{ flex: 1, minWidth: 0, fontWeight: 600 }}>{avisCourriel.texte}</span>
           <button type="button" style={{ ...BTN, padding: "4px 10px", fontSize: 12.5 }} onClick={() => setAvisCourriel(null)}>Fermer</button>
@@ -650,516 +618,5 @@ function LigneMobile({ r, retard, ouvrir, ouvrirMenu, menuOuvert, changerStatut,
         </div>
       </CelluleProduit>
     </tr>
-  );
-}
-
-/** Volet de saisie : nouvelle réservation ou modification */
-function Fiche({ resa, modele, jour, semaine, service, passage, duJour, capacites, reglages, equipe, plan, tableDepart, charge, heureActuelle, fermer, enregistree, relire, lienSuivi, echanger }: {
-  /** Les e-mails peuvent porter le lien de suivi (il en faut un pour proposer un nouvel horaire) */
-  lienSuivi: boolean;
-  /** Ouvre la fenêtre du message ou du nouvel horaire pour cette réservation, ou retire le nouvel horaire proposé */
-  echanger: (quoi: "message" | "horaire" | "retirer") => void;
-  resa: Reservation | null;
-  /**
-   * « Dupliquer » : une nouvelle fiche préremplie depuis cette réservation (même client, téléphone, e-mail, couverts,
-   * note). La date, l'heure et la table restent à choisir, et rien n'est enregistré avant « Enregistrer ».
-   */
-  modele?: Modele | null;
-  jour: string;
-  /** Les sept jours chargés à l'écran */
-  semaine: string[];
-  /** Client de passage : installé tout de suite, sans réservation */
-  passage: boolean;
-  service?: ServiceResa;
-  /** Les réservations déjà chargées (la semaine affichée), pour prévenir quand un service déborde */
-  duJour: Reservation[];
-  capacites: Capacites;
-  reglages: ReglagesResa;
-  /** Faux tant que la semaine affichée n'est pas lue : la fiche ne prétend alors rien sur ce qui est déjà pris */
-  equipe: string[];
-  plan: Plan;
-  /** Table touchée sur le plan pour ouvrir cette fiche */
-  tableDepart?: TableSituee;
-  charge: boolean;
-  /** L'heure qu'il est à Paris, celle du cahier */
-  heureActuelle: string;
-  fermer: () => void;
-  enregistree: (r: Reservation | null, retiree?: string, courriel?: Courriel) => void;
-  /** Relit le cahier, quand le serveur refuse une modification parce que la réservation a changé entre-temps */
-  relire: () => void;
-}) {
-  // La réservation telle que la fiche l'a lue à son ouverture : ses champs en viennent, « ce qui a changé » se compare
-  // à elle. `resa` peut être relue pendant que la fiche est ouverte (message envoyé, nouvel horaire proposé ou retiré) :
-  // elle ne sert alors qu'à l'affichage. Si elle ne dit plus le même jour, la même heure, la même table ou le même état,
-  // la fiche ne s'enregistre plus (ses champs écraseraient ce que le client ou un autre poste vient de faire).
-  const [ouverte] = useState(resa);
-  const depassee = !!resa && !!ouverte && ficheDepassee(ouverte, resa);
-  const [date, setDate] = useState(resa?.jour ?? (modele ? getParisDate() : jour));
-  // Une copie n'a pas encore de date : aucun bouton n'est allumé tant qu'elle n'est pas choisie, et l'enregistrement la demande
-  const [dateAChoisir, setDateAChoisir] = useState(!!modele);
-  const choisirDate = (d: string) => { setDate(d); setDateAChoisir(false); };
-  const [heure, setHeure] = useState(resa?.heure ?? (passage ? creneauEnCours(maintenant(), jour, reglages) : ""));
-  const [svcChoisi, setSvcChoisi] = useState<ServiceResa | null>(service ?? null);
-  const [autreDate, setAutreDate] = useState(false);
-  // Ce qu'une copie reprend de son modèle : le client et sa demande, jamais la date, l'heure, la zone ni la table
-  const source = resa ?? modele ?? null;
-  const [autreNombre, setAutreNombre] = useState((source?.couverts ?? 2) > 9);
-  const [couverts, setCouverts] = useState<number | "">(source?.couverts ?? 2);
-  const [nom, setNom] = useState(source?.nom ?? (passage ? PASSAGE : ""));
-  const [prenom, setPrenom] = useState(source?.prenom ?? "");
-  const [civilite, setCivilite] = useState<CiviliteResa | null>(source?.civilite ?? null);
-  const [prisPar, setPrisPar] = useState(resa?.pris_par ?? "");
-  const [jardin, setJardin] = useState(resa?.jardin_souhaite ?? false);
-  const [autreNom, setAutreNom] = useState(false);
-  const [telephone, setTelephone] = useState(afficherTelephone(source?.telephone));
-  const [email, setEmail] = useState(source?.email ?? "");
-  const [zone, setZone] = useState<ZoneResa | null>(resa?.zone ?? tableDepart?.zone ?? null);
-  const [table, setTable] = useState(resa?.table_label ?? tableDepart?.nom ?? "");
-  const [notes, setNotes] = useState(source?.notes ?? "");
-  const [origine, setOrigine] = useState<OrigineResa>(resa?.origine ?? (passage ? "sur_place" : "telephone"));
-  const [statut, setStatut] = useState<StatutResa>(resa?.statut ?? (passage ? "assise" : "confirmee"));
-  const [client, setClient] = useState<ClientConnu | null>(null);
-  const [catalogue, setCatalogue] = useState<CatalogueEtiquettes | null>(null);
-  const [noteClient, setNoteClient] = useState<string | null>(null);
-  const [envoi, setEnvoi] = useState(false);
-  // E-mail de confirmation : Oui quand l'adresse vient d'être dictée et tapée ; Non quand elle s'est remplie seule depuis la
-  // fiche d'un client connu (un essai sur le numéro d'un vrai client ne lui écrit pas), tant que l'équipe n'a pas choisi
-  const [courrielChoisi, setCourrielChoisi] = useState<boolean | null>(null);
-  const [emailFiche, setEmailFiche] = useState("");
-  const [erreur, setErreur] = useState<string | null>(null);
-  const [aSupprimer, setASupprimer] = useState(false);
-  const cherche = useRef("");
-
-  /** Un numéro connu ramène le client : son nom si le champ est vide, ses venues, sa note */
-  const rempli = useRef({ nom: passage ? PASSAGE : "", email: "" });
-  const montrer = useCallback((c: ClientConnu | null) => {
-    setClient(c);
-    setNoteClient(c?.notes ?? null);
-    // Ce que la fiche a rempli seule suit le client ; ce que l'équipe a tapé ne bouge pas. Sans cela, un numéro
-    // corrigé garderait le nom du client précédent.
-    const avant = rempli.current, apres = { nom: c?.nom ?? (passage ? PASSAGE : ""), email: c?.email ?? "" };
-    setNom((n) => (!n.trim() || n === avant.nom ? apres.nom : n));
-    setEmail((m) => (!m.trim() || m === avant.email ? apres.email : m));
-    setEmailFiche(apres.email);
-    rempli.current = apres;
-  }, [passage]);
-  const chercher = async (brut: string) => {
-    const tel = normaliserTelephone(brut);
-    if (!tel) { cherche.current = ""; montrer(null); return; }
-    if (cherche.current === tel) return;
-    cherche.current = tel;
-    const lu = await lireClient(tel);
-    if (cherche.current === tel) { setCatalogue(lu.catalogue); montrer(lu.client); }
-  };
-  const telInitial = source?.telephone ?? "";
-  useEffect(() => {
-    if (!telInitial) return;
-    let annule = false;
-    cherche.current = telInitial;
-    (async () => {
-      const lu = await lireClient(telInitial);
-      if (!annule && cherche.current === telInitial) { setCatalogue(lu.catalogue); montrer(lu.client); }
-    })();
-    return () => { annule = true; };
-  }, [telInitial, montrer]);
-
-  const heureLue = lireHeure(heure);
-  const svc = heureLue ? serviceDe(heureLue) : svcChoisi;
-  const aujourdhui = getParisDate(), demain = decalerJour(aujourdhui, 1);
-  const telValide = !!normaliserTelephone(telephone);
-
-  // Prévenir sans bloquer : c'est l'équipe qui décide de prendre une table de plus
-  // Seule la semaine à l'écran est chargée : pour une autre date, on ne sait pas ce qui est déjà pris
-  const connu = charge && semaine.includes(date);
-  const pris = useMemo(() => (connu ? couvertsParCreneau(duJour, date, resa?.id) : new Map<string, number>()), [connu, duJour, date, resa]);
-  // Durée prévue de la table, selon le créneau et la taille du groupe
-  const tablePrevue = useMemo(() => {
-    if (!heureLue || !svc || typeof couverts !== "number" || couverts < 1) return null;
-    const m = reglesCreneau(date, svc, heureLue, reglages).durees[trancheDe(couverts)];
-    return { fin: finPrevue(heureLue, m), duree: dureeTexte(m) };
-  }, [heureLue, svc, couverts, date, reglages]);
-  const alertes = useMemo(() => {
-    const liste: string[] = [];
-    if (!svc || !compte({ statut })) return liste;
-    const regles = reglesDu(date, svc, reglages);
-    if (!regles.ouvert) liste.push(`Le restaurant n'est pas ouvert à ce moment-là : ${regles.motif}.`);
-    else if (!passage && heureLue && (heureLue < regles.debut || heureLue > regles.fin)) liste.push(`${heureLue} est en dehors des horaires de réservation ce jour-là (${regles.debut} à ${regles.fin}).`);
-    const jardinLa = jardinDu(date, svc, reglages);
-    if (zone === "jardin" && !jardinLa.ouvert) liste.push(`Le jardin est fermé ce jour-là sur ce service : ${jardinLa.motif}.`);
-    if (zone && svc && reglages.enLigne.zones[svc][zone] === "fermee") liste.push(`${LIBELLE_ZONE[zone]} : zone fermée sur le ${LIBELLE_SERVICE[svc].toLowerCase()} (réglage « Zones par service »).`);
-    if (typeof couverts !== "number") return liste;
-    if (reglages.groupeMax != null && couverts > reglages.groupeMax) liste.push(`Groupe de ${couverts} : au-delà de ${reglages.groupeMax} couverts, à valider avec un responsable.`);
-    const creneau = heureLue ? reglesCreneau(date, svc, heureLue, reglages) : null;
-    if (creneau?.maxResa != null && couverts > creneau.maxResa && !passage) liste.push(`${couverts} couverts : ce créneau est prévu pour ${creneau.maxResa} au plus par réservation.`);
-    if (!connu) return liste;
-    if (heureLue && creneau?.maxCouverts != null) {
-      const surCreneau = (pris.get(heureLue) ?? 0) + couverts;
-      if (surCreneau > creneau.maxCouverts) liste.push(`${surCreneau} couverts arriveraient à ${heureLue}, pour ${creneau.maxCouverts} au plus sur ce créneau.`);
-    }
-    const autres = duJour.filter((r) => r.jour === date && r.id !== resa?.id);
-    const t = totalService(autres, svc);
-    const ou = zoneComptee(zone || null, capacites), z = occupation(t, capacites).find((x) => x.zone === ou)!;
-    const total = z.pris + couverts;
-    if (z.places != null && total > z.places) liste.push(`Avec cette réservation, le ${LIBELLE_SERVICE[svc].toLowerCase()} passe à ${total} couverts ${OU_ZONE[ou]} pour ${z.places} places.`);
-    return liste;
-  }, [svc, couverts, statut, duJour, date, resa, zone, capacites, reglages, heureLue, pris, connu, passage]);
-
-  // Les tables du plan pour la zone choisie (toutes si aucune), et celles déjà prises sur ce service par d'autres
-  const tablesPlan = useMemo(() => toutesTables(plan), [plan]);
-  const tablesZone = useMemo(() => tablesPlan.filter((t) => !zone || t.zone === zone).sort((a, b) => a.nom.localeCompare(b.nom, "fr", { numeric: true })), [tablesPlan, zone]);
-  // Avec une heure et des couverts, une table est prise si une autre réservation l'occupe pendant ce temps de table ;
-  // sinon on ne sait dire que « déjà réservée sur ce service »
-  const pour = useMemo(() => (svc && heureLue && typeof couverts === "number" && couverts > 0 ? { jour: date, service: svc, heure: heureLue, couverts } : null), [svc, heureLue, couverts, date]);
-  // Une réservation annulée, pas venue, en liste d'attente ou terminée n'occupe pas de table : ni proposition ni alerte
-  const occupe = compte({ statut }) && statut !== "terminee";
-  const tablesPrises = useMemo(() => {
-    // Jour pas encore chargé : on ne sait rien de ses tables
-    if (!connu || !occupe) return new Map<string, Reservation[]>();
-    if (pour) return tablesPrisesA(duJour, pour, reglages, resa?.id, { jour: aujourdhui, heure: maintenant() });
-    return svc ? occupationTables(duJour.filter((r) => r.id !== resa?.id), date, svc) : new Map<string, Reservation[]>();
-  }, [connu, occupe, pour, duJour, resa, date, svc, reglages, aujourdhui]);
-  // Les tables préférées du client reconnu par son numéro passent d'abord, dans son ordre
-  const preferees = client?.tables_preferees;
-  const proposition = useMemo(() => (connu && occupe && pour ? proposerTables(plan, duJour, pour, reglages, { zone, sauf: resa?.id, maintenant: { jour: aujourdhui, heure: maintenant() }, preferees }) : null), [connu, occupe, pour, plan, duJour, reglages, zone, resa, aujourdhui, preferees]);
-  const choisies = tablesDe(table).map(cleNom);
-  const inconnues = tablesInconnues(table, plan);
-  const bloquees = tablesPlan.filter((t) => t.bloquee && choisies.includes(cleNom(t.nom))).map((t) => t.nom);
-  const basculerTable = (nom: string) => {
-    const actuelles = tablesDe(table);
-    const reste = actuelles.filter((n) => cleNom(n) !== cleNom(nom));
-    setTable(ecrireTables(reste.length === actuelles.length ? [...actuelles, nom] : reste));
-    if (!zone) { const t = tablesPlan.find((x) => x.nom === nom); if (t && reste.length === actuelles.length) setZone(t.zone); }
-  };
-
-  // La ligne « E-mail de confirmation » : à la création seulement, quand le réglage est actif, qu'une adresse est saisie et
-  // que le serveur écrirait bien au client (même règle que doitConfirmer : pas de client de passage, pas de date passée)
-  /** Ce qui a été envoyé au client et ce qu'il a fait depuis son lien, en clair */
-  const suivi = (resa?.journal ?? []).flatMap((l) => { const texte = journalEnClair(l); return texte ? [{ texte, rate: l.issue === "non_envoye" }] : []; });
-  const courrielPropose = !resa && !passage && doitConfirmer({ emailsActifs: reglages.enLigne.emails, email, origine, statutApres: statut, jour: date, heure: heureLue, maintenant: { jour: aujourdhui, heure: heureActuelle } });
-  // Une adresse reprise (de la fiche du client, ou de la réservation copiée) n'a pas été dictée pour cette réservation-ci
-  const adresseCopiee = modele?.id != null && !!modele.email && email === modele.email;
-  const adresseReprise = (emailFiche !== "" && email === emailFiche) || adresseCopiee;
-  const avecCourriel = courrielChoisi ?? !adresseReprise;
-  // Un client de passage n'a rien à fournir
-  const sansExigence = estPassage(origine, statut);
-  const exige = { prenom: reglages.obligatoires.prenom && !sansExigence, telephone: reglages.obligatoires.telephone && !sansExigence, email: reglages.obligatoires.email && !sansExigence, prisPar: reglages.obligatoires.prisPar && !sansExigence };
-  // Le nom déjà noté reste proposé même si la personne a quitté l'équipe
-  const choixEquipe = prisPar && !equipe.includes(prisPar) ? [...equipe, prisPar] : equipe;
-
-  const enregistrer = async () => {
-    if (depassee) { setErreur(ERREUR_FICHE_DEPASSEE); return; }
-    if (dateAChoisir) { setErreur("Choisissez la date de cette nouvelle réservation."); return; }
-    if (!heureLue) { setErreur("Choisissez une heure."); return; }
-    if (typeof couverts !== "number" || couverts < 1) { setErreur("Indiquez le nombre de couverts."); return; }
-    if (!nom.trim()) { setErreur("Le nom est obligatoire."); return; }
-    if (telephone.trim() && !telValide) { setErreur("Le numéro de téléphone n'est pas reconnu."); return; }
-    // Un numéro crée ou retrouve une fiche client : elle ne doit pas s'appeler « Client de passage »
-    if (telValide && nom.trim() === PASSAGE) { setErreur("Avec un numéro, indiquez le nom du client : il sera gardé dans le fichier clients."); return; }
-    // Création : tout ce qui est exigé. Modification : contrôlé plus bas, sur ce qui change seulement
-    const saisis = { prenom: prenom.trim(), telephone: telephone.trim(), email: email.trim(), pris_par: prisPar.trim() };
-    const manque = resa ? null : champManquant(saisis, reglages.obligatoires, sansExigence);
-    if (manque) { setErreur(manque); return; }
-    setEnvoi(true); setErreur(null);
-    const corps: Record<string, unknown> = { jour: date, heure: heureLue, couverts, nom, prenom, civilite, pris_par: prisPar, jardin_souhaite: jardin, telephone, email, zone, table_label: table, notes, origine, statut };
-    if (telValide && noteClient !== null && noteClient !== (client?.notes ?? "")) corps.note_client = noteClient;
-    if (courrielPropose && !avecCourriel) corps.sans_courriel = true;
-    if (resa) {
-      // Seulement ce qui a changé depuis l'ouverture de la fiche : elle a pu rester ouverte pendant qu'un autre poste notait l'arrivée
-      const lue = ouverte ?? resa;
-      const depart: Record<string, unknown> = { jour: lue.jour, heure: lue.heure, couverts: lue.couverts, nom: lue.nom, prenom: lue.prenom ?? "", civilite: lue.civilite, pris_par: lue.pris_par ?? "", jardin_souhaite: lue.jardin_souhaite ?? false, telephone: afficherTelephone(lue.telephone), email: lue.email ?? "", zone: lue.zone, table_label: lue.table_label ?? "", notes: lue.notes ?? "", origine: lue.origine, statut: lue.statut };
-      for (const cle of Object.keys(depart)) {
-        const v = corps[cle];
-        if ((typeof v === "string" ? v.trim() : v) === depart[cle]) delete corps[cle];
-      }
-      if (Object.keys(corps).length === 0) { setEnvoi(false); fermer(); return; }
-      // Une fiche ancienne sans « prise par » reste modifiable : seul un champ exigé qu'on vide est refusé
-      const touches = Object.fromEntries(Object.entries(saisis).filter(([c]) => c in corps));
-      const vide = champManquant(touches, reglages.obligatoires, estPassage(resa.origine, resa.statut) && origine === "sur_place", true);
-      if (vide) { setEnvoi(false); setErreur(vide); return; }
-      corps.id = resa.id;
-      // L'état que la fiche affichait : s'il a changé entre-temps, le serveur refuse au lieu d'écraser
-      if ("statut" in corps) corps.statut_avant = lue.statut;
-    }
-    const res = await fetchApi("/api/reservations", { method: resa ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corps) }).catch(() => null);
-    setEnvoi(false);
-    if (res?.status === 409) { setErreur("Cette réservation vient de changer pendant que la fiche était ouverte. Fermez la fiche et rouvrez-la."); relire(); return; }
-    if (!res || !res.ok) { setErreur(res ? await lireErreur(res) : "Connexion perdue : la réservation n'est pas enregistrée."); return; }
-    const ecrite = (await res.json()) as Ecrite;
-    enregistree(ecrite.reservation, undefined, ecrite.courriel);
-  };
-
-  const supprimer = async () => {
-    if (!resa) return;
-    setEnvoi(true);
-    const res = await fetchApi(`/api/reservations?id=${resa.id}`, { method: "DELETE" }).catch(() => null);
-    setEnvoi(false);
-    if (!res || !res.ok) { setErreur(res ? await lireErreur(res) : "Connexion perdue : la réservation n'est pas supprimée."); return; }
-    enregistree(null, resa.id);
-  };
-
-  const large: CSSProperties = { ...CHAMP, width: "100%" };
-  const deuxColonnes: CSSProperties = { display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 12 };
-  const rangee: CSSProperties = { display: "flex", flexWrap: "wrap", gap: 6 };
-
-  return (
-    <VoletDroit titre={resa ? resa.nom : passage ? "Client de passage" : "Nouvelle réservation"} sousTitre={resa ? `${jourCourt(resa.jour)} à ${resa.heure}` : modele ? `${modele.id == null ? "Pour" : "Copie de la réservation de"} ${nomComplet(modele)} : la date, l'heure et la table sont à choisir` : passage ? "Installé tout de suite, sans réservation" : "Prise au téléphone ou sur place"} onFermer={fermer} largeur={520}
-      pied={aSupprimer ? (
-        <>
-          <span style={{ fontSize: 13, color: MUTED, flex: 1 }}>Supprimer cette réservation ?</span>
-          <button type="button" style={BTN} onClick={() => setASupprimer(false)}>Non</button>
-          <button type="button" style={plein(MAUVAIS)} disabled={envoi} onClick={supprimer}>Supprimer</button>
-        </>
-      ) : (
-        <>
-          {resa && <button type="button" style={{ ...BTN, border: "none", background: "transparent", color: MAUVAIS, padding: "6px 4px" }} onClick={() => setASupprimer(true)}>Supprimer</button>}
-          <span style={{ flex: 1 }} />
-          <button type="button" style={BTN} onClick={fermer}>Fermer</button>
-          <button type="button" style={{ ...PRINCIPAL, opacity: envoi || depassee ? 0.6 : 1 }} disabled={envoi || depassee} onClick={enregistrer}>{envoi ? "Enregistrement…" : "Enregistrer"}</button>
-        </>
-      )}>
-      <div style={{ display: "grid", gap: 16 }}>
-        <div>
-          <span style={ETIQUETTE}>Nombre de couverts</span>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))", gap: 6 }}>
-            {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => (
-              <button key={n} type="button" style={{ ...filtre(!autreNombre && couverts === n), ...GROS }} onClick={() => { setCouverts(n); setAutreNombre(false); }}>{n}</button>
-            ))}
-            <button type="button" style={{ ...filtre(autreNombre), ...GROS }} aria-label="Plus de 9 couverts" onClick={() => { setAutreNombre(true); if (typeof couverts !== "number" || couverts < 10) setCouverts(10); }}>+</button>
-          </div>
-          {autreNombre && <div style={{ marginTop: 8 }}><StepperInput value={couverts} onChange={setCouverts} step={1} min={1} max={200} placeholder="10" /></div>}
-        </div>
-
-        {!passage && (
-          <div>
-            <span style={ETIQUETTE}>Date</span>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 6 }}>
-              <button type="button" style={{ ...filtre(!dateAChoisir && !autreDate && date === aujourdhui), ...GROS }} onClick={() => { choisirDate(aujourdhui); setAutreDate(false); }}>Aujourd&apos;hui</button>
-              <button type="button" style={{ ...filtre(!dateAChoisir && !autreDate && date === demain), ...GROS }} onClick={() => { choisirDate(demain); setAutreDate(false); }}>Demain</button>
-              <button type="button" style={{ ...filtre(autreDate || (date !== aujourdhui && date !== demain)), ...GROS }} onClick={() => setAutreDate(true)}>
-                {date !== aujourdhui && date !== demain ? new Date(`${date}T12:00:00`).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" }) : "Autre"}
-              </button>
-            </div>
-            {(autreDate || (date !== aujourdhui && date !== demain)) && <input type="date" value={dateAChoisir ? "" : date} onChange={(e) => { if (e.target.value) choisirDate(e.target.value); }} style={{ ...large, marginTop: 8 }} aria-label="Date de la réservation" />}
-            {dateAChoisir && <div style={{ color: MUTED, fontSize: 13, marginTop: 8 }}>Choisissez la date : les horaires et les tables libres s&apos;afficheront ensuite.</div>}
-          </div>
-        )}
-
-        {!passage && !dateAChoisir && (
-          <div>
-            <span style={ETIQUETTE}>Service</span>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 6 }}>
-              {SERVICES.map((s) => {
-                const o = reglesDu(date, s, reglages), t = connu ? occupation(totalService(duJour.filter((r) => r.jour === date && r.id !== resa?.id), s), capacites) : null;
-                return (
-                  <button key={s} type="button" style={{ ...filtre(svc === s), ...GROS, display: "grid", justifyItems: "center", lineHeight: 1.25 }}
-                    onClick={() => { setSvcChoisi(s); if (heureLue && serviceDe(heureLue) !== s) setHeure(""); }}>
-                    <span>{LIBELLE_SERVICE[s]}</span>
-                    <span style={{ fontSize: 11, fontWeight: 600, color: o.ouvert ? MUTED : MAUVAIS }}>
-                      {!o.ouvert ? "Fermé" : t ? t.map((z) => texteZone(z, jardinDu(date, s, reglages))).filter(Boolean).join(" · ") : o.exception ? "Horaires particuliers" : ""}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {!dateAChoisir && (
-        <div>
-          <span style={ETIQUETTE}>{passage ? "Heure d'arrivée" : "Horaire"}</span>
-          <div style={{ display: "grid", gap: 8 }}>
-            {!passage && svc && (
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(84px, 1fr))", gap: 6 }}>
-                {creneaux(svc, reglages, date).map((c) => {
-                  const n = pris.get(c) ?? 0, max = reglesCreneau(date, svc, c, reglages).maxCouverts, complet = max != null && n >= max;
-                  return (
-                    <button key={c} type="button" style={{ ...filtre(heureLue === c), padding: "6px 4px", fontVariantNumeric: "tabular-nums", display: "grid", justifyItems: "center", lineHeight: 1.25 }} onClick={() => setHeure(c)}>
-                      <span style={{ fontSize: 14 }}>{c}</span>
-                      {connu && <span style={{ fontSize: 11, fontWeight: 600, color: complet ? MAUVAIS : n > 0 ? MUTED : FAIBLE }}>{max != null ? `${n} / ${max}` : n > 0 ? `${n} couv.` : "libre"}</span>}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-            {!passage && !svc && <span style={{ fontSize: 13, color: MUTED }}>Choisissez le service pour voir les horaires.</span>}
-            {!connu && !passage && <span style={{ fontSize: 12.5, color: MUTED }}>Les couverts déjà pris ne s&apos;affichent que pour la semaine à l&apos;écran : vérifiez le cahier de ce jour-là avant de confirmer.</span>}
-            <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: MUTED }}>{passage ? "" : "Autre heure"}
-              <input type="time" value={heureLue ?? ""} onChange={(e) => setHeure(e.target.value)} style={{ ...CHAMP, width: 130 }} aria-label="Heure" />
-            </label>
-            {tablePrevue && <span style={{ fontSize: 13, color: MUTED }}>Table prévue jusqu&apos;à <b style={{ color: SOMBRE }}>{tablePrevue.fin}</b> ({tablePrevue.duree}).</span>}
-          </div>
-        </div>
-        )}
-
-        <div style={deuxColonnes}>
-          <label><span style={ETIQUETTE}>Téléphone{exige.telephone ? " *" : ""}</span>
-            <input type="tel" inputMode="tel" autoComplete="off" value={telephone} placeholder="06 12 34 56 78" style={large}
-              onChange={(e) => { setTelephone(e.target.value); if (normaliserTelephone(e.target.value)) void chercher(e.target.value); }} onBlur={() => void chercher(telephone)} />
-          </label>
-          <label><span style={ETIQUETTE}>Nom *</span><input value={nom} onChange={(e) => setNom(e.target.value)} autoComplete="off" style={large} /></label>
-        </div>
-
-        <div style={deuxColonnes}>
-          <label><span style={ETIQUETTE}>Prénom{exige.prenom ? " *" : ""}</span><input value={prenom} onChange={(e) => setPrenom(e.target.value)} autoComplete="off" style={large} /></label>
-          <div>
-            <span style={ETIQUETTE}>Civilité</span>
-            <div style={rangee}>{CIVILITES.map((c) => <button key={c} type="button" style={filtre(civilite === c)} onClick={() => setCivilite(civilite === c ? null : c)}>{LIBELLE_CIVILITE[c]}</button>)}</div>
-          </div>
-        </div>
-
-        {client?.bloque && (
-          <div role="alert" style={{ ...message(MAUVAIS), display: "grid", gap: 2 }}>
-            <b style={{ color: MAUVAIS }}>Client bloqué</b>
-            <span>Ce numéro était bloqué dans l&apos;ancien outil de réservation. Vous pouvez quand même enregistrer la réservation.</span>
-          </div>
-        )}
-        {client && <ResumeClient client={client} catalogue={catalogue} />}
-        {client && (client.plats_habituels ?? []).length > 0 && (
-          <details style={{ ...CADRE, padding: "0 14px" }}>
-            <summary style={{ cursor: "pointer", fontSize: 13.5, fontWeight: 600, padding: "12px 0" }}>Ses plats habituels ({(client.plats_habituels ?? []).length})</summary>
-            <div style={{ paddingBottom: 12 }}><ListePlats plats={client.plats_habituels ?? []} carteLue={client.carte_lue} /></div>
-          </details>
-        )}
-
-        <label><span style={ETIQUETTE}>E-mail{exige.email ? " *" : ""}</span><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" style={large} /></label>
-
-        {courrielPropose && (
-          <div>
-            <span style={ETIQUETTE}>E-mail de confirmation</span>
-            <div style={rangee}>
-              <button type="button" aria-pressed={avecCourriel} style={filtre(avecCourriel)} onClick={() => setCourrielChoisi(true)}>Oui</button>
-              <button type="button" aria-pressed={!avecCourriel} style={filtre(!avecCourriel)} onClick={() => setCourrielChoisi(false)}>Non</button>
-            </div>
-            <div style={{ color: MUTED, fontSize: 12.5, marginTop: 4 }}>
-              {avecCourriel ? "Le client reçoit sa confirmation à cette adresse à l'enregistrement."
-                : courrielChoisi === null ? `Adresse reprise de ${adresseCopiee ? "la réservation copiée" : "la fiche du client"} : aucun e-mail ne part, sauf si vous choisissez Oui.`
-                : "Aucun e-mail ne part pour cette réservation."}
-            </div>
-          </div>
-        )}
-
-        {/* Jardin fermé par le réglage ou hors saison : la météo n'y changera rien, la question ne se pose pas (comme sur le site).
-            Pluie annoncée : elle reste, la prévision peut changer. Un souhait déjà noté reste visible, pour pouvoir le retirer. */}
-        {(jardin || !svc || !(["ferme", "hors_saison"] as string[]).includes(jardinDu(date, svc, reglages).raison)) && (
-        <div>
-          <span style={ETIQUETTE}>Installation au jardin si la météo le permet ?</span>
-          <div style={rangee}>
-            <button type="button" style={filtre(jardin)} onClick={() => setJardin(true)}>Oui</button>
-            <button type="button" style={filtre(!jardin)} onClick={() => setJardin(false)}>Non</button>
-          </div>
-        </div>
-        )}
-
-        <div style={deuxColonnes}>
-          <div>
-            <span style={ETIQUETTE}>Zone</span>
-            <div style={rangee}>{ZONES.map((z) => <button key={z} type="button" style={filtre(zone === z)} onClick={() => setZone(zone === z ? null : z)}>{LIBELLE_ZONE[z]}</button>)}</div>
-          </div>
-          <label><span style={ETIQUETTE}>Table</span><input value={table} onChange={(e) => setTable(e.target.value)} placeholder="Numéro" maxLength={200} style={large} /></label>
-        </div>
-        {client && (preferees ?? []).length > 0 && (
-          <div role="group" aria-label="Tables préférées du client" style={{ display: "grid", gap: 6 }}>
-            <span style={{ fontSize: 13, color: MUTED }}>Ses tables préférées, dans l&apos;ordre :</span>
-            <div style={rangee}>
-              {(preferees ?? []).map((nomTable, i) => {
-                const t = tablesPlan.find((x) => cleNom(x.nom) === cleNom(nomTable)), choisie = choisies.includes(cleNom(nomTable)), prise = tablesPrises.get(cleNom(nomTable));
-                const suite = !t ? "plus dans le plan" : prise ? `prise à ${prise[0].heure}` : t.bloquee ? "bloquée" : `${LIBELLE_ZONE[t.zone].toLowerCase()}, ${t.max} p`;
-                return (
-                  <button key={nomTable} type="button" disabled={!t} aria-pressed={choisie} style={{ ...filtre(choisie), minHeight: 40, opacity: !t || (prise && !choisie) ? 0.5 : 1 }}
-                    // Ce sont des choix, l'un ou l'autre : la table touchée remplace celle qui était posée, et la zone suit.
-                    // Déjà posée, elle seule s'en va : une table réunie avec elle reste
-                    onClick={() => { if (!t) return; if (choisie) basculerTable(t.nom); else { setTable(t.nom); setZone(t.zone); } }}>
-                    <span style={{ color: MUTED, fontWeight: 400 }}>{i + 1}.</span> <b>{nomTable}</b> <span style={{ color: MUTED, fontWeight: 400 }}>{suite}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
-        {table.trim() === "" && proposition && (
-          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 13 }}>
-            <span style={{ color: MUTED }}>Table libre à cette heure :</span>
-            <button type="button" style={filtre(false)} onClick={() => { setTable(ecrireTables(proposition.tables)); if (!zone) setZone(proposition.zone); }}>
-              <b>{ecrireTables(proposition.tables)}</b> <span style={{ color: MUTED, fontWeight: 400 }}>{LIBELLE_ZONE[proposition.zone]}{proposition.preferee ? ` · ${LIBELLE_TABLE_PREFEREE}` : ""} · placer</span>
-            </button>
-          </div>
-        )}
-        {connu && occupe && table.trim() === "" && pour && !proposition && tablesPlan.length > 0 && <div style={{ color: ATTENTION, fontSize: 12.5 }}>Aucune table libre{zone ? ` ${LIBELLE_ZONE[zone].toLowerCase()}` : ""} pour {pour.couverts} à cette heure.</div>}
-        {pour && tablesDe(table).filter((n) => tablesPrises.has(cleNom(n))).map((n) => (
-          <div key={n} style={{ color: ATTENTION, fontSize: 12.5 }}>La table {n} est déjà prise à {tablesPrises.get(cleNom(n))!.map((r) => `${r.heure} (${r.nom})`).join(", ")}.</div>
-        ))}
-        {pour && (placesDes(tablesDe(table), plan) ?? Infinity) < pour.couverts && <div style={{ color: ATTENTION, fontSize: 12.5 }}>{placesDes(tablesDe(table), plan)} places pour {pour.couverts} couverts.</div>}
-        {bloquees.length > 0 && <div style={{ color: ATTENTION, fontSize: 12.5 }}>{bloquees.length > 1 ? `Les tables ${bloquees.join(", ")} sont bloquées` : `La table ${bloquees[0]} est bloquée`} dans le plan de salle : elle{bloquees.length > 1 ? "s ne sont" : " n'est"} jamais proposée{bloquees.length > 1 ? "s" : ""} d&apos;office. Vous pouvez quand même y placer cette réservation.</div>}
-        {inconnues.length > 0 && <div style={{ color: ATTENTION, fontSize: 12.5 }}>{inconnues.join(", ")} : pas dans le plan de salle. Pour réunir des tables, séparez-les par +.</div>}
-
-        {tablesZone.length > 0 && (
-          <div>
-            <span style={ETIQUETTE}>Tables {zone ? LIBELLE_ZONE[zone].toLowerCase() : ""}{svc ? ` · ${LIBELLE_SERVICE[svc].toLowerCase()}` : ""}</span>
-            <div style={rangee}>
-              {tablesZone.map((t) => {
-                const choisie = choisies.includes(cleNom(t.nom)), prise = tablesPrises.get(cleNom(t.nom));
-                return (
-                  <button key={t.id} type="button" title={prise ? `Déjà prise à ${prise.map((r) => r.heure).join(", ")}` : t.bloquee ? "Table bloquée dans le plan de salle" : undefined}
-                    style={{ ...filtre(choisie), opacity: prise && !choisie ? 0.5 : 1, minWidth: 54, ...(t.bloquee ? { borderStyle: "dashed", color: choisie ? SOMBRE : FAIBLE } : {}) }} onClick={() => basculerTable(t.nom)}>
-                    <b>{t.nom}</b> <span style={{ color: t.bloquee ? FAIBLE : MUTED, fontWeight: 400 }}>{t.max} p{prise ? ` · ${prise[0].heure}` : t.bloquee ? " · bloquée" : ""}</span>
-                  </button>
-                );
-              })}
-            </div>
-            <div style={{ color: MUTED, fontSize: 12.5, marginTop: 4 }}>Plusieurs tables peuvent être réunies. Une table grisée est prise pendant le temps de table de cette réservation.{tablesZone.some((t) => t.bloquee) ? " Une table en pointillé est bloquée dans le plan de salle." : ""}</div>
-          </div>
-        )}
-
-        <label><span style={ETIQUETTE}>Prise par{exige.prisPar ? " *" : ""}</span>
-          {equipe.length > 0 && !autreNom ? (
-            <select value={prisPar} onChange={(e) => { if (e.target.value === "__autre") { setAutreNom(true); setPrisPar(""); } else setPrisPar(e.target.value); }} style={large}>
-              <option value="">Choisir…</option>
-              {choixEquipe.map((p) => <option key={p} value={p}>{p}</option>)}
-              <option value="__autre">Autre…</option>
-            </select>
-          ) : <input value={prisPar} onChange={(e) => setPrisPar(e.target.value)} placeholder="Votre prénom" autoComplete="off" style={large} />}
-        </label>
-
-        <label><span style={ETIQUETTE}>Note pour cette réservation</span>
-          <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} placeholder="Anniversaire, chaise haute, poussette…" style={{ ...large, height: "auto", resize: "vertical" }} />
-        </label>
-
-        {telValide && (
-          <label><span style={ETIQUETTE}>Note sur le client</span>
-            <textarea value={noteClient ?? ""} onChange={(e) => setNoteClient(e.target.value)} rows={2} placeholder="Ce qu'il est bon de savoir pour ses prochaines venues" style={{ ...large, height: "auto", resize: "vertical" }} />
-          </label>
-        )}
-
-        <div>
-          <span style={ETIQUETTE}>Prise</span>
-          <div style={rangee}>{ORIGINES.filter((o) => o !== "en_ligne" || origine === "en_ligne").map((o) => <button key={o} type="button" style={filtre(origine === o)} onClick={() => setOrigine(o)}>{LIBELLE_ORIGINE[o]}</button>)}</div>
-        </div>
-
-        {resa && (
-          <div>
-            <span style={ETIQUETTE}>État</span>
-            <div style={rangee}>{STATUTS.map((s) => <button key={s} type="button" style={filtre(statut === s)} onClick={() => setStatut(s)}>{LIBELLE_STATUT[s]}</button>)}</div>
-          </div>
-        )}
-
-        {resa && !estPassage(resa.origine, resa.statut) && (
-          <EchangesClient resa={resa} reglages={reglages} lienSuivi={lienSuivi} maintenant={{ jour: aujourdhui, heure: heureActuelle }}
-            ouvrirMessage={() => echanger("message")} ouvrirHoraire={() => echanger("horaire")} retirer={() => echanger("retirer")} />
-        )}
-
-        {suivi.length > 0 && (
-          <div>
-            <span style={ETIQUETTE}>Suivi</span>
-            <div style={{ display: "grid", gap: 3, fontSize: 13 }}>
-              {suivi.map((l, i) => <div key={i} style={{ color: l.rate ? ATTENTION : SOMBRE }}>{l.texte}</div>)}
-            </div>
-          </div>
-        )}
-
-        {alertes.map((a) => <div key={a} style={message(ATTENTION)}>{a}</div>)}
-        {depassee && <div role="alert" style={message(MAUVAIS)}>{ERREUR_FICHE_DEPASSEE}</div>}
-        {erreur && erreur !== ERREUR_FICHE_DEPASSEE && <div style={message(MAUVAIS)}>{erreur}</div>}
-      </div>
-    </VoletDroit>
   );
 }
