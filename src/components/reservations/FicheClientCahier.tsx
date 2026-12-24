@@ -1,15 +1,16 @@
 "use client";
 
 import React, { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { ACCENT, ATTENTION, BON, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, MAUVAIS, MUTED, OSWALD, SOMBRE, filtre, pastille } from "@/components/ui/charte";
+import { ACCENT, ATTENTION, BON, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, MAUVAIS, MUTED, OSWALD, SOMBRE, filtre, pastille, surligne, teinte } from "@/components/ui/charte";
 import { fetchApi } from "@/lib/fetchApi";
 import { CIVILITES, LIBELLE_CIVILITE, LIBELLE_STATUT, LIBELLE_ZONE, afficherTelephone, type CiviliteResa, type StatutResa, type ZoneResa } from "@/lib/reservations";
 import { BORNES, accordEnClair, langueEnClair, memeAdresse } from "@/lib/reservationsImport";
 import { LANGUES_FICHE } from "@/lib/reservationsFichier";
 import type { CatalogueEtiquettes } from "@/lib/reservationsEtiquettes";
+import { lireNiveaux, niveauClient, type NiveauHabitue } from "@/lib/reservationsNiveaux";
 import type { PlatHabituelLu } from "@/lib/reservationsPreferences";
 import { COULEUR_STATUT, ETIQUETTE, ETIQUETTES_MASQUEES, Fenetre, PRINCIPAL, jourCourt, lireErreur, message, plein, type ClientConnu } from "@/components/reservations/commun";
-import { ListeEtiquettes } from "@/components/reservations/PiluleEtiquette";
+import { ListeEtiquettes, PiluleNiveau } from "@/components/reservations/PiluleEtiquette";
 import { SelecteurEtiquettes } from "@/components/reservations/SelecteurEtiquettes";
 import { ChoixPlats, ChoixTables, ListePlats, type SalleChoix } from "@/components/reservations/PreferencesClient";
 
@@ -23,7 +24,7 @@ import { ChoixPlats, ChoixTables, ListePlats, type SalleChoix } from "@/componen
  * Étiquettes : tout le monde, dans le catalogue que le serveur lui rend ; une étiquette libre, managers et direction.
  * Tout passe par /api/reservations/clients ; le numéro ne se change pas, c'est lui qui désigne la fiche.
  */
-type Lecture = { client: ClientConnu | null; etiquettes: string[]; catalogue: CatalogueEtiquettes; salles: SalleChoix[] | null; reserve: boolean };
+type Lecture = { client: ClientConnu | null; etiquettes: string[]; catalogue: CatalogueEtiquettes; salles: SalleChoix[] | null; reserve: boolean; niveaux: NiveauHabitue[] };
 type Cle = "etiquettes" | "tables" | "plats" | "note" | "coordonnees" | "accords" | "bloque";
 type Ecrire = (cle: Cle, corps: Record<string, unknown>) => Promise<boolean>;
 type Onglet = "details" | "reservations";
@@ -61,10 +62,10 @@ export function FicheClientCahier({ nom, telephone, id, fermer, surEnregistremen
     let annule = false;
     (async () => {
       const res = await fetchApi(`/api/reservations/clients?${id ? `id=${encodeURIComponent(id)}` : `telephone=${encodeURIComponent(telephone)}`}`).catch(() => null);
-      const j = res && res.ok ? ((await res.json().catch(() => null)) as { client: ClientConnu | null; etiquettes?: string[]; catalogueEtiquettes?: CatalogueEtiquettes; salles?: SalleChoix[] | null; droits?: { reserve?: boolean } } | null) : null;
+      const j = res && res.ok ? ((await res.json().catch(() => null)) as { client: ClientConnu | null; etiquettes?: string[]; catalogueEtiquettes?: CatalogueEtiquettes; salles?: SalleChoix[] | null; niveaux?: unknown; droits?: { reserve?: boolean } } | null) : null;
       if (annule) return;
       if (!j) { setLue("panne"); return; }
-      setLue({ client: j.client ?? null, etiquettes: Array.isArray(j.etiquettes) ? j.etiquettes : [], catalogue: j.catalogueEtiquettes ?? { categories: [] }, salles: Array.isArray(j.salles) ? j.salles : null, reserve: j.droits?.reserve === true });
+      setLue({ client: j.client ?? null, etiquettes: Array.isArray(j.etiquettes) ? j.etiquettes : [], catalogue: j.catalogueEtiquettes ?? { categories: [] }, salles: Array.isArray(j.salles) ? j.salles : null, reserve: j.droits?.reserve === true, niveaux: lireNiveaux(j.niveaux) });
     })();
     return () => { annule = true; };
   }, [telephone, id]);
@@ -135,8 +136,9 @@ export function FicheClientCahier({ nom, telephone, id, fermer, surEnregistremen
         {lecture && client && (
           <div>
             <div style={{ display: "grid", gap: 10 }}>
-              {(client.bloque || client.absence_importee) && (
+              {(client.bloque || client.absence_importee || niveauClient(lecture.niveaux, client.visites)) && (
                 <div style={RANGEE}>
+                  <PiluleNiveau niveaux={lecture.niveaux} venues={client.visites} />
                   {client.bloque && <span style={{ ...pastille(MAUVAIS), fontSize: 12.5 }}>Client bloqué</span>}
                   {client.absence_importee && <span style={{ ...pastille(ATTENTION), fontSize: 12.5 }}>Déjà pas venu (ancien outil)</span>}
                 </div>
@@ -289,7 +291,7 @@ function CadreFiche({ titre, ouvert = false, saisie, modifier, libelleBouton = "
     if (!ouvert) cadre.current?.scrollIntoView({ block: "nearest" });
   }, [ouvert]);
   return (
-    <section ref={cadre} tabIndex={-1} aria-labelledby={idTitre} style={{ ...CADRE, overflow: ouvert ? "visible" : "hidden", outline: "none", minWidth: 0, scrollMarginTop: 60, boxShadow: ouvert ? `inset 6px 0 0 ${ACCENT}` : undefined }}>
+    <section ref={cadre} tabIndex={-1} aria-labelledby={idTitre} style={{ ...CADRE, overflow: ouvert ? "visible" : "hidden", outline: "none", minWidth: 0, scrollMarginTop: 60, ...(ouvert ? surligne(ACCENT) : {}) }}>
       <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 10px 8px 16px", minHeight: 44, borderBottom: `1px solid ${BORD_LIGNE}` }}>
         <h3 id={idTitre} style={{ flex: 1, minWidth: 0, fontFamily: OSWALD, fontWeight: 700, fontSize: 15, textTransform: "uppercase", letterSpacing: ".04em", color: SOMBRE, margin: 0 }}>{titre}</h3>
         {fait && !ouvert && <span role="status" style={pastille(BON)}>Enregistré</span>}
@@ -316,7 +318,7 @@ function Boutons({ cle, envoi, occupe, annuler, signaler, modifie, pret = modifi
   const actif = pret && !occupe;
   return (
     // Toujours en vue au bas de la fenêtre, même au milieu d'un long choix de tables
-    <div style={{ position: "sticky", bottom: -18, zIndex: 1, background: "#fff", borderTop: `1px solid ${BORD_LIGNE}`, padding: "10px 0 12px", marginBottom: -12, display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
+    <div style={{ position: "sticky", bottom: -18, zIndex: 1, background: teinte(ACCENT), borderTop: `1px solid ${BORD_LIGNE}`, padding: "10px 0 12px", marginBottom: -12, display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
       <button type="button" style={{ ...BTN, minHeight: 44 }} disabled={envoi} onClick={annuler}>Annuler</button>
       <button type="button" style={{ ...PRINCIPAL, minHeight: 44, opacity: actif ? 1 : 0.5 }} disabled={!actif} onClick={enregistrer}>{envoi ? "Enregistrement…" : "Enregistrer"}</button>
     </div>
@@ -449,7 +451,7 @@ function Reservations({ client, total }: { client: ClientConnu; total: number })
           const statut = r.statut as StatutResa, couleur = COULEUR_STATUT[statut] ?? SOMBRE, note = prise(r);
           const ou = [r.zone ? LIBELLE_ZONE[r.zone as ZoneResa] ?? r.zone : null, r.table_label ? `table ${r.table_label}` : "sans table"].filter(Boolean).join(", ");
           return (
-            <li key={`${r.jour}-${r.heure}-${i}`} style={{ ...CADRE, boxShadow: `inset 6px 0 0 ${couleur}`, padding: "12px 14px 12px 20px", display: "grid", gap: 4, minWidth: 0 }}>
+            <li key={`${r.jour}-${r.heure}-${i}`} style={{ ...CADRE, ...surligne(couleur), padding: "12px 14px", display: "grid", gap: 4, minWidth: 0 }}>
               <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10 }}>
                 <b style={{ fontSize: 14.5 }}>{jourCourt(r.jour)}</b>
                 <span style={{ ...pastille(couleur), flex: "none" }}>{LIBELLE_STATUT[statut] ?? r.statut}</span>

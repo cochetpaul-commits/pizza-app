@@ -3,6 +3,8 @@ import {
   type CadreReglages, type Capacites, type EtatZone, type ExceptionResa, type Fermeture, type Obligatoires, type PositionJardin,
   type ReglageCreneau, type ReglagesResa, type ServiceResa, type TypePluie, type ZoneResa,
 } from "@/lib/reservations";
+import { type TeinteEtiquette } from "@/lib/reservationsEtiquettes";
+import { validerNiveaux, type NiveauHabitue } from "@/lib/reservationsNiveaux";
 
 /**
  * La page des réglages du cahier (/reservations/reglages) : des sous-menus par sujet (SUJETS_REGLAGES), et dans chacun
@@ -28,6 +30,10 @@ const sansEffet = (c: SaisieCreneau) => c.enLigne && !c.maxResa.trim() && !c.max
 export type SaisieException = { du: string; au: string; service: ServiceResa; ferme: boolean; debut: string; fin: string; max: string; motif: string };
 export const EXCEPTION_VIDE: SaisieException = { du: "", au: "", service: "soir", ferme: false, debut: "", fin: "", max: "", motif: "" };
 const exceptionEnSaisie = (e: ExceptionResa): SaisieException => ({ du: e.du, au: e.au, service: e.service, ferme: e.ferme, debut: e.debut ?? "", fin: e.fin ?? "", max: nombre(e.maxParCreneau), motif: e.motif });
+/** Un niveau d'habitués en cours de saisie : le nombre de venues reste du texte tant qu'on tape */
+export type SaisieNiveau = { nom: string; des: string; couleur: TeinteEtiquette };
+export const NIVEAU_VIDE: SaisieNiveau = { nom: "", des: "", couleur: "gris" };
+const niveauxSaisis = (l: SaisieNiveau[]) => l.map((n) => ({ nom: n.nom, des: entier(n.des) ? Number(n.des) : null, couleur: n.couleur }));
 
 export type Brouillons = {
   heures: { horaires: ReglagesResa["horaires"] };
@@ -44,6 +50,7 @@ export type Brouillons = {
   "regles-en-ligne": { ouvert: boolean; confirmationAuto: string; avanceMax: string; delai: string };
   emails: { emails: boolean; rappel: boolean };
   telephone: { tel: string };
+  habitues: { niveaux: SaisieNiveau[] };
 };
 /** Les réglages enregistrés et les places : ce que les cadres lisent des autres cadres vient toujours d'ici, jamais d'un brouillon voisin */
 export type ContexteReglages = { reglages: ReglagesResa; capacites: Capacites };
@@ -67,6 +74,7 @@ export function brouillonsDe({ reglages: r, capacites: c }: ContexteReglages): B
     emails: { emails: r.enLigne.emails, rappel: r.enLigne.rappel === true },
     // Le téléphone du restaurant, écrit comme on le lit (« 02 99 … ») ; il est enregistré sous une seule écriture
     telephone: { tel: afficherTelephone(r.telephoneRestaurant) },
+    habitues: { niveaux: r.habitues.map((n: NiveauHabitue) => ({ nom: n.nom, des: String(n.des), couleur: n.couleur })) },
   };
 }
 
@@ -184,6 +192,7 @@ export function reprendreSaisie(texte: string | null | undefined, base: Brouillo
     if (b === undefined || !(typeof vu === "string" || vu === null) || !memeForme(b, base[c])) continue;
     if (c === "par-creneau" && !SERVICES.every((s) => creneauxLisibles((b as Brouillons["par-creneau"]).parCreneau[s]))) continue;
     if (c === "exceptions-service" && !(b as Brouillons["exceptions-service"]).exceptions.every((e) => memeForme(e, EXCEPTION_VIDE))) continue;
+    if (c === "habitues" && !(b as Brouillons["habitues"]).niveaux.every((n) => memeForme(n, NIVEAU_VIDE))) continue;
     if (memeBrouillon(c, b as Brouillons[typeof c], base[c], proposes)) continue;
     (sortie.brouillons as Record<string, unknown>)[c] = b;
     sortie.vus[c] = vu;
@@ -277,6 +286,8 @@ const CONTROLES: { [C in CadreReglages]: (b: Brouillons[C], ctx: ContexteReglage
   },
   emails: () => null,
   telephone: (b) => (b.tel.trim() && !normaliserTelephone(b.tel) ? "Ce numéro n'est pas reconnu." : null),
+  // Une phrase par cas, la même qu'au serveur (validerNiveaux)
+  habitues: (b) => { const v = validerNiveaux(niveauxSaisis(b.niveaux)); return "erreur" in v ? v.erreur : null; },
 };
 export function controlerCadre<C extends CadreReglages>(cadre: C, b: Brouillons[C], ctx: ContexteReglages): string | null {
   return CONTROLES[cadre](b, ctx);
@@ -318,6 +329,7 @@ const CORPS: { [C in CadreReglages]: (b: Brouillons[C], ctx: ContexteReglages) =
   "regles-en-ligne": (b) => ({ reglages: { enLigne: { ouvert: b.ouvert, confirmationAuto: ouNul(b.confirmationAuto), avanceMaxJours: Number(b.avanceMax), delaiMinutes: Number(b.delai) } } }),
   emails: (b) => ({ reglages: { enLigne: { emails: b.emails, rappel: b.rappel } } }),
   telephone: (b) => ({ reglages: { telephoneRestaurant: b.tel.trim() } }),
+  habitues: (b) => ({ reglages: { habitues: niveauxSaisis(b.niveaux) } }),
 };
 export function corpsCadre<C extends CadreReglages>(cadre: C, b: Brouillons[C], ctx: ContexteReglages): CorpsCadre {
   return CORPS[cadre](b, ctx);
@@ -329,7 +341,7 @@ export function corpsCadre<C extends CadreReglages>(cadre: C, b: Brouillons[C], 
  * « Étiquettes » tient le catalogue des étiquettes du fichier clients (ReglagesEtiquettes, /api/reservations/etiquettes).
  * La clé d'un sous-menu est la valeur de `?reglage=` : ce sont celles du catalogue de Paramètres (src/lib/parametres.ts).
  */
-export const ANCRES_REGLAGES = ["horaires", "creneaux", "places", "zones", "prise", "exceptions", "en-ligne", "telephone", "plans", "etiquettes", "clients"] as const;
+export const ANCRES_REGLAGES = ["horaires", "creneaux", "places", "zones", "prise", "exceptions", "en-ligne", "telephone", "plans", "etiquettes", "habitues", "clients"] as const;
 export type AncreReglages = (typeof ANCRES_REGLAGES)[number];
 export type SujetReglages = { cle: AncreReglages; titre: string; cadres: readonly CadreReglages[]; direction?: boolean };
 export const SUJETS_REGLAGES: readonly SujetReglages[] = [
@@ -344,6 +356,7 @@ export const SUJETS_REGLAGES: readonly SujetReglages[] = [
   { cle: "plans", titre: "Plans de salle", cadres: [] },
   // Le catalogue des étiquettes du fichier clients : ses cadres ne sont pas des réglages du cahier, ils ont leur propre route
   { cle: "etiquettes", titre: "Étiquettes", cadres: [] },
+  { cle: "habitues", titre: "Habitués", cadres: ["habitues"] },
   { cle: "clients", titre: "Fichier clients", cadres: [], direction: true },
 ];
 export const estAncreReglages = (v: unknown): v is AncreReglages => ANCRES_REGLAGES.includes(v as AncreReglages);

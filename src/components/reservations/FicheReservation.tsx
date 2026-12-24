@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { ACCENT, ATTENTION, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, FAIBLE, MAUVAIS, MUTED, OCRE_FONCE, OSWALD, SOMBRE } from "@/components/ui/charte";
+import { ACCENT, ATTENTION, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, FAIBLE, MAUVAIS, MUTED, OCRE_FONCE, OSWALD, SOMBRE, pastille, surligne } from "@/components/ui/charte";
 import { LIBELLE_TABLE_PREFEREE, cleNom, couvertsPresents, ecrireTables, occupationTables, placesDes, proposerTables, tablesDe, tablesInconnues, tablesPrises as tablesPrisesA, toutesTables, type PlanSalle as Plan, type TableSituee } from "@/lib/reservationsPlan";
 import { useLargeurMin } from "@/hooks/useBureau";
 import { fetchApi } from "@/lib/fetchApi";
@@ -9,6 +9,8 @@ import { getParisDate } from "@/lib/dateHelpers";
 import { doitConfirmer } from "@/lib/reservationsPublic";
 import { ERREUR_FICHE_DEPASSEE, ficheDepassee } from "@/lib/reservationsEchanges";
 import type { CatalogueEtiquettes } from "@/lib/reservationsEtiquettes";
+import { adresseApresNumero, adresseDuChoix, texteProposition, type ClientPropose } from "@/lib/reservationsFichier";
+import { usePropositions } from "@/components/reservations/PropositionsClient";
 import { ListePlats } from "@/components/reservations/PreferencesClient";
 import { ETIQUETTE, Fenetre, LIBELLE_SERVICE, PRINCIPAL, ResumeClient, SERVICES, lireErreur, maintenant, message, plein, type ClientConnu } from "@/components/reservations/commun";
 import { EchangesClient } from "@/components/reservations/FenetresEchanges";
@@ -45,10 +47,10 @@ export const modeleClient = (c: ClientConnu): Modele => ({
   id: null, couverts: null, nom: c.nom, prenom: c.prenom ?? null, civilite: (CIVILITES as string[]).includes(c.civilite ?? "") ? (c.civilite as CiviliteResa) : null, telephone: c.telephone, email: c.email, notes: null,
 });
 
-/** La fiche du client de ce numéro et le catalogue des étiquettes (leurs couleurs) ; client null s'il n'en a pas, ou si la lecture n'a pas abouti */
+/** La fiche du client de ce numéro (ou de cet identifiant, quand il est connu : le numéro ne passe alors pas dans l'adresse) et le catalogue des étiquettes (leurs couleurs) ; client null s'il n'en a pas, ou si la lecture n'a pas abouti */
 type ClientLu = { client: ClientConnu | null; catalogue: CatalogueEtiquettes | null };
-async function lireClient(telephone: string): Promise<ClientLu> {
-  const res = await fetchApi(`/api/reservations?telephone=${encodeURIComponent(telephone)}`).catch(() => null);
+async function lireClient(par: { telephone: string } | { id: string }): Promise<ClientLu> {
+  const res = await fetchApi(`/api/reservations?${"id" in par ? `client=${encodeURIComponent(par.id)}` : `telephone=${encodeURIComponent(par.telephone)}`}`).catch(() => null);
   const j = res && res.ok ? ((await res.json().catch(() => null)) as { client: ClientConnu | null; catalogueEtiquettes?: CatalogueEtiquettes } | null) : null;
   return { client: j?.client ?? null, catalogue: j?.catalogueEtiquettes ?? null };
 }
@@ -65,7 +67,7 @@ const grille = (n: number): CSSProperties => ({ display: "grid", gridTemplateCol
 /** Un choix à toucher : bord et fond terracotta quand il est pris (le bord en une seule propriété, voir `plein`) */
 const choix = (actif: boolean): CSSProperties => ({ ...BTN, border: `1px solid ${actif ? ACCENT : BORD}`, background: actif ? "#f5e9e2" : "#fff", fontWeight: actif ? 700 : 500, fontSize: 15, minHeight: 44, padding: "8px 14px", whiteSpace: "normal" });
 const gros = (actif: boolean): CSSProperties => ({ ...choix(actif), minHeight: 56, padding: "8px 6px", fontSize: 16, display: "grid", justifyItems: "center", alignContent: "center", gap: 2, lineHeight: 1.2 });
-/** Pour du texte : l'orange des liserés (ATTENTION) serait trop pâle à lire */
+/** Pour du texte : ATTENTION serait trop pâle à lire */
 const COULEUR_REMPLISSAGE: Record<Remplissage, string> = { libre: SOMBRE, presque: OCRE_FONCE, plein: MAUVAIS };
 const jourBref = (jour: string) => new Date(`${jour}T12:00:00`).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" });
 
@@ -120,10 +122,12 @@ function TuileHoraire({ c, actif, connu, choisir }: { c: CreneauVu; actif: boole
   const dit = [c.heure, connu ? `${c.arrivent} couverts arrivent${c.limite != null ? ` sur ${c.limite}` : ""}, ${c.presents} à table${c.places != null ? ` sur ${c.places}` : ""}` : "", mot, c.enLigne ? "" : "fermé en ligne"].filter(Boolean).join(", ");
   return (
     <button type="button" aria-pressed={actif} aria-label={dit} onClick={choisir}
-      style={{ ...choix(actif), minHeight: 58, padding: "6px 12px 6px 18px", display: "flex", alignItems: "center", gap: 10, textAlign: "left", boxShadow: connu && c.etat !== "libre" ? `inset 6px 0 0 ${c.etat === "plein" ? MAUVAIS : ATTENTION}` : "none" }}>
+      // Choisi : fond et bord épais terracotta. Plein ou presque : fond à la couleur de l'état. Les deux à la fois : le choix
+      // prend le fond, et la pastille dit toujours que l'horaire est plein
+      style={{ ...choix(actif), ...(mot && !actif ? surligne(c.etat === "plein" ? MAUVAIS : OCRE_FONCE) : {}), ...(actif ? { border: `2px solid ${ACCENT}` } : {}), minHeight: 58, padding: actif ? "5px 11px" : "6px 12px", display: "flex", alignItems: "center", gap: 10, textAlign: "left" }}>
       <span style={{ flex: 1, minWidth: 0, display: "grid", lineHeight: 1.2 }}>
         <span style={{ fontFamily: OSWALD, fontWeight: 700, fontSize: 19, fontVariantNumeric: "tabular-nums" }}>{c.heure} {!c.enLigne && <Interdit />}</span>
-        {mot && <span style={{ fontSize: 11.5, fontWeight: 700, color: COULEUR_REMPLISSAGE[c.etat] }}>{mot}</span>}
+        {mot && <span style={{ ...pastille(COULEUR_REMPLISSAGE[c.etat]), justifySelf: "start", marginTop: 2 }}>{mot}</span>}
       </span>
       {connu && compteur(c.arrivent, c.limite, "arrivent")}
       {connu && compteur(c.presents, c.places, "à table")}
@@ -198,6 +202,7 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
   const [autreNom, setAutreNom] = useState(false);
   const [telephone, setTelephone] = useState(afficherTelephone(source?.telephone));
   const [email, setEmail] = useState(source?.email ?? "");
+  const [emailDepart] = useState(email);
   const [zone, setZone] = useState<ZoneResa | null>(resa?.zone ?? tableDepart?.zone ?? null);
   // Les tables montrées : celles de la zone de la réservation, tant qu'on n'a pas demandé à en voir d'autres
   const [zoneTables, setZoneTables] = useState<ZoneResa | null | undefined>(undefined);
@@ -250,26 +255,60 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
       setPrenom((v) => (!v.trim() || v === avant.prenom ? apres.prenom : v));
       setCivilite((v) => (v == null || v === avant.civilite ? apres.civilite : v));
     }
-    // En modification, l'adresse de la fiche client ne s'écrit pas seule : elle partirait avec le reste, et la confirmation aussi
-    if (nouvelle) setEmail((m) => (!m.trim() || m === avant.email ? apres.email : m));
+    // En modification, l'adresse de la fiche client ne s'écrit pas seule : elle partirait avec le reste, et la confirmation
+    // aussi. Celle d'une proposition choisie puis corrigée s'en va de même.
+    setEmail((m) => adresseApresNumero({ vue: m, remplie: avant.email, fiche: apres.email, depart: emailDepart, creation: nouvelle }));
+    // Un « Oui » donné pour l'adresse du client précédent ne vaut pas pour celle-ci ; un « Non » reste
+    if (apres.email !== avant.email) setCourrielChoisi((v) => (v === true ? null : v));
     setEmailFiche(apres.email);
     rempli.current = apres;
-  }, [passage, nouvelle]);
+  }, [passage, nouvelle, emailDepart]);
   const chercher = async (brut: string) => {
     const tel = normaliserTelephone(brut);
     if (!tel) { cherche.current = ""; montrer(null); return; }
     if (cherche.current === tel) return;
     cherche.current = tel;
-    const lu = await lireClient(tel);
+    const lu = await lireClient({ telephone: tel });
     if (cherche.current === tel) { setCatalogue(lu.catalogue); montrer(lu.client); }
   };
+  /**
+   * Une proposition touchée : elle remplit le numéro, le nom, le prénom, la civilité et l'e-mail, puis ramène toute la
+   * fiche comme un numéro reconnu. L'adresse suit adresseDuChoix. L'adresse de la
+   * fiche n'envoie rien : un « Oui » donné pour une autre adresse ne vaut pas pour celle-ci.
+   */
+  const [enSaisie, setEnSaisie] = useState<"telephone" | "nom" | "prenom" | null>(null);
+  const prendreClient = (c: ClientPropose) => {
+    const adresse = c.email ?? "";
+    setTelephone(afficherTelephone(c.telephone));
+    nomVu.current = c.nom; setNom(c.nom);
+    setPrenom(c.prenom ?? ""); setCivilite(c.civilite);
+    setEmail(adresseDuChoix({ vue: email, remplie: rempli.current.email, fiche: adresse, depart: emailDepart, departSansNumero: !source?.telephone }));
+    setEmailFiche(adresse); setCourrielChoisi(null);
+    rempli.current = { nom: c.nom, prenom: c.prenom ?? "", civilite: c.civilite, email: adresse };
+    setClient(null); setNoteClient(null);
+    cherche.current = c.telephone;
+    void lireClient({ id: c.id }).then((lu) => {
+      // Fiche illisible : ce qui vient d'être rempli reste, seul le résumé du client manque
+      if (cherche.current === c.telephone && lu.client) { setCatalogue(lu.catalogue); montrer(lu.client); }
+    });
+  };
+  const finSaisie = useCallback(() => setEnSaisie(null), []);
+  // Ce que l'équipe a tapé en dernier dans chaque champ : ce qu'une fiche a rempli ne resserre pas la recherche
+  const [tapes, setTapes] = useState({ nom: "", prenom: "" });
+  // Dans le prénom, le nom déjà tapé resserre la recherche, et l'inverse ; « Client de passage » n'est pas un nom à chercher
+  const propositions = usePropositions({
+    actif: enSaisie, type: enSaisie === "telephone" ? "telephone" : "nom", texte: enSaisie === "telephone" ? telephone : texteProposition(enSaisie ?? "nom", { nom: nom === PASSAGE ? "" : nom, prenom }, tapes),
+    sauf: client?.id ?? null, niveaux: reglagesCahier.habitues, choisir: prendreClient, quitter: finSaisie,
+  });
+  const { quitterChamp } = propositions;
+  const champsCoteACote = useLargeurMin(480);
   const telInitial = source?.telephone ?? "";
   useEffect(() => {
     if (!telInitial) return;
     let annule = false;
     cherche.current = telInitial;
     (async () => {
-      const lu = await lireClient(telInitial);
+      const lu = await lireClient({ telephone: telInitial });
       if (!annule && cherche.current === telInitial) { setCatalogue(lu.catalogue); montrer(lu.client); }
     })();
     return () => { annule = true; };
@@ -390,12 +429,13 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
 
   /** Ce qui a été envoyé au client et ce qu'il a fait depuis son lien, en clair */
   const suivi = (resa?.journal ?? []).flatMap((l) => { const texte = journalEnClair(l); return texte ? [{ texte, rate: l.issue === "non_envoye" }] : []; });
-  // La ligne « E-mail de confirmation » : à la création seulement, quand le réglage est actif, qu'une adresse est saisie et
+  // La ligne « E-mail de confirmation » : à la création, quand le réglage est actif, qu'une adresse est saisie et
   // que le serveur écrirait bien au client (même règle que doitConfirmer : pas de client de passage, pas de date passée)
-  const courrielPropose = !resa && !passage && doitConfirmer({ emailsActifs: reglages.enLigne.emails, email, origine, statutApres: statut, jour: date, heure: heureLue, maintenant: instant });
   // Une adresse reprise (de la fiche du client, ou de la réservation copiée) n'a pas été dictée pour cette réservation-ci
   const adresseCopiee = modele?.id != null && !!modele.email && email === modele.email;
   const adresseReprise = (emailFiche !== "" && email === emailFiche) || adresseCopiee;
+  // En modification, seulement quand l'adresse vient d'être reprise d'une fiche client et que confirmer écrirait au client
+  const courrielPropose = !passage && (!resa || (adresseReprise && email !== (ouverte?.email ?? ""))) && doitConfirmer({ emailsActifs: reglages.enLigne.emails, email, origine, statutAvant: resa ? (ouverte ?? resa).statut : undefined, statutApres: statut, jour: date, heure: heureLue, maintenant: instant });
   const avecCourriel = courrielChoisi ?? !adresseReprise;
   // Un client de passage n'a rien à fournir
   const sansExigence = estPassage(origine, statut);
@@ -657,20 +697,25 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
 
   const cadreQui = (
     <Cadre titre={passage ? "Qui (facultatif)" : "Qui"}>
-      <label>{etiquette("Téléphone", exige.telephone)}
-        <input type="tel" inputMode="tel" autoComplete="off" id={idDe("telephone")} aria-required={exige.telephone} value={telephone} placeholder="06 12 34 56 78" style={{ ...SAISIE, ...enErreur("telephone") }}
-          onChange={(e) => { setTelephone(e.target.value); if (normaliserTelephone(e.target.value)) void chercher(e.target.value); }} onBlur={() => void chercher(telephone)} />
-      </label>
+      <div style={{ ...PILE, gap: 8 }}>
+        <label>{etiquette("Téléphone", exige.telephone)}
+          <input {...propositions.proprietes("telephone")} type="tel" inputMode="tel" autoComplete="off" id={idDe("telephone")} aria-required={exige.telephone} value={telephone} placeholder="06 12 34 56 78" style={{ ...SAISIE, ...enErreur("telephone") }}
+            onChange={(e) => { setTelephone(e.target.value); setEnSaisie("telephone"); if (normaliserTelephone(e.target.value)) void chercher(e.target.value); }} onBlur={(e) => { quitterChamp(e); void chercher(telephone); }} />
+        </label>
+        {propositions.liste("telephone")}
+      </div>
       {client?.bloque && (
         <div role="alert" style={{ ...message(MAUVAIS), display: "grid", gap: 2 }}>
           <b style={{ color: MAUVAIS }}>Client bloqué</b>
           <span>Ce numéro est bloqué dans le fichier clients. Vous pouvez quand même enregistrer la réservation.</span>
         </div>
       )}
-      {client && <ResumeClient client={client} catalogue={catalogue} />}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 200px), 1fr))", gap: 14 }}>
-        <label>{etiquette("Nom", !passage)}<input id={idDe("nom")} aria-required="true" value={nom} onChange={(e) => { nomVu.current = e.target.value; setNom(e.target.value); }} autoComplete="off" style={{ ...SAISIE, ...enErreur("nom") }} /></label>
-        <label>{etiquette("Prénom", exige.prenom)}<input id={idDe("prenom")} aria-required={exige.prenom} value={prenom} onChange={(e) => setPrenom(e.target.value)} autoComplete="off" style={{ ...SAISIE, ...enErreur("prenom") }} /></label>
+      {client && <ResumeClient client={client} catalogue={catalogue} niveaux={reglagesCahier.habitues} />}
+      <div style={{ display: "grid", gridTemplateColumns: champsCoteACote ? "repeat(2, minmax(0, 1fr))" : "minmax(0, 1fr)", gap: 14 }}>
+        <label>{etiquette("Nom", !passage)}<input {...propositions.proprietes("nom")} id={idDe("nom")} aria-required="true" value={nom} onChange={(e) => { nomVu.current = e.target.value; setNom(e.target.value); setTapes({ ...tapes, nom: e.target.value }); setEnSaisie("nom"); }} onBlur={quitterChamp} autoComplete="off" style={{ ...SAISIE, ...enErreur("nom") }} /></label>
+        {!champsCoteACote && enSaisie === "nom" && <div>{propositions.liste("nom")}</div>}
+        <label>{etiquette("Prénom", exige.prenom)}<input {...propositions.proprietes("prenom")} id={idDe("prenom")} aria-required={exige.prenom} value={prenom} onChange={(e) => { setPrenom(e.target.value); setTapes({ ...tapes, prenom: e.target.value }); setEnSaisie("prenom"); }} onBlur={quitterChamp} autoComplete="off" style={{ ...SAISIE, ...enErreur("prenom") }} /></label>
+        {(enSaisie === "prenom" || (champsCoteACote && enSaisie === "nom")) && <div style={{ gridColumn: "1 / -1" }}>{propositions.liste(enSaisie)}</div>}
       </div>
       {exige.email && <label>{etiquette("E-mail", true)}{champEmail}</label>}
       {prisParEnVue && <label>{etiquette("Prise par", true)}{champPrisPar}</label>}

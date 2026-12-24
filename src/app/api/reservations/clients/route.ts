@@ -6,7 +6,7 @@ import { ERREUR_ETIQUETTES_CHANGEES, catalogueVisible, etiquettesEquipier, etiqu
 import { BORNES } from "@/lib/reservationsImport";
 import { composerPlats, lirePlatsHabituels, validerTablesPreferees } from "@/lib/reservationsPreferences";
 import { ligneCreation, validerCreationClient } from "@/lib/reservationsFichier";
-import { accesReservations, lirePlanEtab } from "../acces";
+import { accesReservations, lirePlanEtab, lireReglagesEtab } from "../acces";
 import { lireCarteEtab } from "../carte";
 import { absentEnBase } from "../courriel";
 import { COLONNES_PREFERENCES, MIGRATION_PREFERENCES_ABSENTE, lireFicheClient } from "../clients";
@@ -18,7 +18,8 @@ export const runtime = "nodejs";
 /**
  * La fiche client du cahier, modifiable (25/12/2026). Réservée à qui a le cahier (accesReservations) et bornée à
  * l'établissement en cours : une fiche d'un autre établissement répond 404.
- * GET ?telephone=… ou ?id=… : { client, etiquettes, catalogueEtiquettes, salles, droits }.
+ * GET ?telephone=… ou ?id=… : { client, etiquettes, catalogueEtiquettes, salles, niveaux, droits }.
+ *   `niveaux` : les niveaux d'habitués réglés ; vide tant que rien n'est réglé (ou s'ils n'ont pas pu être lus).
  *   `salles` : les tables du plan rangées par salle (nom, places), pour choisir les tables préférées ; null si le plan
  *   n'a pas pu être lu.
  *   `client` : la fiche (nom, prénom, civilité, e-mail, note, étiquettes, bloqué, accords pour les e-mails et les SMS
@@ -86,11 +87,12 @@ export async function GET(req: NextRequest) {
   const catalogue = await lireCatalogueEtab(a.etabId).then((c) => c.catalogue, () => null);
   if (!catalogue) return non(CATALOGUE_ILLISIBLE, 500);
   const communs = { catalogueEtiquettes: catalogueVisible(catalogue, a.manager), droits: { reserve: a.manager, etiquettes: true } };
-  if (id == null && !telephone) return NextResponse.json({ client: null, etiquettes: [], ...communs });
-  const [client, etiquettes, salles] = await Promise.all([lireFicheClient(a.etabId, id != null ? { id } : { telephone: telephone as string }, { manager: a.manager, catalogue }), lireEtiquettes(a.etabId, catalogue, a.manager),
+  if (id == null && !telephone) return NextResponse.json({ client: null, etiquettes: [], niveaux: [], ...communs });
+  const [client, etiquettes, niveaux, salles] = await Promise.all([lireFicheClient(a.etabId, id != null ? { id } : { telephone: telephone as string }, { manager: a.manager, catalogue }), lireEtiquettes(a.etabId, catalogue, a.manager),
+    lireReglagesEtab(a.etabId).then((r) => r.habitues, () => []),
     lirePlanEtab(a.etabId).then(({ plan }) => plan.salles.filter((s) => s.tables.length > 0).map((s) => ({ nom: s.nom, tables: s.tables.map((t) => ({ nom: t.nom, places: t.max })) })), () => null)]);
   if (client === "panne") return non("La fiche du client n'a pas pu être lue. Réessayez.", 500);
-  return NextResponse.json({ client, etiquettes, salles, ...communs });
+  return NextResponse.json({ client, etiquettes, salles, niveaux, ...communs });
 }
 
 export async function PATCH(req: NextRequest) {

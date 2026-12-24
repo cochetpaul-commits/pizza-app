@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState, type CSSProperties } from "react";
-import { ATTENTION, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, FAIBLE, INTERTITRE, MAUVAIS, MUTED, OSWALD, SOMBRE, filtre, h1 } from "@/components/ui/charte";
+import { ATTENTION, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, FAIBLE, INTERTITRE, MAUVAIS, MUTED, OSWALD, SOMBRE, filtre, h1, messageEtat } from "@/components/ui/charte";
 import { fetchApi } from "@/lib/fetchApi";
 import { useBureau } from "@/hooks/useBureau";
 import { LIBELLE_ZONE, ZONES, type ZoneResa } from "@/lib/reservations";
@@ -316,8 +316,8 @@ export function AtelierPlan({ plan, version, fermer, enregistre }: { plan: Plan;
           <button type="button" style={BTN} onClick={quitter}>Fermer</button>
           <button type="button" style={{ ...PLEIN, opacity: envoi || !modifie ? 0.6 : 1 }} disabled={envoi || !modifie} onClick={() => void enregistrer()}>{envoi ? "Enregistrement…" : "Enregistrer"}</button>
         </div>
-        {erreur && <div style={{ ...CADRE, padding: "10px 14px", boxShadow: `inset 6px 0 0 ${MAUVAIS}`, color: MAUVAIS, fontSize: 13.5 }}>{erreur}</div>}
-        {note && <div style={{ ...CADRE, padding: "10px 14px", boxShadow: `inset 6px 0 0 ${ATTENTION}`, fontSize: 13.5, display: "flex", gap: 10, alignItems: "center" }}><span style={{ flex: 1 }}>{note}</span><button type="button" style={BTN} onClick={() => setNote(null)}>Fermer</button></div>}
+        {erreur && <div style={{ ...messageEtat(MAUVAIS), color: MAUVAIS, fontSize: 13.5 }}>{erreur}</div>}
+        {note && <div style={{ ...messageEtat(ATTENTION), fontSize: 13.5, display: "flex", gap: 10, alignItems: "center" }}><span style={{ flex: 1 }}>{note}</span><button type="button" style={BTN} onClick={() => setNote(null)}>Fermer</button></div>}
 
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
           {VUES.map((v) => <button key={v} type="button" style={{ ...filtre(vue === v), minHeight: 40 }} onClick={() => changerVue(v)}>{LIBELLE_VUE[v]}{v === "groupes" && reperes.groupes.length > 0 ? ` · ${reperes.groupes.length}` : ""}</button>)}

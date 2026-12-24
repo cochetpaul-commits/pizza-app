@@ -13,12 +13,14 @@ export type ColonneMobile = { libelle?: ReactNode; largeur?: number | string; al
 const BORD = "#ddd6c8";
 export const TH_MOBILE: CSSProperties = { background: "#faf7f1", textAlign: "left", fontSize: 10.5, letterSpacing: ".08em", textTransform: "uppercase", color: "#a39d92", padding: "8px 10px", borderBottom: `1px solid ${BORD}`, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" };
 
-export function TableauMobile({ colonnes, enSection, sansCadre, entete = true, children, pied }: {
+export function TableauMobile({ colonnes, enSection, sansCadre, sansLisere = false, entete = true, children, pied }: {
   colonnes: ColonneMobile[];
   /** Accroché sous une barre de catégorie : coins du haut droits, pas de bord haut */
   enSection?: boolean;
   /** Le cadre blanc est déjà fourni par l'appelant (plusieurs tableaux dans un même cadre) */
   sansCadre?: boolean;
+  /** Pas de colonne de liseré à gauche : les lignes commencent à la première colonne (module Réservations, 24/12/2026) */
+  sansLisere?: boolean;
   entete?: boolean;
   children: ReactNode;
   pied?: ReactNode;
@@ -26,13 +28,13 @@ export function TableauMobile({ colonnes, enSection, sansCadre, entete = true, c
   const table = (
     <table style={{ borderCollapse: "collapse", width: "100%", tableLayout: "fixed", fontSize: 13 }}>
       <colgroup>
-        <col style={{ width: 4 }} />
+        {!sansLisere && <col style={{ width: 4 }} />}
         {colonnes.map((c, i) => <col key={i} style={c.largeur != null ? { width: c.largeur } : undefined} />)}
       </colgroup>
       {entete && (
         <thead>
           <tr>
-            <th style={{ ...TH_MOBILE, padding: 0 }} />
+            {!sansLisere && <th style={{ ...TH_MOBILE, padding: 0 }} />}
             {colonnes.map((c, i) => <th key={i} style={{ ...TH_MOBILE, textAlign: c.align ?? "left", paddingLeft: i === 0 ? 10 : c.align === "right" ? 4 : 10, paddingRight: c.align === "right" ? 6 : 8 }}>{c.libelle ?? ""}</th>)}
           </tr>
         </thead>

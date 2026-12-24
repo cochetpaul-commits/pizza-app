@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
-  CHIFFRES_MIN, RECHERCHE_MAX, TAILLE_PAGE, analyserRecherche, echapperMotif, filtresRecherche, habituesParLeCahier, ligneCreation, lireFiltre, lirePage,
-  motifSansAccents, nombrePages, validerCreationClient, valeurFiltre,
+  CHIFFRES_MIN, RECHERCHE_MAX, TAILLE_PAGE, analyserRecherche, echapperMotif, adresseApresNumero, adresseDuChoix, filtresProposition, plusVenus, texteProposition, filtresRecherche, habituesParLeCahier, ligneCreation, lireFiltre, lirePage,
+  motifSansAccents, nombrePages, seuilHabitues, validerCreationClient, valeurFiltre,
 } from "@/lib/reservationsFichier";
 import { BORNES } from "@/lib/reservationsImport";
 
@@ -192,6 +192,69 @@ describe("pages et filtres", () => {
   });
 });
 
+describe("filtresProposition : proposer sans laisser parcourir le fichier", () => {
+  it("rien sous 3 lettres ou 4 chiffres, ni hors de ce que le champ attend", () => {
+    for (const v of ["", "a", "ex", "Le M", "a b c", "...", "''-", 3, null, "elodie@exemple.fr", "0639"]) expect(filtresProposition("nom", v), String(v)).toBeNull();
+    for (const v of ["", "063", "06 3", "+33", "+33 6 39", "0033 639", "Exemplaire", null]) expect(filtresProposition("telephone", v), String(v)).toBeNull();
+  });
+  it("à partir de 3 lettres : début d'un nom ou d'un prénom, sans accent, jamais dans l'e-mail", () => {
+    const f = filtresProposition("nom", "Élo exe")!;
+    expect(f).toHaveLength(2);
+    expect(f.join()).not.toContain("email");
+    expect(f[0]).toBe('nom.imatch."(^|[^[:alpha:]])[eéèêëEÉÈÊË]l[oôöóõOÔÖÓÕ]",prenom.imatch."(^|[^[:alpha:]])[eéèêëEÉÈÊË]l[oôöóõOÔÖÓÕ]"');
+  });
+  it("un caractère spécial tapé reste du texte", () => {
+    expect(filtresProposition("nom", 'abc")*,id.neq.')!.join()).toContain('\\\\)\\\\*');
+    expect(filtresProposition("nom", "...abc")).toHaveLength(1);
+  });
+  it("à partir de 4 chiffres : un morceau, ou le numéro entier", () => {
+    expect(filtresProposition("telephone", "06 39")).toEqual(['telephone.match."^\\\\+33639",telephone.match."0639"']);
+    expect(filtresProposition("telephone", "+33 6 39 9")).toHaveLength(1);
+    expect(filtresProposition("telephone", "06 39 98 01 02")).toEqual(['telephone.eq."+33639980102"']);
+  });
+});
+
+describe("clients proposés : lesquels, et ce que leur choix remplit", () => {
+  it("compte aussi les venues du cahier avant de couper", () => {
+    const fiches = [{ id: "a", visites_importees: 2 }, { id: "b", visites_importees: 1 }, { id: "c", visites_importees: null }];
+    expect(plusVenus(fiches, new Map([["c", 9]]), 2).map((f) => [f.id, f.visites])).toEqual([["c", 9], ["a", 2]]);
+    expect(plusVenus(fiches, new Map([["b", 1]])).map((f) => f.id)).toEqual(["a", "b", "c"]);
+  });
+  it("ne joint l'autre champ que s'il a été tapé à la main", () => {
+    expect(texteProposition("nom", { nom: "Essai", prenom: "Anne" }, { nom: "Essai", prenom: "" })).toBe("Essai");
+    expect(texteProposition("nom", { nom: "Essai", prenom: "Anne" }, { nom: "Essai", prenom: "Anne" })).toBe("Anne Essai");
+    expect(texteProposition("prenom", { nom: "Essai", prenom: "Anne" }, { nom: "Autre", prenom: "Anne" })).toBe("Anne");
+  });
+  it("numéro corrigé : l'adresse du client précédent ne reste pas", () => {
+    const base = { remplie: "a@exemple.fr", fiche: "b@exemple.fr", depart: "r@exemple.fr", creation: false };
+    expect(adresseApresNumero({ ...base, vue: "a@exemple.fr" })).toBe("r@exemple.fr");
+    expect(adresseApresNumero({ ...base, vue: "tapee@exemple.fr" })).toBe("tapee@exemple.fr");
+    // La fiche relue du client choisi : rien ne bouge
+    expect(adresseApresNumero({ ...base, vue: "a@exemple.fr", fiche: "a@exemple.fr" })).toBe("a@exemple.fr");
+    // En modification, l'adresse d'une fiche ne s'écrit jamais seule
+    expect(adresseApresNumero({ ...base, vue: "", remplie: "" })).toBe("");
+    expect(adresseApresNumero({ ...base, vue: "a@exemple.fr", creation: true })).toBe("b@exemple.fr");
+    expect(adresseApresNumero({ ...base, vue: "tapee@exemple.fr", creation: true })).toBe("tapee@exemple.fr");
+  });
+  it("client choisi sans e-mail : garde l'adresse d'une réservation sans numéro, pas celle d'un autre client", () => {
+    const base = { vue: "r@exemple.fr", remplie: "", fiche: "", depart: "r@exemple.fr", departSansNumero: true };
+    expect(adresseDuChoix(base)).toBe("r@exemple.fr");
+    expect(adresseDuChoix({ ...base, departSansNumero: false })).toBe("");
+    expect(adresseDuChoix({ ...base, vue: "a@exemple.fr", remplie: "a@exemple.fr" })).toBe("r@exemple.fr");
+    expect(adresseDuChoix({ ...base, vue: "tapee@exemple.fr", departSansNumero: false })).toBe("tapee@exemple.fr");
+    expect(adresseDuChoix({ ...base, vue: "" })).toBe("");
+    expect(adresseDuChoix({ ...base, fiche: "b@exemple.fr" })).toBe("b@exemple.fr");
+  });
+});
+
+describe("le filtre « Habitués » suit les niveaux réglés", () => {
+  it("5 venues tant que rien n'est réglé, puis le plus petit niveau", () => {
+    expect(seuilHabitues([])).toBe(5);
+    expect(seuilHabitues(null)).toBe(5);
+    expect(seuilHabitues([{ nom: "B", des: 12, couleur: "bleu" }, { nom: "A", des: 3, couleur: "vert" }])).toBe(12);
+  });
+});
+
 describe("habituesParLeCahier", () => {
   it("garde ceux qui passent le seuil grâce au cahier seulement", () => {
     const venues = new Map([["a", 5], ["b", 2], ["c", 2], ["d", 1], ["e", 3]]);
@@ -199,6 +262,9 @@ describe("habituesParLeCahier", () => {
     // a : 5 dans le cahier ; b : 2 + 3 ; c : 2 + 2, pas assez ; d : déjà habitué par l'ancien outil ; e : fiche sans venue importée, 3
     expect(habituesParLeCahier(venues, importees)).toEqual(["a", "b"]);
     expect(habituesParLeCahier(new Map(), importees)).toEqual([]);
+  });
+  it("met les plus venus d'abord, puis l'identifiant : une coupe retire les moins assidus", () => {
+    expect(habituesParLeCahier(new Map([["a", 5], ["d", 6], ["c", 6], ["z", 4]]), new Map([["z", 4]]))).toEqual(["z", "c", "d", "a"]);
   });
 });
 

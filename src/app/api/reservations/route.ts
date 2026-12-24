@@ -3,7 +3,7 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { STATUTS, champManquant, suiteModification, estPassage, decalerJour, estJour, normaliserTelephone, validerSaisie, type SaisieResa } from "@/lib/reservations";
 import { accesReservations as acces, lireCapacites, lirePlanEtab, lireReglagesAvecMeteo, lireReglagesEtab } from "./acces";
 import { doitConfirmer, lienSuivi, maintenantParis, prenomPourCourriel } from "@/lib/reservationsPublic";
-import { clientConnu, lireFicheClient, rattacherClient } from "./clients";
+import { clientConnu, lireFicheClient, lireVenuesPeriode, rattacherClient } from "./clients";
 import { absentEnBase, envoyerConfirmation, jetonDe, nouveauJeton, origineSuivi, retirerDuJournal, type IssueCourriel } from "./courriel";
 import { lireJournalDe, lireJournalPeriode } from "./journal";
 import { CLES_PROPOSITION, UUID, avecProposition, pourCahier } from "./lignes";
@@ -23,6 +23,7 @@ export const runtime = "nodejs";
  *   langue, accord pour les e-mails d'information (lecture partagée avec /api/reservations/clients : lireFicheClient),
  *   ses tables préférées et ses plats habituels. Les étiquettes sont filtrées selon le rôle (un équipier ne reçoit pas
  *   celles d'une catégorie réservée) ; `catalogueEtiquettes` : le catalogue que cette personne voit, pour les couleurs.
+ * GET ?client=<identifiant> : la même réponse, pour un client déjà désigné (son numéro ne passe pas dans l'adresse).
  * Chaque réservation porte aussi, quand la base les a, le nouvel horaire proposé au client (proposition_jour,
  *   proposition_heure, proposition_le) ; une modification du jour, de l'heure, de l'adresse ou un état qui n'est plus
  *   « attendu » vide cette proposition (propositionCaduque).
@@ -96,15 +97,16 @@ export async function GET(req: NextRequest) {
   if ("erreur" in a) return a.erreur;
   const q = req.nextUrl.searchParams;
 
-  const brut = q.get("telephone");
-  if (brut != null) {
+  const brut = q.get("telephone"), id = q.get("client");
+  if (brut != null || id != null) {
     const telephone = normaliserTelephone(brut);
-    if (!telephone) return NextResponse.json({ client: null });
+    const par = id != null ? (UUID.test(id) ? { id } : null) : telephone ? { telephone } : null;
+    if (!par) return NextResponse.json({ client: null });
     // La fiche, ses venues et ses dernières réservations : la même lecture que la fiche client du cahier (clients.ts)
     // Les étiquettes d'une catégorie réservée ne partent jamais vers un équipier : sans catalogue lu, pas de fiche
     const catalogue = await lireCatalogueEtab(a.etabId).then((c) => c.catalogue, () => null);
     if (!catalogue) return NextResponse.json({ client: null });
-    const lue = await lireFicheClient(a.etabId, { telephone }, { manager: a.manager, catalogue });
+    const lue = await lireFicheClient(a.etabId, par, { manager: a.manager, catalogue });
     return NextResponse.json({ client: lue === "panne" ? null : lue, catalogueEtiquettes: catalogueVisible(catalogue, a.manager) });
   }
 
@@ -129,7 +131,10 @@ export async function GET(req: NextRequest) {
   }
   const [{ data, error }, { places, reglages }, equipe, planLu, journal] = lu;
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  // Les venues des clients de la période, seulement si des niveaux d'habitués sont réglés : sinon la liste n'en montre rien
+  const venues = reglages.habitues.length > 0 ? await lireVenuesPeriode(a.etabId, du, au) : {};
   return NextResponse.json({
+    venues,
     reservations: ((data ?? []) as unknown as Record<string, unknown>[]).map((r) => ({ ...heureCourte(r), journal: journal.get(r.id as string) ?? [] })),
     // Vrai si les e-mails peuvent porter le lien de suivi (adresse publique de l'appli réglée) ; le rappel en a besoin
     lienSuivi: origineSuivi() != null,

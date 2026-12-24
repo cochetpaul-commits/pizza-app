@@ -2,6 +2,7 @@
  * Cahier de réservations (23/12/2026) : les règles partagées par l'écran et l'API.
  * Pas d'accès à la base ici, seulement du calcul (testé dans __tests__/reservations.test.ts).
  */
+import { NIVEAUX_DEPART, lireNiveaux, type NiveauHabitue } from "@/lib/reservationsNiveaux";
 
 export type ServiceResa = "midi" | "soir";
 /**
@@ -226,6 +227,8 @@ export type ReglagesResa = {
    * Avec lui, la page de réservation, la page de suivi et les e-mails disent « appelez-nous au … ». Aucun numéro n'est écrit dans le code.
    */
   telephoneRestaurant: string;
+  /** Les niveaux d'habitués selon le nombre de venues, du plus petit au plus grand ; NIVEAUX_DEPART tant que rien n'est enregistré */
+  habitues: NiveauHabitue[];
   /**
    * Qui a changé chaque cadre de la page des réglages en dernier, et quand (voir CADRES_REGLAGES, ANCIENS_CADRES). Un cadre absent
    * n'a jamais été changé depuis que cette trace existe : la page n'écrit alors rien. Tenu par le serveur seulement.
@@ -237,7 +240,7 @@ export type ReglagesResa = {
  * trace dans `modifs`. Ils sont rangés par sous-menu dans SUJETS_REGLAGES (src/lib/reservationsReglages.ts) : c'est la
  * clé du sous-menu, pas celle du cadre, que porte `?reglage=`.
  */
-export const CADRES_REGLAGES = ["heures", "ouverture", "ecart", "durees", "par-creneau", "capacites", "jardin", "zones", "prise", "exceptions-service", "fermetures", "regles-en-ligne", "emails", "telephone"] as const;
+export const CADRES_REGLAGES = ["heures", "ouverture", "ecart", "durees", "par-creneau", "capacites", "jardin", "zones", "prise", "exceptions-service", "fermetures", "regles-en-ligne", "emails", "telephone", "habitues"] as const;
 export type CadreReglages = (typeof CADRES_REGLAGES)[number];
 /**
  * Les cadres d'avant les sous-menus (24/12/2026), découpés depuis : leurs traces restent en base sous leur ancien nom.
@@ -297,6 +300,7 @@ const contenuCadre = (r: ReglagesResa, c: Capacites): Record<CadreReglages, unkn
   "regles-en-ligne": [r.enLigne.ouvert, r.enLigne.confirmationAuto, r.enLigne.avanceMaxJours, r.enLigne.delaiMinutes],
   emails: [r.enLigne.emails, r.enLigne.rappel],
   telephone: r.telephoneRestaurant,
+  habitues: r.habitues.map((n) => [n.nom, n.des, n.couleur]),
 });
 /**
  * Les cadres dont le contenu n'est plus le même entre deux états des réglages (et des places). C'est le serveur
@@ -524,7 +528,7 @@ export function reglagesDefaut(joursFermeture: number[] = []): ReglagesResa {
     horaires: { midi: { ...HORAIRES.midi }, soir: { ...HORAIRES.soir } },
     ouverture: Array.from({ length: 7 }, (_, j) => ({ midi: !joursFermeture.includes(j), soir: !joursFermeture.includes(j) })),
     pas: PAS_MINUTES, maxParCreneau: null, groupeMax: null, fermetures: [], exceptions: [], placesPergolas: null,
-    obligatoires: { ...OBLIGATOIRES_DEFAUT }, jardin: jardinDefaut(), durees: [...DUREES_DEFAUT], maxParReservation: null, retardMinutes: 15, creneaux: { midi: {}, soir: {} }, enLigne: enLigneDefaut(), telephoneRestaurant: "", modifs: {},
+    obligatoires: { ...OBLIGATOIRES_DEFAUT }, jardin: jardinDefaut(), durees: [...DUREES_DEFAUT], maxParReservation: null, retardMinutes: 15, creneaux: { midi: {}, soir: {} }, enLigne: enLigneDefaut(), telephoneRestaurant: "", habitues: NIVEAUX_DEPART.map((x) => ({ ...x })), modifs: {},
   };
 }
 
@@ -645,6 +649,7 @@ export function lireReglages(brut: unknown, joursFermeture: number[] = []): Regl
   }
   // Un numéro illisible ne se garde pas : la page dirait « appelez-nous au » suivi de n'importe quoi
   d.telephoneRestaurant = normaliserTelephone(b.telephoneRestaurant) ?? "";
+  if (b.habitues !== undefined) d.habitues = lireNiveaux(b.habitues);
   d.modifs = lireModifs(b.modifs);
   const parService = (b.creneaux ?? {}) as Record<string, unknown>;
   for (const s of ["midi", "soir"] as ServiceResa[]) {

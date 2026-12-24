@@ -1,13 +1,14 @@
 "use client";
 
 import React, { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { ACCENT, ATTENTION, BON, BORD, BTN, FAIBLE, FOND_SURVOL, INFO, INTERTITRE, MAUVAIS, MUTED, OSWALD, SOMBRE, pastille } from "@/components/ui/charte";
+import { ACCENT, ATTENTION, BON, BORD, BTN, FAIBLE, FOND_SURVOL, INFO, INTERTITRE, MAUVAIS, MUTED, OSWALD, SOMBRE, messageEtat, pastille } from "@/components/ui/charte";
 import { accordEnClair, langueEnClair, venuesEnClair } from "@/lib/reservationsImport";
-import type { CatalogueEtiquettes } from "@/lib/reservationsEtiquettes";
+import { COULEUR_TEINTE, ID_VIP, etiquettesDe, type CatalogueEtiquettes } from "@/lib/reservationsEtiquettes";
+import type { NiveauHabitue } from "@/lib/reservationsNiveaux";
 import type { PlatHabituelLu } from "@/lib/reservationsPreferences";
-import type { ServiceResa, StatutResa } from "@/lib/reservations";
+import { afficherTelephone, type ServiceResa, type StatutResa } from "@/lib/reservations";
 import { useBureau } from "@/hooks/useBureau";
-import { ListeEtiquettes } from "@/components/reservations/PiluleEtiquette";
+import { ListeEtiquettes, PiluleEtiquette, PiluleNiveau } from "@/components/reservations/PiluleEtiquette";
 
 /**
  * Ce que le cahier et ses fenêtres (fiche client, message, nouvel horaire) ont en commun : quelques styles de la
@@ -16,8 +17,8 @@ import { ListeEtiquettes } from "@/components/reservations/PiluleEtiquette";
 /** Bouton plein : le bord s'écrit en une seule propriété, React se plaint sinon quand le bouton change d'état */
 export const plein = (couleur: string): CSSProperties => ({ ...BTN, background: couleur, border: `1px solid ${couleur}`, color: "#fff" });
 export const PRINCIPAL: CSSProperties = plein(ACCENT);
-/** Message d'état : fond neutre et liseré de couleur (un cadre blanc à bord perdrait son liseré, une règle globale lui pose une ombre) */
-export const message = (couleur: string): CSSProperties => ({ borderRadius: 10, background: "#f7f3ec", boxShadow: `inset 6px 0 0 ${couleur}`, padding: "10px 14px 10px 18px", fontSize: 13, lineHeight: 1.45 });
+/** Message d'état : surligné à la couleur de l'état (charte) */
+export const message = messageEtat;
 export const ETIQUETTE: CSSProperties = { ...INTERTITRE, display: "block", marginBottom: 6 };
 export const jourCourt = (jour: string) => new Date(`${jour}T12:00:00`).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
 
@@ -196,16 +197,24 @@ export type ClientConnu = {
 /** À la place de « aucune étiquette » quand il en existe que la personne ne peut pas lire : ce peut être une allergie */
 export const ETIQUETTES_MASQUEES = "D'autres informations sont réservées : demandez à un manager.";
 
-/** Ce que le cahier sait d'un client connu : venues (cahier et ancien outil), absences, étiquettes, langue, accord pour les e-mails */
-export function ResumeClient({ client, catalogue }: { client: ClientConnu; /** Pour la couleur des étiquettes ; sans lui, elles sont en gris */ catalogue: CatalogueEtiquettes | null }) {
+/** Ce que le cahier sait d'un client connu : qui il est (nom, numéro, e-mail), s'il est VIP ou habitué, venues (cahier et ancien outil), absences, étiquettes, langue, accord pour les e-mails */
+export function ResumeClient({ client, catalogue, niveaux }: { client: ClientConnu; /** Les niveaux d'habitués réglés ; vide : seul le nombre de venues se montre */ niveaux: readonly NiveauHabitue[]; /** Pour la couleur des étiquettes ; sans lui, elles sont en gris */ catalogue: CatalogueEtiquettes | null }) {
   const importees = client.visites_importees ?? 0;
   const dejaAbsent = client.absences > 0 || client.absence_importee === true;
   const langue = langueEnClair(client.langue);
-  const etiquettes = client.etiquettes ?? [];
+  // VIP en tête, à côté du nom ; les autres étiquettes (allergies comprises) dessous
+  const vip = catalogue ? etiquettesDe(catalogue, client.etiquettes ?? [], [ID_VIP]) : [];
+  const etiquettes = (client.etiquettes ?? []).filter((e) => !vip.some((v) => v.nom === e));
   const qui = [client.prenom, client.nom].filter(Boolean).join(" ");
   return (
     <div style={{ ...message(client.bloque ? MAUVAIS : dejaAbsent ? ATTENTION : BON), display: "grid", gap: 4 }}>
-      <b>{qui ? `Client connu : ${qui}` : "Client connu"}</b>
+      <span style={{ color: MUTED, fontWeight: 600 }}>Client connu</span>
+      <span style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+        <b style={{ fontSize: 17, lineHeight: 1.25, color: SOMBRE, overflowWrap: "anywhere" }}>{qui || "Sans nom"}</b>
+        {vip.map((e) => <PiluleEtiquette key={e.nom} nom={e.nom} couleur={COULEUR_TEINTE[e.couleur]} choisie />)}
+        <PiluleNiveau niveaux={niveaux} venues={client.visites} />
+      </span>
+      <span style={{ fontSize: 14, color: SOMBRE, overflowWrap: "anywhere" }}>{[afficherTelephone(client.telephone), client.email || "pas d'e-mail"].join(" · ")}</span>
       <span style={{ color: MUTED }}>
         {venuesEnClair(client.visites, importees)}
         {client.derniere ? `, la dernière le ${jourCourt(client.derniere)}` : ""}

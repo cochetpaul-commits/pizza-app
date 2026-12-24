@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ATTENTION, BON, BTN, CADRE, CHAMP, MAUVAIS, MUTED, SOMBRE, TD, TH, filtre as pilule, h1, liseret, pastille } from "@/components/ui/charte";
+import { ATTENTION, BON, BTN, CADRE, CHAMP, MAUVAIS, MUTED, SOMBRE, TD, TH, filtre as pilule, h1, ligneSurlignee, pastille } from "@/components/ui/charte";
 import { CelluleProduit, TableauMobile } from "@/components/ui/TableauMobile";
 import { EtatVide } from "@/components/ui/EtatVide";
 import { useBureau, useLargeurMin } from "@/hooks/useBureau";
@@ -12,9 +12,10 @@ import { fetchApi } from "@/lib/fetchApi";
 import { CIVILITES, LIBELLE_CIVILITE, afficherTelephone, normaliserTelephone, type CiviliteResa } from "@/lib/reservations";
 import { BORNES, venuesEnClair } from "@/lib/reservationsImport";
 import type { CatalogueEtiquettes } from "@/lib/reservationsEtiquettes";
-import { ERREUR_TELEPHONE, FILTRES_FICHIER, LANGUES_FICHE, LIBELLE_FILTRE, RECHERCHE_MAX, SEUIL_HABITUE, nombrePages, type FiltreFichier, type LigneFichier } from "@/lib/reservationsFichier";
+import { ERREUR_TELEPHONE, FILTRES_FICHIER, LANGUES_FICHE, LIBELLE_FILTRE, RECHERCHE_MAX, nombrePages, seuilHabitues, type FiltreFichier, type LigneFichier } from "@/lib/reservationsFichier";
+import { lireNiveaux, niveauClient, type NiveauHabitue } from "@/lib/reservationsNiveaux";
 import { FicheClientCahier } from "@/components/reservations/FicheClientCahier";
-import { ListeEtiquettes } from "@/components/reservations/PiluleEtiquette";
+import { ListeEtiquettes, PiluleNiveau } from "@/components/reservations/PiluleEtiquette";
 import { SelecteurEtiquettes } from "@/components/reservations/SelecteurEtiquettes";
 import { ETIQUETTE, Fenetre, PRINCIPAL, jourCourt, lireErreur, message } from "@/components/reservations/commun";
 
@@ -25,7 +26,7 @@ import { ETIQUETTE, Fenetre, PRINCIPAL, jourCourt, lireErreur, message } from "@
  * cherché part dans le corps de la demande, pas dans l'adresse. Une ligne ouvre la fiche modifiable (FicheClientCahier).
  * Ni export, ni sélection en masse, ni suppression.
  */
-type Lue = { cle: string; clients: LigneFichier[]; total: number; page: number; aide: string | null; habituesIncomplets: boolean; venuesIncompletes: boolean };
+type Lue = { cle: string; niveaux: NiveauHabitue[]; clients: LigneFichier[]; total: number; page: number; aide: string | null; habituesIncomplets: boolean; venuesIncompletes: boolean };
 type Ouverte = { id: string; telephone: string; nom: string };
 /** Pause de frappe avant de chercher */
 const PAUSE_MS = 350;
@@ -69,12 +70,12 @@ export function FichierClients() {
     let annule = false;
     (async () => {
       const res = await fetchApi("/api/reservations/clients/liste", { method: "POST", headers: { "Content-Type": "application/json", "x-etablissement-id": etabId }, body: JSON.stringify({ recherche, filtre, page }) }).catch(() => null);
-      const j = res ? ((await res.json().catch(() => null)) as { clients?: LigneFichier[]; total?: number; page?: number; aide?: string; habituesIncomplets?: boolean; venuesIncompletes?: boolean; catalogueEtiquettes?: CatalogueEtiquettes | null; error?: string } | null) : null;
+      const j = res ? ((await res.json().catch(() => null)) as { clients?: LigneFichier[]; total?: number; page?: number; aide?: string; habituesIncomplets?: boolean; venuesIncompletes?: boolean; catalogueEtiquettes?: CatalogueEtiquettes | null; niveaux?: unknown; error?: string } | null) : null;
       if (annule) return;
       if (!res || !res.ok || !j || !Array.isArray(j.clients)) { setPanne({ cle, message: j?.error ?? "Connexion perdue : le fichier clients n'a pas pu être lu." }); return; }
       setPanne(null);
       if (j.catalogueEtiquettes) setCatalogue(j.catalogueEtiquettes);
-      setLue({ cle, clients: j.clients, total: Number(j.total) || 0, page: Number(j.page) || 1, aide: j.aide ?? null, habituesIncomplets: j.habituesIncomplets === true, venuesIncompletes: j.venuesIncompletes === true });
+      setLue({ cle, niveaux: lireNiveaux(j.niveaux), clients: j.clients, total: Number(j.total) || 0, page: Number(j.page) || 1, aide: j.aide ?? null, habituesIncomplets: j.habituesIncomplets === true, venuesIncompletes: j.venuesIncompletes === true });
     })();
     return () => { annule = true; };
   }, [cle, etabId, piccola, isGroupView, recherche, filtre, page]);
@@ -103,14 +104,16 @@ export function FichierClients() {
   const pages = montree ? nombrePages(montree.total) : 1;
   const compte = !montree ? "" : montree.aide ? "" : `${nombre(montree.total)} client${montree.total > 1 ? "s" : ""}${cherche ? ` trouvé${montree.total > 1 ? "s" : ""}` : ""}`;
 
+  const niveaux = montree?.niveaux ?? [];
   const pastilles = (c: LigneFichier) => (
     <>
+      <PiluleNiveau niveaux={niveaux} venues={c.visites} />
       {c.bloque && <span style={pastille(MAUVAIS)}>Bloqué</span>}
       {c.deja_absent && <span style={pastille(ATTENTION)}>Déjà pas venu</span>}
       <ListeEtiquettes catalogue={catalogue} noms={c.etiquettes} max={ETIQUETTES_MONTREES} />
     </>
   );
-  const couleur = (c: LigneFichier) => (c.bloque ? MAUVAIS : c.deja_absent ? ATTENTION : "transparent");
+  const fond = (c: LigneFichier): CSSProperties => (c.bloque ? ligneSurlignee(MAUVAIS) : c.deja_absent ? ligneSurlignee(ATTENTION) : {});
   const boutonNom = (c: LigneFichier) => (
     <button type="button" style={NOM_BOUTON} aria-label={`Ouvrir la fiche de ${nomDe(c)}`}
       onClick={(e) => { e.stopPropagation(); ouvrir({ id: c.id, telephone: c.telephone, nom: nomDe(c) }, e.currentTarget); }}>{nomDe(c)}</button>
@@ -141,7 +144,7 @@ export function FichierClients() {
         </div>
         <div role="group" aria-label="Filtrer la liste" style={rangee}>
           {FILTRES_FICHIER.map((f) => (
-            <button key={f} type="button" aria-pressed={filtre === f} style={pilule(filtre === f)} title={f === "habitues" ? `${SEUIL_HABITUE} venues et plus` : undefined} onClick={() => choisirFiltre(f)}>{LIBELLE_FILTRE[f]}</button>
+            <button key={f} type="button" aria-pressed={filtre === f} style={pilule(filtre === f)} title={f === "habitues" ? `${seuilHabitues(niveaux)} venues et plus` : undefined} onClick={() => choisirFiltre(f)}>{LIBELLE_FILTRE[f]}</button>
           ))}
         </div>
       </div>
@@ -154,7 +157,7 @@ export function FichierClients() {
         </div>
       )}
       {montree?.aide && <div style={{ ...message(MUTED), marginBottom: 12 }}>{montree.aide}</div>}
-      {montree?.habituesIncomplets && filtre === "habitues" && <div style={{ ...message(ATTENTION), marginBottom: 12 }}>Le cahier porte beaucoup de venues : des habitués récents peuvent manquer dans cette liste.</div>}
+      {montree?.habituesIncomplets && filtre === "habitues" && <div style={{ ...message(ATTENTION), marginBottom: 12 }}>Trop d&apos;habitués à compter : ceux qui sont venus le moins souvent peuvent manquer dans cette liste, et le total est incomplet.</div>}
 
       {montree?.venuesIncompletes && <div style={{ ...message(ATTENTION), marginBottom: 12 }}>Les clients de cette page ont beaucoup de réservations : leurs venues les plus anciennes ne sont pas toutes comptées ici. La fiche de chaque client donne le compte exact.</div>}
 
@@ -170,18 +173,16 @@ export function FichierClients() {
           {large ? (
             <div style={CADRE}>
               <table style={{ borderCollapse: "collapse", width: "100%", tableLayout: "fixed" }}>
-                <colgroup><col style={{ width: 6 }} /><col style={{ width: "24%" }} /><col style={{ width: 132 }} /><col /><col style={{ width: 150 }} /><col style={{ width: 138 }} /><col style={{ width: "18%" }} /></colgroup>
+                <colgroup><col style={{ width: "24%" }} /><col style={{ width: 132 }} /><col /><col style={{ width: 150 }} /><col style={{ width: 138 }} /><col style={{ width: "18%" }} /></colgroup>
                 <thead>
                   <tr>
-                    <th style={{ ...TH, padding: 0 }} />
                     <th scope="col" style={TH}>Nom et prénom</th><th scope="col" style={TH}>Téléphone</th><th scope="col" style={TH}>E-mail</th>
                     <th scope="col" style={TH}>Venues</th><th scope="col" style={TH}>Dernière visite</th><th scope="col" style={TH}>Étiquettes</th>
                   </tr>
                 </thead>
                 <tbody>
                   {montree.clients.map((c) => (
-                    <tr key={c.id} onClick={surLigne(c)} style={{ cursor: "pointer" }}>
-                      <td style={liseret(couleur(c))} />
+                    <tr key={c.id} onClick={surLigne(c)} style={{ cursor: "pointer", ...fond(c) }}>
                       <td style={TD}>{boutonNom(c)}</td>
                       <td style={{ ...TD, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{afficherTelephone(c.telephone)}</td>
                       <td style={{ ...TD, color: MUTED, overflowWrap: "anywhere" }}>{c.email ?? ""}</td>
@@ -194,17 +195,16 @@ export function FichierClients() {
               </table>
             </div>
           ) : (
-            <TableauMobile entete={false} colonnes={[{}, { largeur: 96, align: "right" }]}>
+            <TableauMobile sansLisere entete={false} colonnes={[{}, { largeur: 96, align: "right" }]}>
               {montree.clients.map((c) => {
                 const cellule: CSSProperties = { padding: "9px 10px", borderBottom: "1px solid #ece6db", verticalAlign: "top" };
                 return (
-                  <tr key={c.id} onClick={surLigne(c)} style={{ cursor: "pointer" }}>
-                    <td style={{ padding: 0, background: couleur(c), borderBottom: "1px solid #ece6db" }} />
+                  <tr key={c.id} onClick={surLigne(c)} style={{ cursor: "pointer", ...fond(c) }}>
                     <CelluleProduit style={cellule} titre={boutonNom(c)} droite={<span style={{ color: MUTED, fontSize: 12.5 }}>{c.visites > 0 ? `${c.visites} venue${c.visites > 1 ? "s" : ""}` : "Pas encore venu"}</span>}>
                       <div style={{ color: MUTED, fontSize: 12.5, lineHeight: 1.4, overflowWrap: "anywhere" }}>
                         {[afficherTelephone(c.telephone), c.email, c.derniere ? `venu le ${jourCourt(c.derniere)}` : null].filter(Boolean).join(" · ")}
                       </div>
-                      {(c.bloque || c.deja_absent || c.etiquettes.length > 0) && <div style={{ ...rangee, marginTop: 4 }}>{pastilles(c)}</div>}
+                      {(c.bloque || c.deja_absent || c.etiquettes.length > 0 || niveauClient(niveaux, c.visites)) && <div style={{ ...rangee, marginTop: 4 }}>{pastilles(c)}</div>}
                     </CelluleProduit>
                   </tr>
                 );

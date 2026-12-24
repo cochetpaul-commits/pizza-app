@@ -1,0 +1,67 @@
+import { describe, expect, it } from "vitest";
+import { BORNES_NIVEAUX, NIVEAUX_DEPART, lireNiveaux, niveauClient, dernierNiveau, validerNiveaux, venuesDuClient, type NiveauHabitue } from "@/lib/reservationsNiveaux";
+import { lireReglages, reglagesDefaut } from "@/lib/reservations";
+
+/** Des noms et des seuils d'essai */
+const A: NiveauHabitue = { nom: "Niveau A", des: 3, couleur: "bleu" }, B: NiveauHabitue = { nom: "Niveau B", des: 10, couleur: "violet" };
+
+describe("niveauClient", () => {
+  it("aucun niveau tant que rien n'est réglé", () => {
+    for (const v of [0, 5, 500]) expect(niveauClient([], v)).toBeNull();
+    expect(niveauClient(undefined, 50)).toBeNull();
+    expect(reglagesDefaut().habitues).toEqual([...NIVEAUX_DEPART]);
+  });
+  it("le plus haut niveau atteint, quel que soit l'ordre de la liste", () => {
+    for (const liste of [[A, B], [B, A]]) {
+      expect([0, 2, 3, 9, 10, 400].map((v) => niveauClient(liste, v)?.nom ?? null)).toEqual([null, null, "Niveau A", "Niveau A", "Niveau B", "Niveau B"]);
+    }
+  });
+  it("les venues du cahier et d'avant le cahier comptent ensemble", () => {
+    expect(venuesDuClient(1, 2)).toBe(3);
+    expect(venuesDuClient(4, null)).toBe(4);
+    expect(venuesDuClient(2, -5)).toBe(2);
+    expect(niveauClient([A], venuesDuClient(1, 2))).toEqual(A);
+  });
+  it("le seuil du plus haut niveau", () => {
+    expect(dernierNiveau([B, A])).toBe(10);
+    expect(dernierNiveau([])).toBeNull();
+  });
+});
+
+describe("validerNiveaux", () => {
+  const refuse = (v: unknown) => "erreur" in validerNiveaux(v);
+  it("accepte une liste vide, nettoie les espaces et range par nombre de venues", () => {
+    expect(validerNiveaux([])).toEqual({ niveaux: [] });
+    expect(validerNiveaux([B, { ...A, nom: "  Niveau   A " }])).toEqual({ niveaux: [A, B] });
+  });
+  it("refuse noms et seuils en double, sans casse ni accents", () => {
+    expect(validerNiveaux([{ ...A, nom: "Fidèle" }, { ...B, nom: "fidele" }])).toEqual({ erreur: "Deux niveaux s'appellent « fidele »." });
+    expect(validerNiveaux([A, { ...B, des: 3 }])).toEqual({ erreur: "« Niveau A » et « Niveau B » commencent au même nombre de venues." });
+  });
+  it("refuse un nom vide ou trop long, un seuil hors bornes, une couleur libre, plus de 8 niveaux", () => {
+    for (const v of [null, {}, [null], [{ ...A, nom: " " }], [{ ...A, nom: "x".repeat(41) }], [{ ...A, des: 0 }], [{ ...A, des: 2.5 }], [{ ...A, des: "3" }], [{ ...A, des: 1001 }], [{ ...A, couleur: "#ff0000" }]]) expect(refuse(v), JSON.stringify(v)).toBe(true);
+    const n = (k: number) => Array.from({ length: k }, (_, i) => ({ nom: `N${i}`, des: i + 1, couleur: "gris" }));
+    expect(refuse(n(BORNES_NIVEAUX.niveaux))).toBe(false);
+    expect(refuse(n(BORNES_NIVEAUX.niveaux + 1))).toBe(true);
+  });
+});
+
+describe("lecture des niveaux enregistrés", () => {
+  it("laisse de côté ce qui ne tient pas debout, sans perdre le reste", () => {
+    expect(lireNiveaux([B, { nom: "" }, A, { ...A, nom: "Autre" }, 3])).toEqual([A, B]);
+    expect(lireNiveaux("x")).toEqual([]);
+    expect(lireReglages({ habitues: [B, A] }).habitues).toEqual([A, B]);
+    expect(lireReglages({}).habitues).toEqual([...NIVEAUX_DEPART]);
+  });
+});
+
+describe("niveaux de départ", () => {
+  it("suit les seuils annoncés à Paul", () => {
+    expect([0, 1, 2, 3, 8, 9, 40].map((v) => niveauClient(NIVEAUX_DEPART, v)?.nom ?? null)).toEqual([null, "Déjà venu", "Déjà venu", "Régulier", "Régulier", "Habitué", "Habitué"]);
+    expect(validerNiveaux([...NIVEAUX_DEPART])).toEqual({ niveaux: [...NIVEAUX_DEPART] });
+  });
+  it("s'applique tant que rien n'est enregistré, et une liste vidée exprès reste vide", () => {
+    expect(lireReglages({}).habitues).toEqual([...NIVEAUX_DEPART]);
+    expect(lireReglages({ habitues: [] }).habitues).toEqual([]);
+  });
+});

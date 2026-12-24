@@ -1,6 +1,8 @@
 import { normaliserTelephone, type CiviliteResa } from "@/lib/reservations";
 import { lireLangue } from "@/lib/reservationsImport";
 import { validerFicheClient } from "@/lib/reservationsEchanges";
+import type { EtiquetteTeintee } from "@/lib/reservationsEtiquettes";
+import { dernierNiveau, venuesDuClient, type NiveauHabitue } from "@/lib/reservationsNiveaux";
 
 /**
  * Le fichier clients du cahier (page /reservations/clients, 23/12/2026) : règles pures de la liste, de la recherche
@@ -14,7 +16,7 @@ import { validerFicheClient } from "@/lib/reservationsEchanges";
 
 /** Fiches par page : la route n'en rend jamais plus, quel que soit ce qu'elle reçoit */
 export const TAILLE_PAGE = 50;
-/** Un habitué : au moins 5 venues (cahier et avant le cahier, ensemble) */
+/** Un habitué, tant qu'aucun niveau n'est réglé : au moins 5 venues (cahier et avant le cahier, ensemble) */
 export const SEUIL_HABITUE = 5;
 export const RECHERCHE_MAX = 80;
 /** Un fragment de numéro se cherche à partir de 4 chiffres */
@@ -133,20 +135,92 @@ export function filtresRecherche(r: Recherche): string[] {
   }
 }
 
+/* ── Propositions pendant la prise d'une réservation ───── */
+
+/** Une proposition se cherche à partir de 3 lettres (ou de CHIFFRES_MIN chiffres) */
+export const LETTRES_MIN = 3;
+export const PROPOSITIONS_MAX = 6;
+/** Le champ où l'on tape : un numéro ne se cherche que dans les numéros, un nom ou un prénom que dans les noms */
+export type ChampPropose = "telephone" | "nom";
+/**
+ * Les conditions pour proposer des clients d'après ce qui est tapé dans la fiche de réservation, à poser chacune par
+ * `.or(…)`. null : trop court, ou pas ce que le champ attend ; rien n'est alors demandé à la base. Plus stricte que la
+ * recherche du fichier clients : chaque mot d'un nom est cherché au DÉBUT d'un nom ou d'un prénom (jamais dans
+ * l'adresse e-mail), et le mot le plus long compte au moins 3 lettres.
+ */
+export function filtresProposition(champ: ChampPropose, brut: unknown): string[] | null {
+  const r = analyserRecherche(brut);
+  if (champ === "telephone") {
+    if (r.type !== "telephone" && r.type !== "fragment") return null;
+    // L'indicatif seul (« +33 ») ne dit rien d'un client : il faut 4 chiffres du numéro lui-même
+    const chiffres = String(brut).replace(/\(0\)/g, "").replace(/[^\d+]/g, "").replace(/^(\+|00)33/, "").replace(/\D/g, "");
+    return chiffres.length < CHIFFRES_MIN ? null : filtresRecherche(r);
+  }
+  if (r.type !== "nom") return null;
+  const mots = String(brut).slice(0, RECHERCHE_MAX).split(/\s+/).map((m) => (m.match(/\p{L}/gu) ?? []).length);
+  if (Math.max(0, ...mots) < LETTRES_MIN) return null;
+  return r.motifs.map((m) => (["nom", "prenom"] as const).map((colonne) => `${colonne}.imatch.${valeurFiltre(`(^|[^[:alpha:]])${m}`)}`).join(","));
+}
+/** Fiches relues avant de choisir les six proposées : au-delà, des homonymes peuvent rester hors du choix */
+export const RESERVE_PROPOSITIONS = 60;
+/** Les plus venus d'abord, cahier et avant le cahier ensemble ; à égalité, l'ordre reçu est gardé */
+export function plusVenus<T extends { id: string; visites_importees: number | null }>(fiches: readonly T[], cahier: ReadonlyMap<string, number>, max = PROPOSITIONS_MAX): (T & { visites: number })[] {
+  return fiches.map((f) => ({ ...f, visites: venuesDuClient(cahier.get(f.id) ?? 0, f.visites_importees) })).sort((a, b) => b.visites - a.visites).slice(0, max);
+}
+/**
+ * Le nom à chercher : le champ où l'on tape, resserré par l'autre seulement s'il a été tapé à la main. Un prénom rempli
+ * par la fiche du client précédent écarterait celui qu'on cherche. `tapes` : ce qui a été tapé en dernier dans chaque champ.
+ */
+export function texteProposition(champ: "nom" | "prenom", vus: { nom: string; prenom: string }, tapes: { nom: string; prenom: string }): string {
+  const de = (c: "nom" | "prenom") => (c === champ || vus[c] === tapes[c] ? vus[c].trim() : "");
+  return `${de("prenom")} ${de("nom")}`.trim();
+}
+/**
+ * L'adresse de la réservation quand le numéro mène à un autre client. `remplie` : l'adresse posée par la fiche du client
+ * précédent ; `depart` : celle de la réservation à l'ouverture. Une adresse tapée à la main ne bouge pas. En
+ * modification, l'adresse de la nouvelle fiche ne s'écrit pas seule, mais celle du client précédent s'en va.
+ */
+export function adresseApresNumero(a: { vue: string; remplie: string; fiche: string; depart: string; creation: boolean }): string {
+  if (a.creation) return !a.vue.trim() || a.vue === a.remplie ? a.fiche : a.vue;
+  return a.remplie && a.fiche !== a.remplie && a.vue === a.remplie ? a.depart : a.vue;
+}
+/**
+ * L'adresse de la réservation quand une proposition est choisie : celle du client. S'il n'en a pas, reste ce que
+ * l'équipe a tapé, ou l'adresse d'une réservation sans numéro (son seul contact) ; celle d'un autre client s'en va.
+ */
+export function adresseDuChoix(a: { vue: string; remplie: string; fiche: string; depart: string; departSansNumero: boolean }): string {
+  if (a.fiche || !a.vue.trim()) return a.fiche;
+  if (a.vue !== a.remplie && a.vue !== a.depart) return a.vue;
+  return a.departSansNumero ? a.depart : "";
+}
+/** Un client proposé, tel que la route le rend : de quoi le reconnaître, rien de plus (pas de note, pas d'historique) */
+export type ClientPropose = {
+  id: string; nom: string; prenom: string | null; civilite: CiviliteResa | null; telephone: string; email: string | null;
+  /** Venues du cahier et d'avant le cahier, ensemble */
+  visites: number;
+  /** Ses étiquettes « VIP » et « Allergies », parmi celles que la personne connectée a le droit de voir */
+  etiquettes: EtiquetteTeintee[];
+  bloque: boolean;
+};
+
 /* ── Habitués ──────────────────────────────────────────── */
+
+/** À partir de combien de venues le filtre « Habitués » compte quelqu'un : le plus petit niveau réglé, ou 5 tant que rien n'est réglé */
+export const seuilHabitues = (niveaux: readonly NiveauHabitue[] | null | undefined): number => dernierNiveau(niveaux) ?? SEUIL_HABITUE;
 
 /**
  * Les clients qui ne sont habitués que grâce à leurs venues notées dans le cahier : ceux dont les venues d'avant le
  * cahier ne suffisent pas (moins de 5), mais qui passent le seuil avec celles du cahier. Les autres habitués se
- * trouvent directement dans la base (venues d'avant le cahier à 5 ou plus).
+ * trouvent directement dans la base (venues d'avant le cahier à 5 ou plus). Les plus venus d'abord : si la liste est
+ * coupée ensuite, ce sont les moins assidus qui manquent.
  */
 export function habituesParLeCahier(venuesCahier: ReadonlyMap<string, number>, importees: ReadonlyMap<string, number>, seuil = SEUIL_HABITUE): string[] {
-  const ids: string[] = [];
+  const trouves: { id: string; total: number }[] = [];
   for (const [id, venues] of venuesCahier) {
     const avant = Math.max(0, importees.get(id) ?? 0);
-    if (avant < seuil && venues + avant >= seuil) ids.push(id);
+    if (avant < seuil && venues + avant >= seuil) trouves.push({ id, total: venues + avant });
   }
-  return ids.sort();
+  return trouves.sort((a, b) => b.total - a.total || (a.id < b.id ? -1 : 1)).map((t) => t.id);
 }
 
 /* ── La liste ──────────────────────────────────────────── */

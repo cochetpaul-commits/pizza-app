@@ -1,13 +1,13 @@
 "use client";
 
 import React, { useEffect, useRef, useState, type CSSProperties } from "react";
-import { ATTENTION, BON, BORD, BTN, CHAMP, MAUVAIS, MUTED, SOMBRE, alpha } from "@/components/ui/charte";
+import { ATTENTION, BON, BORD, BTN, CHAMP, MAUVAIS, MUTED, SOMBRE, alpha, messageEtat as message } from "@/components/ui/charte";
 import { EtatVide } from "@/components/ui/EtatVide";
 import { AIDE, Bloc, CadreReglage, Ligne, Rangee, type EtatCadre } from "@/components/reservations/CadreReglage";
 import { PiluleEtiquette } from "@/components/reservations/PiluleEtiquette";
 import { fetchApi } from "@/lib/fetchApi";
 import {
-  BORNES_CATALOGUE, COULEUR_TEINTE, LIBELLE_TEINTE, TEINTES, brouillonDe, brouillonInchange, categorieDuBrouillon, integrerSaisie, memeCategorie, nomReprisTropTot, reposerBrouillon, suivreRenommages, validerCatalogue,
+  BORNES_CATALOGUE, COULEUR_TEINTE, LIBELLE_TEINTE, TEINTES, brouillonDe, brouillonInchange, categorieDuBrouillon, categorieFixe, integrerSaisie, memeCategorie, nomReprisTropTot, reposerBrouillon, suivreRenommages, validerCatalogue,
   type BrouillonCategorie, type CatalogueEtiquettes, type CategorieEtiquettes, type EditionEtiquette,
 } from "@/lib/reservationsEtiquettes";
 
@@ -39,7 +39,6 @@ const gardees = new Map<string, Saisies>();
 const propre = (s: string) => s.replace(/\s+/g, " ").trim();
 const nouvelId = () => `c-${Date.now().toString(36)}`;
 const entetes = (etabId: string) => ({ "Content-Type": "application/json", "x-etablissement-id": etabId });
-const message = (couleur: string): CSSProperties => ({ borderRadius: 10, background: "#f7f3ec", boxShadow: `inset 6px 0 0 ${couleur}`, padding: "10px 14px 10px 18px", fontSize: 13, lineHeight: 1.45 });
 const DISCRET: CSSProperties = { ...BTN, padding: "5px 10px", fontSize: 12.5 };
 
 export function ReglagesEtiquettes({ etabId }: { etabId: string }) {
@@ -253,10 +252,10 @@ export function ReglagesEtiquettes({ etabId }: { etabId: string }) {
               <span style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                 <button type="button" style={DISCRET} disabled={occupe || rang === 0} aria-label={`Monter la catégorie ${c.nom}`} onClick={() => deplacer(rang, -1)}>Monter</button>
                 <button type="button" style={DISCRET} disabled={occupe || rang === catalogue.categories.length - 1} aria-label={`Descendre la catégorie ${c.nom}`} onClick={() => deplacer(rang, 1)}>Descendre</button>
-                <button type="button" style={{ ...DISCRET, color: MAUVAIS }} disabled={occupe} aria-label={`Supprimer la catégorie ${c.nom}`} onClick={() => supprimer(c)}>Supprimer</button>
+                {!categorieFixe(c.id) && <button type="button" style={{ ...DISCRET, color: MAUVAIS }} disabled={occupe} aria-label={`Supprimer la catégorie ${c.nom}`} onClick={() => supprimer(c)}>Supprimer</button>}
               </span>
             }>
-            <Ligne libelle="Nom de la catégorie">
+            <Ligne libelle="Nom de la catégorie" aide={categorieFixe(c.id) ? "Cette catégorie sert aux propositions de clients : renommez-la ou changez ses étiquettes, elle ne se supprime pas." : undefined}>
               <input value={b.nom} maxLength={BORNES_CATALOGUE.nom} onChange={(e) => poser(c, { ...b, nom: e.target.value })} autoComplete="off" style={large} aria-label={`Nom de la catégorie ${c.nom}`} />
             </Ligne>
             <Ligne libelle="Couleur" aide="La couleur de toutes les étiquettes de la catégorie, sur les fiches et dans les listes.">

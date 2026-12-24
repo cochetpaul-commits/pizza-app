@@ -3,6 +3,7 @@ import { ecritureCahier, type FicheDuCahier } from "@/lib/reservationsImport";
 import { VENUS, type StatutResa } from "@/lib/reservations";
 import { etiquettesMasquees, etiquettesVisibles, type CatalogueEtiquettes } from "@/lib/reservationsEtiquettes";
 import { lirePlatsHabituels, lireTablesPreferees, marquerPlats, tablesHorsPlan, type PlatHabituelLu } from "@/lib/reservationsPreferences";
+import { venuesDuClient } from "@/lib/reservationsNiveaux";
 import { absentEnBase } from "./courriel";
 import { lirePlanEtab } from "./acces";
 import { lireCarteEtab } from "./carte";
@@ -102,6 +103,18 @@ export async function lireFicheClient(etabId: string, par: { telephone: string }
     })),
     reservations_total: Math.max(count ?? 0, toutes.length),
   };
+}
+
+/**
+ * Les venues (cahier et avant le cahier, ensemble) des clients qui ont une réservation sur la période, pour dire leur
+ * niveau d'habitué dans la liste du jour. Une seule lecture, bornée à 1 000 clients : le compte se fait dans la base.
+ * Illisible : aucune, la liste s'affiche sans niveau.
+ */
+export async function lireVenuesPeriode(etabId: string, du: string, au: string): Promise<Record<string, number>> {
+  const { data, error } = await supabaseAdmin.from("reservation_clients").select("id, visites_importees, periode:reservations!inner(id), venues:reservations(count)").eq("etablissement_id", etabId)
+    .gte("periode.jour", du).lte("periode.jour", au).in("venues.statut", VENUS).limit(1000);
+  if (error) { console.error("[reservations] venues de la période :", error.code ?? "erreur"); return {}; }
+  return Object.fromEntries(((data ?? []) as unknown as { id: string; visites_importees: number | null; venues: { count: number }[] }[]).map((c) => [c.id, venuesDuClient(c.venues[0]?.count ?? 0, c.visites_importees)]));
 }
 
 /**

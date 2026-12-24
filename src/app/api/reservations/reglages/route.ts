@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { CADRES_REGLAGES, PLAFOND, POSITIONS_JARDIN, TYPES_PLUIE, ancienCadreDepasse, cadresChanges, estAncienCadre, estJourMois, fusionnerTelephoneRestaurant, lireJardin, lireReglages, type CadreReglages, type Capacites, type ModifsReglages, type PositionJardin, type ReglagesResa, type TypePluie } from "@/lib/reservations";
+import { validerNiveaux } from "@/lib/reservationsNiveaux";
 import { accesReservations, ecrireReglages, lireCapacites, lirePlanEtab, lireReglagesEtab, lireReglagesVersion } from "../acces";
 import { origineSuivi } from "../courriel";
 
@@ -79,6 +80,11 @@ export async function PUT(req: NextRequest) {
     const n = Number(brut);
     if (!Number.isInteger(n) || n < 1 || n > PLAFOND.places) return refus(`Le nombre de places doit être un entier entre 1 et ${PLAFOND.places}.`, 400);
     lues[zone] = n;
+  }
+  // Les niveaux d'habitués : un nom ou un seuil en double est refusé ici, la relecture (lireReglages) le laisserait tomber en silence
+  if (recus.habitues !== undefined) {
+    const n = validerNiveaux(recus.habitues);
+    if ("erreur" in n) return refus(`Habitués : ${n.erreur} Rien n'est enregistré.`, 400);
   }
   const cadre = CADRES_REGLAGES.includes(corps.cadre as CadreReglages) ? (corps.cadre as CadreReglages) : null;
   // Une page restée ouverte sur la version d'avant les sous-menus envoie le nom d'un ancien cadre, avec tous ses champs

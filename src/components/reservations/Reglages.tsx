@@ -2,9 +2,10 @@
 
 import React, { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
-import { ACCENT, ATTENTION, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, MAUVAIS, MUTED, OSWALD, SOMBRE, TD, TH, filtre, h1 } from "@/components/ui/charte";
+import { ACCENT, ATTENTION, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, MAUVAIS, MUTED, OSWALD, SOMBRE, TD, TH, filtre, h1, messageEtat, surligne } from "@/components/ui/charte";
 import { EtatVide } from "@/components/ui/EtatVide";
 import { Bloc, CadreReglage, Ligne, Rangee, type EtatCadre } from "@/components/reservations/CadreReglage";
+import { PiluleEtiquette } from "@/components/reservations/PiluleEtiquette";
 import { ReglagesEtiquettes } from "@/components/reservations/ReglagesEtiquettes";
 import { useBureau, useLargeurMin } from "@/hooks/useBureau";
 import { choisirReglage, useReglageNomme } from "@/hooks/useReglageDemande";
@@ -17,10 +18,12 @@ import {
   type CadreReglages, type Capacites, type Fermeture, type Obligatoires, type ReglagesResa, type ServiceResa,
 } from "@/lib/reservations";
 import {
-  CRENEAU_VIDE, EXCEPTION_VIDE, apresEnregistrement, brouillonsDe, cleSaisieGardee, controlerCadre, corpsCadre, creneauxProposes, lienReglagesCahier, listeCreneaux, memeBrouillon,
+  CRENEAU_VIDE, EXCEPTION_VIDE, NIVEAU_VIDE, apresEnregistrement, brouillonsDe, cleSaisieGardee, controlerCadre, corpsCadre, creneauxProposes, lienReglagesCahier, listeCreneaux, memeBrouillon,
   poserBrouillon, reprendreSaisie, retirerBrouillon, sujetDemande, sujetsDesCadres, sujetsVisibles, texteSaisie,
-  type AncreReglages, type Brouillons, type ContexteReglages, type DatesAvant, type SaisieCreneau, type SaisieException, type SaisieReglages,
+  type AncreReglages, type Brouillons, type ContexteReglages, type DatesAvant, type SaisieCreneau, type SaisieException, type SaisieNiveau, type SaisieReglages,
 } from "@/lib/reservationsReglages";
+import { COULEUR_TEINTE, LIBELLE_TEINTE, TEINTES, type TeinteEtiquette } from "@/lib/reservationsEtiquettes";
+import { BORNES_NIVEAUX } from "@/lib/reservationsNiveaux";
 import { gardePosee, peutSortir, poserGarde } from "@/lib/sortieGardee";
 
 /**
@@ -64,7 +67,6 @@ const SOUS_LES_PILULES = "calc(140px + env(safe-area-inset-top, 0px))";
 const POINT = (couleur: string): CSSProperties => ({ flex: "none", width: 8, height: 8, borderRadius: 4, background: couleur });
 /** Lu par les lecteurs d'écran, pas affiché */
 const HORS_ECRAN: CSSProperties = { position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" };
-const messageDe = (couleur: string): CSSProperties => ({ borderRadius: 10, background: "#fff", border: `1px solid ${BORD}`, boxShadow: `inset 6px 0 0 ${couleur}`, padding: "10px 14px 10px 18px", fontSize: 13, lineHeight: 1.45 });
 
 /**
  * Le code à coller dans le site : le cadre, et quelques lignes qui lui donnent la hauteur que la page annonce
@@ -133,7 +135,7 @@ export function ReglagesCahier() {
   return (
     <div style={page}>{tete}
       {panne && panne.etabId === etabId && (
-        <div role="alert" style={{ ...messageDe(MAUVAIS), display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, marginBottom: 16 }}>
+        <div role="alert" style={{ ...messageEtat(MAUVAIS), display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, marginBottom: 16 }}>
           <span style={{ flex: "1 1 200px", minWidth: 0 }}>Les réglages n&apos;ont pas pu être relus : la page montre ceux qu&apos;elle avait lus avant.</span>
           <button type="button" style={BTN} onClick={() => setTour((t) => t + 1)}>Réessayer</button>
         </div>
@@ -328,6 +330,7 @@ function Cadres({ donnees, slug, direction, sujet, nomme, relire, enregistres }:
           action={donnees.plansLisibles ? <Link href="/reservations?reglage=atelier" style={{ ...BTN, textDecoration: "none" }}>Ouvrir l&apos;atelier</Link> : undefined} />
       );
       case "etiquettes": return <ReglagesEtiquettes etabId={etabId} />;
+      case "habitues": return <CadreReglage titre="Niveaux d'habitués" sous="Un niveau par nombre de venues : le cahier l'affiche tout seul à côté du client, sans rien écrire sur sa fiche." {...commun("habitues")}><CadreHabitues {...passe("habitues")} /></CadreReglage>;
       case "clients": return (
         <CadreReglage id="clients" titre="Fichier clients"
           sous="Voir, chercher et créer les fiches des clients. L'import reprend dans le cahier les clients enregistrés dans Zenchef : une fiche par numéro de téléphone, avec ses étiquettes, ses notes et ses venues passées."
@@ -348,7 +351,7 @@ function Cadres({ donnees, slug, direction, sujet, nomme, relire, enregistres }:
     choisirReglage(cle);
   };
   const lienSujet = (actif: boolean): CSSProperties => (colonne
-    ? { display: "flex", alignItems: "center", gap: 8, padding: "11px 14px 11px 18px", fontSize: 14, color: SOMBRE, textDecoration: "none", fontWeight: actif ? 700 : 500, background: actif ? "#f5e9e2" : "transparent", boxShadow: actif ? `inset 6px 0 0 ${ACCENT}` : undefined }
+    ? { display: "flex", alignItems: "center", gap: 8, margin: 4, padding: "9px 12px", borderRadius: 10, fontSize: 14, color: SOMBRE, textDecoration: "none", fontWeight: actif ? 700 : 500, ...(actif ? surligne(ACCENT) : { background: "transparent", border: "1px solid transparent" }) }
     : { ...filtre(actif), display: "inline-flex", alignItems: "center", gap: 6, padding: "8px 14px", textDecoration: "none", whiteSpace: "nowrap" });
   const autresEnErreur = enErreur.filter((cle) => cle !== courant.cle);
   // Le sujet affiché dit déjà ses changements en attente (pastille du cadre, point dans la liste) : le bandeau ne parle
@@ -383,12 +386,12 @@ function Cadres({ donnees, slug, direction, sujet, nomme, relire, enregistres }:
       <section aria-labelledby="sujet-titre" style={{ display: "grid", gap: 16, minWidth: 0 }}>
         <h2 id="sujet-titre" ref={titre} tabIndex={-1} style={{ fontFamily: OSWALD, fontWeight: 700, fontSize: 20, textTransform: "uppercase", letterSpacing: ".03em", color: SOMBRE, margin: 0, outline: "none", scrollMarginTop: colonne ? SOUS_LA_BARRE : SOUS_LES_PILULES }}>{courant.titre}</h2>
         {autresNonEnregistres.length > 0 && (
-          <div role="status" style={messageDe(ATTENTION)}>
+          <div role="status" style={messageEtat(ATTENTION)}>
             Changements non enregistrés dans : {autresNonEnregistres.map(titreSujet).join(", ")}. Ils restent en mémoire tant que vous êtes sur cette page ; chaque cadre a son bouton « Enregistrer ».
           </div>
         )}
         {autresEnErreur.length > 0 && (
-          <div role="alert" style={messageDe(MAUVAIS)}>Un enregistrement n&apos;a pas abouti dans : {autresEnErreur.map(titreSujet).join(", ")}. Le cadre concerné dit pourquoi.</div>
+          <div role="alert" style={messageEtat(MAUVAIS)}>Un enregistrement n&apos;a pas abouti dans : {autresEnErreur.map(titreSujet).join(", ")}. Le cadre concerné dit pourquoi.</div>
         )}
         {cadresDe(courant.cle)}
         {!colonne && (precedent || suivant) && (
@@ -815,6 +818,42 @@ function CadreLien({ slug }: { slug: string }) {
         </div>
       </Ligne>
     </CadreReglage>
+  );
+}
+
+/** Les niveaux d'habitués : un nom, à partir de combien de venues, une couleur. NIVEAUX_DEPART tant que rien n'est enregistré. */
+function CadreHabitues({ b, poser }: PropsCadre<"habitues">) {
+  const changer = (i: number, maj: Partial<SaisieNiveau>) => poser({ niveaux: b.niveaux.map((n, k) => (k === i ? { ...n, ...maj } : n)) });
+  const libre = TEINTES.find((t) => !b.niveaux.some((n) => n.couleur === t)) ?? NIVEAU_VIDE.couleur;
+  return (
+    <Bloc>
+      <div style={{ fontSize: 13, color: MUTED, lineHeight: 1.45 }}>
+        {b.niveaux.length === 0
+          ? "Aucun niveau réglé : le cahier montre seulement le nombre de venues de chaque client."
+          : "Un client prend le niveau le plus haut qu'il a atteint. Ses venues du cahier et celles d'avant le cahier comptent ensemble. À l'enregistrement, les niveaux se rangent du plus petit nombre de venues au plus grand."}
+      </div>
+      {b.niveaux.map((n, i) => (
+        <div key={i} role="group" aria-label={`Niveau ${i + 1}`} style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "flex-end", border: `1px solid ${BORD_LIGNE}`, borderRadius: 10, padding: "10px 12px" }}>
+          <label style={{ ...PETIT_CHAMP, flex: "1 1 180px", minWidth: 0 }}>Nom
+            <input value={n.nom} maxLength={BORNES_NIVEAUX.nom} autoComplete="off" onChange={(e) => changer(i, { nom: e.target.value })} style={{ ...CHAMP, width: "100%" }} />
+          </label>
+          <label style={PETIT_CHAMP}>À partir de (venues)
+            <input inputMode="numeric" value={n.des} maxLength={4} autoComplete="off" onChange={(e) => changer(i, { des: e.target.value })} style={COURT} />
+          </label>
+          <label style={PETIT_CHAMP}>Couleur
+            <select value={n.couleur} onChange={(e) => changer(i, { couleur: e.target.value as TeinteEtiquette })} style={COURT}>
+              {TEINTES.map((t) => <option key={t} value={t}>{LIBELLE_TEINTE[t]}</option>)}
+            </select>
+          </label>
+          <span style={{ minHeight: 36, display: "inline-flex", alignItems: "center", minWidth: 0 }}>{n.nom.trim() && <PiluleEtiquette nom={n.nom.trim()} couleur={COULEUR_TEINTE[n.couleur]} />}</span>
+          <button type="button" style={{ ...RETIRER, marginLeft: "auto", minHeight: 36 }} aria-label={`Retirer le niveau ${n.nom.trim() || i + 1}`} onClick={() => poser({ niveaux: b.niveaux.filter((_, k) => k !== i) })}>Retirer</button>
+        </div>
+      ))}
+      <Rangee debut>
+        <button type="button" style={{ ...BTN, minHeight: 40, opacity: b.niveaux.length >= BORNES_NIVEAUX.niveaux ? 0.5 : 1 }} disabled={b.niveaux.length >= BORNES_NIVEAUX.niveaux} onClick={() => poser({ niveaux: [...b.niveaux, { ...NIVEAU_VIDE, couleur: libre }] })}>Ajouter un niveau</button>
+        {b.niveaux.length >= BORNES_NIVEAUX.niveaux && <span style={{ fontSize: 13, color: MUTED }}>{BORNES_NIVEAUX.niveaux} niveaux au plus.</span>}
+      </Rangee>
+    </Bloc>
   );
 }
 

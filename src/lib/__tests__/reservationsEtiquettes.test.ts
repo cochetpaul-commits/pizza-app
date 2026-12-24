@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  BORNES_CATALOGUE, CATALOGUE_DEPART, COULEUR_TEINTE, ERREUR_ETIQUETTE_RESERVEE, ID_AUTRES, TEINTES, catalogueVisible, categorieDe, cleEtiquette, couleurEtiquette, etiquetteVisible, etiquettesEquipier,
+  ID_ALLERGIES, ID_VIP, categorieFixePerdue, etiquettesDe, BORNES_CATALOGUE, CATALOGUE_DEPART, COULEUR_TEINTE, ERREUR_ETIQUETTE_RESERVEE, ID_AUTRES, TEINTES, catalogueVisible, categorieDe, cleEtiquette, couleurEtiquette, etiquetteVisible, etiquettesEquipier,
   etiquettesVisibles, lireCatalogue, rangerEtiquettes, renommerSurFiche, suivreRenommages, teinteEtiquette, validerCatalogue, validerRenommage, type CatalogueEtiquettes,
 } from "@/lib/reservationsEtiquettes";
 import {
@@ -17,9 +17,9 @@ describe("catalogue de départ", () => {
     expect(validerCatalogue(CATALOGUE_DEPART)).toEqual({ catalogue: CATALOGUE_DEPART });
     expect(lireCatalogue(JSON.parse(JSON.stringify(CATALOGUE_DEPART)))).toEqual(CATALOGUE_DEPART);
   });
-  it("porte les cinq catégories relevées, deux réservées", () => {
+  it("porte les cinq catégories relevées, une seule réservée : les allergies se voient par toute l'équipe", () => {
     expect(CATALOGUE_DEPART.categories.map((c) => c.nom)).toEqual(["Avertissement", "Allergies et restrictions alimentaires", "VIP ou relation", "Clients", "État"]);
-    expect(CATALOGUE_DEPART.categories.filter((c) => c.reservee).map((c) => c.id)).toEqual(["avertissement", "allergies"]);
+    expect(CATALOGUE_DEPART.categories.filter((c) => c.reservee).map((c) => c.id)).toEqual(["avertissement"]);
   });
   it("range les quatorze allergènes réglementaires et les restrictions dans la catégorie des allergies", () => {
     const allergies = CATALOGUE_DEPART.categories.find((c) => c.id === "allergies")!.etiquettes;
@@ -31,6 +31,19 @@ describe("catalogue de départ", () => {
     for (const c of CATALOGUE_DEPART.categories) expect(TEINTES).toContain(c.couleur);
     for (const t of TEINTES) expect(COULEUR_TEINTE[t]).toMatch(/^#[0-9a-f]{6}$/i);
     expect(new Set(Object.values(COULEUR_TEINTE)).size).toBe(8);
+  });
+});
+
+describe("VIP et Allergies ne se suppriment pas", () => {
+  const sans = (id: string): CatalogueEtiquettes => ({ categories: CATALOGUE_DEPART.categories.filter((c) => c.id !== id) });
+  it("repère leur suppression, pas celle des autres ni un nouveau nom", () => {
+    expect(categorieFixePerdue(CATALOGUE_DEPART, sans(ID_VIP))?.id).toBe(ID_VIP);
+    expect(categorieFixePerdue(CATALOGUE_DEPART, sans(ID_ALLERGIES))?.id).toBe(ID_ALLERGIES);
+    expect(categorieFixePerdue(CATALOGUE_DEPART, sans("etat"))).toBeNull();
+    expect(categorieFixePerdue(CATALOGUE_DEPART, { categories: CATALOGUE_DEPART.categories.map((c) => ({ ...c, nom: `${c.nom} bis` })) })).toBeNull();
+  });
+  it("laisse enregistrer un catalogue qui ne les avait déjà plus", () => {
+    expect(categorieFixePerdue(sans(ID_VIP), sans(ID_VIP))).toBeNull();
   });
 });
 
@@ -114,7 +127,17 @@ describe("ce qu'un équipier voit", () => {
   it("le catalogue sans les catégories réservées ; entier pour un manager", () => {
     expect(catalogueVisible(PETIT, true)).toBe(PETIT);
     expect(catalogueVisible(PETIT, false).categories.map((c) => c.id)).toEqual(["clients"]);
-    expect(JSON.stringify(catalogueVisible(CATALOGUE_DEPART, false))).not.toMatch(/Liste noire|Gluten|Grossesse|Avertissement|Allergies/);
+    expect(JSON.stringify(catalogueVisible(CATALOGUE_DEPART, false))).not.toMatch(/Liste noire|No-show|Avertissement/);
+  });
+  it("les allergies du catalogue de départ : un équipier les voit, les pose et les retire ; l'avertissement reste caché", () => {
+    expect(catalogueVisible(CATALOGUE_DEPART, false).categories.map((c) => c.id)).toEqual(["allergies", "vip", "clients", "etat"]);
+    expect(etiquettesVisibles(CATALOGUE_DEPART, ["Liste noire", "Gluten", "fruits à coque"], false)).toEqual(["Gluten", "fruits à coque"]);
+    expect(etiquettesEquipier(CATALOGUE_DEPART, ["Liste noire", "Gluten"], ["Lait"], 20)).toEqual({ etiquettes: ["Liste noire", "Lait"] });
+    // Une allergie seule ne fait plus dire que des informations sont réservées
+    expect(etiquettesMasquees(CATALOGUE_DEPART, ["Gluten"], false)).toBe(false);
+  });
+  it("VIP puis allergies, à voir d'un coup d'œil, avec leur teinte", () => {
+    expect(etiquettesDe(CATALOGUE_DEPART, ["Malouin", "gluten", "VIP 2", "Liste noire"], [ID_VIP, ID_ALLERGIES])).toEqual([{ nom: "VIP 2", couleur: "violet" }, { nom: "gluten", couleur: "ocre" }]);
   });
   it("jamais une étiquette d'une catégorie réservée, ni une étiquette hors catalogue", () => {
     const fiche = ["Liste noire", "Malouin", "Anniversaire", "liste NOIRE", "rapide", 3, null];

@@ -48,14 +48,15 @@ export const CATEGORIE_AUTRES: Omit<CategorieEtiquettes, "etiquettes"> = { id: I
 
 /**
  * Le catalogue de départ, proposé tant que rien n'est enregistré : les catégories et les étiquettes relevées dans
- * l'ancien outil du restaurant. « Avertissement » et « Allergies et restrictions alimentaires » sont réservées.
+ * l'ancien outil du restaurant. Seule « Avertissement » est réservée : les allergies et les restrictions alimentaires se
+ * voient et se posent par toute l'équipe, en salle comme en cuisine (demande de Paul du 24/12/2026).
  * Les quatorze allergènes sont ceux de la réglementation.
  */
 export const CATALOGUE_DEPART: CatalogueEtiquettes = {
   categories: [
     { id: "avertissement", nom: "Avertissement", couleur: "rouge", reservee: true, etiquettes: ["Liste noire", "No-show"] },
     {
-      id: "allergies", nom: "Allergies et restrictions alimentaires", couleur: "ocre", reservee: true,
+      id: "allergies", nom: "Allergies et restrictions alimentaires", couleur: "ocre", reservee: false,
       etiquettes: [
         "Gluten", "Crustacés", "Œufs", "Poisson", "Arachides", "Soja", "Lait", "Fruits à coque", "Céleri", "Moutarde", "Sésame", "Sulfites", "Lupin", "Mollusques",
         "Végétarien", "Vegan", "Sans porc", "Sans alcool", "Grossesse", "Diabétique",
@@ -150,6 +151,18 @@ export function categorieDe(catalogue: CatalogueEtiquettes, nom: string): Catego
 export const teinteEtiquette = (catalogue: CatalogueEtiquettes, nom: string): TeinteEtiquette => categorieDe(catalogue, nom)?.couleur ?? CATEGORIE_AUTRES.couleur;
 /** La couleur d'une étiquette, prête pour l'écran (pastille teintée, texte à la couleur) */
 export const couleurEtiquette = (catalogue: CatalogueEtiquettes, nom: string): string => COULEUR_TEINTE[teinteEtiquette(catalogue, nom)];
+
+/** Les catégories à voir d'un coup d'œil quand on reconnaît un client : VIP d'abord, puis allergies (identifiants du catalogue de départ, gardés quand la catégorie est renommée) */
+export const ID_VIP = "vip", ID_ALLERGIES = "allergies";
+/** Ces deux catégories servent aux propositions de clients, par leur identifiant : elles se renomment mais ne se suppriment pas */
+export const categorieFixe = (id: string): boolean => id === ID_VIP || id === ID_ALLERGIES;
+/** La catégorie fixe que ce changement de catalogue supprimerait ; null s'il n'en retire aucune */
+export const categorieFixePerdue = (avant: CatalogueEtiquettes, apres: CatalogueEtiquettes): CategorieEtiquettes | null =>
+  avant.categories.find((c) => categorieFixe(c.id) && !apres.categories.some((x) => x.id === c.id)) ?? null;
+export type EtiquetteTeintee = { nom: string; couleur: TeinteEtiquette };
+/** Parmi ces étiquettes, celles des catégories demandées, dans l'ordre demandé, avec leur teinte */
+export const etiquettesDe = (catalogue: CatalogueEtiquettes, noms: readonly string[], ids: readonly string[]): EtiquetteTeintee[] =>
+  ids.flatMap((id) => noms.flatMap((nom) => { const c = categorieDe(catalogue, nom); return c?.id === id ? [{ nom, couleur: c.couleur }] : []; }));
 
 export type EtiquettesRangees = { categorie: Omit<CategorieEtiquettes, "etiquettes">; couleur: string; etiquettes: string[] };
 /**
