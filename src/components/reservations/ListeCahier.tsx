@@ -2,16 +2,17 @@
 
 import React, { useEffect, useRef, type CSSProperties } from "react";
 import { ChevronDown, Clock, Search, X } from "lucide-react";
-import { ACCENT, ATTENTION, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, FAIBLE, INFO, MAUVAIS, MUTED, OCRE_FONCE, OSWALD, SOMBRE, filtre, ligneSurlignee } from "@/components/ui/charte";
+import { ACCENT, ATTENTION, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, FAIBLE, INFO, MAUVAIS, MUTED, OCRE_FONCE, OSWALD, SOMBRE, alpha, filtre, ligneSurlignee } from "@/components/ui/charte";
 import { useLargeur } from "@/components/reservations/PlanSalle";
 import { COULEUR_STATUT } from "@/components/reservations/commun";
-import { EtiquettesResa, InfosResa, PastilleOption, fondCouleur, type InstantParis } from "@/components/reservations/Reperes";
+import { EtiquettesResa, InfosResa, PastilleOption, PictoOrigine, fondCouleur, type InstantParis } from "@/components/reservations/Reperes";
 import { LIBELLE_STATUT, annuleeParClient, compte, nomComplet, type Reservation } from "@/lib/reservations";
 import { tempsATable } from "@/lib/reservationsAssises";
 import { STYLE_TUILES, styleTuile } from "@/components/ui/MenuFlottant";
 import { PICTO_ONGLET, PICTO_STATUT } from "@/components/reservations/Pictos";
 import { ONGLETS, statutCourt, type GroupeCreneau, type Onglet } from "@/lib/reservationsCahier";
 import type { CatalogueEtiquettes } from "@/lib/reservationsEtiquettes";
+import { tablesDe } from "@/lib/reservationsPlan";
 import { deplacable } from "@/lib/reservationsDeplacement";
 import { etatOption, type CompteursService } from "@/lib/reservationsPrise";
 
@@ -103,7 +104,7 @@ function BoutonEtat({ r, retard, ouvrirMenu, menuOuvert }: { r: Reservation; ret
   const Picto = retard ? Clock : PICTO_STATUT[r.statut];
   return (
     <button type="button" className="resa-etat tuile-etat" aria-haspopup="menu" aria-expanded={menuOuvert} title={LIBELLE_STATUT[r.statut]} aria-label={`${nomComplet(r)} : ${retard ? "en retard, " : ""}${LIBELLE_STATUT[r.statut]}. Changer l'état ou ouvrir les actions`}
-      style={{ ...styleTuile(retard ? ATTENTION : COULEUR_STATUT[r.statut]), display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6, boxSizing: "border-box", minHeight: 44, width: 140, maxWidth: "100%", flex: "none", padding: "0 8px", borderRadius: 12, fontSize: 13.5, whiteSpace: "nowrap" }}
+      style={{ ...styleTuile(retard ? ATTENTION : COULEUR_STATUT[r.statut]), display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 5, boxSizing: "border-box", minHeight: 44, width: 156, maxWidth: "100%", flex: "none", padding: "0 6px", borderRadius: 12, fontSize: 13, whiteSpace: "nowrap" }}
       onClick={(e) => { e.stopPropagation(); ouvrirMenu(r, e.currentTarget); }}>
       <Picto size={16} aria-hidden="true" style={{ flex: "none" }} />
       <span className={retard ? "resa-retard" : undefined} style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{retard ? "En retard" : statutCourt(r.statut)}</span>
@@ -113,13 +114,13 @@ function BoutonEtat({ r, retard, ouvrirMenu, menuOuvert }: { r: Reservation; ret
 }
 
 export type GestesLigne = Required<Pick<React.HTMLAttributes<HTMLElement>, "onClick" | "onPointerEnter" | "onPointerMove" | "onPointerLeave">>;
-/** Selon la largeur du volet : tout sur un rang, ou l'état sous les couverts et la table (téléphone, iPad couché) */
+/** Selon la largeur du volet : tout sur un rang, ou les informations l'une sous l'autre et les tables dans leur colonne (téléphone, iPad couché) */
 export type FormeLigne = "large" | "moyenne" | "serree";
 export const formeLigne = (largeur: number): FormeLigne => (largeur >= 620 ? "large" : largeur >= 440 ? "moyenne" : "serree");
 const GRILLES: Record<FormeLigne, CSSProperties> = {
-  large: { gridTemplateColumns: "42px minmax(0, 1fr) 40px 58px 140px", gridTemplateAreas: '"heure nom couverts table etat" ". detail detail detail detail"' },
-  moyenne: { gridTemplateColumns: "42px minmax(0, 1fr) 40px 56px 140px", gridTemplateAreas: '"heure nom couverts table etat" ". detail detail detail detail"' },
-  serree: { gridTemplateColumns: "42px minmax(0, 1fr) auto auto", gridTemplateAreas: '"heure nom couverts table" ". bas bas bas" ". detail detail detail"' },
+  large: { gridTemplateColumns: "42px minmax(0, 1fr) 40px 58px 156px", gridTemplateAreas: '"heure nom couverts table etat" ". detail detail detail detail"' },
+  moyenne: { gridTemplateColumns: "42px minmax(0, 1fr) 40px 56px 156px", gridTemplateAreas: '"heure nom couverts table etat" ". detail detail detail detail"' },
+  serree: { gridTemplateColumns: "minmax(0, 1fr) 54px" },
 };
 
 export function LigneResa({ r, forme, retard, niveau, instant, catalogue, leverOption, gestes, ouvrirMenu, menuOuvert, annuler, allumee, echange }: {
@@ -134,44 +135,61 @@ export function LigneResa({ r, forme, retard, niveau, instant, catalogue, leverO
   // Juste après un geste : de quoi le reprendre s'il est parti trop vite
   const reprendre = annuler && <button type="button" style={{ ...BTN, padding: "0 12px", minHeight: 40, fontSize: 12.5, fontWeight: 600 }} aria-label={`Annuler le changement d'état de ${nomComplet(r)}`} onClick={(e) => { e.stopPropagation(); annuler(); }}>Annuler</button>;
   const etat = <BoutonEtat r={r} retard={retard} ouvrirMenu={ouvrirMenu} menuOuvert={menuOuvert} />;
-  // Volet étroit : la zone et la date de prise se mettent à gauche du bouton d'état, un rang de moins par ligne
-  const serree = forme === "serree", detail = !!(!serree || r.notes || option || etiquettes || echange || annuleeParClient(r));
-  return (
-    <li data-resa={r.id} {...gestes} style={{ cursor: "pointer", listStyle: "none", borderBottom: `1px solid ${BORD_LIGNE}`, padding: "7px 12px", display: "grid", columnGap: 8, rowGap: 3, alignItems: "center", ...GRILLES[forme], ...ligneSurlignee(COULEUR_STATUT[r.statut]), ...fondCouleur(r.couleur), ...(allumee ? { background: "#f5e9e2" } : {}) }}>
-      <span style={{ gridArea: "heure", fontFamily: OSWALD, fontWeight: 700, fontSize: 14, color: SOMBRE, opacity: efface, fontVariantNumeric: "tabular-nums" }}>{r.heure}</span>
-      <span style={{ gridArea: "nom", minWidth: 0, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "2px 6px" }}>
-        {/* Le nom du client, bouton de la ligne au clavier : Entrée remonte à la ligne et ouvre le pop-up de la réservation */}
-        <button type="button" className="resa-nom" aria-haspopup="dialog" style={{ fontWeight: 700, fontSize: 14.5, lineHeight: 1.25, opacity: efface, textDecoration: r.statut === "annulee" ? "line-through" : "none" }}>{nomComplet(r)}</button>{niveau}
-        {temps && <span style={{ fontSize: 12.5, color: MUTED, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>À table : {temps}</span>}
-        {!serree && reprendre}
-      </span>
-      <span style={{ gridArea: "couverts", position: "relative", textAlign: "right", whiteSpace: "nowrap", fontFamily: OSWALD, fontWeight: 700, fontSize: 15, opacity: efface }}><span aria-hidden="true">{r.couverts} p</span><span className="resa-lu">{r.couverts} couvert{r.couverts > 1 ? "s" : ""}</span></span>
-      {serree
-        ? <div style={{ gridArea: "bas", display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-            <span style={{ flex: 1, minWidth: 0, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "2px 6px", color: MUTED, fontSize: 12.5, lineHeight: 1.35 }}><InfosResa r={r} />{reprendre}</span>
-            {etat}
-          </div>
-        : <span style={{ gridArea: "etat", justifySelf: "end", minWidth: 0, maxWidth: "100%" }}>{etat}</span>}
-      <span style={{ gridArea: "table", position: "relative", justifySelf: "end", maxWidth: "100%" }}>
-        {(r.table_label || deplacable(r)) && <span className="resa-lu">{r.table_label ? "Table" : "Sans table"}</span>}
-        {r.table_label
-          ? <span style={{ display: "inline-block", boxSizing: "border-box", minWidth: 34, maxWidth: serree ? 110 : "100%", background: "#fff", border: `1px solid ${BORD}`, borderRadius: 8, padding: "2px 6px", textAlign: "center", fontFamily: OSWALD, fontWeight: 700, fontSize: 13.5, lineHeight: 1.25, opacity: efface }}>{r.table_label}</span>
-          : deplacable(r) && <span title="Sans table" aria-hidden="true" style={{ display: "inline-block", boxSizing: "border-box", minWidth: 34, border: `1px dashed ${FAIBLE}`, borderRadius: 8, padding: "2px 6px", textAlign: "center", color: MUTED, fontSize: 13.5, lineHeight: 1.25 }}>?</span>}
-      </span>
-      {detail && (
-        <div style={{ gridArea: "detail", minWidth: 0, alignSelf: "start", display: "grid", gap: 3, justifyItems: "start", color: MUTED, fontSize: 12.5, lineHeight: 1.35 }}>
-          {r.notes && <span style={{ color: SOMBRE, overflowWrap: "anywhere" }}>{r.notes}</span>}
-          {!serree && <span style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "2px 10px" }}><InfosResa r={r} /></span>}
-          {annuleeParClient(r) && <span>Annulée par le client</span>}
-          {echange && <span style={{ color: OCRE_FONCE, fontWeight: 600 }}>{echange}</span>}
-          {(option || etiquettes) && (
-            <span style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
-              {option && <><PastilleOption r={r} instant={instant} /><button type="button" style={{ ...BTN, padding: "4px 12px", minHeight: 36, fontSize: 12.5, color: OCRE_FONCE }} onClick={(e) => { e.stopPropagation(); leverOption(r); }}>Lever l&apos;option</button></>}
-              <EtiquettesResa r={r} catalogue={catalogue} />
-            </span>
-          )}
-        </div>
+  // Le nom du client, bouton de la ligne au clavier : Entrée remonte à la ligne et ouvre le pop-up de la réservation
+  const nom = <button type="button" className="resa-nom" aria-haspopup="dialog" style={{ fontWeight: 700, fontSize: 14.5, lineHeight: 1.25, opacity: efface, textDecoration: r.statut === "annulee" ? "line-through" : "none" }}>{nomComplet(r)}</button>;
+  const depuis = temps && <span style={{ fontSize: 12.5, color: MUTED, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>À table : {temps}</span>;
+  const couverts = <><span aria-hidden="true">{r.couverts} p</span><span className="resa-lu">{r.couverts} couvert{r.couverts > 1 ? "s" : ""}</span></>;
+  // Plusieurs tables réunies se lisent l'une sous l'autre : la colonne reste étroite
+  const tables = tablesDe(r.table_label), sansTable = tables.length === 0 && deplacable(r);
+  const colonneTables = <>
+    {(tables.length > 0 || sansTable) && <span className="resa-lu">{tables.length > 1 ? "Tables" : sansTable ? "Sans table" : "Table"} </span>}
+    {tables.map((t, i) => <span key={i} title={t} style={{ display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 3, overflow: "hidden", overflowWrap: "anywhere", ...(t.length > 5 ? { fontSize: 11 } : {}) }}>{t}</span>)}
+  </>;
+  const inconnue = <span title="Sans table" aria-hidden="true" style={{ display: "inline-block", boxSizing: "border-box", minWidth: 34, border: `1px dashed ${FAIBLE}`, borderRadius: 8, padding: "2px 6px", textAlign: "center", color: MUTED, fontSize: 13.5, lineHeight: 1.25 }}>?</span>;
+  const suite = !!(r.notes || option || etiquettes || echange || annuleeParClient(r)) && (
+    <div style={{ minWidth: 0, display: "grid", gap: 3, justifyItems: "start", color: MUTED, fontSize: 12.5, lineHeight: 1.35 }}>
+      {r.notes && <span style={{ color: SOMBRE, overflowWrap: "anywhere" }}>{r.notes}</span>}
+      {annuleeParClient(r) && <span>Annulée par le client</span>}
+      {echange && <span style={{ color: OCRE_FONCE, fontWeight: 600 }}>{echange}</span>}
+      {(option || etiquettes) && (
+        <span style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
+          {option && <><PastilleOption r={r} instant={instant} /><button type="button" style={{ ...BTN, padding: "4px 12px", minHeight: 36, fontSize: 12.5, color: OCRE_FONCE }} onClick={(e) => { e.stopPropagation(); leverOption(r); }}>Lever l&apos;option</button></>}
+          <EtiquettesResa r={r} catalogue={catalogue} />
+        </span>
       )}
+    </div>
+  );
+  const ligne: CSSProperties = { cursor: "pointer", listStyle: "none", borderBottom: `1px solid ${BORD_LIGNE}`, display: "grid", ...GRILLES[forme], ...ligneSurlignee(COULEUR_STATUT[r.statut]), ...fondCouleur(r.couleur), ...(allumee ? { background: "#f5e9e2" } : {}) };
+
+  // Volet étroit (téléphone, iPad couché) : tout s'aligne à gauche, l'heure et les couverts à droite, les tables dans leur colonne
+  if (forme === "serree") return (
+    <li data-resa={r.id} {...gestes} style={ligne}>
+      <div style={{ minWidth: 0, padding: "8px 10px 8px 12px", display: "grid", gap: 4 }}>
+        <div style={{ display: "flex", alignItems: "flex-start", gap: 8, minWidth: 0 }}>
+          <span style={{ flex: 1, minWidth: 0, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "2px 6px" }}>{nom}<PictoOrigine origine={r.origine} />{niveau}{depuis}</span>
+          <span style={{ position: "relative", flex: "none", textAlign: "right", fontFamily: OSWALD, fontWeight: 700, fontSize: 14.5, lineHeight: 1.3, color: SOMBRE, opacity: efface, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{r.heure}<span aria-hidden="true" style={{ color: FAIBLE, fontWeight: 500 }}> · </span>{couverts}</span>
+        </div>
+        <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 8, minWidth: 0 }}>
+          <InfosResa r={r} colonne reprise={reprendre || undefined} />
+          {etat}
+        </div>
+        {suite}
+      </div>
+      <div style={{ position: "relative", minWidth: 0, padding: "8px 4px", background: alpha(SOMBRE, 0.045), display: "flex", flexDirection: "column", justifyContent: "center", gap: 1, textAlign: "center", fontFamily: OSWALD, fontWeight: 700, fontSize: 15, lineHeight: 1.3, color: SOMBRE }}>
+        <div style={{ opacity: efface }}>{colonneTables}{sansTable && inconnue}</div>
+      </div>
+    </li>
+  );
+  return (
+    <li data-resa={r.id} {...gestes} style={{ ...ligne, padding: "7px 12px", columnGap: 8, rowGap: 3, alignItems: "center" }}>
+      <span style={{ gridArea: "heure", fontFamily: OSWALD, fontWeight: 700, fontSize: 14, color: SOMBRE, opacity: efface, fontVariantNumeric: "tabular-nums" }}>{r.heure}</span>
+      <span style={{ gridArea: "nom", minWidth: 0, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "2px 6px" }}>{nom}<PictoOrigine origine={r.origine} />{niveau}{depuis}{reprendre}</span>
+      <span style={{ gridArea: "couverts", position: "relative", textAlign: "right", whiteSpace: "nowrap", fontFamily: OSWALD, fontWeight: 700, fontSize: 15, opacity: efface }}>{couverts}</span>
+      <span style={{ gridArea: "etat", justifySelf: "end", minWidth: 0, maxWidth: "100%" }}>{etat}</span>
+      <span style={{ gridArea: "table", position: "relative", justifySelf: "end", maxWidth: "100%" }}>
+        {tables.length > 0 ? <span style={{ display: "inline-block", boxSizing: "border-box", minWidth: 34, maxWidth: "100%", background: "#fff", border: `1px solid ${BORD}`, borderRadius: 8, padding: "2px 6px", textAlign: "center", fontFamily: OSWALD, fontWeight: 700, fontSize: 13.5, lineHeight: 1.25, opacity: efface }}>{colonneTables}</span> : <>{colonneTables}{sansTable && inconnue}</>}
+      </span>
+      <div style={{ gridArea: "detail", minWidth: 0, alignSelf: "start", display: "grid", gap: 3 }}><InfosResa r={r} />{suite}</div>
     </li>
   );
 }

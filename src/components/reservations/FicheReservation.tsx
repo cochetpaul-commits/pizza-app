@@ -515,7 +515,7 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
   // En modification rien ne se déplace d'office : la table reste, et la fiche le signale.
   const choisirZone = (z: ZoneResa | null) => {
     if (!resa && !auto && tablesHorsZone(table, z, plan).length > 0) { setDepart(null); setAuto(true); }
-    setZoneVoulue(z); setSouhait(z); setPlaceMain((m) => ({ ...m, zone: z })); setZoneTables(undefined);
+    setZoneVoulue(z); if (!resa) setSouhait(z); setPlaceMain((m) => ({ ...m, zone: z })); setZoneTables(undefined);
   };
 
   /** Ce qui a été envoyé au client et ce qu'il a fait depuis son lien, en clair */
@@ -558,7 +558,7 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
   const saisie = JSON.stringify([
     dateAChoisir ? "" : date, heureLue, couverts, !source?.nom && client && nom === client.nom ? (passage ? PASSAGE : "") : nom.trim(), prenom.trim(), civilite, prisPar.trim(), jardin, telephone.trim(),
     nouvelle && !source?.email && email === emailFiche ? "" : email.trim(), ...(auto ? ["auto", zoneVoulue] : [zone, table.trim()]), notes.trim(), origine, statut, noteClient === null || noteClient === (client?.notes ?? "") ? "" : noteClient,
-    etiquettes, couleur, option, accordsEcrits, souhait,
+    etiquettes, couleur, option, accordsEcrits, enrichie ? souhait : null,
   ]);
   const [saisieDepart] = useState(saisie);
   const enAttente = saisie !== saisieDepart;
@@ -796,16 +796,17 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
       <Ligne encadree titre="Zone" valeur={auto && !zoneVoulue ? `Pas de préférence${zone ? ` (${LIBELLE_ZONE[zone]})` : ""}` : zone ? LIBELLE_ZONE[zone] : "Pas de préférence"} vide={auto ? !zoneVoulue : !zone} {...repli("zone")}>
         <div role="group" aria-label="Zone" style={{ display: "grid", gap: 8 }}>
           {([null, ...ZONES] as (ZoneResa | null)[]).map((z) => (
-            <button key={z ?? "aucune"} type="button" aria-pressed={(auto ? zoneVoulue : zone) === z} style={{ ...choix((auto ? zoneVoulue : zone) === z), minHeight: 48, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, textAlign: "left" }} onClick={() => { choisirZone(z); replier("zone"); }}>
+            <button key={z ?? "aucune"} type="button" aria-pressed={(auto ? zoneVoulue : zone) === z} style={{ ...choix((auto ? zoneVoulue : zone) === z), minHeight: 48, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, textAlign: "left" }} onClick={() => { choisirZone(z); if (!resa || !enrichie) replier("zone"); }}>
               <span>{z ? LIBELLE_ZONE[z] : "Pas de préférence"}</span>
               {z && <span style={{ color: MUTED, fontWeight: 500, fontSize: 13, textAlign: "right" }}>{detailZone(z)}</span>}
             </button>
           ))}
         </div>
-        {resa && enrichie && zone && (
-          <div role="group" aria-label="Zone demandée par le client" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 10 }}>
-            <span style={{ fontSize: 14 }}>Demandée par le client ?</span>
-            {([true, false] as const).map((oui) => <button key={String(oui)} type="button" aria-pressed={(souhait === zone) === oui} style={{ ...choix((souhait === zone) === oui), minHeight: 44, minWidth: 64 }} onClick={() => setSouhait(oui ? zone : null)}>{oui ? "Oui" : "Non"}</button>)}
+        {/* Déplacer quelqu'un ne change pas ce qu'il a demandé : en modification, la demande se choisit à part */}
+        {resa && enrichie && (
+          <div role="group" aria-label="Zone demandée par le client" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 12 }}>
+            <span style={{ ...ETIQUETTE, flexBasis: "100%" }}>Demandée par le client</span>
+            {([null, ...ZONES] as (ZoneResa | null)[]).map((z) => <button key={z ?? "aucune"} type="button" aria-pressed={souhait === z} style={{ ...choix(souhait === z), minHeight: 44 }} onClick={() => setSouhait(z)}>{z ? LIBELLE_ZONE[z] : "Sans préférence"}</button>)}
           </div>
         )}
       </Ligne>

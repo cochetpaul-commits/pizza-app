@@ -699,7 +699,7 @@ const STYLE = `
 .resa-lu{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
 .resa-liste li:last-child{border-bottom:0}
 @keyframes resa-retard{50%{opacity:.3}}.resa-retard{animation:resa-retard 1.2s ease-in-out infinite}
-.resa-etat:focus-visible{outline:2px solid #1a1a1a;outline-offset:2px}
+.resa-etat.tuile-etat:focus-visible{outline:2px solid #1a1a1a;outline-offset:2px}
 .resa-nom{border:0;background:none;padding:0;margin:0;font:inherit;color:inherit;text-align:left;cursor:pointer;overflow-wrap:anywhere;min-width:0}.resa-nom:focus-visible{outline:2px solid #1a1a1a;outline-offset:2px}
 @media (prefers-reduced-motion:reduce){.resa-retard{animation:none}}
 `;
