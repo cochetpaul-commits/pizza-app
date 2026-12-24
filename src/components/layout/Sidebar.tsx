@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useState, useMemo, useSyncExternalStore, type CSSProperties } from "react";
+import React, { useCallback, useState, useMemo, useSyncExternalStore, type CSSProperties, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import Image from "next/image";
@@ -207,6 +207,10 @@ export function SidebarContent({ onNaviguer, garderOuvert, etroit = false }: { o
     );
   };
 
+  // Menu rétracté : la page ouverte est ramenée à la vue quand la colonne est plus haute que l'écran
+  const colonne = useRef<HTMLElement>(null), nbEntrees = entries.length;
+  useEffect(() => { if (etroit) colonne.current?.querySelector('[aria-current="page"],[data-actif]')?.scrollIntoView({ block: "nearest" }); }, [etroit, pathname, nbEntrees]);
+
   /* ── Menu rétracté (24/12/2026, demande de Paul, comme sa caisse) : une colonne d'icônes, le nom au survol ── */
   if (etroit) {
     const CASE: CSSProperties = { display: "flex", alignItems: "center", justifyContent: "center", width: 44, height: 42, flex: "none", margin: "0 auto", padding: 0, boxSizing: "border-box", borderRadius: 10, border: "none", cursor: "pointer", fontFamily: "inherit", textDecoration: "none" };
@@ -232,7 +236,7 @@ export function SidebarContent({ onNaviguer, garderOuvert, etroit = false }: { o
             })}
           </div>
         )}
-        <nav className="menu-etroit" style={{ flex: 1, minHeight: 0, overflowY: "auto", overflowX: "hidden", scrollbarWidth: "none", display: "flex", flexDirection: "column", gap: 2, padding: "4px 0" }}>
+        <nav ref={colonne} className="menu-etroit" style={{ flex: 1, minHeight: 0, overflowY: "auto", overflowX: "hidden", scrollbarWidth: "none", display: "flex", flexDirection: "column", gap: 2, padding: "4px 0" }}>
           {!isManager || isGroupView || current ? entries.map((e, i) => {
             if (e.kind === "divider") return i === 0 ? null : <div key={`div-${i}`} role="separator" aria-label={e.label} style={{ flex: "none", height: 1, margin: "4px 14px", background: C.divider }} />;
             const Icone = ICON_MAP[e.icon ?? ""] ?? IconStore;
@@ -242,7 +246,7 @@ export function SidebarContent({ onNaviguer, garderOuvert, etroit = false }: { o
             }
             const cle = `group:${e.label}`, actif = e.items.some((it) => isActive(it.href)), ouvert = groupeOuvert?.label === e.label;
             return (
-              <button key={cle} type="button" title={e.label} aria-label={e.label} aria-haspopup="menu" aria-expanded={ouvert} {...survol(cle)} style={{ ...CASE, background: fond(cle, actif || ouvert) }}
+              <button key={cle} type="button" title={e.label} aria-label={e.label} data-actif={actif || undefined} aria-haspopup="menu" aria-expanded={ouvert} {...survol(cle)} style={{ ...CASE, background: fond(cle, actif || ouvert) }}
                 onClick={(ev) => {
                   // Le menu s'ouvre à droite de l'icône, à sa hauteur, sans la recouvrir
                   const bouton = ev.currentTarget, b = bouton.getBoundingClientRect();

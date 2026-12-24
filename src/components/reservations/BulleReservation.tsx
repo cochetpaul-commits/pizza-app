@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { ATTENTION, BORD, BORD_LIGNE, BTN, FAIBLE, MAUVAIS, MUTED, OCRE_FONCE, OSWALD, SOMBRE, pastille } from "@/components/ui/charte";
-import { CasePicto, type LigneMenu } from "@/components/ui/MenuFlottant";
+import { CasePicto, GRILLE_TUILES, STYLE_TUILES, TuileEtat, type LigneMenu } from "@/components/ui/MenuFlottant";
 import { memePoint, placerBulle, type AncreBulle, type PointSouris } from "@/lib/menuFlottant";
 import { tempsATable } from "@/lib/reservationsAssises";
 import { LIBELLE_STATUT, VENUS, nomComplet, type Reservation } from "@/lib/reservations";
@@ -169,6 +169,8 @@ export function BulleReservation({ bulle, r, ou, retard, instant, vip, venues, n
   const place: CSSProperties = feuille ? { left: 0, right: 0, bottom: clavier.bas, maxHeight: `calc(100dvh - ${clavier.haut + clavier.bas + 24}px)` } : placerBulle(bulle.ancre);
   // Touché, le pop-up porte toutes les actions : il prend la hauteur de l'écran s'il le faut, sous sa ligne quand il y tient, sinon il remonte (l'espace au-dessus se réduit)
   const deplie = fixe && !feuille, bords = placerBulle(bulle.ancre);
+  // Passer de la feuille au pop-up (l'iPad tourne, le clavier se ferme) recrée le cadre : il reprend le focus
+  useEffect(() => { if (fixe) cadre.current?.focus({ preventScroll: true }); }, [fixe, deplie]);
   const enPlace = (contenu: ReactNode) => (deplie
     ? <div className="bulle-place" style={{ left: bords.left, width: bords.width }}><div aria-hidden="true" style={{ flex: `0 1 ${Math.max(0, bulle.ancre.bas - 2)}px`, minHeight: 0 }} />{contenu}</div>
     : contenu);
@@ -211,7 +213,13 @@ export function BulleReservation({ bulle, r, ou, retard, instant, vip, venues, n
           </div>
 
           <div role="group" aria-label="Actions" style={{ borderTop: `1px solid ${BORD_LIGNE}`, margin: "0 -8px", paddingTop: 6 }}>
-            {(fixe ? lignes : lignes.filter((l) => AU_SURVOL.includes(l.cle))).map((l, i) => {
+            {fixe && lignes.some((l) => l.tuile) && (
+              <div role="group" aria-label="Changer l'état" style={{ ...GRILLE_TUILES, padding: "0 8px 6px" }}>
+                <style>{STYLE_TUILES}</style>
+                {lignes.filter((l) => l.tuile).map((l) => <TuileEtat key={l.cle} ligne={l} choisir={() => { if (l.action) partir(l.action); }} />)}
+              </div>
+            )}
+            {(fixe ? lignes.filter((l) => !l.tuile) : lignes.filter((l) => AU_SURVOL.includes(l.cle))).map((l, i) => {
               const contenu = <><CasePicto ligne={l} /><span style={{ flex: 1, minWidth: 0, display: "grid", lineHeight: 1.25 }}><span>{l.libelle}</span>{l.inactif && <span style={{ fontSize: 11.5, fontWeight: 400, color: MUTED }}>{l.inactif}</span>}</span>{l.detail && <span style={{ color: MUTED, fontWeight: 400, fontSize: 13, whiteSpace: "nowrap" }}>{l.detail}</span>}</>;
               return (
                 <React.Fragment key={l.cle}>

@@ -26,17 +26,13 @@ export function lireAssises(brut: unknown, maintenant: Date): Assises {
 }
 
 /**
- * Ce que devient l'instant quand l'état change ; null : rien à écrire. Le premier passage à table compte : l'addition, puis
- * un retour à « Assis » (ou « Terminé » annulé), ne remettent pas le temps à zéro. Un état d'avant l'installation, ou une
- * annulation, l'efface. Un autre jour que celui du service, l'état est une correction : aucun instant n'est noté.
+ * Ce que devient l'instant quand l'état change ; null : rien à écrire. Seul le passage à « Assis » le note, depuis un état
+ * d'avant l'installation : l'addition, un retour à « Assis » ou « Terminé » repris gardent le premier. Un instant n'est jamais
+ * effacé en quittant la table (l'écran ne le montre plus) : `reprise`, le bouton « Annuler » après un mauvais appui, le
+ * retrouve. Un autre jour que celui du service, l'état est une correction : aucun instant n'est noté.
  */
-export function suivreAssise(assises: Assises, r: { id: string; jour: string; statut: StatutResa }, maintenant: Date): Assises | null {
-  if (r.statut === "terminee") return null;
-  if (!aTable(r.statut)) {
-    if (!(r.id in assises)) return null;
-    return Object.fromEntries(Object.entries(assises).filter(([id]) => id !== r.id));
-  }
-  if (r.id in assises) return null;
+export function suivreAssise(assises: Assises, r: { id: string; jour: string; statut: StatutResa; avant: StatutResa | null; reprise: boolean }, maintenant: Date): Assises | null {
+  if (r.statut !== "assise" || r.reprise || (r.avant && (aTable(r.avant) || r.avant === "terminee"))) return null;
   const paris = maintenantParis(maintenant);
   if (r.jour !== paris.jour && !(paris.heure < FIN_DE_NUIT && r.jour === decalerJour(paris.jour, -1))) return null;
   return { ...assises, [r.id]: maintenant.toISOString() };

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PLAN_BELLO_MIO, aMontrer, bornerGroupe, compterTables, dansSalle, ecrireTables, lirePlan, nomPropre, nomsPerdus, occupationTables, placesDes, plageDe, planAvec, proposerTables, relibeller, reperesDe, reprendreReleve, suivreTables, tablesPrises, renommages, rezoner, sansTable, zonesChangees, tablesDe, tablesInconnues, tablesRetirees, tailleHabituelle, toutesTables, verifierGroupes, type PlanSalle, type TablePlan } from "@/lib/reservationsPlan";
 import { champManquant, estPassage, nomComplet } from "@/lib/reservations";
-import { ETAPE_SUIVANTE, STATUTS, compte, creneauEnCours, type StatutResa } from "@/lib/reservations";
+import { STATUTS, compte, creneauEnCours } from "@/lib/reservations";
 import { DUREES_DEFAUT, dureeTexte, enRetard, finPrevue, reglesCreneau, trancheDe } from "@/lib/reservations";
 import { estJour, occupation, reglesDu, repartirPlaces, zoneComptee } from "@/lib/reservations";
 import { afficherTelephone, couvertsParCreneau, creneaux, fermetureDu, jourFerme, lireReglages, ouverture, reglagesDefaut, decalerJour, lireHeure, normaliserTelephone, semaineDe, serviceDe, totalService, trier, validerSaisie, type Reservation } from "@/lib/reservations";
@@ -162,16 +162,11 @@ describe("cahier de réservations", () => {
     expect(enRetard(resa({ jour: "2026-12-22", heure: "12:30" }), "2026-12-23", "12:50", r)).toBe(false);
   });
 
-  it("les onze états : ce qui prend une place, ce qui est venu, l'étape suivante", () => {
+  it("les onze états : ce qui prend une place, ce qui est venu", () => {
     expect(STATUTS).toHaveLength(11);
     expect(STATUTS.filter((statut) => !compte({ statut }))).toEqual(["annulee", "no_show", "liste_attente"]);
     const liste = [resa({ couverts: 2, statut: "en_attente" }), resa({ couverts: 3, statut: "assise" }), resa({ couverts: 4, statut: "terminee" }), resa({ couverts: 5, statut: "liste_attente" })];
     expect(totalService(liste, "midi")).toMatchObject({ reservations: 3, couverts: 9, attendus: 2, arrives: 7 });
-    // Chaque étape proposée mène à un état connu, et la chaîne va de la demande à la table libérée
-    let s: StatutResa = "en_attente";
-    const chemin: StatutResa[] = [s];
-    while (ETAPE_SUIVANTE[s]) { s = ETAPE_SUIVANTE[s]!.vers; chemin.push(s); }
-    expect(chemin).toEqual(["en_attente", "confirmee", "arrivee", "assise", "addition", "terminee"]);
     expect(validerSaisie({ statut: "assise" }, false)).toEqual({ valeurs: { statut: "assise" } });
     expect(validerSaisie({ statut: "en_attente_interieur" }, false)).toEqual({ erreur: "Le statut n'est pas reconnu." });
   });
@@ -197,7 +192,6 @@ describe("cahier de réservations", () => {
     // Prise au comptoir pour plus tard : ce n'est pas un client de passage
     expect(estPassage("sur_place", "confirmee")).toBe(false);
     expect(estPassage("telephone", "assise")).toBe(false);
-    expect(ETAPE_SUIVANTE.liste_attente).toBeNull();
     const tout = lireReglages({ obligatoires: { prenom: true, telephone: true, email: true, prisPar: false, autre: true } }).obligatoires;
     expect(tout).toEqual({ prenom: true, telephone: true, email: true, prisPar: false });
     expect(champManquant({ prenom: "Anna", telephone: null, email: "a@b.fr" }, tout, false)).toBe("Le numéro de téléphone est obligatoire.");

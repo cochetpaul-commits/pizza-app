@@ -1,21 +1,26 @@
 import { describe, expect, it } from "vitest";
 import { lireAssises, suivreAssise, tempsATable } from "@/lib/reservationsAssises";
+import type { StatutResa } from "@/lib/reservations";
 import { lignesInfo } from "@/lib/reservationsSurTable";
 
 // 19:00 UTC en décembre : 20:00 à Paris
 const T = new Date("2026-12-24T19:00:00.000Z"), JOUR = "2026-12-24";
 describe("l'heure d'installation", () => {
-  it("notée au premier passage à table, gardée à l'addition et au retour, effacée si on revient avant", () => {
-    const a = suivreAssise({}, { id: "x", jour: JOUR, statut: "assise" }, T)!;
-    expect(a).toEqual({ x: T.toISOString() });
-    for (const statut of ["assise", "addition", "terminee"] as const) expect(suivreAssise(a, { id: "x", jour: JOUR, statut }, new Date("2026-12-24T20:00:00Z"))).toBeNull();
-    for (const statut of ["arrivee", "confirmee", "annulee", "no_show"] as const) expect(suivreAssise({ ...a, y: "z" }, { id: "x", jour: JOUR, statut }, T)).toEqual({ y: "z" });
-    expect(suivreAssise({}, { id: "x", jour: JOUR, statut: "arrivee" }, T)).toBeNull();
+  const vers = (statut: StatutResa, avant: StatutResa | null, reprise = false, jour = JOUR) => ({ id: "x", jour, statut, avant, reprise });
+  it("notée au passage à « Assis », gardée ensuite, notée de nouveau si on repart d'avant", () => {
+    for (const avant of ["arrivee", "confirmee", null] as const) expect(suivreAssise({}, vers("assise", avant), T)).toEqual({ x: T.toISOString() });
+    for (const avant of ["assise", "addition", "terminee"] as const) expect(suivreAssise({ x: "avant" }, vers("assise", avant), T)).toBeNull();
+    expect(suivreAssise({ x: "avant" }, vers("assise", "arrivee"), T)).toEqual({ x: T.toISOString() });
+  });
+  it("un mauvais appui repris ne remet pas le temps à zéro, et l'addition ne l'invente pas", () => {
+    for (const s of ["arrivee", "annulee", "no_show", "terminee", "addition"] as const) expect(suivreAssise({ x: "avant" }, vers(s, "assise"), T)).toBeNull();
+    expect(suivreAssise({ x: "avant" }, vers("assise", "no_show", true), T)).toBeNull();
+    expect(suivreAssise({}, vers("addition", "arrivee"), T)).toBeNull();
   });
   it("le jour même, ou la nuit qui suit ; la correction d'un autre jour ne note rien", () => {
-    expect(suivreAssise({}, { id: "x", jour: "2026-12-23", statut: "assise" }, T)).toBeNull();
-    expect(suivreAssise({}, { id: "x", jour: "2026-12-25", statut: "assise" }, T)).toBeNull();
-    expect(suivreAssise({}, { id: "x", jour: JOUR, statut: "assise" }, new Date("2026-12-24T23:30:00Z"))).not.toBeNull();
+    expect(suivreAssise({}, vers("assise", "arrivee", false, "2026-12-23"), T)).toBeNull();
+    expect(suivreAssise({}, vers("assise", "arrivee", false, "2026-12-25"), T)).toBeNull();
+    expect(suivreAssise({}, vers("assise", "arrivee"), new Date("2026-12-24T23:30:00Z"))).not.toBeNull();
   });
   it("oubliée après 36 heures, valeurs illisibles écartées", () => {
     expect(lireAssises({ a: T.toISOString(), b: "2026-12-20T19:00:00Z", c: 3, d: "?" }, T)).toEqual({ a: T.toISOString() });

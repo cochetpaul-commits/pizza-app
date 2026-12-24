@@ -1079,7 +1079,8 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
       {depassee && <div role="alert" style={avisPied}>{ERREUR_FICHE_DEPASSEE}</div>}
       {erreurVue ? <div role="alert" style={avisPied}>{erreurVue.texte}</div>
         : manques.length > 0 && !depassee && <div style={{ ...AIDE, flex: "1 1 100%" }}>Il manque : {manques.map(([, libelle]) => libelle).join(", ")}.</div>}
-      {resa && <button type="button" style={{ ...BTN, border: "none", background: "transparent", color: MAUVAIS, minHeight: 48 }} onClick={() => setASupprimer(true)}>Supprimer</button>}
+      {/* Supprimer ne laisse aucune trace : managers et direction seulement (le serveur le contrôle aussi). Les autres ont « Annulé ». */}
+      {resa && manager && <button type="button" style={{ ...BTN, border: "none", background: "transparent", color: MAUVAIS, minHeight: 48 }} onClick={() => setASupprimer(true)}>Supprimer</button>}
       {parcours && etape === 2 && <button type="button" style={{ ...BTN, minHeight: 50, fontSize: 15 }} onClick={() => allerA(1)}>Retour</button>}
       {parcours && etape === 1
         ? <button type="button" style={grosBouton} onClick={() => { if (controlerQuand()) allerA(2); }}>Continuer</button>

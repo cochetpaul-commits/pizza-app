@@ -57,7 +57,8 @@ export const runtime = "nodejs";
  *   couverts ou la table ; un changement d'état ou de note n'est jamais refusé pour cela.
  * Le GET porte aussi, pour la liste du jour : `venues`, `avant`, `vip` et `fiches` (nom et prénom) par client (lireClientsPeriode).
  * Les champs obligatoires (réglages) sont exigés ici aussi, pas seulement à l'écran.
- * DELETE ?id=… : suppression (erreur de saisie ; une annulation se note par le statut).
+ * DELETE ?id=… : suppression définitive (erreur de saisie), managers et direction seulement ; 403 sinon. Une annulation se
+ *   note par le statut, qui garde la trace.
  */
 
 /**
@@ -239,7 +240,7 @@ export async function POST(req: NextRequest) {
   const ecrite = data as unknown as LigneEcrite;
   const courriel = await confirmerParCourriel(a.etabId, { emails: reglages.enLigne.emails, telephone: reglages.telephoneRestaurant }, ecrite, null, corps.sans_courriel === true);
   // Un client de passage est installé tout de suite : son temps à table part de là
-  const assise_le = aTable(ecrite.statut as StatutResa) ? await noterAssise(a.etabId, a.userId, { id: ecrite.id, jour: ecrite.jour as string, statut: ecrite.statut as StatutResa }) : null;
+  const assise_le = aTable(ecrite.statut as StatutResa) ? await noterAssise(a.etabId, a.userId, { id: ecrite.id, jour: ecrite.jour as string, statut: ecrite.statut as StatutResa, avant: null, reprise: false }) : null;
   const accords = voulus.accords ? await noterAccords(a.etabId, (ligne.client_id as string | undefined) ?? null, voulus.accords, ecrite.email) : null;
   return NextResponse.json({ reservation: { ...heureCourte(ecrite, vue), journal: await lireJournalDe(a.etabId, ecrite.id), assise_le }, courriel, accords, attribution });
 }
@@ -388,7 +389,7 @@ export async function PATCH(req: NextRequest) {
       : await confirmerParCourriel(a.etabId, regles, ecrite, etatAvant, sansCourriel);
   }
   // L'heure d'installation suit l'état ; sans changement d'état, l'écran garde celle qu'il a
-  const assise = maj.statut !== undefined && gagne ? { assise_le: await noterAssise(a.etabId, a.userId, { id, jour: ecrite.jour as string, statut: ecrite.statut as StatutResa }) } : {};
+  const assise = maj.statut !== undefined && gagne ? { assise_le: await noterAssise(a.etabId, a.userId, { id, jour: ecrite.jour as string, statut: ecrite.statut as StatutResa, avant: avant.statut as StatutResa, reprise: corps.reprise === true }) } : {};
   // Jamais d'accord écrit sur la fiche de l'ancien client
   const accords = voulus.accords ? await noterAccords(a.etabId, rattachementRate ? null : ecrite.client_id ?? null, voulus.accords, ecrite.email) : null;
   return NextResponse.json({ reservation: { ...heureCourte(ecrite, vue), journal: await lireJournalDe(a.etabId, id), ...assise }, courriel, accords });
@@ -397,6 +398,7 @@ export async function PATCH(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   const a = await acces(req);
   if ("erreur" in a) return a.erreur;
+  if (!a.manager) return refus("Seuls un manager ou la direction peuvent supprimer une réservation. Passez-la en « Annulé » : la trace est gardée.", 403);
   const id = req.nextUrl.searchParams.get("id") ?? "";
   if (!UUID.test(id)) return NextResponse.json({ error: "Réservation introuvable." }, { status: 400 });
   const { error } = await supabaseAdmin.from("reservations").delete().eq("id", id).eq("etablissement_id", a.etabId);

@@ -18,8 +18,8 @@ async function lire(etabId: string): Promise<{ assises: Assises; version: string
 export async function lireAssisesEtab(etabId: string): Promise<Assises> {
   try { return (await lire(etabId))?.assises ?? {}; } catch { return {}; }
 }
-/** Note ou efface l'instant après un changement d'état ; rend celui qui vaut pour cette réservation */
-export async function noterAssise(etabId: string, userId: string, r: { id: string; jour: string; statut: StatutResa }): Promise<string | null> {
+/** Note l'instant après un passage à table ; rend celui qui vaut pour cette réservation */
+export async function noterAssise(etabId: string, userId: string, r: { id: string; jour: string; statut: StatutResa; avant: StatutResa | null; reprise: boolean }): Promise<string | null> {
   try {
     // Deux tables installées au même instant depuis deux postes : on relit et on refait
     for (let essai = 0; essai < 4; essai++) {
