@@ -67,9 +67,11 @@ export const runtime = "nodejs";
  */
 async function lireEquipe(etabId: string): Promise<string[]> {
   if (!UUID.test(etabId)) return [];
-  const { data } = await supabaseAdmin.from("employes").select("prenom, nom").eq("actif", true)
+  const { data } = await supabaseAdmin.from("employes").select("prenom, nom, custom_permissions").eq("actif", true)
     .or(`etablissement_id.eq.${etabId},etablissements_ids.cs.{${etabId}}`).limit(500);
-  const gens = (data ?? []).map((e) => ({ prenom: String(e.prenom ?? "").trim(), nom: String(e.nom ?? "").trim() })).filter((e) => e.prenom);
+  // « Prend les réservations » se décoche sur la fiche employé : ce n'est pas un droit, seulement la liste de « Prise par »
+  const prend = (p: unknown) => (p as Record<string, unknown> | null)?.["salle.prise_reservations"] !== false;
+  const gens = (data ?? []).filter((e) => prend(e.custom_permissions)).map((e) => ({ prenom: String(e.prenom ?? "").trim(), nom: String(e.nom ?? "").trim() })).filter((e) => e.prenom);
   const compte = new Map<string, number>();
   for (const e of gens) compte.set(e.prenom.toLowerCase(), (compte.get(e.prenom.toLowerCase()) ?? 0) + 1);
   const court = (e: { prenom: string; nom: string }) => ((compte.get(e.prenom.toLowerCase()) ?? 0) > 1 && e.nom ? `${e.prenom} ${e.nom[0].toUpperCase()}.` : e.prenom);

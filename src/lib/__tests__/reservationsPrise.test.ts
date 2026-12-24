@@ -13,6 +13,11 @@ import { ecritureFicheClient, ficheDepassee, type FicheClientEnBase } from "@/li
 const LIMITE = "2026-12-24T17:00:00.000Z"; // 18:00 à Paris
 
 describe("validerEnrichie : étiquettes, couleur, option", () => {
+  it("La zone demandée par le client : une des trois, ou aucune préférence", () => {
+    expect(validerEnrichie({ zone_souhaitee: "pergolas" })).toEqual({ valeurs: { zone_souhaitee: "pergolas" } });
+    expect(validerEnrichie({ zone_souhaitee: null })).toEqual({ valeurs: { zone_souhaitee: null } });
+    expect(validerEnrichie({ zone_souhaitee: "cave" })).toHaveProperty("erreur");
+  });
   it("ne rend que ce qui est envoyé", () => {
     expect(validerEnrichie({ nom: "Essai" })).toEqual({ valeurs: {} });
     expect(validerEnrichie({ couleur: null, option_jusqu_au: null, etiquettes: [] })).toEqual({ valeurs: { couleur: null, option_jusqu_au: null, etiquettes: [] } });

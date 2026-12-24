@@ -1,14 +1,14 @@
 "use client";
 
 import React, { type CSSProperties } from "react";
-import { AtSign, CircleHelp, Phone, Store } from "lucide-react";
-import { BORD, BTN, MAUVAIS, MUTED, OCRE_FONCE, SOMBRE, alpha, pastille, teinte } from "@/components/ui/charte";
+import { AtSign, CalendarPlus, CircleHelp, MapPin, Phone, Store } from "lucide-react";
+import { BORD, BTN, MAUVAIS, MUTED, OCRE_FONCE, SOMBRE, alpha, foncee, pastille, teinte } from "@/components/ui/charte";
 import { ListeEtiquettes } from "@/components/reservations/PiluleEtiquette";
 import type { ClientConnu } from "@/components/reservations/commun";
 import { accordEnClair, memeAdresse } from "@/lib/reservationsImport";
 import { COULEUR_TEINTE, LIBELLE_TEINTE, TEINTES, type CatalogueEtiquettes, type TeinteEtiquette } from "@/lib/reservationsEtiquettes";
 import { PHRASE_ACCORD, etatOption, type AccordsPrise } from "@/lib/reservationsPrise";
-import { LIBELLE_ORIGINE, type Reservation } from "@/lib/reservations";
+import { LIBELLE_ORIGINE, LIBELLE_ZONE, type Reservation, type ZoneResa } from "@/lib/reservations";
 
 /**
  * Ce qui aide à repérer une réservation d'un coup d'œil (27/12/2026) : ses étiquettes, sa couleur, son option, d'où elle
@@ -35,6 +35,31 @@ const PICTO_ORIGINE = { telephone: Phone, en_ligne: AtSign, sur_place: Store, au
 export function PictoOrigine({ origine }: { origine: Reservation["origine"] }) {
   const Picto = PICTO_ORIGINE[origine] ?? CircleHelp, nom = LIBELLE_ORIGINE[origine] ?? LIBELLE_ORIGINE.autre;
   return <span role="img" aria-label={nom} title={nom} style={{ display: "inline-flex", color: MUTED, flex: "none" }}><Picto size={16} aria-hidden="true" /></span>;
+}
+
+/** La couleur de chaque zone, la même partout */
+const COULEUR_ZONE: Record<ZoneResa, string> = { salle: COULEUR_TEINTE.bleu, pergolas: COULEUR_TEINTE.ocre, jardin: COULEUR_TEINTE.vert };
+const PILULE: CSSProperties = { display: "inline-flex", alignItems: "center", gap: 4, boxSizing: "border-box", minHeight: 24, padding: "2px 8px", borderRadius: 8, fontSize: 12.5, lineHeight: 1.25, fontWeight: 600, whiteSpace: "nowrap" };
+/** Une zone sur fond coloré : le client l'a demandée ; sans fond : c'était sans importance, on peut le déplacer (demande de Paul du 24/12/2026) */
+function PiluleZone({ zone, demandee }: { zone: ZoneResa; demandee: boolean }) {
+  const ton = COULEUR_ZONE[zone], dit = `${LIBELLE_ZONE[zone]}, ${demandee ? "demandée par le client" : "sans préférence du client"}`;
+  return <span title={dit} style={{ ...PILULE, ...(demandee ? { background: alpha(ton, 0.16), color: foncee(ton) } : { padding: "2px 0", color: MUTED }) }}><MapPin size={14} aria-hidden="true" />{LIBELLE_ZONE[zone]}{demandee && <span className="resa-lu"> (demandée)</span>}</span>;
+}
+const JOUR_COURT = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", day: "2-digit", month: "2-digit" });
+/** Le rang d'informations d'une ligne : la zone, d'où vient la réservation et quand elle a été prise (en pictos), et par qui */
+export function InfosResa({ r }: { r: Reservation }) {
+  const prise = r.created_at ? new Date(r.created_at) : null, date = prise && !Number.isNaN(prise.getTime()) ? JOUR_COURT.format(prise) : null;
+  const souhait = r.zone_souhaitee ?? null;
+  return (
+    <>
+      {r.zone && <PiluleZone zone={r.zone} demandee={souhait === r.zone} />}
+      {souhait && souhait !== r.zone && <span style={{ ...PILULE, padding: "2px 0", color: OCRE_FONCE }}>A demandé : {LIBELLE_ZONE[souhait]}</span>}
+      {r.jardin_souhaite && r.zone !== "jardin" && <span style={{ ...PILULE, padding: "2px 0", color: MUTED }}>Jardin si beau</span>}
+      <PictoOrigine origine={r.origine} />
+      {date && <span title={`Prise le ${date}`} style={{ ...PILULE, padding: "2px 0", color: MUTED, fontWeight: 500, fontVariantNumeric: "tabular-nums" }}><CalendarPlus size={15} aria-hidden="true" /><span className="resa-lu">Prise le </span>{date}</span>}
+      {r.pris_par && <span title={`Prise par ${r.pris_par}`} style={{ ...PILULE, background: alpha(MUTED, 0.14), color: SOMBRE, maxWidth: 130 }}><span className="resa-lu">Prise par </span><span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{r.pris_par}</span></span>}
+    </>
+  );
 }
 
 /** Les étiquettes de la réservation, en pilules à la couleur de leur catégorie */

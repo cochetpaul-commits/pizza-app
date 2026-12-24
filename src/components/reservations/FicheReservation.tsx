@@ -225,6 +225,8 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
   const [auto, setAuto] = useState(!resa);
   const [depart, setDepart] = useState(tableDepart ?? null);
   const [zoneVoulue, setZoneVoulue] = useState<ZoneResa | null>(resa?.zone ?? null);
+  // La zone que le client a demandée, à part de celle où il est placé ; vide : sans préférence
+  const [souhait, setSouhait] = useState<ZoneResa | null>(resa?.zone_souhaitee ?? null);
   const [placeMain, setPlaceMain] = useState<{ table: string; zone: ZoneResa | null }>({ table: resa?.table_label ?? "", zone: resa?.zone ?? null });
   // « Placer quand même » vaut pour ces tables et ce nombre de couverts, pas pour la suite
   const [quandMeme, setQuandMeme] = useState<string | null>(null);
@@ -513,7 +515,7 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
   // En modification rien ne se déplace d'office : la table reste, et la fiche le signale.
   const choisirZone = (z: ZoneResa | null) => {
     if (!resa && !auto && tablesHorsZone(table, z, plan).length > 0) { setDepart(null); setAuto(true); }
-    setZoneVoulue(z); setPlaceMain((m) => ({ ...m, zone: z })); setZoneTables(undefined);
+    setZoneVoulue(z); setSouhait(z); setPlaceMain((m) => ({ ...m, zone: z })); setZoneTables(undefined);
   };
 
   /** Ce qui a été envoyé au client et ce qu'il a fait depuis son lien, en clair */
@@ -556,7 +558,7 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
   const saisie = JSON.stringify([
     dateAChoisir ? "" : date, heureLue, couverts, !source?.nom && client && nom === client.nom ? (passage ? PASSAGE : "") : nom.trim(), prenom.trim(), civilite, prisPar.trim(), jardin, telephone.trim(),
     nouvelle && !source?.email && email === emailFiche ? "" : email.trim(), ...(auto ? ["auto", zoneVoulue] : [zone, table.trim()]), notes.trim(), origine, statut, noteClient === null || noteClient === (client?.notes ?? "") ? "" : noteClient,
-    etiquettes, couleur, option, accordsEcrits,
+    etiquettes, couleur, option, accordsEcrits, souhait,
   ]);
   const [saisieDepart] = useState(saisie);
   const enAttente = saisie !== saisieDepart;
@@ -651,6 +653,7 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
       const lues = ouverte?.etiquettes ?? [];
       if (JSON.stringify(etiquettes) !== JSON.stringify(lues)) { reperes.etiquettes = etiquettes; if (resa) reperes.etiquettes_depart = lues; }
       if (couleur !== (ouverte?.couleur ?? null)) reperes.couleur = couleur;
+      if (souhait !== (ouverte?.zone_souhaitee ?? null)) reperes.zone_souhaitee = souhait;
       if (option ? optionPosee && JSON.stringify(option) !== JSON.stringify(optionDepart) : optionDepart) reperes.option_jusqu_au = option ? limite : null;
     }
     if (accordsTouches) reperes.accords = accordsEcrits;
@@ -799,6 +802,12 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
             </button>
           ))}
         </div>
+        {resa && enrichie && zone && (
+          <div role="group" aria-label="Zone demandée par le client" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 10 }}>
+            <span style={{ fontSize: 14 }}>Demandée par le client ?</span>
+            {([true, false] as const).map((oui) => <button key={String(oui)} type="button" aria-pressed={(souhait === zone) === oui} style={{ ...choix((souhait === zone) === oui), minHeight: 44, minWidth: 64 }} onClick={() => setSouhait(oui ? zone : null)}>{oui ? "Oui" : "Non"}</button>)}
+          </div>
+        )}
       </Ligne>
 
       {!dateAChoisir && (

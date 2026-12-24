@@ -5,8 +5,8 @@ import { ChevronDown, Clock, Search, X } from "lucide-react";
 import { ACCENT, ATTENTION, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, FAIBLE, INFO, MAUVAIS, MUTED, OCRE_FONCE, OSWALD, SOMBRE, filtre, ligneSurlignee } from "@/components/ui/charte";
 import { useLargeur } from "@/components/reservations/PlanSalle";
 import { COULEUR_STATUT } from "@/components/reservations/commun";
-import { EtiquettesResa, PastilleOption, PictoOrigine, fondCouleur, type InstantParis } from "@/components/reservations/Reperes";
-import { LIBELLE_STATUT, LIBELLE_ZONE, annuleeParClient, compte, nomComplet, type Reservation } from "@/lib/reservations";
+import { EtiquettesResa, InfosResa, PastilleOption, fondCouleur, type InstantParis } from "@/components/reservations/Reperes";
+import { LIBELLE_STATUT, annuleeParClient, compte, nomComplet, type Reservation } from "@/lib/reservations";
 import { tempsATable } from "@/lib/reservationsAssises";
 import { STYLE_TUILES, styleTuile } from "@/components/ui/MenuFlottant";
 import { PICTO_ONGLET, PICTO_STATUT } from "@/components/reservations/Pictos";
@@ -95,15 +95,6 @@ export function EnteteCreneau({ g, forme }: { g: GroupeCreneau; forme: FormeLign
   );
 }
 
-/** « prise le 22/12 par Léa » : la date à laquelle la réservation a été notée, à l'heure de Paris */
-function priseLe(r: Reservation): string | null {
-  if (!r.created_at) return null;
-  const d = new Date(r.created_at);
-  if (Number.isNaN(d.getTime())) return null;
-  const date = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", day: "2-digit", month: "2-digit" }).format(d);
-  return `prise le ${date}${r.pris_par ? ` par ${r.pris_par}` : ""}`;
-}
-
 /**
  * Le bouton d'état d'une ligne (24/12/2026, demande de Paul) : le seul, à droite. Il dit l'état actuel et ouvre le tiroir
  * des états et des actions, sans ouvrir le pop-up de la ligne. Fond teinté, texte plus foncé, contour quand on appuie.
@@ -143,9 +134,8 @@ export function LigneResa({ r, forme, retard, niveau, instant, catalogue, leverO
   // Juste après un geste : de quoi le reprendre s'il est parti trop vite
   const reprendre = annuler && <button type="button" style={{ ...BTN, padding: "0 12px", minHeight: 40, fontSize: 12.5, fontWeight: 600 }} aria-label={`Annuler le changement d'état de ${nomComplet(r)}`} onClick={(e) => { e.stopPropagation(); annuler(); }}>Annuler</button>;
   const etat = <BoutonEtat r={r} retard={retard} ouvrirMenu={ouvrirMenu} menuOuvert={menuOuvert} />;
-  const petit = [r.jardin_souhaite && r.zone !== "jardin" ? "Jardin si beau" : null, r.zone ? LIBELLE_ZONE[r.zone] : null, priseLe(r)].filter(Boolean).join(" · ");
   // Volet étroit : la zone et la date de prise se mettent à gauche du bouton d'état, un rang de moins par ligne
-  const serree = forme === "serree", detail = !!((petit && !serree) || r.notes || option || etiquettes || echange || annuleeParClient(r));
+  const serree = forme === "serree", detail = !!(!serree || r.notes || option || etiquettes || echange || annuleeParClient(r));
   return (
     <li data-resa={r.id} {...gestes} style={{ cursor: "pointer", listStyle: "none", borderBottom: `1px solid ${BORD_LIGNE}`, padding: "7px 12px", display: "grid", columnGap: 8, rowGap: 3, alignItems: "center", ...GRILLES[forme], ...ligneSurlignee(COULEUR_STATUT[r.statut]), ...fondCouleur(r.couleur), ...(allumee ? { background: "#f5e9e2" } : {}) }}>
       <span style={{ gridArea: "heure", fontFamily: OSWALD, fontWeight: 700, fontSize: 14, color: SOMBRE, opacity: efface, fontVariantNumeric: "tabular-nums" }}>{r.heure}</span>
@@ -153,12 +143,12 @@ export function LigneResa({ r, forme, retard, niveau, instant, catalogue, leverO
         {/* Le nom du client, bouton de la ligne au clavier : Entrée remonte à la ligne et ouvre le pop-up de la réservation */}
         <button type="button" className="resa-nom" aria-haspopup="dialog" style={{ fontWeight: 700, fontSize: 14.5, lineHeight: 1.25, opacity: efface, textDecoration: r.statut === "annulee" ? "line-through" : "none" }}>{nomComplet(r)}</button>{niveau}
         {temps && <span style={{ fontSize: 12.5, color: MUTED, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>À table : {temps}</span>}
-        {!serree && <><PictoOrigine origine={r.origine} />{reprendre}</>}
+        {!serree && reprendre}
       </span>
       <span style={{ gridArea: "couverts", position: "relative", textAlign: "right", whiteSpace: "nowrap", fontFamily: OSWALD, fontWeight: 700, fontSize: 15, opacity: efface }}><span aria-hidden="true">{r.couverts} p</span><span className="resa-lu">{r.couverts} couvert{r.couverts > 1 ? "s" : ""}</span></span>
       {serree
         ? <div style={{ gridArea: "bas", display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-            <span style={{ flex: 1, minWidth: 0, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "2px 6px", color: MUTED, fontSize: 12.5, lineHeight: 1.35 }}><PictoOrigine origine={r.origine} />{petit && <span style={{ minWidth: 0 }}>{petit}</span>}{reprendre}</span>
+            <span style={{ flex: 1, minWidth: 0, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "2px 6px", color: MUTED, fontSize: 12.5, lineHeight: 1.35 }}><InfosResa r={r} />{reprendre}</span>
             {etat}
           </div>
         : <span style={{ gridArea: "etat", justifySelf: "end", minWidth: 0, maxWidth: "100%" }}>{etat}</span>}
@@ -171,7 +161,7 @@ export function LigneResa({ r, forme, retard, niveau, instant, catalogue, leverO
       {detail && (
         <div style={{ gridArea: "detail", minWidth: 0, alignSelf: "start", display: "grid", gap: 3, justifyItems: "start", color: MUTED, fontSize: 12.5, lineHeight: 1.35 }}>
           {r.notes && <span style={{ color: SOMBRE, overflowWrap: "anywhere" }}>{r.notes}</span>}
-          {!serree && petit && <span>{petit}</span>}
+          {!serree && <span style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "2px 10px" }}><InfosResa r={r} /></span>}
           {annuleeParClient(r) && <span>Annulée par le client</span>}
           {echange && <span style={{ color: OCRE_FONCE, fontWeight: 600 }}>{echange}</span>}
           {(option || etiquettes) && (

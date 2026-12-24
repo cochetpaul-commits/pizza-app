@@ -60,6 +60,8 @@ export type Reservation = {
   etiquettes?: string[];
   /** Vrai : la réservation porte des étiquettes que cette personne ne peut pas lire */
   etiquettes_masquees?: boolean;
+  /** La zone que le client a demandée ; vide : sans préférence, l'équipe le place où elle veut. Absente tant que la base ne la porte pas. */
+  zone_souhaitee?: ZoneResa | null;
   /** Une teinte de la palette des étiquettes */
   couleur?: TeinteEtiquette | null;
   /** « Sous option » : la limite pour la confirmer (horodatage de la base) */
