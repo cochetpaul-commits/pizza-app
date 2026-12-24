@@ -1,7 +1,9 @@
 -- Fichier clients du cahier de réservations : préférences du client (26/12/2026, demande de Paul).
 -- Deux colonnes sur la fiche : ses tables préférées, dans l'ordre, et ses plats habituels.
--- ÉCRITE, PAS APPLIQUÉE : à n'appliquer qu'avec l'accord de Paul, après sauvegarde et relecture par la discussion
--- Sécurité. Retour arrière : supabase/retour-arriere/20261226100000_reservation_clients_preferences_RETOUR.sql.
+-- APPLIQUÉE à la vraie base le 24/12/2026, avec l'accord de Paul pour ces deux colonnes, sauvegarde remise à plus tard
+-- par lui. Contrôlé après coup : 23 824 fiches avant et après, aucune modifiée. Reste à relire par la discussion Sécurité.
+-- Retour arrière (efface aussi les préférences saisies) :
+-- supabase/retour-arriere/20261226100000_reservation_clients_preferences_RETOUR.sql.
 -- Idempotente. Ajout pur : aucune fiche existante n'est modifiée ni supprimée, et les droits de la table ne changent
 -- pas (aucune lecture depuis le navigateur, tout passe par /api/reservations avec la clé de service).
 -- Tant qu'elle n'est pas appliquée, le cahier marche comme avant : la fiche se lit sans ces deux colonnes, et leur
