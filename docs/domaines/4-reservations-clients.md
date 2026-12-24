@@ -10,7 +10,7 @@ Le cahier de réservations de Bello Mio (prises au téléphone, sur place ou en 
 |---|---|---|
 | `/reservations` | Le cahier : journée midi/soir lue par créneau, prise de réservation, onze états, plan de salle à côté de la liste, fiche client, message et proposition d'horaire. Se relit seul toutes les 30 secondes. | Autorisation « Cahier de réservations » (`salle.reservations`). Accordée par défaut à toute l'équipe, retirable sur la fiche employé. Le menu ne montre pas l'entrée pour Piccola Mia. |
 | `/reservations?reglage=atelier` | Atelier de dessin des plans de salle, ouvert dans le cahier. | Managers et direction. |
-| `/reservations/reglages` | Réglages du cahier en sous-menus par sujet (horaires, créneaux, places et jardin, zones, prise, exceptions, en ligne, téléphone, plans, fichier clients) : liste à gauche dès 1000 px, pilules en dessous ; à droite les cadres du sujet choisi, chacun avec son bouton « Enregistrer ». `?reglage=<clé>` ouvre le sous-menu (la clé d'un cadre mène à son sous-menu). Les saisies en attente sont gardées d'un sous-menu à l'autre. | Autorisation du cahier ET rôle manager ou direction (page et serveur). |
+| `/reservations/reglages` | Réglages du cahier en sous-menus par sujet (horaires, créneaux, places et jardin, zones, prise, exceptions, en ligne, téléphone, plans, étiquettes, fichier clients) : liste à gauche dès 1000 px, pilules en dessous ; à droite les cadres du sujet choisi, chacun avec son bouton « Enregistrer ». `?reglage=<clé>` ouvre le sous-menu (la clé d'un cadre mène à son sous-menu). Les saisies en attente sont gardées d'un sous-menu à l'autre. | Autorisation du cahier ET rôle manager ou direction (page et serveur). |
 | `/reservations/clients` | Fichier clients (23/12/2026) : nombre de fiches, recherche (nom, prénom, numéro, e-mail), filtres Tous, Habitués, Bloqués, Accord e-mails, liste par pages de 50, ouverture de la fiche, bouton « Nouveau client ». Tableau sur grand écran, cartes sur tablette et téléphone. Lien depuis le cahier, Paramètres et le sous-menu « Fichier clients » des réglages. | Autorisation du cahier ET rôle manager ou direction (page et serveur). Un équipier garde seulement la fiche ouverte depuis une réservation. |
 | `/reservations/import-clients` | Reprise du fichier clients de Zenchef (CSV lu dans le navigateur, envoyé par lots). Ouvert depuis Paramètres. | Direction seulement (`group_admin`), page et serveur. |
 | `/reserver?etab=<slug>` | Page publique de réservation, sans menu ni connexion, prévue pour une iframe du site. Non indexée par les moteurs de recherche. | Tout le monde, mais fermée tant que le réglage « ouvert » n'est pas activé. |
@@ -29,16 +29,19 @@ Toutes les routes `/api/reservations/**` exigent une connexion et l'autorisation
 | `/api/reservations/reglages` (GET, PUT) | Réglages. Écriture réservée aux managers et à la direction, cadre par cadre, avec refus (409) si un autre poste a changé le même cadre. Note qui a changé quoi (prénom seulement). |
 | `/api/reservations/plan` (PUT) | Remplace les plans de salle (managers, direction). Suit les renommages de tables dans les réservations à venir ; refuse de retirer une table encore réservée. |
 | `/api/reservations/jardin` (POST) | Rouvrir le jardin malgré la pluie pour un service, ou revenir dessus (managers, direction). |
-| `/api/reservations/clients` (GET, PATCH, POST) | Fiche client du cahier. Bloquer et étiquettes : managers et direction seulement. POST : créer une fiche hors réservation (managers et direction) ; un numéro déjà connu répond 409 avec la fiche existante, sans rien écrire. |
+| `/api/reservations/clients` (GET, PATCH, POST) | Fiche client du cahier. Bloquer : managers et direction seulement. Étiquettes : filtrées et contrôlées selon le rôle (voir « Étiquettes et préférences »). Le GET rend aussi les 50 dernières réservations du cahier (zone, table, prise le, par qui), le nombre d'annulations et, pour le choix des tables, les salles du plan (`salles`, null si illisible). Le PATCH écrit aussi la langue, les tables préférées et les plats habituels. POST : créer une fiche hors réservation (managers et direction) ; un numéro déjà connu répond 409 avec la fiche existante, sans rien écrire. |
 | `/api/reservations/clients/liste` (POST) | Liste du fichier clients, managers et direction seulement : 50 fiches au plus par réponse, recherche et filtre faits dans la base. Une lecture en POST, pour que ce qui est cherché ne soit pas dans l'adresse de la page ni de la route de l'appli (il figure en revanche dans l'adresse de la requête envoyée à Supabase, voir « Pièges »). |
 | `/api/reservations/clients/import` (POST) | Import Zenchef, direction seulement, 500 fiches au plus par appel, chaque fiche revalidée. |
+| `/api/reservations/etiquettes` (GET, PUT) | Catalogue des étiquettes (26/12/2026). GET : filtré selon le rôle (un équipier ne reçoit pas les catégories réservées). PUT : managers et direction, catalogue entier, garde de version (409). |
+| `/api/reservations/etiquettes/renommer` (POST) | Renomme une étiquette sur les fiches qui la portent, par lots de 200, managers et direction. Compte rendu en nombres seulement. |
+| `/api/reservations/carte` (GET) | Recherche dans la carte actuelle (touches actives de la caisse) pour les plats habituels : 20 résultats au plus, nom et type, aucun prix ni coût. |
 | `/api/reservations/message` (POST) | Message libre de l'équipe au client, par e-mail (500 caractères). |
 | `/api/reservations/proposition` (POST, DELETE) | Proposer un nouvel horaire par e-mail, ou retirer la proposition. |
 | `/api/public/reservations` (GET, POST) | **Sans connexion.** Horaires libres et dépôt d'une demande en ligne. |
 | `/api/public/reservations/suivi` (GET, POST) | **Sans connexion.** Suivi par le client, sur présentation du jeton. |
 | `/api/cron/reservations-rappel` (GET) | Rappel de la veille (voir « Tâches automatiques »). |
 
-Fichiers partagés, sans adresse propre : `acces.ts` (droits, lecture et écriture des réglages, plan, météo), `courriel.ts` (envois et journal), `clients.ts`, `journal.ts`, `lignes.ts`, et côté public `verrou.ts`, `essais.ts`.
+Fichiers partagés, sans adresse propre : `acces.ts` (droits, lecture et écriture des réglages, plan, météo, `ecrireParam`), `courriel.ts` (envois et journal), `clients.ts` (lecture d'une fiche, filtrée selon le rôle), `etiquettes.ts` (lecture du catalogue), `carte.ts` (lecture de la carte), `journal.ts`, `lignes.ts`, et côté public `verrou.ts`, `essais.ts`.
 
 ### Comment les deux routes publiques sont protégées
 
@@ -59,7 +62,8 @@ Aucune de ces tables n'est lisible depuis le navigateur : sécurité par ligne a
 | `reservation_journal` | Trace des e-mails partis et des gestes du client. Son index unique empêche un double envoi (demande, confirmation, rappel). | `courriel.ts`, `journal.ts`, suivi public, rappel |
 | `reservation_verrous` | Bail court de la réservation en ligne. | `verrou.ts` |
 | `reservation_essais` | Empreintes des essais des visiteurs. | `essais.ts` |
-| `etablissement_params` | Clé `reservations` : tous les réglages du cahier. Clé `reservations_plan` : les plans de salle (salles, tables, décor, groupes, ordre d'attribution, tables bloquées). | `acces.ts`, `/reglages`, `/plan`, `/jardin` |
+| `etablissement_params` | Clé `reservations` : tous les réglages du cahier. Clé `reservations_plan` : les plans de salle (salles, tables, décor, groupes, ordre d'attribution, tables bloquées). Clé `reservations_etiquettes` (26/12/2026) : le catalogue des étiquettes (catégories ordonnées, couleur, « réservée », étiquettes). | `acces.ts`, `etiquettes.ts`, `/reglages`, `/plan`, `/jardin`, `/etiquettes` |
+| `popina_products` | Touches de la caisse (domaine Cuisine) : la carte actuelle. Lecture seule de `id`, `name`, `category` des touches actives. | `carte.ts` |
 | `objectifs` | Places à l'abri et au jardin (`capacite_salle`, `capacite_midi`, `capacite_jardin`) : une seule valeur partagée avec le taux de remplissage. | `acces.ts` (lecture), `/reglages` (écriture si changées à l'écran) |
 | `meteo_daily` | Prévisions par jour et service, colonne `maj` (date de prise). | Lecture seule, `lirePrevisions` |
 | `etablissements`, `employes`, `profiles` | Nom, slug, jours de fermeture ; prénoms de l'équipe (« pris par », « mis à jour par »). | Lecture seule |
@@ -67,12 +71,12 @@ Aucune de ces tables n'est lisible depuis le navigateur : sécurité par ligne a
 | `prendre_verrou_reservation`, `rendre_verrou_reservation` | Fonctions du bail. | Serveur seulement |
 | `noter_essais_reservation` | Note et compte les essais. | Serveur seulement |
 
-Migrations : `supabase/migrations/20261223100000_reservations.sql`, `…150000_reservations_etats.sql`, `…180000_reservations_jardin_souhaite.sql`, `20261224120000_reservations_en_ligne.sql`, `…140000_reservations_suivi.sql`, `…160000_meteo_maj.sql`, `…180000_reservation_clients_import.sql`, `20261225100000_reservations_messages.sql`. Toutes sont écrites en ajout pur et rejouables.
+Migrations : `supabase/migrations/20261223100000_reservations.sql`, `…150000_reservations_etats.sql`, `…180000_reservations_jardin_souhaite.sql`, `20261224120000_reservations_en_ligne.sql`, `…140000_reservations_suivi.sql`, `…160000_meteo_maj.sql`, `…180000_reservation_clients_import.sql`, `20261225100000_reservations_messages.sql`. Toutes sont écrites en ajout pur et rejouables. **Écrite, pas appliquée** : `20261226100000_reservation_clients_preferences.sql` (colonnes `tables_preferees` et `plats_habituels` de `reservation_clients`), retour arrière dans `supabase/retour-arriere/`.
 
 ### Données personnelles stockées
 
 - Dans `reservations` : nom, prénom, civilité, téléphone, e-mail, notes libres.
-- Dans `reservation_clients` : nom, prénom, civilité, téléphone, e-mail, note, étiquettes, langue, « bloqué », « déjà pas venu », nombre de venues, accords pour les e-mails et les SMS d'information avec leur date.
+- Dans `reservation_clients` : nom, prénom, civilité, téléphone, e-mail, note, étiquettes (dont, depuis le 26/12/2026, des allergies et restrictions alimentaires si l'équipe les pose : une donnée sensible, rangée dans une catégorie réservée), tables préférées et plats habituels (une fois la migration appliquée), langue, « bloqué », « déjà pas venu », nombre de venues, accords pour les e-mails et les SMS d'information avec leur date.
 - Volontairement non repris de Zenchef : date de naissance, allergies, coordonnées professionnelles, société.
 - Qui lit : toute personne qui a l'autorisation du cahier, pour son établissement seulement, une fiche à la fois depuis une réservation. La liste et la recherche dans tout le fichier sont réservées aux managers et à la direction. Aucun export, aucune sélection en masse, aucune suppression.
 - La recherche du fichier clients (nom, numéro, adresse) part dans le corps de la demande, pas dans l'adresse de la page ni de la route de l'appli ; les filtres figurent en revanche dans l'adresse de la requête que le serveur envoie à Supabase (comme toute lecture par numéro du cahier) ; la fiche ouverte depuis la liste est lue par son identifiant, pas par son numéro. Le public ne lit jamais une fiche. Les comptes rendus et journaux d'erreur sont écrits sans nom ni adresse.
@@ -85,10 +89,42 @@ Migrations : `supabase/migrations/20261223100000_reservations.sql`, `…150000_r
 
 ## Fichiers clés
 
-- Règles pures (sans base ni écran) : `src/lib/reservations.ts` (états, réglages et leurs valeurs de départ, ouverture, jardin `jardinDu`, alertes), `reservationsDispo.ts` (moteur de disponibilité en ligne), `reservationsPlan.ts` (plans, `proposerTables`, plan de départ `PLAN_BELLO_MIO`), `reservationsPublic.ts` (contrôle des demandes, textes des e-mails, lien de suivi), `reservationsEchanges.ts` (message, proposition, fiche client), `reservationsImport.ts` (import Zenchef), `reservationsFichier.ts` (fichier clients : analyse de la recherche, échappement du filtre, pages, habitués, contrôle d'une fiche à créer), `reservationsReglages.ts` (brouillons des cadres).
-- Composants : `src/components/reservations/Cahier.tsx` (écran principal), `Reglages.tsx` et `CadreReglage.tsx`, `AtelierPlan.tsx`, `PlanSalle.tsx`, `FicheClientCahier.tsx`, `FichierClients.tsx` (liste et fenêtre « Nouveau client »), `FenetresEchanges.tsx`, `ImportClients.tsx`, `ReserverEnLigne.tsx`, `SuiviReservation.tsx`, `commun.tsx`.
+- Règles pures (sans base ni écran) : `src/lib/reservations.ts` (états, réglages et leurs valeurs de départ, ouverture, jardin `jardinDu`, alertes), `reservationsDispo.ts` (moteur de disponibilité en ligne), `reservationsPlan.ts` (plans, `proposerTables`, plan de départ `PLAN_BELLO_MIO`), `reservationsPublic.ts` (contrôle des demandes, textes des e-mails, lien de suivi), `reservationsEchanges.ts` (message, proposition, fiche client), `reservationsImport.ts` (import Zenchef), `reservationsFichier.ts` (fichier clients : analyse de la recherche, échappement du filtre, pages, habitués, contrôle d'une fiche à créer), `reservationsReglages.ts` (brouillons des cadres), `reservationsEtiquettes.ts` (catalogue des étiquettes : départ, contrôle, catégorie et couleur, filtrage selon le rôle, renommage), `reservationsPreferences.ts` (tables préférées, plats habituels, recherche dans la carte).
+- Composants : `src/components/reservations/Cahier.tsx` (écran principal), `Reglages.tsx` et `CadreReglage.tsx`, `ReglagesEtiquettes.tsx` (sous-menu « Étiquettes »), `AtelierPlan.tsx`, `PlanSalle.tsx`, `FicheClientCahier.tsx` (fiche d'un client), `PiluleEtiquette.tsx` (la seule pilule d'étiquette), `SelecteurEtiquettes.tsx`, `PreferencesClient.tsx` (tables préférées et plats habituels), `FichierClients.tsx` (liste et fenêtre « Nouveau client »), `FenetresEchanges.tsx`, `ImportClients.tsx`, `ReserverEnLigne.tsx`, `SuiviReservation.tsx`, `commun.tsx`.
 - Communs : `src/components/ui/MenuFlottant.tsx` et `src/lib/menuFlottant.ts` (menu de la pastille d'état), `src/lib/sortieGardee.ts` (question « Quitter sans enregistrer ? »).
-- Tests (`src/lib/__tests__`) : `reservations`, `reservationsDispo`, `reservationsEchanges`, `reservationsFichier`, `reservationsImport`, `reservationsJardin`, `reservationsMenu`, `reservationsPublic`, `reservationsReglagesCadres`, `reservationsSuivi`, `sortieGardee`.
+- Tests (`src/lib/__tests__`) : `reservations`, `reservationsDispo`, `reservationsEchanges`, `reservationsEtiquettes`, `reservationsPreferences`, `reservationsFichier`, `reservationsImport`, `reservationsJardin`, `reservationsMenu`, `reservationsPublic`, `reservationsReglagesCadres`, `reservationsSuivi`, `sortieGardee`.
+
+## Étiquettes et préférences du client (26/12/2026)
+
+Demande de Paul : des étiquettes rangées par catégorie et en couleur comme dans Zenchef, de vraies tables préférées que le cahier propose d'abord, et les habitudes du client prises dans la carte. D'abord le socle (règles, routes, réglages), puis les écrans.
+
+**Catalogue des étiquettes.** Rangé dans `etablissement_params`, clé `reservations_etiquettes` : `{ categories: [{ id, nom, couleur, reservee, etiquettes: [noms] }] }`. Aucune colonne nouvelle. Les fiches gardent leurs étiquettes en texte (`reservation_clients.etiquettes`) ; une étiquette est rattachée à sa catégorie par son nom, sans casse ni accents, « œ » valant « oe » (`categorieDe`). Tant que rien n'est enregistré, le serveur rend le catalogue de départ écrit dans le code (`CATALOGUE_DEPART` : Avertissement, Allergies et restrictions alimentaires, VIP ou relation, Clients, État), comme pour le plan de salle.
+- Couleur : une teinte parmi huit (`TEINTES` : rouge, ocre, vert, sarcelle, bleu, violet, prune, gris), jamais une couleur libre. En base on range le nom de la teinte, pas un code couleur.
+- Bornes : 12 catégories, 120 étiquettes par catégorie, 40 caractères, un nom d'étiquette une seule fois dans tout le catalogue.
+- Une étiquette portée par une fiche et absente du catalogue se range dans « Autres » (gris), catégorie qui n'est pas enregistrée.
+- Écriture : `PUT /api/reservations/etiquettes` envoie le catalogue entier avec sa `version` (`ecrireParam`, même garde que `ecrireReglages`).
+- Retirer une étiquette ou une catégorie du catalogue ne touche à aucune fiche. Renommer propose de suivre sur les fiches (`/etiquettes/renommer`), jamais d'office. Un nom quitté ne se réutilise qu'une fois ce renommage fini ou laissé de côté (`nomReprisTropTot`), sinon deux groupes de clients se mélangent.
+- À l'écran : un seul enregistrement à la fois, et un brouillon commencé sur une catégorie changée depuis ailleurs n'est pas envoyé (`base` du brouillon).
+
+**Qui voit quoi.** Une catégorie `reservee` n'est vue et modifiée que par les managers et la direction. Pour un équipier, le serveur ne renvoie JAMAIS une étiquette d'une catégorie réservée, ni une étiquette hors catalogue (« Autres » : on ne sait pas ce qu'elle dit, ce peut être une allergie ou un avertissement repris de l'ancien outil) : ni dans la fiche (`lireFicheClient`, seule lecture d'une fiche, filtre toujours), ni dans la lecture par numéro du cahier (`GET /api/reservations?telephone=`), ni dans la liste « déjà utilisées », ni dans le catalogue. La liste du fichier clients reste réservée aux managers et à la direction. Si le catalogue ne peut pas être lu, la fiche n'est pas rendue (plutôt rien que trop).
+- Un équipier peut maintenant poser et retirer les étiquettes des catégories ouvertes (avant : aucune). Quand il enregistre, ce qu'il ne voit pas reste sur la fiche, à sa place (`etiquettesEquipier`) ; une étiquette réservée ou libre envoyée par lui est refusée (403).
+- Une fiche qui porte des étiquettes cachées à l'équipier le dit, sans nom, catégorie ni nombre (`etiquettes_masquees`) : « D'autres informations sont réservées : demandez à un manager. » « Aucune étiquette. » ne s'affiche que si c'est vrai (ce peut être une allergie). Paul peut aussi ouvrir la catégorie des allergies à l'équipe.
+- L'écran envoie aussi la liste reçue à l'ouverture (`etiquettes_depart`) : si elle a changé entre-temps, ou si la fiche change pendant l'écriture, le PATCH répond 409 et n'écrit rien.
+- Un manager ou la direction garde l'étiquette libre, hors catalogue (`validerFicheClient` l'accepte toujours).
+- « Avertissement » et « Allergies et restrictions alimentaires » sont réservées au départ ; le reste est ouvert. Paul peut changer chaque case.
+
+**Tables préférées.** `reservation_clients.tables_preferees` : noms de tables du plan, dans l'ordre de préférence, 6 au plus. À l'écriture, chaque nom est vérifié contre le plan de l'établissement. `proposerTables` reçoit `preferees` : la première table préférée qui est libre pendant le temps de table, non bloquée, assez grande (ses places couvrent le groupe) et dans une zone où l'on cherche est proposée avant tout le reste, avec `preferee: true` ; le cahier écrit alors « table préférée du client ». Aucune ne convient : règle habituelle. La réservation en ligne ne passe jamais cette option : rien n'y identifie le client de façon sûre, un numéro tapé suffirait à prendre la table d'un habitué. Le cahier propose, il ne place pas tout seul : l'employé appuie sur la table proposée.
+
+**Plats habituels.** `reservation_clients.plats_habituels` : liste de `{ id, nom, type, note? }`, 12 au plus. La carte est celle de la caisse : touches actives de `popina_products` (voir « Décisions »). L'écran n'envoie que `{ id, note? }` ; le nom et le type sont pris côté serveur dans la carte au moment du choix (`composerPlats`) et gardés sur la fiche. À la lecture, chaque plat est marqué `plusALaCarte` s'il n'est plus dans les touches actives (par l'identifiant, puis par le nom). Aucun prix ni coût ne sort de ces routes.
+
+**Tant que la migration n'est pas appliquée** : la fiche se lit sans ces deux colonnes (`preferences: false`, listes vides), tout le reste marche, et un PATCH qui porte `tables_preferees` ou `plats_habituels` répond 409 avec un message clair, sans rien écrire. À l'écran, les deux cadres disent « Bientôt disponible ».
+
+**La fiche à l'écran** (`FicheClientCahier`, la même depuis une réservation et depuis `/reservations/clients`). Plein écran sur téléphone, grande fenêtre ailleurs. En tête : nom, numéro, « Appeler ». Compteurs : Venues (dont avant le cahier), Annulations et Pas venu (cahier seulement) ; « Déjà pas venu (ancien outil) » est une pastille, car l'import ne donne pas de nombre. Deux onglets, Détails et Réservations.
+- Un seul modèle de saisie : chaque cadre se lit, « Modifier » l'ouvre, et il a son propre « Enregistrer » qui n'envoie que ses champs. Fermer avec un changement en cours pose la question. Une saisie se compare à la fiche telle qu'elle était à l'ouverture du cadre, jamais à la fiche relue : sinon un champ non touché repart avec son ancienne valeur (un accord e-mail tombé redevenait « Oui »).
+- Étiquettes : une fenêtre à part (`SelecteurEtiquettes`), avec recherche et pilules par catégorie. Un équipier n'y voit ni catégorie réservée, ni « Autres », ni création.
+- Tables préférées : choisies par salle, dans l'ordre où on les touche, puis Monter, Descendre, Retirer. Une table qui n'est plus au plan est signalée et retirée à l'enregistrement.
+- « Nouvelle réservation » : depuis le cahier, ouvre la prise de réservation préremplie (type `Modele` de `Cahier.tsx`, le même que « Dupliquer ») ; depuis le fichier clients, mène à `/reservations?client=<identifiant>`, que le cahier lit puis efface de l'adresse. Jamais de numéro ni de nom dans cette adresse.
+- Dans la réservation : étiquettes en couleur, « Ses plats habituels » repliable, et « Ses tables préférées » à toucher au-dessus du choix de table (la zone suit la table).
 
 ## Décisions prises et pourquoi
 
@@ -116,6 +152,12 @@ Tout le cahier a été écrit le 23/12/2026 (27 commits ce jour-là, par des ses
 - 23/12/2026 : l'import ne retire rien de ce que l'équipe a posé sur une fiche du cahier : un client bloqué le reste, un accord (e-mails ou SMS) déjà à Oui garde sa valeur et sa date, et l'accord SMS, comme « bloqué » et l'accord e-mails, ne se pose qu'au premier import qui touche la fiche.
 - 23/12/2026 : le tableau du fichier clients ne s'affiche qu'à partir de 1 300 px de large ; en dessous (iPad couché compris) la liste est en cartes, faute de place à côté de la barre latérale.
 - Aucun numéro de téléphone du restaurant n'est écrit dans le code : il se saisit dans les réglages.
+- 26/12/2026 : le catalogue des étiquettes va dans `etablissement_params` plutôt que dans une table : c'est un réglage de l'établissement, petit, écrit rarement, et cela évite une table et ses règles d'accès. Les fiches ne portent pas d'identifiant d'étiquette : le rattachement par le nom reprend sans rien changer les 24 000 fiches importées.
+- 26/12/2026 : palette fermée de huit teintes sobres pour les catégories (charte : pas de couleur libre dans une page) ; les états gardent leur sens (rouge pour Avertissement, ocre pour Allergies).
+- 26/12/2026 : « Autres » est traité comme réservé pour un équipier. Sinon, retirer « Liste noire » du catalogue la rendrait visible de tous.
+- 26/12/2026 : la carte des plats habituels est celle de la caisse (`popina_products`, touches actives), pas les fiches techniques : c'est ce que le client commande, sous le nom que la salle tape, avec les vins au verre, les cocktails et les boissons, et la synchronisation de la caisse rend inactive une touche retirée. Les fiches (`kitchen_recipes`) mêlent préparations et brouillons et n'ont pas les boissons ; la cave (`wines`) n'a que les bouteilles. Les messages de cuisine (catégorie « MESSAGES ») sont écartés.
+- 26/12/2026 : « assez grande » pour une table préférée veut dire que ses places couvrent le groupe ; le minimum de la table n'est pas regardé (deux personnes à leur table de quatre : c'est leur préférence).
+- 26/12/2026 : aucun « statut » de client calculé (pas de seuil inventé) : les étiquettes VIP se posent à la main.
 
 ## Pièges à éviter
 
@@ -137,13 +179,21 @@ Tout le cahier a été écrit le 23/12/2026 (27 commits ce jour-là, par des ses
 - Entre le serveur et Supabase, les filtres d'une lecture (mot cherché, numéro) sont dans l'adresse de la requête : c'est le fonctionnement de l'API de la base. Ce que les journaux du projet Supabase en gardent n'a pas été vérifié. L'éviter demanderait une fonction en base appelée en POST : un changement de base, à faire passer par la discussion Sécurité.
 - La lecture d'une fiche par son numéro (`GET /api/reservations/clients?telephone=…`, depuis une réservation) pose encore le numéro dans l'adresse de la route ; depuis le fichier clients elle passe par l'identifiant.
 - `reservation_clients` (cahier) et `clients` (événementiel) sont deux fichiers séparés, sans lien entre eux.
+- Fenêtres empilées : `useEchap` (`commun.tsx`) tient une pile ; Échap et Tab n'agissent que sur la fenêtre du dessus. Une fenêtre ouverte par-dessus une autre se rend à côté d'elle, pas dedans.
+- Étiquettes : toute nouvelle route qui rend une fiche doit passer par `lireFicheClient` (qui filtre selon le rôle) ; ne jamais rendre la colonne `etiquettes` brute à un équipier.
+- Étiquettes : le catalogue ne s'écrit que par `PUT /api/reservations/etiquettes` (garde de version). La table `etablissement_params` est aussi écrite depuis le navigateur par d'autres domaines (`src/lib/etabParams.ts`) : voir « À vérifier ».
+- Étiquettes : un import Zenchef relancé réécrit les étiquettes d'une fiche encore marquée « importée » ; un renommage fait sur ces fiches peut donc être défait par un nouvel import (le renommage ne retire pas la marque d'import, pour ne pas figer 24 000 fiches).
+- Étiquettes : le renommage relit le fichier par pages (10 000 fiches par appel au plus) et n'écrit une fiche que si elle n'a pas changé depuis sa lecture ; les fiches « sautées » se reprennent en relançant. Il ne change pas la date de la fiche (l'ordre du fichier clients en dépend) : un renommage tombé dans l'instant entre la lecture et l'écriture d'une fiche par un autre poste n'est donc pas vu par la garde du PATCH.
+- Tables préférées : elles sont rangées par nom. Renommer ou retirer une table dans l'atelier ne suit pas dans les fiches clients : le nom devenu inconnu est ignoré par `proposerTables` et signalé à la lecture de la fiche (`tables_hors_plan`).
+- Plats habituels : la caisse n'a pas de colonne d'établissement (c'est celle de Bello Mio) ; la carte est vide pour Piccola Mia.
 
 ## Liens avec les autres domaines
 
 - **Pilotage / Objectifs** : places partagées (table `objectifs`).
 - **Météo** : `meteo_daily` pour le jardin.
 - **Équipe et accès** : autorisation `salle.reservations`, rôles, prénoms des employés.
-- **Paramètres** : catalogue `src/lib/parametres.ts` (cadres des réglages, fichier clients, import clients).
+- **Paramètres** : catalogue `src/lib/parametres.ts` (cadres des réglages, étiquettes des clients, fichier clients, import clients).
+- **Cuisine / caisse** : la carte des plats habituels lit les touches actives de `popina_products` (lecture seule, sans prix).
 - **Événementiel** : `/clients` et la table `clients` servent aux devis, factures clients et événements.
 - **Site internet** : `/reserver` est prévue pour être posée en iframe sur le site du restaurant.
 - **Communs** : garde de sortie (`sortieGardee.ts`) appelée par les menus, la recherche, le changement d'établissement.
@@ -164,6 +214,11 @@ Tout le cahier a été écrit le 23/12/2026 (27 commits ce jour-là, par des ses
 - **`/clients`** : la page n'ouvre qu'à la direction, alors que `src/lib/rbac.ts` l'annonce aux managers ; la table `clients` est lisible par tout compte connecté (règle de la migration de mars 2026). À trancher.
 - **`menuFlottant.ts`** annonce un test `menuFlottant.test.ts` qui n'existe pas ; le placement est testé dans `reservationsMenu.test.ts`.
 - **Branche `origin/fidelite-clients`** (un commit du 27/11/2026, non fusionné) : page `/fidelite` « Programme de fidélité » de Piccola Mia, en lecture seule, pour managers et admins ; elle lit une base extérieure par `/api/fidelite/[fn]` sans rien copier, et attend trois variables (`FIDELITE_SUPABASE_URL`, `FIDELITE_SUPABASE_ANON_KEY`, `FIDELITE_JETON`). Six fichiers, 288 lignes. Abandonnée ou en attente : inconnu.
+
+- **Étiquettes et préférences (26/12/2026)** : la fiche client, le sélecteur, le fichier clients et la fiche de réservation ont été regardés et manœuvrés dans un navigateur (390, 820, 1180 et 1440 px) avec des réponses de serveur fictives, hors de l'appli complète ; le sous-menu « Étiquettes » a seulement été affiché (390, 820 et 1440 px), sans enregistrer. Aucune route n'a été appelée sur une base ; seules les règles pures sont testées. La migration `reservation_clients_preferences` n'est pas appliquée ; elle, son retour arrière et leur double passage ont été essayés sur une base PostgreSQL locale, sur une table réduite.
+- **Règles d'accès de `etablissement_params`** : elles ne sont pas décrites dans le dépôt (seule une règle restrictive pour les clés du planning l'est). Si un compte connecté peut lire ou écrire cette table depuis le navigateur, un équipier pourrait lire le catalogue entier (des noms d'étiquettes, aucune donnée de client) ou décocher « réservée » sans passer par la route. À faire vérifier par la discussion Sécurité ; le remède serait une règle restrictive sur les clés `reservations%`, comme `cle_planning_admin`.
+- **Équipiers et étiquettes** : ils peuvent désormais poser les étiquettes des catégories ouvertes (« Ne pas accepter », « Impolis »… dans le catalogue de départ). À confirmer par Paul, catégorie par catégorie.
+- **Catalogue de départ** : les étiquettes réellement portées par les fiches importées n'ont pas été relues (aucun accès à la base) ; celles qui s'écrivent autrement (« Allergènes », « Alcool », « Amandes »…) tomberont dans « Autres » jusqu'à ce que Paul les range.
 
 ## Vérifié dans la vraie base le 23/12/2026 (lecture seule, à la passation)
 

@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ACCENT, ATTENTION, BON, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, FAIBLE, INFO, INTERTITRE, MAUVAIS, MUTED, OSWALD, SOMBRE, TD, TH, filtre, h1, liseret, pastille } from "@/components/ui/charte";
 import { Tuile } from "@/components/ui/Tuile";
 import { EtatVide } from "@/components/ui/EtatVide";
@@ -15,14 +15,16 @@ import { PlanSalle } from "@/components/reservations/PlanSalle";
 import { AtelierPlan } from "@/components/reservations/AtelierPlan";
 import { useReglageDemande, useReglageNomme } from "@/hooks/useReglageDemande";
 import { estAncreReglages, lienReglagesCahier } from "@/lib/reservationsReglages";
-import { PLAN_BELLO_MIO, cleNom, ecrireTables, lirePlan, occupationTables, placesDes, proposerTables, tablesDe, tablesInconnues, tablesPrises as tablesPrisesA, toutesTables, type PlanSalle as Plan, type TableSituee } from "@/lib/reservationsPlan";
+import { LIBELLE_TABLE_PREFEREE, PLAN_BELLO_MIO, cleNom, ecrireTables, lirePlan, occupationTables, placesDes, proposerTables, tablesDe, tablesInconnues, tablesPrises as tablesPrisesA, toutesTables, type PlanSalle as Plan, type TableSituee } from "@/lib/reservationsPlan";
 import { useBureau } from "@/hooks/useBureau";
 import { useEtablissement } from "@/lib/EtablissementContext";
 import { fetchApi } from "@/lib/fetchApi";
 import { getParisDate } from "@/lib/dateHelpers";
 import { doitConfirmer } from "@/lib/reservationsPublic";
 import { ERREUR_FICHE_DEPASSEE, ficheDepassee, messagePossible, propositionEnAttente, propositionPossible } from "@/lib/reservationsEchanges";
-import { ETIQUETTE, PRINCIPAL, ResumeClient, jourCourt, lireErreur, message, plein, type ClientConnu } from "@/components/reservations/commun";
+import type { CatalogueEtiquettes } from "@/lib/reservationsEtiquettes";
+import { ListePlats } from "@/components/reservations/PreferencesClient";
+import { COULEUR_STATUT, ETIQUETTE, PRINCIPAL, ResumeClient, jourCourt, lireErreur, message, plein, type ClientConnu } from "@/components/reservations/commun";
 import { FicheClientCahier } from "@/components/reservations/FicheClientCahier";
 import { EchangesClient, FenetreHoraire, FenetreMessage, noteEchange } from "@/components/reservations/FenetresEchanges";
 import {
@@ -39,10 +41,6 @@ import {
  */
 type Donnees = { cle: string; liste: Reservation[]; lienSuivi: boolean; capacites: Capacites; reglages: ReglagesResa | null; equipe: string[]; plan: Plan; planDispose: boolean; planVersion: string | null; planIllisible: boolean; modifiable: boolean };
 
-const COULEUR_STATUT: Record<StatutResa, string> = {
-  en_attente: ATTENTION, liste_attente: ATTENTION, a_reconfirmer: ATTENTION, confirmee: INFO, reconfirmee: INFO,
-  arrivee: BON, assise: BON, addition: BON, terminee: MUTED, annulee: FAIBLE, no_show: MAUVAIS,
-};
 const SERVICES: ServiceResa[] = ["midi", "soir"];
 const LIBELLE_SERVICE: Record<ServiceResa, string> = { midi: "Midi", soir: "Soir" };
 const SANS_PLACES: Capacites = { salle: null, pergolas: null, jardin: null };
@@ -65,11 +63,21 @@ const couvertsTexte = (n: number) => `${n} couvert${n > 1 ? "s" : ""}`;
 type Courriel = "envoye" | "non_envoye" | "aucun";
 type Ecrite = { reservation: Reservation; courriel?: Courriel };
 
-/** La fiche du client de ce numéro ; null s'il n'en a pas, ou si la lecture n'a pas abouti */
-async function lireClient(telephone: string): Promise<ClientConnu | null> {
+/**
+ * Ce qu'une nouvelle fiche reprend : une réservation copiée (« Dupliquer »), ou un client seul (« Nouvelle réservation »
+ * sur sa fiche : `id` et `couverts` sont alors null). Jamais la date, l'heure, la zone ni la table.
+ */
+type Modele = Pick<Reservation, "nom" | "prenom" | "civilite" | "telephone" | "email" | "notes"> & { id: string | null; couverts: number | null };
+const modeleClient = (c: ClientConnu): Modele => ({
+  id: null, couverts: null, nom: c.nom, prenom: c.prenom ?? null, civilite: (CIVILITES as string[]).includes(c.civilite ?? "") ? (c.civilite as CiviliteResa) : null, telephone: c.telephone, email: c.email, notes: null,
+});
+
+/** La fiche du client de ce numéro et le catalogue des étiquettes (leurs couleurs) ; client null s'il n'en a pas, ou si la lecture n'a pas abouti */
+type ClientLu = { client: ClientConnu | null; catalogue: CatalogueEtiquettes | null };
+async function lireClient(telephone: string): Promise<ClientLu> {
   const res = await fetchApi(`/api/reservations?telephone=${encodeURIComponent(telephone)}`).catch(() => null);
-  const j = res && res.ok ? ((await res.json().catch(() => null)) as { client: ClientConnu | null } | null) : null;
-  return j?.client ?? null;
+  const j = res && res.ok ? ((await res.json().catch(() => null)) as { client: ClientConnu | null; catalogueEtiquettes?: CatalogueEtiquettes } | null) : null;
+  return { client: j?.client ?? null, catalogue: j?.catalogueEtiquettes ?? null };
 }
 
 export function Cahier() {
@@ -97,7 +105,7 @@ export function Cahier() {
     // Un geste sans e-mail n'efface pas un « non envoyé » encore affiché
     else setAvisCourriel((a) => (a?.reste ? a : null));
   }, []);
-  const [fiche, setFiche] = useState<{ resa: Reservation | null; service?: ServiceResa; passage?: boolean; table?: TableSituee; /** La réservation copiée (« Dupliquer ») */ modele?: Reservation } | null>(null);
+  const [fiche, setFiche] = useState<{ resa: Reservation | null; service?: ServiceResa; passage?: boolean; table?: TableSituee; /** La réservation copiée (« Dupliquer »), ou le client dont la fiche demande une réservation */ modele?: Modele } | null>(null);
   // Le menu ouvert depuis la pastille d'état d'une ligne : la réservation, où poser le menu, et le bouton qui reprendra le focus
   const [menu, setMenu] = useState<{ id: string; ancre: AncreMenu; retour: HTMLElement } | null>(null);
   // Le focus revient toujours à la pastille de la ligne, même quand le menu vient du liseré ou de la case d'état (qui ne
@@ -209,6 +217,24 @@ export function Cahier() {
   /** L'heure et le jour qu'il est à Paris, pour ce qui dépend du moment (un nouvel horaire proposé s'éteint quand l'heure passe) */
   const instant = useMemo(() => ({ jour: aujourdhui, heure: heureActuelle }), [aujourdhui, heureActuelle]);
   const dire = useCallback((texte: string, couleur: string = BON) => setAvisCourriel({ texte, couleur, reste: couleur !== BON }), []);
+  // `/reservations?client=<identifiant>` : le fichier clients demande une réservation pour ce client. La fiche est relue
+  // par son identifiant, la prise de réservation s'ouvre préremplie, et l'adresse redevient celle du cahier.
+  const clientDemande = useSearchParams().get("client");
+  useEffect(() => {
+    if (!clientDemande || !etabId || piccola) return;
+    let annule = false;
+    (async () => {
+      const res = await fetchApi(`/api/reservations/clients?id=${encodeURIComponent(clientDemande)}`).catch(() => null);
+      const c = res && res.ok ? ((await res.json().catch(() => null)) as { client?: ClientConnu | null } | null)?.client : null;
+      if (annule) return;
+      if (c) setFiche({ resa: null, modele: modeleClient(c) });
+      else dire("La fiche de ce client n'a pas pu être lue : prenez la réservation avec son numéro.", ATTENTION);
+      const adresse = new URL(window.location.href);
+      adresse.searchParams.delete("client");
+      window.history.replaceState(null, "", adresse);
+    })();
+    return () => { annule = true; };
+  }, [clientDemande, etabId, piccola, dire]);
   const retirerProposition = useCallback(async (r: Reservation) => {
     if (!window.confirm(`Retirer le nouvel horaire proposé à ${nomComplet(r)} ? Les boutons de son e-mail ne changeront plus rien.`)) return;
     const res = await fetchApi(`/api/reservations/proposition?id=${r.id}`, { method: "DELETE" }).catch(() => null);
@@ -467,7 +493,7 @@ export function Cahier() {
       })}
 
       {fiche && (
-        <Fiche key={fiche.resa?.id ?? (fiche.modele ? `copie-${fiche.modele.id}` : fiche.passage ? "passage" : `nouvelle-${fiche.table?.nom ?? ""}`)} resa={fiche.resa} modele={fiche.modele} plan={donnees.plan} tableDepart={fiche.table} jour={fiche.passage ? aujourdhui : jour} semaine={semaine} service={fiche.service} passage={!!fiche.passage} duJour={donnees.liste} capacites={donnees.capacites} reglages={reglages} equipe={donnees.equipe} charge={!chargement}
+        <Fiche key={fiche.resa?.id ?? (fiche.modele ? `copie-${fiche.modele.id ?? fiche.modele.telephone}` : fiche.passage ? "passage" : `nouvelle-${fiche.table?.nom ?? ""}`)} resa={fiche.resa} modele={fiche.modele} plan={donnees.plan} tableDepart={fiche.table} jour={fiche.passage ? aujourdhui : jour} semaine={semaine} service={fiche.service} passage={!!fiche.passage} duJour={donnees.liste} capacites={donnees.capacites} reglages={reglages} equipe={donnees.equipe} charge={!chargement}
           fermer={() => setFiche(null)} heureActuelle={heureActuelle} relire={charger} lienSuivi={donnees.lienSuivi}
           echanger={(quoi) => { const r = fiche.resa; if (!r) return; if (quoi === "retirer") void retirerProposition(r); else setEchange({ id: r.id, quoi }); }} enregistree={(r, retiree, courriel) => { setFiche(null); direCourriel(courriel, r); appliquer(r, retiree); if (r && r.jour !== jour) setJour(r.jour); }} />
       )}
@@ -494,7 +520,8 @@ export function Cahier() {
       const r = menu ? duJour.find((x) => x.id === menu.id) : undefined;
       return menu && r && <MenuFlottant nom={`Réservation de ${nomComplet(r)}`} titre={`${nomComplet(r)} · ${r.heure} · ${couvertsTexte(r.couverts)}`} lignes={lignesMenu(r)} ancre={menu.ancre} fermer={fermerMenu} />;
     })()}
-    {clientVu && <FicheClientCahier key={clientVu.tel} nom={clientVu.nom} telephone={clientVu.tel} fermer={fermerClient} />}
+    {clientVu && <FicheClientCahier key={clientVu.tel} nom={clientVu.nom} telephone={clientVu.tel} fermer={fermerClient}
+      nouvelleReservation={(c) => { setClientVu(null); setFiche({ resa: null, modele: modeleClient(c) }); }} />}
     {(() => {
       // La réservation est relue dans le cahier : si elle n'y est plus (supprimée ailleurs, autre semaine), la fenêtre ne s'affiche pas
       const r = echange ? donnees.liste.find((x) => x.id === echange.id) : undefined;
@@ -637,7 +664,7 @@ function Fiche({ resa, modele, jour, semaine, service, passage, duJour, capacite
    * « Dupliquer » : une nouvelle fiche préremplie depuis cette réservation (même client, téléphone, e-mail, couverts,
    * note). La date, l'heure et la table restent à choisir, et rien n'est enregistré avant « Enregistrer ».
    */
-  modele?: Reservation | null;
+  modele?: Modele | null;
   jour: string;
   /** Les sept jours chargés à l'écran */
   semaine: string[];
@@ -692,6 +719,7 @@ function Fiche({ resa, modele, jour, semaine, service, passage, duJour, capacite
   const [origine, setOrigine] = useState<OrigineResa>(resa?.origine ?? (passage ? "sur_place" : "telephone"));
   const [statut, setStatut] = useState<StatutResa>(resa?.statut ?? (passage ? "assise" : "confirmee"));
   const [client, setClient] = useState<ClientConnu | null>(null);
+  const [catalogue, setCatalogue] = useState<CatalogueEtiquettes | null>(null);
   const [noteClient, setNoteClient] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
   // E-mail de confirmation : Oui quand l'adresse vient d'être dictée et tapée ; Non quand elle s'est remplie seule depuis la
@@ -720,8 +748,8 @@ function Fiche({ resa, modele, jour, semaine, service, passage, duJour, capacite
     if (!tel) { cherche.current = ""; montrer(null); return; }
     if (cherche.current === tel) return;
     cherche.current = tel;
-    const c = await lireClient(tel);
-    if (cherche.current === tel) montrer(c);
+    const lu = await lireClient(tel);
+    if (cherche.current === tel) { setCatalogue(lu.catalogue); montrer(lu.client); }
   };
   const telInitial = source?.telephone ?? "";
   useEffect(() => {
@@ -729,8 +757,8 @@ function Fiche({ resa, modele, jour, semaine, service, passage, duJour, capacite
     let annule = false;
     cherche.current = telInitial;
     (async () => {
-      const c = await lireClient(telInitial);
-      if (!annule && cherche.current === telInitial) montrer(c);
+      const lu = await lireClient(telInitial);
+      if (!annule && cherche.current === telInitial) { setCatalogue(lu.catalogue); montrer(lu.client); }
     })();
     return () => { annule = true; };
   }, [telInitial, montrer]);
@@ -790,7 +818,9 @@ function Fiche({ resa, modele, jour, semaine, service, passage, duJour, capacite
     if (pour) return tablesPrisesA(duJour, pour, reglages, resa?.id, { jour: aujourdhui, heure: maintenant() });
     return svc ? occupationTables(duJour.filter((r) => r.id !== resa?.id), date, svc) : new Map<string, Reservation[]>();
   }, [connu, occupe, pour, duJour, resa, date, svc, reglages, aujourdhui]);
-  const proposition = useMemo(() => (connu && occupe && pour ? proposerTables(plan, duJour, pour, reglages, { zone, sauf: resa?.id, maintenant: { jour: aujourdhui, heure: maintenant() } }) : null), [connu, occupe, pour, plan, duJour, reglages, zone, resa, aujourdhui]);
+  // Les tables préférées du client reconnu par son numéro passent d'abord, dans son ordre
+  const preferees = client?.tables_preferees;
+  const proposition = useMemo(() => (connu && occupe && pour ? proposerTables(plan, duJour, pour, reglages, { zone, sauf: resa?.id, maintenant: { jour: aujourdhui, heure: maintenant() }, preferees }) : null), [connu, occupe, pour, plan, duJour, reglages, zone, resa, aujourdhui, preferees]);
   const choisies = tablesDe(table).map(cleNom);
   const inconnues = tablesInconnues(table, plan);
   const bloquees = tablesPlan.filter((t) => t.bloquee && choisies.includes(cleNom(t.nom))).map((t) => t.nom);
@@ -807,7 +837,7 @@ function Fiche({ resa, modele, jour, semaine, service, passage, duJour, capacite
   const suivi = (resa?.journal ?? []).flatMap((l) => { const texte = journalEnClair(l); return texte ? [{ texte, rate: l.issue === "non_envoye" }] : []; });
   const courrielPropose = !resa && !passage && doitConfirmer({ emailsActifs: reglages.enLigne.emails, email, origine, statutApres: statut, jour: date, heure: heureLue, maintenant: { jour: aujourdhui, heure: heureActuelle } });
   // Une adresse reprise (de la fiche du client, ou de la réservation copiée) n'a pas été dictée pour cette réservation-ci
-  const adresseCopiee = !!modele?.email && email === modele.email;
+  const adresseCopiee = modele?.id != null && !!modele.email && email === modele.email;
   const adresseReprise = (emailFiche !== "" && email === emailFiche) || adresseCopiee;
   const avecCourriel = courrielChoisi ?? !adresseReprise;
   // Un client de passage n'a rien à fournir
@@ -872,7 +902,7 @@ function Fiche({ resa, modele, jour, semaine, service, passage, duJour, capacite
   const rangee: CSSProperties = { display: "flex", flexWrap: "wrap", gap: 6 };
 
   return (
-    <VoletDroit titre={resa ? resa.nom : passage ? "Client de passage" : "Nouvelle réservation"} sousTitre={resa ? `${jourCourt(resa.jour)} à ${resa.heure}` : modele ? `Copie de la réservation de ${nomComplet(modele)} : la date, l'heure et la table sont à choisir` : passage ? "Installé tout de suite, sans réservation" : "Prise au téléphone ou sur place"} onFermer={fermer} largeur={520}
+    <VoletDroit titre={resa ? resa.nom : passage ? "Client de passage" : "Nouvelle réservation"} sousTitre={resa ? `${jourCourt(resa.jour)} à ${resa.heure}` : modele ? `${modele.id == null ? "Pour" : "Copie de la réservation de"} ${nomComplet(modele)} : la date, l'heure et la table sont à choisir` : passage ? "Installé tout de suite, sans réservation" : "Prise au téléphone ou sur place"} onFermer={fermer} largeur={520}
       pied={aSupprimer ? (
         <>
           <span style={{ fontSize: 13, color: MUTED, flex: 1 }}>Supprimer cette réservation ?</span>
@@ -983,7 +1013,13 @@ function Fiche({ resa, modele, jour, semaine, service, passage, duJour, capacite
             <span>Ce numéro était bloqué dans l&apos;ancien outil de réservation. Vous pouvez quand même enregistrer la réservation.</span>
           </div>
         )}
-        {client && <ResumeClient client={client} />}
+        {client && <ResumeClient client={client} catalogue={catalogue} />}
+        {client && (client.plats_habituels ?? []).length > 0 && (
+          <details style={{ ...CADRE, padding: "0 14px" }}>
+            <summary style={{ cursor: "pointer", fontSize: 13.5, fontWeight: 600, padding: "12px 0" }}>Ses plats habituels ({(client.plats_habituels ?? []).length})</summary>
+            <div style={{ paddingBottom: 12 }}><ListePlats plats={client.plats_habituels ?? []} carteLue={client.carte_lue} /></div>
+          </details>
+        )}
 
         <label><span style={ETIQUETTE}>E-mail{exige.email ? " *" : ""}</span><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" style={large} /></label>
 
@@ -1021,11 +1057,30 @@ function Fiche({ resa, modele, jour, semaine, service, passage, duJour, capacite
           </div>
           <label><span style={ETIQUETTE}>Table</span><input value={table} onChange={(e) => setTable(e.target.value)} placeholder="Numéro" maxLength={200} style={large} /></label>
         </div>
+        {client && (preferees ?? []).length > 0 && (
+          <div role="group" aria-label="Tables préférées du client" style={{ display: "grid", gap: 6 }}>
+            <span style={{ fontSize: 13, color: MUTED }}>Ses tables préférées, dans l&apos;ordre :</span>
+            <div style={rangee}>
+              {(preferees ?? []).map((nomTable, i) => {
+                const t = tablesPlan.find((x) => cleNom(x.nom) === cleNom(nomTable)), choisie = choisies.includes(cleNom(nomTable)), prise = tablesPrises.get(cleNom(nomTable));
+                const suite = !t ? "plus dans le plan" : prise ? `prise à ${prise[0].heure}` : t.bloquee ? "bloquée" : `${LIBELLE_ZONE[t.zone].toLowerCase()}, ${t.max} p`;
+                return (
+                  <button key={nomTable} type="button" disabled={!t} aria-pressed={choisie} style={{ ...filtre(choisie), minHeight: 40, opacity: !t || (prise && !choisie) ? 0.5 : 1 }}
+                    // Ce sont des choix, l'un ou l'autre : la table touchée remplace celle qui était posée, et la zone suit.
+                    // Déjà posée, elle seule s'en va : une table réunie avec elle reste
+                    onClick={() => { if (!t) return; if (choisie) basculerTable(t.nom); else { setTable(t.nom); setZone(t.zone); } }}>
+                    <span style={{ color: MUTED, fontWeight: 400 }}>{i + 1}.</span> <b>{nomTable}</b> <span style={{ color: MUTED, fontWeight: 400 }}>{suite}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
         {table.trim() === "" && proposition && (
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 13 }}>
             <span style={{ color: MUTED }}>Table libre à cette heure :</span>
             <button type="button" style={filtre(false)} onClick={() => { setTable(ecrireTables(proposition.tables)); if (!zone) setZone(proposition.zone); }}>
-              <b>{ecrireTables(proposition.tables)}</b> <span style={{ color: MUTED, fontWeight: 400 }}>{LIBELLE_ZONE[proposition.zone]} · placer</span>
+              <b>{ecrireTables(proposition.tables)}</b> <span style={{ color: MUTED, fontWeight: 400 }}>{LIBELLE_ZONE[proposition.zone]}{proposition.preferee ? ` · ${LIBELLE_TABLE_PREFEREE}` : ""} · placer</span>
             </button>
           </div>
         )}
@@ -1071,7 +1126,7 @@ function Fiche({ resa, modele, jour, semaine, service, passage, duJour, capacite
 
         {telValide && (
           <label><span style={ETIQUETTE}>Note sur le client</span>
-            <textarea value={noteClient ?? ""} onChange={(e) => setNoteClient(e.target.value)} rows={2} placeholder="Allergies, habitudes, table préférée : gardée pour ses prochaines venues" style={{ ...large, height: "auto", resize: "vertical" }} />
+            <textarea value={noteClient ?? ""} onChange={(e) => setNoteClient(e.target.value)} rows={2} placeholder="Ce qu'il est bon de savoir pour ses prochaines venues" style={{ ...large, height: "auto", resize: "vertical" }} />
           </label>
         )}
 

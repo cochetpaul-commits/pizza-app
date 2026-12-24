@@ -13,6 +13,8 @@ export const FOND_SURVOL = "#f7f3ec";
 export const ACCENT = "#D4775A";
 export const BON = "#4a6741";
 export const ATTENTION = "#b7791f";
+/** Un ocre plus foncé que ATTENTION, pour du texte sur une pilule teintée (étiquettes des clients) : ATTENTION y est trop pâle */
+export const OCRE_FONCE = "#8a5a12";
 export const MAUVAIS = "#b4443a";
 export const INFO = "#2563EB";
 export const SOMBRE = "#1a1a1a";

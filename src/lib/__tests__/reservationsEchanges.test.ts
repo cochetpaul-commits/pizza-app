@@ -442,6 +442,10 @@ describe("fiche client : validation champ par champ", () => {
     });
     expect(validerFicheClient({ prenom: "", civilite: "", email: null, notes: "  " }, equipier)).toEqual({ valeurs: { prenom: null, civilite: null, email: null, notes: null } });
     expect(validerFicheClient({ optin_email: true }, equipier)).toEqual({ valeurs: { optin_email: true } });
+    // La langue : un code lisible, ou rien
+    expect(validerFicheClient({ langue: "EN" }, equipier)).toEqual({ valeurs: { langue: "en" } });
+    expect(validerFicheClient({ langue: "" }, equipier)).toEqual({ valeurs: { langue: null } });
+    expect(validerFicheClient({ langue: "anglais, je crois" }, equipier)).toHaveProperty("erreur");
   });
   it("ce qui est refusé : nom vide, textes trop longs, civilité ou adresse illisibles, Oui/Non qui n'en sont pas", () => {
     for (const corps of [

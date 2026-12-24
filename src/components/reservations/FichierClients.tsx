@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ATTENTION, BON, BTN, CADRE, CHAMP, MAUVAIS, MUTED, SOMBRE, TD, TH, filtre as pilule, h1, liseret, pastille } from "@/components/ui/charte";
 import { CelluleProduit, TableauMobile } from "@/components/ui/TableauMobile";
 import { EtatVide } from "@/components/ui/EtatVide";
@@ -10,9 +11,11 @@ import { useEtablissement } from "@/lib/EtablissementContext";
 import { fetchApi } from "@/lib/fetchApi";
 import { CIVILITES, LIBELLE_CIVILITE, afficherTelephone, normaliserTelephone, type CiviliteResa } from "@/lib/reservations";
 import { BORNES, venuesEnClair } from "@/lib/reservationsImport";
-import { cleEtiquette } from "@/lib/reservationsEchanges";
+import type { CatalogueEtiquettes } from "@/lib/reservationsEtiquettes";
 import { ERREUR_TELEPHONE, FILTRES_FICHIER, LANGUES_FICHE, LIBELLE_FILTRE, RECHERCHE_MAX, SEUIL_HABITUE, nombrePages, type FiltreFichier, type LigneFichier } from "@/lib/reservationsFichier";
 import { FicheClientCahier } from "@/components/reservations/FicheClientCahier";
+import { ListeEtiquettes } from "@/components/reservations/PiluleEtiquette";
+import { SelecteurEtiquettes } from "@/components/reservations/SelecteurEtiquettes";
 import { ETIQUETTE, Fenetre, PRINCIPAL, jourCourt, lireErreur, message } from "@/components/reservations/commun";
 
 /**
@@ -44,6 +47,9 @@ export function FichierClients() {
   const [page, setPage] = useState(1);
   const [tour, setTour] = useState(0);
   const [lue, setLue] = useState<Lue | null>(null);
+  // Le catalogue des étiquettes, pour leurs couleurs : gardé d'une page à l'autre
+  const [catalogue, setCatalogue] = useState<CatalogueEtiquettes | null>(null);
+  const router = useRouter();
   const [panne, setPanne] = useState<{ cle: string; message: string } | null>(null);
   const [ouverte, setOuverte] = useState<Ouverte | null>(null);
   const [creation, setCreation] = useState(false);
@@ -63,10 +69,11 @@ export function FichierClients() {
     let annule = false;
     (async () => {
       const res = await fetchApi("/api/reservations/clients/liste", { method: "POST", headers: { "Content-Type": "application/json", "x-etablissement-id": etabId }, body: JSON.stringify({ recherche, filtre, page }) }).catch(() => null);
-      const j = res ? ((await res.json().catch(() => null)) as { clients?: LigneFichier[]; total?: number; page?: number; aide?: string; habituesIncomplets?: boolean; venuesIncompletes?: boolean; error?: string } | null) : null;
+      const j = res ? ((await res.json().catch(() => null)) as { clients?: LigneFichier[]; total?: number; page?: number; aide?: string; habituesIncomplets?: boolean; venuesIncompletes?: boolean; catalogueEtiquettes?: CatalogueEtiquettes | null; error?: string } | null) : null;
       if (annule) return;
       if (!res || !res.ok || !j || !Array.isArray(j.clients)) { setPanne({ cle, message: j?.error ?? "Connexion perdue : le fichier clients n'a pas pu être lu." }); return; }
       setPanne(null);
+      if (j.catalogueEtiquettes) setCatalogue(j.catalogueEtiquettes);
       setLue({ cle, clients: j.clients, total: Number(j.total) || 0, page: Number(j.page) || 1, aide: j.aide ?? null, habituesIncomplets: j.habituesIncomplets === true, venuesIncompletes: j.venuesIncompletes === true });
     })();
     return () => { annule = true; };
@@ -100,8 +107,7 @@ export function FichierClients() {
     <>
       {c.bloque && <span style={pastille(MAUVAIS)}>Bloqué</span>}
       {c.deja_absent && <span style={pastille(ATTENTION)}>Déjà pas venu</span>}
-      {c.etiquettes.slice(0, ETIQUETTES_MONTREES).map((e) => <span key={e} style={{ ...pastille(SOMBRE), whiteSpace: "normal" }}>{e}</span>)}
-      {c.etiquettes.length > ETIQUETTES_MONTREES && <span style={{ color: MUTED, fontSize: 12 }} title={c.etiquettes.slice(ETIQUETTES_MONTREES).join(", ")}>+{c.etiquettes.length - ETIQUETTES_MONTREES}</span>}
+      <ListeEtiquettes catalogue={catalogue} noms={c.etiquettes} max={ETIQUETTES_MONTREES} />
     </>
   );
   const couleur = (c: LigneFichier) => (c.bloque ? MAUVAIS : c.deja_absent ? ATTENTION : "transparent");
@@ -215,9 +221,11 @@ export function FichierClients() {
         </div>
       )}
 
-      {ouverte && <FicheClientCahier key={ouverte.id} id={ouverte.id} nom={ouverte.nom} telephone={ouverte.telephone} fermer={fermerFiche} surEnregistrement={relire} />}
+      {ouverte && <FicheClientCahier key={ouverte.id} id={ouverte.id} nom={ouverte.nom} telephone={ouverte.telephone} fermer={fermerFiche} surEnregistrement={relire}
+        // Le cahier relit la fiche par son identifiant : ni nom ni numéro dans l'adresse
+        nouvelleReservation={(c) => router.push(`/reservations?client=${encodeURIComponent(c.id)}`)} />}
       {creation && (
-        <NouveauClient etabId={etabId}
+        <NouveauClient etabId={etabId} catalogue={catalogue}
           fermer={() => { setCreation(false); retour.current?.focus(); }}
           creee={(nom) => {
             // La fiche créée est la plus récemment mise à jour : elle est en tête de la liste sans recherche ni filtre
@@ -235,28 +243,21 @@ type SaisieCreation = { civilite: CiviliteResa | null; prenom: string; nom: stri
 const VIDE: SaisieCreation = { civilite: null, prenom: "", nom: "", telephone: "", email: "", accordEmail: false, accordSms: false, langue: "", etiquettes: [], notes: "" };
 
 /** La fenêtre « Nouveau client » : une fiche créée hors réservation. Le serveur recontrôle tout et refuse un numéro déjà connu. */
-function NouveauClient({ etabId, fermer, creee, ouvrirExistante }: { etabId: string; fermer: () => void; creee: (nom: string) => void; ouvrirExistante: (c: Ouverte) => void }) {
+function NouveauClient({ etabId, catalogue, fermer, creee, ouvrirExistante }: { etabId: string; catalogue: CatalogueEtiquettes | null; fermer: () => void; creee: (nom: string) => void; ouvrirExistante: (c: Ouverte) => void }) {
   const [s, setS] = useState<SaisieCreation>(VIDE);
-  const [nouvelle, setNouvelle] = useState("");
+  const [choix, setChoix] = useState(false);
+  const boutonEtiquettes = useRef<HTMLButtonElement>(null);
+  const fermerChoix = () => { setChoix(false); boutonEtiquettes.current?.focus(); };
   const [envoi, setEnvoi] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
   const [existant, setExistant] = useState<Ouverte | null>(null);
   const idForm = useId();
   const change = (maj: Partial<SaisieCreation>) => { setS((avant) => ({ ...avant, ...maj })); setErreur(null); if (maj.telephone !== undefined) setExistant(null); };
-  const entame = JSON.stringify(s) !== JSON.stringify(VIDE) || nouvelle.trim() !== "";
+  const entame = JSON.stringify(s) !== JSON.stringify(VIDE);
   const quitter = useCallback(() => {
     if (entame && !window.confirm("Fermer sans créer la fiche ?")) return;
     fermer();
   }, [entame, fermer]);
-
-  const ajouter = (brut: string) => {
-    const e = brut.replace(/\s+/g, " ").trim();
-    if (!e) return;
-    if (e.length > BORNES.etiquette) { setErreur(`Une étiquette fait ${BORNES.etiquette} caractères au plus.`); return; }
-    if (s.etiquettes.some((x) => cleEtiquette(x) === cleEtiquette(e))) { setNouvelle(""); return; }
-    if (s.etiquettes.length >= BORNES.etiquettes) { setErreur(`Une fiche porte ${BORNES.etiquettes} étiquettes au plus.`); return; }
-    change({ etiquettes: [...s.etiquettes, e] }); setNouvelle("");
-  };
 
   const creer = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -264,12 +265,9 @@ function NouveauClient({ etabId, fermer, creee, ouvrirExistante }: { etabId: str
     if (!s.nom.trim()) { setErreur("Le nom est obligatoire."); return; }
     if (!s.telephone.trim()) { setErreur("Le numéro de téléphone est obligatoire : c'est lui qui désigne la fiche du client."); return; }
     if (!normaliserTelephone(s.telephone)) { setErreur(ERREUR_TELEPHONE); return; }
-    // Une étiquette tapée mais pas encore ajoutée part avec la fiche
-    const reste = nouvelle.replace(/\s+/g, " ").trim();
-    const etiquettes = reste && !s.etiquettes.some((x) => cleEtiquette(x) === cleEtiquette(reste)) ? [...s.etiquettes, reste] : s.etiquettes;
     setEnvoi(true); setErreur(null); setExistant(null);
     const corps = {
-      nom: s.nom, telephone: s.telephone, prenom: s.prenom, civilite: s.civilite, email: s.email, notes: s.notes, etiquettes,
+      nom: s.nom, telephone: s.telephone, prenom: s.prenom, civilite: s.civilite, email: s.email, notes: s.notes, etiquettes: s.etiquettes,
       langue: s.langue || null, optin_email: s.accordEmail && !!s.email.trim(), optin_sms: s.accordSms,
     };
     const res = await fetchApi("/api/reservations/clients", { method: "POST", headers: { "Content-Type": "application/json", "x-etablissement-id": etabId }, body: JSON.stringify(corps) }).catch(() => null);
@@ -292,6 +290,7 @@ function NouveauClient({ etabId, fermer, creee, ouvrirExistante }: { etabId: str
   const accordEmail = s.accordEmail && !!s.email.trim();
 
   return (
+    <>
     <Fenetre nom="Nouveau client" titre="Nouveau client" sousTitre="Une fiche par numéro de téléphone." largeur={520} fermer={quitter}
       pied={
         <>
@@ -346,27 +345,17 @@ function NouveauClient({ etabId, fermer, creee, ouvrirExistante }: { etabId: str
         </label>
         <div>
           <span style={ETIQUETTE}>Étiquettes</span>
-          {s.etiquettes.length > 0 && (
-            <div style={{ ...rangee, marginBottom: 8 }}>
-              {s.etiquettes.map((e) => (
-                <span key={e} style={{ ...pastille(SOMBRE), whiteSpace: "normal", display: "inline-flex", alignItems: "center", gap: 4 }}>
-                  {e}
-                  <button type="button" aria-label={`Retirer l'étiquette ${e}`} style={{ border: "none", background: "transparent", cursor: "pointer", font: "inherit", fontSize: 14, lineHeight: 1, color: MUTED, padding: "0 2px" }} onClick={() => change({ etiquettes: s.etiquettes.filter((x) => x !== e) })}>×</button>
-                </span>
-              ))}
-            </div>
-          )}
-          <div style={{ display: "flex", gap: 6 }}>
-            <input value={nouvelle} maxLength={BORNES.etiquette} placeholder="Nouvelle étiquette" aria-label="Nouvelle étiquette" autoComplete="off" style={{ ...CHAMP, flex: 1, minWidth: 0 }}
-              onChange={(e) => setNouvelle(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); ajouter(nouvelle); } }} />
-            <button type="button" style={BTN} disabled={!nouvelle.trim()} onClick={() => ajouter(nouvelle)}>Ajouter</button>
+          <div style={rangee}>
+            <ListeEtiquettes catalogue={catalogue} noms={s.etiquettes} />
+            <button ref={boutonEtiquettes} type="button" style={{ ...BTN, minHeight: 40 }} onClick={() => setChoix(true)}>{s.etiquettes.length > 0 ? "Modifier les étiquettes" : "Choisir des étiquettes"}</button>
           </div>
-          <div style={aide}>{BORNES.etiquettes} étiquettes au plus, de {BORNES.etiquette} caractères au plus.</div>
         </div>
         <label><span style={ETIQUETTE}>Note sur le client</span>
-          <textarea value={s.notes} maxLength={BORNES.note} onChange={(e) => change({ notes: e.target.value })} rows={3} placeholder="Habitudes, table préférée : gardée pour ses prochaines venues" style={{ ...largeChamp, height: "auto", resize: "vertical" }} />
+          <textarea value={s.notes} maxLength={BORNES.note} onChange={(e) => change({ notes: e.target.value })} rows={3} placeholder="Ce qu'il est bon de savoir pour ses prochaines venues" style={{ ...largeChamp, height: "auto", resize: "vertical" }} />
         </label>
       </form>
     </Fenetre>
+    {choix && <SelecteurEtiquettes catalogue={catalogue ?? { categories: [] }} depart={s.etiquettes} libre bouton="Choisir" fermer={fermerChoix} valider={(etiquettes) => { change({ etiquettes }); fermerChoix(); }} />}
+    </>
   );
 }

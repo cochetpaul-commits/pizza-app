@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ACCENT, ATTENTION, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, MAUVAIS, MUTED, OSWALD, SOMBRE, TD, TH, filtre, h1 } from "@/components/ui/charte";
 import { EtatVide } from "@/components/ui/EtatVide";
 import { Bloc, CadreReglage, Ligne, Rangee, type EtatCadre } from "@/components/reservations/CadreReglage";
+import { ReglagesEtiquettes } from "@/components/reservations/ReglagesEtiquettes";
 import { useBureau, useLargeurMin } from "@/hooks/useBureau";
 import { choisirReglage, useReglageNomme } from "@/hooks/useReglageDemande";
 import { fetchApi } from "@/lib/fetchApi";
@@ -326,6 +327,7 @@ function Cadres({ donnees, slug, direction, sujet, nomme, relire, enregistres }:
           sous={donnees.plansLisibles ? "Créer les salles, choisir leur taille, poser et placer les tables rondes, carrées ou rectangles." : "Les plans de salle n'ont pas pu être lus : l'atelier ne peut pas s'ouvrir pour le moment."}
           action={donnees.plansLisibles ? <Link href="/reservations?reglage=atelier" style={{ ...BTN, textDecoration: "none" }}>Ouvrir l&apos;atelier</Link> : undefined} />
       );
+      case "etiquettes": return <ReglagesEtiquettes etabId={etabId} />;
       case "clients": return (
         <CadreReglage id="clients" titre="Fichier clients"
           sous="Voir, chercher et créer les fiches des clients. L'import reprend dans le cahier les clients enregistrés dans Zenchef : une fiche par numéro de téléphone, avec ses étiquettes, ses notes et ses venues passées."

@@ -130,6 +130,12 @@ Aucune tâche automatique n'appartient à ce domaine. Il fournit en revanche leu
 - Tous les domaines : gardes de page et de route, `fetchApi`, charte, mise en page, catalogue des paramètres.
 - Équipe et planning : fiche employé (rôle, exceptions de droits, code tablette, lien avec le compte), journal d'activité, badgeuse de `/tablette` (`/api/pointage`).
 - Réservations : seules routes réellement publiques ; modèle des écrans de réglages (`/reservations/reglages`).
+- Réservations, étiquettes et préférences du client (26/12/2026, à relire par la discussion Sécurité ; détail dans `4-reservations-clients.md`) :
+  - nouvelle clé `reservations_etiquettes` de `etablissement_params` (catalogue des étiquettes, sans donnée de client), écrite par `/api/reservations/etiquettes` avec garde de version. À vérifier : si les règles d'accès de cette table laissent un compte connecté y lire ou y écrire depuis le navigateur, un équipier pourrait contourner la case « réservée » ;
+  - deux colonnes de `reservation_clients`, `tables_preferees` et `plats_habituels` : migration `20261226100000_reservation_clients_preferences.sql` écrite, **pas appliquée**, retour arrière prêt ; droits de la table inchangés ;
+  - routes connectées, bornées à l'établissement, sous l'autorisation du cahier : `GET /api/reservations/etiquettes` (filtré selon le rôle), `PUT /api/reservations/etiquettes` et `POST /api/reservations/etiquettes/renommer` (managers et direction), `GET /api/reservations/carte` (nom et type des plats, aucun prix) ;
+  - `GET /api/reservations/clients` rend davantage à qui a le cahier, équipiers compris : 50 réservations au lieu de 10, avec table, zone, date de prise et nom de qui l'a prise, plus les noms des tables du plan. Le PATCH accepte la langue ;
+  - un équipier ne reçoit jamais une étiquette d'une catégorie réservée ni hors catalogue ; il peut désormais poser et retirer celles des catégories ouvertes. La fiche lui dit seulement qu'il en existe d'autres (`etiquettes_masquees`, oui ou non).
 - Achats et stock, Cuisine : actions signées par l'employé de la tablette ; montants cachés sur la tablette.
 - Pilotage et ventes : permissions `performances.*` ; widget du chiffre d'affaires ; analyses de `/api/claude/insights`.
 - Tâches automatiques de tous les domaines : garde `cronAuth.ts` et déclaration dans `vercel.json`.

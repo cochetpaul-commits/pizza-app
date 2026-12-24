@@ -9,7 +9,9 @@ import {
   type Capacites, type CiviliteResa, type LigneJournalResa, type ReglagesResa, type Reservation, type ServiceResa, type StatutResa, type ZoneResa,
 } from "@/lib/reservations";
 import { cleNom, tablesDe, tablesPrises } from "@/lib/reservationsPlan";
-import { BORNES, SOURCE_IMPORT, memeAdresse, reunirEtiquettes } from "@/lib/reservationsImport";
+import { BORNES, SOURCE_IMPORT, lireLangue, memeAdresse, reunirEtiquettes } from "@/lib/reservationsImport";
+import { cleEtiquette } from "@/lib/reservationsEtiquettes";
+import { formePlatsHabituels, formeTablesPreferees, lirePlatsHabituels, lireTablesPreferees, type PlatHabituel, type SaisiePlat } from "@/lib/reservationsPreferences";
 import { SIGNATURE, composer, heureEnClair, joindre, jourEnClair, maintenantParis, rendezVous, salut, type Courriel, type LigneCourriel } from "@/lib/reservationsPublic";
 
 export type Maintenant = { jour: string; heure: string };
@@ -307,6 +309,14 @@ const EMAIL = /^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']{2,}$/;
 export type SaisieFicheClient = {
   nom?: string; prenom?: string | null; civilite?: CiviliteResa | null; email?: string | null; notes?: string | null;
   etiquettes?: string[]; bloque?: boolean; optin_email?: boolean; optin_sms?: boolean;
+  /** Les étiquettes telles que l'écran les a reçues : comparées par la route avant de remplacer la liste, jamais écrites */
+  etiquettes_depart?: string[];
+  /** Code de langue (« fr », « en ») ; null : non précisée */
+  langue?: string | null;
+  /** Les tables préférées, dans l'ordre : forme contrôlée ici, existence dans le plan contrôlée par la route (validerTablesPreferees) */
+  tables_preferees?: string[];
+  /** Les plats habituels : identifiants et notes seulement ; le nom et le type viennent de la carte, côté serveur (composerPlats) */
+  plats_habituels?: SaisiePlat[];
 };
 /** Ce que seuls un manager ou la direction changent sur une fiche client */
 export const RESERVE_MANAGER = ["bloque", "etiquettes"] as const;
@@ -317,11 +327,11 @@ export const ERREUR_RESERVE_MANAGER = "Bloquer un client, le débloquer et chang
  * contrôlés et écrits. Rien n'est coupé en silence : un texte trop long est refusé. Le numéro de téléphone ne se
  * change pas ici (c'est lui qui désigne la fiche). `interdit` : le champ existe mais l'appelant n'y a pas droit (403).
  */
-export function validerFicheClient(corps: unknown, droits: { manager: boolean }): { valeurs: SaisieFicheClient } | { erreur: string; interdit?: true } {
+export function validerFicheClient(corps: unknown, droits: { manager: boolean; /** Vrai : la route applique elle-même le catalogue aux étiquettes d'un équipier (etiquettesEquipier) */ etiquettesParCatalogue?: boolean }): { valeurs: SaisieFicheClient } | { erreur: string; interdit?: true } {
   if (!corps || typeof corps !== "object" || Array.isArray(corps)) return { erreur: "Saisie illisible." };
   const c = corps as Record<string, unknown>, v: SaisieFicheClient = {};
   if ("telephone" in c) return { erreur: "Le numéro de téléphone ne se change pas ici : c'est lui qui désigne la fiche du client." };
-  if (!droits.manager && RESERVE_MANAGER.some((cle) => c[cle] !== undefined)) return { erreur: ERREUR_RESERVE_MANAGER, interdit: true };
+  if (!droits.manager && RESERVE_MANAGER.some((cle) => c[cle] !== undefined && !(cle === "etiquettes" && droits.etiquettesParCatalogue))) return { erreur: ERREUR_RESERVE_MANAGER, interdit: true };
   /** Champ de texte facultatif : absent → rien ; vide ou null → null ; trop long ou pas du texte → erreur */
   const texte = (cle: "prenom" | "email" | "notes", max: number, nom: string, plusieursLignes = false): string | null | undefined | { erreur: string } => {
     const brut = c[cle];
@@ -354,6 +364,11 @@ export function validerFicheClient(corps: unknown, droits: { manager: boolean })
   const notes = texte("notes", BORNES.note, "La note", true);
   if (notes && typeof notes === "object") return notes;
   if (notes !== undefined) v.notes = notes;
+  if (c.langue !== undefined) {
+    const langue = c.langue === null || c.langue === "" ? null : lireLangue(c.langue);
+    if (c.langue && !langue) return { erreur: "La langue n'est pas reconnue." };
+    v.langue = langue;
+  }
   if (c.etiquettes !== undefined) {
     if (!Array.isArray(c.etiquettes) || c.etiquettes.some((e) => typeof e !== "string")) return { erreur: "Les étiquettes sont illisibles." };
     const propres = (c.etiquettes as string[]).map(uneLigne).filter(Boolean);
@@ -363,23 +378,40 @@ export function validerFicheClient(corps: unknown, droits: { manager: boolean })
     const vues = new Set<string>(), uniques = propres.filter((e) => { const cle = cleEtiquette(e); if (vues.has(cle)) return false; vues.add(cle); return true; });
     if (uniques.length > BORNES.etiquettes) return { erreur: `Une fiche porte ${BORNES.etiquettes} étiquettes au plus.` };
     v.etiquettes = reunirEtiquettes(uniques);
+    if (c.etiquettes_depart !== undefined) {
+      if (!Array.isArray(c.etiquettes_depart) || c.etiquettes_depart.some((e) => typeof e !== "string")) return { erreur: "Les étiquettes sont illisibles." };
+      v.etiquettes_depart = c.etiquettes_depart as string[];
+    }
   }
   for (const cle of ["bloque", "optin_email", "optin_sms"] as const) {
     if (c[cle] === undefined) continue;
     if (typeof c[cle] !== "boolean") return { erreur: cle === "bloque" ? "« Client bloqué » se répond par Oui ou Non." : cle === "optin_sms" ? "L'accord pour les SMS se répond par Oui ou Non." : "L'accord pour les e-mails se répond par Oui ou Non." };
     v[cle] = c[cle] as boolean;
   }
+  if (c.tables_preferees !== undefined) {
+    const t = formeTablesPreferees(c.tables_preferees);
+    if ("erreur" in t) return t;
+    v.tables_preferees = t.tables;
+  }
+  if (c.plats_habituels !== undefined) {
+    const p = formePlatsHabituels(c.plats_habituels);
+    if ("erreur" in p) return p;
+    v.plats_habituels = p.plats;
+  }
   if (Object.keys(v).length === 0) return { erreur: "Rien à enregistrer." };
   return { valeurs: v };
 }
-/** Deux étiquettes sont la même sans regarder la casse ni les accents */
-export const cleEtiquette = (e: string): string => e.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+/** Deux étiquettes sont la même sans regarder la casse ni les accents (définie avec le catalogue, reservationsEtiquettes.ts) */
+export { cleEtiquette };
 
 /** Ce que la base porte d'une fiche avant l'écriture */
 export type FicheClientEnBase = {
   nom: string | null; prenom?: string | null; civilite?: string | null; email: string | null; notes: string | null;
-  etiquettes?: string[] | null; bloque?: boolean | null; optin_email?: boolean | null; optin_email_le?: string | null; optin_sms?: boolean | null; optin_sms_le?: string | null; source?: string | null;
+  etiquettes?: string[] | null; langue?: string | null; bloque?: boolean | null; optin_email?: boolean | null; optin_email_le?: string | null; optin_sms?: boolean | null; optin_sms_le?: string | null; source?: string | null;
+  tables_preferees?: unknown; plats_habituels?: unknown;
 };
+/** Les préférences telles que la route les a résolues : tables vérifiées contre le plan, plats composés avec la carte */
+export type PreferencesResolues = { tables_preferees?: string[]; plats_habituels?: PlatHabituel[] };
 /**
  * Ce qui s'écrit sur la fiche, face à ce qu'elle porte déjà :
  *   l'accord pour les e-mails d'information posé à Oui exige une adresse sur la fiche, et note la date (gardée si
@@ -388,17 +420,21 @@ export type FicheClientEnBase = {
  *   l'accord pour les SMS d'information suit le numéro, qui ne change pas : posé à Oui, il note la date (gardée s'il
  *   valait déjà) ; posé à Non, sa date s'efface ;
  *   une fiche reprise de l'ancien outil que le cahier change perd sa marque d'import, comme dans ecritureCahier.
+ *   les tables préférées et les plats habituels ne s'écrivent que par `preferences`, une fois résolus par la route
+ *   (ce que porte `v` pour eux n'est que la saisie brute, jamais écrite telle quelle).
  * `maj` vide : la saisie ne change rien, rien n'est à écrire.
  */
-export function ecritureFicheClient(enBase: FicheClientEnBase, v: SaisieFicheClient, maintenant: string): { maj: Record<string, unknown> } | { erreur: string } {
+export function ecritureFicheClient(enBase: FicheClientEnBase, v: SaisieFicheClient, maintenant: string, preferences: PreferencesResolues = {}): { maj: Record<string, unknown> } | { erreur: string } {
   const maj: Record<string, unknown> = {};
   const pareil = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
   if (v.nom !== undefined && v.nom !== (enBase.nom ?? "")) maj.nom = v.nom;
-  for (const cle of ["prenom", "civilite", "notes"] as const) if (v[cle] !== undefined && !pareil(v[cle], enBase[cle] || null)) maj[cle] = v[cle];
+  for (const cle of ["prenom", "civilite", "notes", "langue"] as const) if (v[cle] !== undefined && !pareil(v[cle], enBase[cle] || null)) maj[cle] = v[cle];
   const adresseChange = v.email !== undefined && !memeAdresse(enBase.email, v.email);
   if (adresseChange) maj.email = v.email;
   if (v.etiquettes !== undefined && !pareil(v.etiquettes, enBase.etiquettes ?? [])) maj.etiquettes = v.etiquettes;
   if (v.bloque !== undefined && v.bloque !== (enBase.bloque === true)) maj.bloque = v.bloque;
+  if (preferences.tables_preferees !== undefined && !pareil(preferences.tables_preferees, lireTablesPreferees(enBase.tables_preferees))) maj.tables_preferees = preferences.tables_preferees;
+  if (preferences.plats_habituels !== undefined && !pareil(preferences.plats_habituels, lirePlatsHabituels(enBase.plats_habituels))) maj.plats_habituels = preferences.plats_habituels;
   const adresseApres = (v.email !== undefined ? v.email : enBase.email) ?? "";
   const accordAvant = enBase.optin_email === true;
   if (v.optin_email === true) {

@@ -714,6 +714,14 @@ const CATALOGUE: ModuleParametres[] = [
     detail: "Le cahier de réservations, les plans de salle et le fichier clients.",
     reglages: [
       {
+        intitule: "Étiquettes des clients",
+        detail: "Les étiquettes du fichier clients, rangées par catégorie : créer une catégorie, choisir sa couleur, la réserver aux managers et à la direction, ajouter, renommer ou retirer une étiquette.",
+        href: reglageCahier("etiquettes"),
+        roles: ["group_admin", "manager"],
+        motsCles: ["étiquettes", "tags", "catégories", "couleur", "allergies", "allergènes", "vip", "liste noire", "notes clients", "fiche client"],
+        parEtablissement: true,
+      },
+      {
         intitule: "Fichier clients",
         detail: "La liste des clients du cahier : chercher une fiche par nom, numéro ou e-mail, l'ouvrir, la corriger, et créer une fiche hors réservation.",
         href: "/reservations/clients",

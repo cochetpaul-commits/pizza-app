@@ -448,18 +448,39 @@ export type FiltrePlan = { table: (t: TablePlan, s: SallePlan) => boolean; group
  * Un nombre de couverts qu'aucun groupe ne couvre se réunit donc encore par voisinage, même dans un plan qui a des groupes.
  * Avec une zone demandée, on ne cherche que là ; sinon partout, sauf au jardin quand il est fermé ce jour-là sur ce service (voir jardinDu).
  * Rend les noms des tables, ou null si rien ne convient.
+ *
+ * `preferees` (26/12/2026) : les tables préférées du client, dans son ordre. La première qui est libre pendant son temps
+ * de table, non bloquée, assez grande pour le groupe et dans une zone où l'on cherche (la zone demandée, sinon une zone
+ * ouverte sur ce service, le jardin seulement s'il est ouvert) est proposée avant tout le reste, avec `preferee: true`.
+ * Aucune ne convient : la règle habituelle. Seul le cahier passe cette option, pour un client que l'équipe a reconnu ;
+ * la réservation en ligne ne la passe jamais (rien n'y identifie le client de façon sûre : un numéro tapé suffirait à
+ * prendre la table d'un habitué).
  */
 export function proposerTables(plan: PlanSalle, liste: Reservation[], pour: Pick<Reservation, "jour" | "service" | "heure" | "couverts">, reglages: ReglagesResa,
-  options: { zone?: ZoneResa | null; sauf?: string | null; maintenant?: Maintenant; filtre?: FiltrePlan; voisines?: boolean } = {}): { tables: string[]; zone: ZoneResa } | null {
+  options: { zone?: ZoneResa | null; sauf?: string | null; maintenant?: Maintenant; filtre?: FiltrePlan; voisines?: boolean; preferees?: readonly string[] | null } = {}): { tables: string[]; zone: ZoneResa; preferee?: true } | null {
   const prises = tablesPrises(liste, pour, reglages, options.sauf, options.maintenant);
   const f = options.filtre;
   const libre = (t: TablePlan, s: SallePlan) => !t.bloquee && !prises.has(cleNom(t.nom)) && (!f || f.table(t, s));
   const dans = (salles: SallePlan[]) => chercher(plan, salles, libre, f?.groupe, pour.couverts, !!options.voisines);
-  if (options.zone) return dans(plan.salles.filter((s) => s.zone === options.zone));
-  // Sans zone demandée : jamais une zone fermée sur ce service ; à l'abri d'abord, le jardin seulement s'il est ouvert et qu'il ne reste rien d'autre
+  // Sans zone demandée : jamais une zone fermée sur ce service ; le jardin seulement s'il est ouvert
   const ouvertes = plan.salles.filter((s) => reglages.enLigne.zones[pour.service][s.zone] !== "fermee");
-  return dans(ouvertes.filter((s) => s.zone !== "jardin")) ?? (jardinDu(pour.jour, pour.service, reglages).ouvert ? dans(ouvertes.filter((s) => s.zone === "jardin")) : null);
+  const jardinOuvert = () => jardinDu(pour.jour, pour.service, reglages).ouvert;
+  if (options.preferees && options.preferees.length > 0) {
+    const cherchees = options.zone ? plan.salles.filter((s) => s.zone === options.zone) : ouvertes.filter((s) => s.zone !== "jardin" || jardinOuvert());
+    for (const nom of options.preferees) {
+      if (typeof nom !== "string") continue;
+      for (const s of cherchees) {
+        const t = s.tables.find((x) => cleNom(x.nom) === cleNom(nom));
+        if (t && t.max >= pour.couverts && libre(t, s)) return { tables: [t.nom], zone: s.zone, preferee: true };
+      }
+    }
+  }
+  if (options.zone) return dans(plan.salles.filter((s) => s.zone === options.zone));
+  // À l'abri d'abord, le jardin seulement s'il ne reste rien d'autre
+  return dans(ouvertes.filter((s) => s.zone !== "jardin")) ?? (jardinOuvert() ? dans(ouvertes.filter((s) => s.zone === "jardin")) : null);
 }
+/** Ce que le cahier écrit à côté d'une table proposée parce que le client la préfère */
+export const LIBELLE_TABLE_PREFEREE = "table préférée du client";
 function chercher(plan: PlanSalle, salles: SallePlan[], libre: (t: TablePlan, s: SallePlan) => boolean, groupeOk: FiltrePlan["groupe"], n: number, voisines: boolean): { tables: string[]; zone: ZoneResa } | null {
   const libres = salles.map((s) => ({ salle: s, tables: s.tables.filter((t) => libre(t, s)) }));
   const rangs = new Map(plan.ordre.map((k, i) => [k, i]));

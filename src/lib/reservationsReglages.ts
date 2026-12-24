@@ -325,10 +325,11 @@ export function corpsCadre<C extends CadreReglages>(cadre: C, b: Brouillons[C], 
 
 /**
  * Les sous-menus de la page, dans l'ordre de la liste, et les cadres que chacun montre (ceux qui s'enregistrent).
- * « Réservation en ligne » montre en plus le lien et le code à copier, « Plans de salle » et « Fichier clients » mènent ailleurs.
+ * « Réservation en ligne » montre en plus le lien et le code à copier, « Plans de salle » et « Fichier clients » mènent ailleurs,
+ * « Étiquettes » tient le catalogue des étiquettes du fichier clients (ReglagesEtiquettes, /api/reservations/etiquettes).
  * La clé d'un sous-menu est la valeur de `?reglage=` : ce sont celles du catalogue de Paramètres (src/lib/parametres.ts).
  */
-export const ANCRES_REGLAGES = ["horaires", "creneaux", "places", "zones", "prise", "exceptions", "en-ligne", "telephone", "plans", "clients"] as const;
+export const ANCRES_REGLAGES = ["horaires", "creneaux", "places", "zones", "prise", "exceptions", "en-ligne", "telephone", "plans", "etiquettes", "clients"] as const;
 export type AncreReglages = (typeof ANCRES_REGLAGES)[number];
 export type SujetReglages = { cle: AncreReglages; titre: string; cadres: readonly CadreReglages[]; direction?: boolean };
 export const SUJETS_REGLAGES: readonly SujetReglages[] = [
@@ -341,6 +342,8 @@ export const SUJETS_REGLAGES: readonly SujetReglages[] = [
   { cle: "en-ligne", titre: "Réservation en ligne", cadres: ["regles-en-ligne", "emails"] },
   { cle: "telephone", titre: "Téléphone", cadres: ["telephone"] },
   { cle: "plans", titre: "Plans de salle", cadres: [] },
+  // Le catalogue des étiquettes du fichier clients : ses cadres ne sont pas des réglages du cahier, ils ont leur propre route
+  { cle: "etiquettes", titre: "Étiquettes", cadres: [] },
   { cle: "clients", titre: "Fichier clients", cadres: [], direction: true },
 ];
 export const estAncreReglages = (v: unknown): v is AncreReglages => ANCRES_REGLAGES.includes(v as AncreReglages);

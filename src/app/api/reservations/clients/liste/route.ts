@@ -4,6 +4,7 @@ import { VENUS, type StatutResa } from "@/lib/reservations";
 import { SEUIL_HABITUE, TAILLE_PAGE, analyserRecherche, filtresRecherche, habituesParLeCahier, lireFiltre, lirePage, type LigneFichier } from "@/lib/reservationsFichier";
 import { accesReservations } from "../../acces";
 import { absentEnBase } from "../../courriel";
+import { lireCatalogueEtab } from "../../etiquettes";
 
 export const runtime = "nodejs";
 
@@ -20,7 +21,8 @@ export const runtime = "nodejs";
  *   appelée en POST, donc un changement de base (à voir avec la discussion Sécurité).
  *   `recherche` : nom, prénom, numéro (entier ou 4 chiffres au moins) ou e-mail (analyserRecherche).
  *   `filtre` : tous | habitues | bloques | accord. `page` : à partir de 1.
- * 200 { clients, total, page, parPage, aide?, habituesIncomplets?, venuesIncompletes? } : 50 fiches au plus (TAILLE_PAGE), quel que soit ce
+ * 200 { clients, total, page, parPage, catalogueEtiquettes, aide?, habituesIncomplets?, venuesIncompletes? } : `catalogueEtiquettes` est
+ *   le catalogue des étiquettes (catégories et couleurs, null s'il n'a pas pu être lu), pour teinter les étiquettes ; 50 fiches au plus (TAILLE_PAGE), quel que soit ce
  *   qui est reçu ; triées par dernière mise à jour, puis nom. `total` : le nombre de fiches qui répondent à la recherche
  *   et au filtre. `aide` : la recherche est trop courte, rien n'a été cherché. `habituesIncomplets` : le cahier porte
  *   trop de venues pour toutes les compter, des habitués récents peuvent manquer. `venuesIncompletes` : les fiches de
@@ -142,5 +144,8 @@ export async function POST(req: NextRequest) {
       optin_email: b.optin_email === true, maj: b.updated_at ?? null,
     };
   });
-  return NextResponse.json({ clients, total: lue.count ?? clients.length, page, parPage: TAILLE_PAGE, ...(habitues?.incomplet ? { habituesIncomplets: true } : {}), ...(venuesIncompletes ? { venuesIncompletes: true } : {}) });
+  // Les couleurs des étiquettes viennent du catalogue (entier : la liste est réservée aux managers et à la direction).
+  // Illisible : la liste s'affiche quand même, étiquettes en gris.
+  const catalogueEtiquettes = await lireCatalogueEtab(a.etabId).then((c) => c.catalogue, () => null);
+  return NextResponse.json({ clients, total: lue.count ?? clients.length, page, parPage: TAILLE_PAGE, catalogueEtiquettes, ...(habitues?.incomplet ? { habituesIncomplets: true } : {}), ...(venuesIncompletes ? { venuesIncompletes: true } : {}) });
 }

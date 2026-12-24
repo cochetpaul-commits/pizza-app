@@ -8,6 +8,8 @@ import { absentEnBase, envoyerConfirmation, jetonDe, nouveauJeton, origineSuivi,
 import { lireJournalDe, lireJournalPeriode } from "./journal";
 import { CLES_PROPOSITION, UUID, avecProposition, pourCahier } from "./lignes";
 import { PROPOSITION_VIDE, propositionCaduque } from "@/lib/reservationsEchanges";
+import { catalogueVisible } from "@/lib/reservationsEtiquettes";
+import { lireCatalogueEtab } from "./etiquettes";
 
 export const runtime = "nodejs";
 
@@ -18,7 +20,9 @@ export const runtime = "nodejs";
  *   Chaque réservation porte son `journal` (e-mails envoyés, gestes du client : type, issue, cree_le), vide s'il est illisible.
  * GET ?telephone=… : le client connu sous ce numéro, ses venues (celles du cahier et celles reprises de l'ancien outil,
  *   `visites_importees`), sa dernière visite, et ce que l'import a repris : prénom, étiquettes, bloqué, déjà pas venu,
- *   langue, accord pour les e-mails d'information (lecture partagée avec /api/reservations/clients : lireFicheClient).
+ *   langue, accord pour les e-mails d'information (lecture partagée avec /api/reservations/clients : lireFicheClient),
+ *   ses tables préférées et ses plats habituels. Les étiquettes sont filtrées selon le rôle (un équipier ne reçoit pas
+ *   celles d'une catégorie réservée) ; `catalogueEtiquettes` : le catalogue que cette personne voit, pour les couleurs.
  * Chaque réservation porte aussi, quand la base les a, le nouvel horaire proposé au client (proposition_jour,
  *   proposition_heure, proposition_le) ; une modification du jour, de l'heure, de l'adresse ou un état qui n'est plus
  *   « attendu » vide cette proposition (propositionCaduque).
@@ -97,8 +101,11 @@ export async function GET(req: NextRequest) {
     const telephone = normaliserTelephone(brut);
     if (!telephone) return NextResponse.json({ client: null });
     // La fiche, ses venues et ses dernières réservations : la même lecture que la fiche client du cahier (clients.ts)
-    const lue = await lireFicheClient(a.etabId, { telephone });
-    return NextResponse.json({ client: lue === "panne" ? null : lue });
+    // Les étiquettes d'une catégorie réservée ne partent jamais vers un équipier : sans catalogue lu, pas de fiche
+    const catalogue = await lireCatalogueEtab(a.etabId).then((c) => c.catalogue, () => null);
+    if (!catalogue) return NextResponse.json({ client: null });
+    const lue = await lireFicheClient(a.etabId, { telephone }, { manager: a.manager, catalogue });
+    return NextResponse.json({ client: lue === "panne" ? null : lue, catalogueEtiquettes: catalogueVisible(catalogue, a.manager) });
   }
 
   const du = q.get("du"), au = q.get("au") ?? du;
