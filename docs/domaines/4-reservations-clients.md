@@ -8,7 +8,7 @@ Le cahier de réservations de Bello Mio (prises au téléphone, sur place ou en 
 
 | Adresse | À quoi elle sert | Qui y a accès (vérifié dans le code) |
 |---|---|---|
-| `/reservations` | Le cahier : un service à l'écran (midi ou soir), lu par créneau, onglets qui filtrent, recherche dans la journée, prise de réservation, onze états, plan de salle à côté de la liste (plein écran sur iPad debout et téléphone), fiche client, message et proposition d'horaire, feuille de service à imprimer (bouton au bas de la liste). Se relit seul toutes les 30 secondes. | Autorisation « Cahier de réservations » (`salle.reservations`). Accordée par défaut à toute l'équipe, retirable sur la fiche employé. Le menu ne montre pas l'entrée pour Piccola Mia. |
+| `/reservations` | Le cahier : un service à l'écran (midi ou soir), lu par créneau, onglets qui filtrent, recherche dans la journée, prise de réservation, onze états, plan de salle à côté de la liste (plein écran sur iPad debout et téléphone), fiche client, message et proposition d'horaire, feuille de service à imprimer (bouton au bas de la liste). Se relit seul toutes les 15 secondes et dès que la connexion revient. | Autorisation « Cahier de réservations » (`salle.reservations`). Accordée par défaut à toute l'équipe, retirable sur la fiche employé. Le menu ne montre pas l'entrée pour Piccola Mia. |
 | `/reservations?reglage=atelier` | Atelier de dessin des plans de salle, ouvert dans le cahier. | Managers et direction. |
 | `/reservations/reglages` | Réglages du cahier en sous-menus par sujet (horaires, créneaux, places et jardin, zones, prise, exceptions, en ligne, téléphone, plans, étiquettes, habitués, fichier clients) : liste à gauche dès 1000 px, pilules en dessous ; à droite les cadres du sujet choisi, chacun avec son bouton « Enregistrer ». `?reglage=<clé>` ouvre le sous-menu (la clé d'un cadre mène à son sous-menu). Les saisies en attente sont gardées d'un sous-menu à l'autre. | Autorisation du cahier ET rôle manager ou direction (page et serveur). |
 | `/reservations/clients` | Fichier clients (23/12/2026) : nombre de fiches, recherche (nom, prénom, numéro, e-mail), filtres Tous, Habitués, Bloqués, Accord e-mails, liste par pages de 50, ouverture de la fiche, bouton « Nouveau client ». Tableau sur grand écran, cartes sur tablette et téléphone. Lien depuis le cahier, Paramètres et le sous-menu « Fichier clients » des réglages. | Autorisation du cahier ET rôle manager ou direction (page et serveur). Un équipier garde seulement la fiche ouverte depuis une réservation. |
@@ -389,6 +389,17 @@ Tout le cahier a été écrit le 23/12/2026 (27 commits ce jour-là, par des ses
 - **Règles d'accès de `etablissement_params`** : elles ne sont pas décrites dans le dépôt (seule une règle restrictive pour les clés du planning l'est). Si un compte connecté peut lire ou écrire cette table depuis le navigateur, un équipier pourrait lire le catalogue entier (des noms d'étiquettes, aucune donnée de client) ou décocher « réservée » sans passer par la route. À faire vérifier par la discussion Sécurité ; le remède serait une règle restrictive sur les clés `reservations%`, comme `cle_planning_admin`.
 - **Équipiers et étiquettes** : ils peuvent désormais poser les étiquettes des catégories ouvertes (« Ne pas accepter », « Impolis »… dans le catalogue de départ). À confirmer par Paul, catégorie par catégorie.
 - **Catalogue de départ** : les étiquettes réellement portées par les fiches importées n'ont pas été relues (aucun accès à la base) ; celles qui s'écrivent autrement (« Allergènes », « Alcool », « Amandes »…) tomberont dans « Autres » jusqu'à ce que Paul les range.
+
+## Répétition générale sur une base locale (24/12/2026)
+
+Le vrai serveur de l'appli sur une base Postgres locale et jetable (migrations du dépôt, noms fictifs, aucune clé d'e-mail) :
+
+- 26 puis 70 prises envoyées par deux comptes, jusqu'à dix à la fois : toutes enregistrées, jamais deux groupes sur une table au même moment, jamais une table trop petite. Les 16 laissées sans table n'avaient plus de table possible.
+- États, temps à table, reprise, deux gestes au même instant (un seul passe, l'autre reçoit 409), client de passage, échange de tables, « Placer quand même », suppression refusée à un équipier, champs obligatoires, accès sans connexion refusé.
+- Migration `20261227100000` : sans elle, le cahier marche et refuse les champs concernés sans rien écrire ; ajoutée sur une base de 99 réservations, aucune ne change ; retour arrière essayé.
+- Un iPad et un téléphone (navigateurs simulés) sur la même soirée : prise, arrivée, connexion coupée annoncée.
+
+Pas couvert : la vraie base, un vrai iPhone ou iPad, les e-mails, la météo.
 
 ## Vérifié dans la vraie base le 23/12/2026 (lecture seule, à la passation)
 

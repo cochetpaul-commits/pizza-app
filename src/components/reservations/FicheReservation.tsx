@@ -359,7 +359,7 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
 
   // Prévenir sans bloquer : c'est l'équipe qui décide de prendre une table de plus.
   // Le cahier a chargé la semaine à l'écran. Pour une autre date, la fiche lit elle-même la semaine de cette date (et la
-  // refait toutes les 30 secondes, comme le cahier) ; tant qu'elle ne l'a pas, elle ne prétend rien sur ce qui est pris.
+  // refait toutes les 30 secondes) ; tant qu'elle ne l'a pas, elle ne prétend rien sur ce qui est pris.
   const horsEcran = !dateAChoisir && !semaine.includes(date) && date >= "2000-01-01", lundi = horsEcran ? semaineDe(date)[0] : "";
   const [autreSemaine, setAutreSemaine] = useState<{ lundi: string; liste: Reservation[]; previsions?: PrevisionsJardin } | null>(null);
   const [semaineIllisible, setSemaineIllisible] = useState("");
