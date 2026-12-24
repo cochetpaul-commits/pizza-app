@@ -2,7 +2,7 @@
  * Cahier de réservations (23/12/2026) : les règles partagées par l'écran et l'API.
  * Pas d'accès à la base ici, seulement du calcul (testé dans __tests__/reservations.test.ts).
  */
-import type { TeinteEtiquette } from "@/lib/reservationsEtiquettes";
+import { cleEtiquette, type TeinteEtiquette } from "@/lib/reservationsEtiquettes";
 import { NIVEAUX_DEPART, lireNiveaux, type NiveauHabitue } from "@/lib/reservationsNiveaux";
 
 export type ServiceResa = "midi" | "soir";
@@ -23,6 +23,8 @@ export type Reservation = {
   couverts: number;
   nom: string;
   prenom: string | null;
+  /** Posé par l'écran, jamais lu ni écrit en base : le prénom de la fiche client quand la réservation n'en a pas (avecPrenomFiche) */
+  prenom_fiche?: string | null;
   /** "mme" ou "m" */
   civilite: CiviliteResa | null;
   /** Le membre du personnel qui a pris la réservation */
@@ -136,7 +138,23 @@ export type CiviliteResa = "mme" | "m";
 export const CIVILITES: CiviliteResa[] = ["mme", "m"];
 export const LIBELLE_CIVILITE: Record<CiviliteResa, string> = { mme: "Mme", m: "M." };
 /** Le nom tel qu'on le lit dans la liste du jour : prénom puis nom */
-export const nomComplet = (r: Pick<Reservation, "nom"> & { prenom?: string | null }) => [r.prenom, r.nom].filter(Boolean).join(" ");
+export const nomComplet = (r: Pick<Reservation, "nom"> & { prenom?: string | null; prenom_fiche?: string | null }) => [r.prenom || r.prenom_fiche, r.nom].filter(Boolean).join(" ");
+
+const cleFamille = (nom: string | null | undefined): string => cleEtiquette((nom ?? "").replace(/\s+/g, " "));
+/**
+ * Le prénom de la fiche client, seulement si la fiche porte le même nom de famille (casse et accents ignorés) et que les
+ * civilités, quand les deux sont notées, ne se contredisent pas (« M. » et « Mme » sur un même numéro) ; null sinon
+ */
+export function prenomDeFiche(nom: string, civilite: CiviliteResa | null | undefined, fiche: { nom: string | null; prenom?: string | null; civilite?: string | null } | null | undefined): string | null {
+  if (civilite && fiche?.civilite && civilite !== fiche.civilite) return null;
+  const prenom = fiche?.prenom?.trim();
+  return prenom && cleFamille(nom) !== "" && cleFamille(nom) === cleFamille(fiche?.nom) ? prenom : null;
+}
+/** Une réservation sans prénom reçoit, pour l'affichage seulement, celui de sa fiche client (`prenom_fiche`) ; `prenom` n'est jamais touché */
+export function avecPrenomFiche(r: Reservation, fiches: Readonly<Record<string, { nom: string | null; prenom: string | null; civilite?: string | null }>>): Reservation {
+  const prenom = r.prenom?.trim() || !r.client_id ? null : prenomDeFiche(r.nom, r.civilite, fiches[r.client_id]);
+  return prenom ? { ...r, prenom_fiche: prenom } : r;
+}
 
 /** Ce que la prise de réservation exige en plus du nom (toujours demandé) ; réglable par la direction */
 export type Obligatoires = { prenom: boolean; telephone: boolean; email: boolean; prisPar: boolean };

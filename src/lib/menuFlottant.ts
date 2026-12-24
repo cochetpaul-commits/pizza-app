@@ -19,6 +19,31 @@ export const hauteurMenu = (lignes: number, separations: number, titre: boolean)
 /** L'écart entre le bouton et le menu */
 export const ECART_MENU = 4;
 
+/** Ce que le pop-up regarde : le haut et le bas de la ligne ou de la table, et l'endroit du pointeur (x) */
+export type AncreBulle = { x: number; haut: number; bas: number; largeurEcran: number; hauteurEcran: number };
+export type PointSouris = { x: number; y: number };
+/** La souris n'a pas bougé entre ces deux relevés : c'est la page qui a glissé, ou une fenêtre qui s'est fermée, dessous. Au pixel près : le navigateur arrondit l'un et pas toujours l'autre. */
+export const memePoint = (a: PointSouris | null, b: PointSouris): boolean => a !== null && Math.abs(a.x - b.x) < 1 && Math.abs(a.y - b.y) < 1;
+/** `top` ou `bottom`, jamais les deux : posé au-dessus, il grandit vers le haut sans venir sur sa ligne */
+export type PlaceBulle = { left: number; width: number; maxHeight: number; top?: number; bottom?: number };
+export const LARGEUR_BULLE = 360, HAUTEUR_BULLE = 440, HAUTEUR_BULLE_MIN = 220, RECUL_BULLE = 16, ECART_BULLE = 6;
+/**
+ * La place du pop-up d'une réservation : sous sa ligne, sinon au-dessus, un peu à droite du pointeur (à gauche s'il n'y
+ * tient pas) pour laisser voir les lignes que la souris descend. Jamais hors de l'écran, ni sur sa ligne, sauf si l'écran
+ * est trop bas pour l'éviter. Sa hauteur est bornée à la place, il défile au-delà.
+ */
+export function placerBulle(a: AncreBulle): PlaceBulle {
+  const width = Math.max(0, Math.min(LARGEUR_BULLE, a.largeurEcran - 2 * BORD_ECRAN));
+  const maxLeft = a.largeurEcran - BORD_ECRAN - width, droite = a.x + RECUL_BULLE, gauche = a.x - RECUL_BULLE - width;
+  const left = droite <= maxLeft ? Math.max(BORD_ECRAN, droite) : gauche >= BORD_ECRAN ? Math.min(gauche, maxLeft) : maxLeft;
+  const dansEcran = (y: number) => Math.max(BORD_ECRAN, Math.min(y, a.hauteurEcran - BORD_ECRAN));
+  const top = dansEcran(a.bas) + ECART_BULLE, bottom = a.hauteurEcran - dansEcran(a.haut) + ECART_BULLE;
+  const dessous = a.hauteurEcran - BORD_ECRAN - top, dessus = a.hauteurEcran - BORD_ECRAN - bottom;
+  if (dessous >= HAUTEUR_BULLE || (dessous >= dessus && dessous >= HAUTEUR_BULLE_MIN)) return { left, width, top, maxHeight: dessous };
+  if (dessus >= HAUTEUR_BULLE_MIN) return { left, width, bottom, maxHeight: dessus };
+  return { left, width, top: BORD_ECRAN, maxHeight: Math.max(0, a.hauteurEcran - 2 * BORD_ECRAN) };
+}
+
 /**
  * La place du menu : sous le bouton, aligné à sa gauche (ramené vers la gauche s'il sortait de l'écran), tant qu'il
  * y tient ; sinon du côté où il y a le plus de place, au-dessus ou au-dessous, borné à cette place (il défile).

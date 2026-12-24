@@ -45,7 +45,7 @@ export const runtime = "nodejs";
  * `accords: { email?, sms? }` : les cases que l'équipe a touchées à la prise. Écrits avec leur date sur la FICHE du client
  *   (noterAccords), jamais sur la réservation ; 400 sans numéro. La réponse porte `accords` : null si c'est noté, sinon la
  *   phrase à montrer (la réservation est enregistrée quand même). Ne dépend d'aucune migration nouvelle.
- * Le GET porte aussi, pour la liste du jour : `venues`, `avant` et `vip` par client (lireClientsPeriode).
+ * Le GET porte aussi, pour la liste du jour : `venues`, `avant`, `vip` et `fiches` (nom et prénom) par client (lireClientsPeriode).
  * Les champs obligatoires (réglages) sont exigés ici aussi, pas seulement à l'écran.
  * DELETE ?id=… : suppression (erreur de saisie ; une annulation se note par le statut).
  */
@@ -160,9 +160,9 @@ export async function GET(req: NextRequest) {
   // Les étiquettes, celles des clients (VIP) et celles des réservations : catalogue illisible, un équipier n'en reçoit aucune
   const catalogue = await lireCatalogueEtab(a.etabId).then((c) => c.catalogue, () => null);
   const vue: VueResa = { manager: a.manager, catalogue: catalogue && familleReservations(catalogue) };
-  const { venues, avant, vip } = await lireClientsPeriode(a.etabId, du, au, catalogue && { manager: a.manager, catalogue: familleClients(catalogue) });
+  const { venues, avant, vip, fiches } = await lireClientsPeriode(a.etabId, du, au, catalogue && { manager: a.manager, catalogue: familleClients(catalogue) });
   return NextResponse.json({
-    venues, avant, vip, enrichie, catalogueReservations: vue.catalogue && catalogueVisible(vue.catalogue, a.manager),
+    venues, avant, vip, fiches, enrichie, catalogueReservations: vue.catalogue && catalogueVisible(vue.catalogue, a.manager),
     reservations: ((data ?? []) as unknown as Record<string, unknown>[]).map((r) => ({ ...heureCourte(r, vue), journal: journal.get(r.id as string) ?? [] })),
     // Vrai si les e-mails peuvent porter le lien de suivi (adresse publique de l'appli réglée) ; le rappel en a besoin
     lienSuivi: origineSuivi() != null,

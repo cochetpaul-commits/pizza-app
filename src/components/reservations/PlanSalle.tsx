@@ -5,6 +5,7 @@ import { ATTENTION, BON, BORD, BTN, CADRE, FAIBLE, INFO, INTERTITRE, MAUVAIS, MU
 import { LIBELLE_STATUT, compte, nomComplet, type Reservation, type ServiceResa, type StatutResa } from "@/lib/reservations";
 import { EtiquettesResa, PastilleOption, type InstantParis } from "@/components/reservations/Reperes";
 import { COULEUR_TEINTE, type CatalogueEtiquettes } from "@/lib/reservationsEtiquettes";
+import type { PointSouris } from "@/lib/menuFlottant";
 import { etatOption } from "@/lib/reservationsPrise";
 import { aMontrer, cleNom, occupationTables, sansTable, tablesDe, type PlanSalle as Plan, type SallePlan, type TablePlan, type TableSituee } from "@/lib/reservationsPlan";
 
@@ -46,7 +47,7 @@ export function boite(e: { x: number; y: number; l: number; p: number }, salle: 
 export const FOND_SALLE: CSSProperties = { ...CADRE, position: "relative", background: "#faf7f1", overflow: "hidden" };
 export const DECOR: CSSProperties = { background: "#e6dfd2", borderRadius: 4, display: "grid", placeItems: "center", color: MUTED, fontSize: 10, overflow: "hidden", whiteSpace: "nowrap" };
 
-export function PlanSalle({ plan, dispose, modifiable, liste, jour, instant, catalogue, service, changerService, survol, surSurvol, ouvrirResa, nouvelleSur, ouvrirAtelier }: {
+export function PlanSalle({ plan, dispose, modifiable, liste, jour, instant, catalogue, service, changerService, survol, surSurvol, survoler, bouger, quitter, ouvrirResa, nouvelleSur, ouvrirAtelier }: {
   plan: Plan;
   /** Faux tant que les plans n'ont jamais été dessinés dans l'atelier */
   dispose: boolean;
@@ -62,7 +63,12 @@ export function PlanSalle({ plan, dispose, modifiable, liste, jour, instant, cat
   /** La réservation survolée dans la liste, ou sur le plan */
   survol: string | null;
   surSurvol: (id: string | null) => void;
-  ouvrirResa: (r: Reservation) => void;
+  /** La souris se pose sur une réservation du plan, puis la quitte : son pop-up s'ouvre et se ferme */
+  survoler: (r: Reservation, el: HTMLElement, p: PointSouris) => void;
+  bouger: (r: Reservation, el: HTMLElement, p: PointSouris) => void;
+  quitter: () => void;
+  /** Un clic, un toucher ou Entrée : son pop-up s'ouvre pour de bon */
+  ouvrirResa: (r: Reservation, el: HTMLElement) => void;
   /** Appui sur une table libre : nouvelle réservation à cette table */
   nouvelleSur: (t: TableSituee) => void;
   ouvrirAtelier: () => void;
@@ -82,7 +88,11 @@ export function PlanSalle({ plan, dispose, modifiable, liste, jour, instant, cat
     return new Set(r ? tablesDe(r.table_label).map(cleNom) : []);
   }, [survol, liste, jour, service]);
   // Seule la souris survole : au doigt, un appui laisserait la ligne allumée
-  const entre = (id: string | null) => (e: React.PointerEvent) => { if (e.pointerType === "mouse" && id) surSurvol(id); };
+  const survole = (r: Reservation | null) => ({
+    onPointerEnter: (e: React.PointerEvent<HTMLElement>) => { if (e.pointerType === "mouse" && r) { surSurvol(r.id); survoler(r, e.currentTarget, { x: e.clientX, y: e.clientY }); } },
+    onPointerMove: (e: React.PointerEvent<HTMLElement>) => { if (e.pointerType === "mouse" && r) bouger(r, e.currentTarget, { x: e.clientX, y: e.clientY }); },
+    onPointerLeave: (e: React.PointerEvent<HTMLElement>) => { surSurvol(null); if (e.pointerType === "mouse" && r) quitter(); },
+  });
 
   if (!salle) return null;
   const pxParMetre = largeurPx / salle.largeur;
@@ -126,9 +136,11 @@ export function PlanSalle({ plan, dispose, modifiable, liste, jour, instant, cat
           const liberee = resas.length > 0 && !r;
           return (
             <button key={t.id} type="button" style={style}
-              title={r ? `${t.nom} · ${nomComplet(r)} · ${r.couverts} couverts · ${r.heure} · ${LIBELLE_STATUT[r.statut]}${dit ? ` · ${dit}` : ""}` : `Table ${t.nom} · ${places(t)}${liberee ? " · libérée" : ""}${t.bloquee ? " · bloquée" : ""}`}
-              onPointerEnter={entre(r?.id ?? null)} onPointerLeave={() => surSurvol(null)}
-              onClick={() => { if (resas.length > 1) setDetail(detail === t.id ? null : t.id); else if (r) ouvrirResa(r); else nouvelleSur({ ...t, salle: salle.nom, zone: salle.zone }); }}>
+              // Une table occupée dit tout dans son pop-up ; la petite bulle du navigateur viendrait par-dessus
+              title={r ? undefined : `Table ${t.nom} · ${places(t)}${liberee ? " · libérée" : ""}${t.bloquee ? " · bloquée" : ""}`}
+              aria-label={r ? `Table ${t.nom} · ${nomComplet(r)} · ${r.couverts} couverts · ${r.heure} · ${LIBELLE_STATUT[r.statut]}${dit ? ` · ${dit}` : ""}` : undefined} aria-haspopup={r && resas.length === 1 ? "dialog" : undefined}
+              {...survole(r)}
+              onClick={(e) => { if (resas.length > 1) setDetail(detail === t.id ? null : t.id); else if (r) ouvrirResa(r, e.currentTarget); else nouvelleSur({ ...t, salle: salle.nom, zone: salle.zone }); }}>
               {point && <span aria-hidden="true" style={{ position: "absolute", top: 3, left: "50%", marginLeft: -5, width: 8, height: 8, borderRadius: 5, background: point, border: "1px solid #fff" }} />}
               <span style={{ fontFamily: OSWALD, fontWeight: 700, fontSize: Math.max(9, Math.min(16, cote * 0.3)) }}>{t.nom}</span>
               {cote >= 34 && (r
@@ -144,7 +156,7 @@ export function PlanSalle({ plan, dispose, modifiable, liste, jour, instant, cat
         <div style={{ display: "grid", gap: 6 }}>
           <span style={INTERTITRE}>À savoir · {LIBELLE_SERVICE[service].toLowerCase()}</span>
           {reperees.map((r) => (
-            <button key={r.id} type="button" onClick={() => ouvrirResa(r)} onPointerEnter={entre(r.id)} onPointerLeave={() => surSurvol(null)}
+            <button key={r.id} type="button" aria-haspopup="dialog" onClick={(e) => ouvrirResa(r, e.currentTarget)} {...survole(r)}
               style={{ ...BTN, borderRadius: 10, minHeight: 40, fontWeight: 500, whiteSpace: "normal", textAlign: "left", display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
               <span>{r.heure} · {nomComplet(r)}{r.table_label ? ` · table ${r.table_label}` : ""}</span><PastilleOption r={r} instant={instant} /><EtiquettesResa r={r} catalogue={catalogue} />
             </button>
@@ -156,7 +168,7 @@ export function PlanSalle({ plan, dispose, modifiable, liste, jour, instant, cat
         <div style={{ ...CADRE, padding: 12, display: "grid", gap: 8 }}>
           <span style={INTERTITRE}>Table {tableDetail.nom} · {LIBELLE_SERVICE[service].toLowerCase()}</span>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-            {resasDetail.map((r) => <button key={r.id} type="button" style={{ ...BTN, fontWeight: 500, borderColor: COULEUR_TABLE[r.statut] }} onClick={() => ouvrirResa(r)}>{r.heure} · {nomComplet(r)} · {r.couverts} p · {LIBELLE_STATUT[r.statut]}</button>)}
+            {resasDetail.map((r) => <button key={r.id} type="button" style={{ ...BTN, fontWeight: 500, borderColor: COULEUR_TABLE[r.statut] }} aria-haspopup="dialog" onClick={(e) => ouvrirResa(r, e.currentTarget)} {...survole(r)}>{r.heure} · {nomComplet(r)} · {r.couverts} p · {LIBELLE_STATUT[r.statut]}</button>)}
             <button type="button" style={BTN} onClick={() => { nouvelleSur({ ...tableDetail, salle: salle.nom, zone: salle.zone }); setDetail(null); }}>Nouvelle réservation à cette table</button>
           </div>
         </div>
@@ -167,8 +179,8 @@ export function PlanSalle({ plan, dispose, modifiable, liste, jour, instant, cat
           <span style={INTERTITRE}>Sans table · {LIBELLE_SERVICE[service].toLowerCase()}</span>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
             {aPlacer.map((r) => (
-              <button key={r.id} type="button" style={{ ...BTN, fontWeight: 500, boxShadow: survol === r.id ? "0 0 0 2px #1a1a1a" : "none" }} onClick={() => ouvrirResa(r)}
-                onPointerEnter={entre(r.id)} onPointerLeave={() => surSurvol(null)}>{r.heure} · {r.nom} · {r.couverts} p{r.table_label ? ` · ${r.table_label} ?` : ""}</button>
+              <button key={r.id} type="button" style={{ ...BTN, fontWeight: 500, boxShadow: survol === r.id ? "0 0 0 2px #1a1a1a" : "none" }} aria-haspopup="dialog" onClick={(e) => ouvrirResa(r, e.currentTarget)}
+                {...survole(r)}>{r.heure} · {nomComplet(r)} · {r.couverts} p{r.table_label ? ` · ${r.table_label} ?` : ""}</button>
             ))}
           </div>
         </div>

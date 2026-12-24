@@ -57,8 +57,8 @@ export function teinte(hex: string, a = 0.09): string {
 export const surligne = (couleur: string): CSSProperties => ({ background: teinte(couleur), border: `1px solid ${couleur}` });
 /** Message d'état, écrit en clair : surligné à la couleur de l'état */
 export const messageEtat = (couleur: string): CSSProperties => ({ ...surligne(couleur), borderRadius: 10, padding: "10px 14px", fontSize: 13, lineHeight: 1.45 });
-/** Ligne d'un tableau, surlignée à la couleur de son état ; le trait fait le tour de la ligne sans décaler les colonnes */
-export const ligneSurlignee = (couleur: string): CSSProperties => ({ background: teinte(couleur, 0.06), outline: `1px solid ${teinte(couleur, 0.45)}`, outlineOffset: -1 });
+/** Ligne d'un tableau à la couleur de son état : un fond teinté sur toute la ligne, sans bord (il coupait les coins arrondis du bloc) */
+export const ligneSurlignee = (couleur: string): CSSProperties => ({ background: teinte(couleur, 0.08) });
 
 export function alpha(hex: string, a: number): string {
   const m = /^#([0-9a-f]{6})$/i.exec(hex.trim());

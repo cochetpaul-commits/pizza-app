@@ -15,11 +15,11 @@ import { SelecteurEtiquettes } from "@/components/reservations/SelecteurEtiquett
 import { adresseApresNumero, adresseDuChoix, texteProposition, type ClientPropose } from "@/lib/reservationsFichier";
 import { usePropositions } from "@/components/reservations/PropositionsClient";
 import { ListePlats } from "@/components/reservations/PreferencesClient";
-import { ETIQUETTE, ETIQUETTES_MASQUEES, Fenetre, LIBELLE_SERVICE, PRINCIPAL, ResumeClient, SERVICES, lireErreur, maintenant, message, plein, type ClientConnu } from "@/components/reservations/commun";
+import { ETIQUETTE, ETIQUETTES_MASQUEES, Fenetre, LIBELLE_SERVICE, PRINCIPAL, ResumeClient, SERVICES, lireClient, lireErreur, maintenant, message, plein, type ClientConnu } from "@/components/reservations/commun";
 import { EchangesClient } from "@/components/reservations/FenetresEchanges";
 import {
   ATTENDUS, CIVILITES, LIBELLE_CIVILITE, LIBELLE_ORIGINE, LIBELLE_STATUT, LIBELLE_ZONE, ORIGINES, STATUTS, ZONES, afficherTelephone, champManquant, compte, couvertsParCreneau, creneauEnCours, creneaux, decalerJour,
-  dureeTexte, estPassage, finPrevue, jardinDu, journalEnClair, lireHeure, nomComplet, normaliserTelephone, occupation, placesOuvertes, reglesCreneau, reglesDu, remplissage, resumeReservation, sansPrevisionsPassees,
+  dureeTexte, estPassage, finPrevue, jardinDu, journalEnClair, lireHeure, nomComplet, normaliserTelephone, occupation, placesOuvertes, prenomDeFiche, reglesCreneau, reglesDu, remplissage, resumeReservation, sansPrevisionsPassees,
   semaineDe, serviceDe, sousOption, texteZone, totalService, trancheDe, zoneComptee,
   type Capacites, type CiviliteResa, type OrigineResa, type PrevisionsJardin, type ReglagesResa, type Remplissage, type Reservation, type ServiceResa, type StatutResa, type ZoneResa,
 } from "@/lib/reservations";
@@ -37,6 +37,12 @@ import {
  * un créneau plein se choisit quand même. Rien n'est enregistré avant le bouton du bas.
  */
 const PASSAGE = "Client de passage";
+/**
+ * Le nom interne du champ Numéro. Sur un champ de type « tel », ou nommé téléphone, l'iPhone propose et remplit le numéro
+ * de la personne qui le tient, donc de l'employé, même avec autocomplete="off". Un champ de texte nommé comme une recherche
+ * n'est pas pris pour ses coordonnées ; `inputMode="tel"` garde le clavier des chiffres.
+ */
+const CHAMP_NUMERO = "search-numero";
 const OU_ZONE: Record<ZoneResa, string> = { salle: "en salle", pergolas: "sous les pergolas", jardin: "au jardin" };
 
 /** Ce que le serveur dit de l'e-mail de confirmation après une écriture ; « aucun » : rien n'était à envoyer */
@@ -47,18 +53,10 @@ export type Ecrite = { reservation: Reservation; courriel?: Courriel; /** Les ac
  * Ce qu'une nouvelle fiche reprend : une réservation copiée (« Dupliquer »), ou un client seul (« Nouvelle réservation »
  * sur sa fiche : `id` et `couverts` sont alors null). Jamais la date, l'heure, la zone ni la table.
  */
-export type Modele = Pick<Reservation, "nom" | "prenom" | "civilite" | "telephone" | "email" | "notes"> & { id: string | null; couverts: number | null };
+export type Modele = Pick<Reservation, "nom" | "prenom" | "prenom_fiche" | "civilite" | "telephone" | "email" | "notes"> & { id: string | null; couverts: number | null };
 export const modeleClient = (c: ClientConnu): Modele => ({
   id: null, couverts: null, nom: c.nom, prenom: c.prenom ?? null, civilite: (CIVILITES as string[]).includes(c.civilite ?? "") ? (c.civilite as CiviliteResa) : null, telephone: c.telephone, email: c.email, notes: null,
 });
-
-/** La fiche du client de ce numéro (ou de cet identifiant, quand il est connu : le numéro ne passe alors pas dans l'adresse) et le catalogue des étiquettes (leurs couleurs) ; client null s'il n'en a pas, ou si la lecture n'a pas abouti */
-type ClientLu = { client: ClientConnu | null; catalogue: CatalogueEtiquettes | null };
-async function lireClient(par: { telephone: string } | { id: string }): Promise<ClientLu> {
-  const res = await fetchApi(`/api/reservations?${"id" in par ? `client=${encodeURIComponent(par.id)}` : `telephone=${encodeURIComponent(par.telephone)}`}`).catch(() => null);
-  const j = res && res.ok ? ((await res.json().catch(() => null)) as { client: ClientConnu | null; catalogueEtiquettes?: CatalogueEtiquettes } | null) : null;
-  return { client: j?.client ?? null, catalogue: j?.catalogueEtiquettes ?? null };
-}
 
 /* ── Présentation ──────────────────────────────────────── */
 
@@ -533,7 +531,7 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
     if (!champ) return;
     if (parcours) setEtape(CHAMPS_QUAND.includes(champ) ? 1 : 2);
     if (champ === "email" || champ === "prisPar" || champ === "option") setOuverts((o) => ({ ...o, [champ]: true }));
-    setViser({ id: `${idFiche}-${champ}` });
+    setViser({ id: idDe(champ === "telephone" ? CHAMP_NUMERO : champ) });
   };
   // Une erreur sur un champ s'efface dès qu'on corrige la saisie ; un refus du serveur reste jusqu'au prochain essai
   const erreurVue = erreur && erreur.texte !== ERREUR_FICHE_DEPASSEE && (!erreur.champ || erreur.saisie === saisie) ? erreur : null;
@@ -754,11 +752,13 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
     </select>
   ) : <input id={idDe("prisPar")} aria-label="Prise par" aria-required={exige.prisPar} value={prisPar} onChange={(e) => setPrisPar(e.target.value)} placeholder="Votre prénom" autoComplete="off" style={{ ...SAISIE, ...enErreur("prisPar") }} />;
 
+  // Montré en retrait, jamais saisi à la place de l'équipe : l'enregistrement n'envoie que ce qui est tapé
+  const prenomFiche = prenomDeFiche(nom, civilite, client);
   const cadreQui = (
     <Cadre titre={passage ? "Qui (facultatif)" : "Qui"}>
       <div style={{ ...PILE, gap: 8 }}>
-        <label>{etiquette("Téléphone", exige.telephone)}
-          <input {...propositions.proprietes("telephone")} type="tel" inputMode="tel" autoComplete="off" id={idDe("telephone")} aria-required={exige.telephone} value={telephone} placeholder="06 12 34 56 78" style={{ ...SAISIE, ...enErreur("telephone") }}
+        <label>{etiquette("Numéro du client", exige.telephone)}
+          <input {...propositions.proprietes("telephone")} type="text" inputMode="tel" autoComplete="off" autoCorrect="off" spellCheck={false} name={CHAMP_NUMERO} data-1p-ignore data-lpignore="true" data-form-type="other" id={idDe(CHAMP_NUMERO)} aria-required={exige.telephone} value={telephone} placeholder="06 12 34 56 78" style={{ ...SAISIE, ...enErreur("telephone") }}
             onChange={(e) => { setTelephone(e.target.value); setEnSaisie("telephone"); if (normaliserTelephone(e.target.value)) void chercher(e.target.value); }} onBlur={(e) => { quitterChamp(e); void chercher(telephone); }} />
         </label>
         {propositions.liste("telephone")}
@@ -773,7 +773,7 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
       <div style={{ display: "grid", gridTemplateColumns: champsCoteACote ? "repeat(2, minmax(0, 1fr))" : "minmax(0, 1fr)", gap: 14 }}>
         <label>{etiquette("Nom", !passage)}<input {...propositions.proprietes("nom")} id={idDe("nom")} aria-required="true" value={nom} onChange={(e) => { nomVu.current = e.target.value; setNom(e.target.value); setTapes({ ...tapes, nom: e.target.value }); setEnSaisie("nom"); }} onBlur={quitterChamp} autoComplete="off" style={{ ...SAISIE, ...enErreur("nom") }} /></label>
         {!champsCoteACote && enSaisie === "nom" && <div>{propositions.liste("nom")}</div>}
-        <label>{etiquette("Prénom", exige.prenom)}<input {...propositions.proprietes("prenom")} id={idDe("prenom")} aria-required={exige.prenom} value={prenom} onChange={(e) => { setPrenom(e.target.value); setTapes({ ...tapes, prenom: e.target.value }); setEnSaisie("prenom"); }} onBlur={quitterChamp} autoComplete="off" style={{ ...SAISIE, ...enErreur("prenom") }} /></label>
+        <label>{etiquette("Prénom", exige.prenom)}<input {...propositions.proprietes("prenom")} id={idDe("prenom")} aria-required={exige.prenom} value={prenom} onChange={(e) => { setPrenom(e.target.value); setTapes({ ...tapes, prenom: e.target.value }); setEnSaisie("prenom"); }} onBlur={quitterChamp} autoComplete="off" placeholder={prenomFiche ? `${prenomFiche} (sur sa fiche)` : undefined} style={{ ...SAISIE, ...enErreur("prenom") }} /></label>
         {(enSaisie === "prenom" || (champsCoteACote && enSaisie === "nom")) && <div style={{ gridColumn: "1 / -1" }}>{propositions.liste(enSaisie)}</div>}
       </div>
       {exige.email && <label>{etiquette("E-mail", true)}{champEmail}</label>}

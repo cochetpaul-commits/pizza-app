@@ -468,6 +468,14 @@ export function venuesEnClair(total: number, importees: number): string {
   return importees >= total ? `${base} avant le cahier` : `${base}, dont ${importees} avant le cahier`;
 }
 
+/** « 3 venues · dernière le 24 décembre » ; l'année ne se dit que si ce n'est pas celle d'`aujourdhui`. Jours en AAAA-MM-JJ. */
+export function venuesEnBref(total: number, derniere: string | null | undefined, aujourdhui: string): string {
+  const base = venuesEnClair(total, 0);
+  if (total <= 0 || !derniere) return base;
+  const jour = new Date(`${derniere}T12:00:00Z`).toLocaleDateString("fr-FR", { timeZone: "UTC", day: "numeric", month: "long", ...(derniere.slice(0, 4) === aujourdhui.slice(0, 4) ? {} : { year: "numeric" }) });
+  return `${base} · dernière le ${jour.startsWith("1 ") ? `1er ${jour.slice(2)}` : jour}`;
+}
+
 /** Le nom d'une langue en français (« anglais ») ; rien pour le français ou une langue inconnue */
 export function langueEnClair(code: string | null | undefined): string | null {
   const c = (code ?? "").toLowerCase();

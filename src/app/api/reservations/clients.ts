@@ -114,24 +114,27 @@ export type ClientsPeriode = {
   avant: Record<string, number> | null;
   /** Ses étiquettes VIP, celles que cette personne a le droit de voir */
   vip: Record<string, EtiquetteTeintee[]>;
+  /** Nom, prénom et civilité de chaque fiche qui porte un prénom, pour le montrer sur une réservation qui n'en a pas */
+  fiches: Record<string, { nom: string | null; prenom: string; civilite: string | null }>;
 };
 /**
  * Ce que la liste du jour dit des clients qui ont une réservation sur la période. Une seule lecture, bornée à 1 000
- * clients : les comptes se font dans la base. Illisible : rien, la liste s'affiche sans niveau, sans VIP et sans compte de
+ * clients : les comptes se font dans la base. Illisible : rien, la liste s'affiche sans niveau, sans VIP, sans prénom des fiches et sans compte de
  * nouveaux clients (jamais « 0 nouveau » faute d'avoir lu). `vue` : null si le catalogue des étiquettes est illisible,
  * aucune étiquette ne part alors.
  */
 export async function lireClientsPeriode(etabId: string, du: string, au: string, vue: VueFiche | null): Promise<ClientsPeriode> {
   const { data, error } = await supabaseAdmin.from("reservation_clients")
-    .select("id, visites_importees, etiquettes, periode:reservations!inner(id), venues:reservations(count), avant:reservations(count)").eq("etablissement_id", etabId)
+    .select("id, nom, prenom, civilite, visites_importees, etiquettes, periode:reservations!inner(id), venues:reservations(count), avant:reservations(count)").eq("etablissement_id", etabId)
     .gte("periode.jour", du).lte("periode.jour", au).in("venues.statut", VENUS).in("avant.statut", VENUS).lt("avant.jour", du).limit(1000);
-  if (error) { console.error("[reservations] clients de la période :", error.code ?? "erreur"); return { venues: {}, avant: null, vip: {} }; }
-  const clients = (data ?? []) as unknown as { id: string; visites_importees: number | null; etiquettes: unknown[] | null; venues: { count: number }[]; avant: { count: number }[] }[];
+  if (error) { console.error("[reservations] clients de la période :", error.code ?? "erreur"); return { venues: {}, avant: null, vip: {}, fiches: {} }; }
+  const clients = (data ?? []) as unknown as { id: string; nom: string | null; prenom: string | null; civilite: string | null; visites_importees: number | null; etiquettes: unknown[] | null; venues: { count: number }[]; avant: { count: number }[] }[];
   const vip = (e: unknown[] | null) => (vue ? etiquettesDe(vue.catalogue, etiquettesVisibles(vue.catalogue, e, vue.manager), [ID_VIP]) : []);
   return {
     venues: Object.fromEntries(clients.map((c) => [c.id, venuesDuClient(c.venues[0]?.count ?? 0, c.visites_importees)])),
     avant: Object.fromEntries(clients.map((c) => [c.id, venuesDuClient(c.avant[0]?.count ?? 0, c.visites_importees)])),
     vip: Object.fromEntries(clients.map((c) => [c.id, vip(c.etiquettes)] as const).filter(([, v]) => v.length > 0)),
+    fiches: Object.fromEntries(clients.flatMap((c) => (c.prenom?.trim() ? [[c.id, { nom: c.nom, prenom: c.prenom.trim(), civilite: c.civilite ?? null }]] : []))),
   };
 }
 

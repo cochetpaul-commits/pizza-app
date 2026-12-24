@@ -56,6 +56,7 @@ vi.mock("@/app/api/reservations/courriel", async (original) => ({
   envoyerConfirmation: async () => { envois.liste.push({ sansCourriel: false }); return "envoye"; },
 }));
 import { PATCH, POST } from "@/app/api/reservations/route";
+import { lireClientsPeriode } from "@/app/api/reservations/clients";
 import { POST as RENOMMER } from "@/app/api/reservations/etiquettes/renommer/route";
 
 const ID = "00000000-0000-4000-8000-0000000000aa";
@@ -65,6 +66,15 @@ const appeler = async (f: typeof POST, corps: Ligne) => {
   const r = await f(new NextRequest("http://exemple.fr/api/reservations", { method: "POST", body: JSON.stringify(corps) }));
   return { status: r.status, corps: (await r.json()) as Ligne };
 };
+describe("lireClientsPeriode : le prénom des fiches vient avec les autres données du jour", () => {
+  it("nom et prénom des seules fiches qui en ont un", async () => {
+    const c = { visites_importees: 2, etiquettes: [], venues: [{ count: 1 }], avant: [{ count: 0 }] };
+    base.fiche = [{ id: "c1", nom: "Morvan", prenom: " Anna ", civilite: "mme", ...c }, { id: "c2", nom: "Durand", prenom: null, ...c }] as unknown as Ligne;
+    const lu = await lireClientsPeriode("e", "2099-06-08", "2099-06-14", null);
+    expect(lu.fiches).toEqual({ c1: { nom: "Morvan", prenom: "Anna", civilite: "mme" } });
+    expect(lu.venues).toEqual({ c1: 3, c2: 3 });
+  });
+});
 const ecrits = (table: string) => (base.ops as Op[]).filter((o) => o.table === table);
 
 beforeEach(() => {

@@ -1,12 +1,14 @@
 "use client";
 
 import React, { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { ACCENT, ATTENTION, BON, BORD, BTN, FAIBLE, FOND_SURVOL, INFO, INTERTITRE, MAUVAIS, MUTED, OSWALD, SOMBRE, messageEtat, pastille } from "@/components/ui/charte";
-import { accordEnClair, langueEnClair, venuesEnClair } from "@/lib/reservationsImport";
-import { COULEUR_TEINTE, ID_VIP, etiquettesDe, type CatalogueEtiquettes } from "@/lib/reservationsEtiquettes";
+import { ACCENT, ATTENTION, BON, BORD, BTN, FAIBLE, FOND_SURVOL, INFO, INTERTITRE, MAUVAIS, MUTED, OCRE_FONCE, OSWALD, SOMBRE, messageEtat, pastille } from "@/components/ui/charte";
+import { fetchApi } from "@/lib/fetchApi";
+import { getParisDate } from "@/lib/dateHelpers";
+import { langueEnClair, venuesEnBref } from "@/lib/reservationsImport";
+import { COULEUR_TEINTE, ID_ALLERGIES, ID_VIP, etiquettesDe, type CatalogueEtiquettes } from "@/lib/reservationsEtiquettes";
 import type { NiveauHabitue } from "@/lib/reservationsNiveaux";
 import type { PlatHabituelLu } from "@/lib/reservationsPreferences";
-import { afficherTelephone, type ServiceResa, type StatutResa } from "@/lib/reservations";
+import { afficherTelephone, nomComplet, type ServiceResa, type StatutResa } from "@/lib/reservations";
 import { useBureau } from "@/hooks/useBureau";
 import { ListeEtiquettes, PiluleEtiquette, PiluleNiveau } from "@/components/reservations/PiluleEtiquette";
 
@@ -73,7 +75,7 @@ const HAUTEUR_SERREE = 320;
  * quand le clavier s'ouvre : sans cela, le bouton collé en bas d'une fenêtre passerait dessous.
  * `serre` : ce qui reste à l'écran est trop bas pour garder des bandes fixes.
  */
-function useClavier(actif: boolean): { haut: number; bas: number; serre: boolean } {
+export function useClavier(actif: boolean): { haut: number; bas: number; serre: boolean } {
   const [marges, setMarges] = useState({ haut: 0, bas: 0, serre: false });
   useEffect(() => {
     const vue = window.visualViewport;
@@ -197,38 +199,46 @@ export type ClientConnu = {
 /** À la place de « aucune étiquette » quand il en existe que la personne ne peut pas lire : ce peut être une allergie */
 export const ETIQUETTES_MASQUEES = "D'autres informations sont réservées : demandez à un manager.";
 
-/** Ce que le cahier sait d'un client connu : qui il est (nom, numéro, e-mail), s'il est VIP ou habitué, venues (cahier et ancien outil), absences, étiquettes, langue, accord pour les e-mails */
-export function ResumeClient({ client, catalogue, niveaux }: { client: ClientConnu; /** Les niveaux d'habitués réglés ; vide : seul le nombre de venues se montre */ niveaux: readonly NiveauHabitue[]; /** Pour la couleur des étiquettes ; sans lui, elles sont en gris */ catalogue: CatalogueEtiquettes | null }) {
-  const importees = client.visites_importees ?? 0;
-  const dejaAbsent = client.absences > 0 || client.absence_importee === true;
-  const langue = langueEnClair(client.langue);
-  // VIP en tête, à côté du nom ; les autres étiquettes (allergies comprises) dessous
-  const vip = catalogue ? etiquettesDe(catalogue, client.etiquettes ?? [], [ID_VIP]) : [];
-  const etiquettes = (client.etiquettes ?? []).filter((e) => !vip.some((v) => v.nom === e));
-  const qui = [client.prenom, client.nom].filter(Boolean).join(" ");
+/** La fiche d'un client par son numéro ou son identifiant (le numéro ne passe alors pas dans l'adresse) et le catalogue des étiquettes (leurs couleurs) ; client null s'il n'en a pas, ou si la lecture n'a pas abouti */
+export type ClientLu = { client: ClientConnu | null; catalogue: CatalogueEtiquettes | null };
+export async function lireClient(par: { telephone: string } | { id: string }): Promise<ClientLu> {
+  const res = await fetchApi(`/api/reservations?${"id" in par ? `client=${encodeURIComponent(par.id)}` : `telephone=${encodeURIComponent(par.telephone)}`}`).catch(() => null);
+  const j = res && res.ok ? ((await res.json().catch(() => null)) as { client: ClientConnu | null; catalogueEtiquettes?: CatalogueEtiquettes } | null) : null;
+  return { client: j?.client ?? null, catalogue: j?.catalogueEtiquettes ?? null };
+}
+
+/** Les pilules d'un client, à la suite : VIP et niveau d'abord, allergies, puis les autres étiquettes. Rend un fragment. */
+export function PilulesClient({ noms, catalogue, niveaux, venues }: { noms: readonly string[]; /** Pour les couleurs ; sans lui, tout est en gris */ catalogue: CatalogueEtiquettes | null; niveaux: readonly NiveauHabitue[]; venues: number | null }) {
+  const de = (id: string) => (catalogue ? etiquettesDe(catalogue, noms, [id]) : []);
+  const vip = de(ID_VIP), allergies = de(ID_ALLERGIES), vues = new Set([...vip, ...allergies].map((e) => e.nom));
   return (
-    <div style={{ ...message(client.bloque ? MAUVAIS : dejaAbsent ? ATTENTION : BON), display: "grid", gap: 4 }}>
-      <span style={{ color: MUTED, fontWeight: 600 }}>Client connu</span>
+    <>
+      {vip.map((e) => <PiluleEtiquette key={e.nom} nom={e.nom} couleur={COULEUR_TEINTE[e.couleur]} choisie />)}
+      <PiluleNiveau niveaux={niveaux} venues={venues} />
+      {allergies.map((e) => <PiluleEtiquette key={e.nom} nom={e.nom} couleur={COULEUR_TEINTE[e.couleur]} />)}
+      <ListeEtiquettes catalogue={catalogue} noms={noms.filter((e) => !vues.has(e))} />
+    </>
+  );
+}
+
+/** « 2 absences », ou « déjà pas venu » quand seul l'ancien outil le dit ; null : rien à dire */
+export const absencesEnBref = (c: Pick<ClientConnu, "absences" | "absence_importee">): string | null =>
+  (c.absences > 0 ? `${c.absences} absence${c.absences > 1 ? "s" : ""}` : c.absence_importee ? "déjà pas venu" : null);
+
+/** Un client reconnu, en bref : nom, étiquettes, numéro et e-mail, venues et absences. L'accord pour les e-mails se lit sur sa fiche et dans les cases de la prise. */
+export function ResumeClient({ client, catalogue, niveaux }: { client: ClientConnu; /** Les niveaux d'habitués réglés ; vide : seul le nombre de venues se montre */ niveaux: readonly NiveauHabitue[]; catalogue: CatalogueEtiquettes | null }) {
+  const absences = absencesEnBref(client), langue = langueEnClair(client.langue);
+  const PETIT: CSSProperties = { fontSize: 13, color: MUTED, overflowWrap: "anywhere" };
+  return (
+    <div role="group" aria-label="Client connu" style={{ ...message(client.bloque ? MAUVAIS : absences ? ATTENTION : BON), padding: "8px 12px", display: "grid", gap: 3 }}>
       <span style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-        <b style={{ fontSize: 17, lineHeight: 1.25, color: SOMBRE, overflowWrap: "anywhere" }}>{qui || "Sans nom"}</b>
-        {vip.map((e) => <PiluleEtiquette key={e.nom} nom={e.nom} couleur={COULEUR_TEINTE[e.couleur]} choisie />)}
-        <PiluleNiveau niveaux={niveaux} venues={client.visites} />
+        <b style={{ fontSize: 15.5, lineHeight: 1.25, color: SOMBRE, overflowWrap: "anywhere" }}>{nomComplet(client) || "Sans nom"}</b>
+        <PilulesClient noms={client.etiquettes ?? []} catalogue={catalogue} niveaux={niveaux} venues={client.visites} />
+        {langue && <span style={pastille(INFO)}>Langue : {langue}</span>}
       </span>
-      <span style={{ fontSize: 14, color: SOMBRE, overflowWrap: "anywhere" }}>{[afficherTelephone(client.telephone), client.email || "pas d'e-mail"].join(" · ")}</span>
-      <span style={{ color: MUTED }}>
-        {venuesEnClair(client.visites, importees)}
-        {client.derniere ? `, la dernière le ${jourCourt(client.derniere)}` : ""}
-        {client.absences > 0 ? ` · ${client.absences} réservation${client.absences > 1 ? "s" : ""} non honorée${client.absences > 1 ? "s" : ""}` : ""}
-      </span>
-      {(client.absence_importee || langue || etiquettes.length > 0) && (
-        <span style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-          {client.absence_importee && <span style={pastille(ATTENTION)}>Déjà pas venu</span>}
-          {langue && <span style={pastille(INFO)}>Langue : {langue}</span>}
-          <ListeEtiquettes catalogue={catalogue} noms={etiquettes} />
-        </span>
-      )}
+      <span style={PETIT}>{[afficherTelephone(client.telephone), client.email].filter(Boolean).join(" · ")}</span>
+      <span style={PETIT}>{venuesEnBref(client.visites, client.derniere, getParisDate())}{absences && <b style={{ color: OCRE_FONCE }}> · {absences}</b>}</span>
       {client.etiquettes_masquees && <span style={{ fontWeight: 600 }}>{ETIQUETTES_MASQUEES}</span>}
-      {client.optin_email !== undefined && <span style={{ color: MUTED }}>E-mails d&apos;information : {accordEnClair(client.optin_email, client.optin_email_le)}</span>}
     </div>
   );
 }

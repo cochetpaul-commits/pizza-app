@@ -20,7 +20,8 @@ import { fetchApi } from "@/lib/fetchApi";
 import { getParisDate } from "@/lib/dateHelpers";
 import { doitConfirmer } from "@/lib/reservationsPublic";
 import { messagePossible, propositionEnAttente, propositionPossible } from "@/lib/reservationsEchanges";
-import { COULEUR_STATUT, LIBELLE_SERVICE, PRINCIPAL, SERVICES, lireErreur, maintenant, message, plein, type ClientConnu } from "@/components/reservations/commun";
+import { COULEUR_STATUT, LIBELLE_SERVICE, PRINCIPAL, SERVICES, lireClient, lireErreur, maintenant, message, plein, type ClientConnu, type ClientLu } from "@/components/reservations/commun";
+import { BulleReservation, useBulle } from "@/components/reservations/BulleReservation";
 import { PiluleEtiquette, PiluleNiveau } from "@/components/reservations/PiluleEtiquette";
 import { Compteurs, EtiquettesResa, PastilleOption, PastilleOrigine, fondCouleur, type InstantParis } from "@/components/reservations/Reperes";
 import { venuesHorsVisite } from "@/lib/reservationsNiveaux";
@@ -30,7 +31,7 @@ import { FicheReservation, modeleClient, type Courriel, type Ecrite, type Modele
 import { FicheClientCahier } from "@/components/reservations/FicheClientCahier";
 import { FenetreHoraire, FenetreMessage, noteEchange } from "@/components/reservations/FenetresEchanges";
 import {
-  LIBELLE_STATUT, LIBELLE_ZONE, VENUS, afficherTelephone, annuleeParClient, compte, decalerJour, fermetureDu,
+  LIBELLE_STATUT, LIBELLE_ZONE, VENUS, afficherTelephone, annuleeParClient, avecPrenomFiche, compte, decalerJour, fermetureDu,
   jardinDu, meteoManquante, sansPrevisionsPassees, texteZone, jourFerme, ETAPE_SUIVANTE, etatsProposes, estPassage, sousOption, nomComplet, enRetard, occupation, reglagesDefaut, reglesCreneau, reglesDu, semaineDe, serviceDe, totalService, trier,
   type Capacites, type ReglagesResa, type Reservation, type ServiceResa, type StatutResa,
 } from "@/lib/reservations";
@@ -41,8 +42,10 @@ import {
  * connu ramène le nom du client, ses venues et sa note. L'écran se rafraîchit seul toutes les 30 secondes
  * pour que l'iPad de l'accueil et le bureau voient la même chose.
  */
-type Donnees = { cle: string; liste: Reservation[]; /** Venues par client, pour son niveau d'habitué */ venues: Record<string, number>; /** Ses venues d'avant la semaine, pour reconnaître un nouveau client ; null : pas lues */ avant: Record<string, number> | null; vip: Record<string, EtiquetteTeintee[]>; /** La base porte étiquettes, couleur et option */ enrichie: boolean; /** Les étiquettes « pour les réservations » que cette personne voit ; null : pas lues */ catalogueResa: CatalogueEtiquettes | null; lienSuivi: boolean; capacites: Capacites; reglages: ReglagesResa | null; equipe: string[]; plan: Plan; planDispose: boolean; planVersion: string | null; planIllisible: boolean; modifiable: boolean };
+type Donnees = { cle: string; liste: Reservation[]; /** Venues par client, pour son niveau d'habitué */ venues: Record<string, number>; /** Ses venues d'avant la semaine, pour reconnaître un nouveau client ; null : pas lues */ avant: Record<string, number> | null; vip: Record<string, EtiquetteTeintee[]>; /** Nom et prénom des fiches, pour une réservation sans prénom */ fiches: Record<string, { nom: string | null; prenom: string; civilite?: string | null }>; /** La base porte étiquettes, couleur et option */ enrichie: boolean; /** Les étiquettes « pour les réservations » que cette personne voit ; null : pas lues */ catalogueResa: CatalogueEtiquettes | null; lienSuivi: boolean; capacites: Capacites; reglages: ReglagesResa | null; equipe: string[]; plan: Plan; planDispose: boolean; planVersion: string | null; planIllisible: boolean; modifiable: boolean };
 
+/** Une fiche client relue par le pop-up sert encore ce temps-là : la souris qui revient sur la ligne ne la redemande pas */
+const FICHE_FRAICHE_MS = 60000;
 const SANS_PLACES: Capacites = { salle: null, pergolas: null, jardin: null };
 
 const jourLong = (jour: string) => new Date(`${jour}T12:00:00`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
@@ -56,7 +59,7 @@ export function Cahier() {
   const aujourdhui = getParisDate();
   const [jour, setJour] = useState(aujourdhui);
   const [service, setService] = useState<ServiceResa | null>(null);
-  const [donnees, setDonnees] = useState<Donnees>({ cle: "", liste: [], venues: {}, avant: null, vip: {}, enrichie: false, catalogueResa: null, lienSuivi: true, capacites: SANS_PLACES, reglages: null, equipe: [], plan: PLAN_BELLO_MIO, planDispose: false, planVersion: null, planIllisible: true, modifiable: false });
+  const [donnees, setDonnees] = useState<Donnees>({ cle: "", liste: [], venues: {}, avant: null, vip: {}, fiches: {}, enrichie: false, catalogueResa: null, lienSuivi: true, capacites: SANS_PLACES, reglages: null, equipe: [], plan: PLAN_BELLO_MIO, planDispose: false, planVersion: null, planIllisible: true, modifiable: false });
   const [erreur, setErreur] = useState<string | null>(null);
   const [jardinEnvoi, setJardinEnvoi] = useState(false);
   // Ce qu'il est advenu de l'e-mail de confirmation, dit en bas de l'écran après l'enregistrement : « envoyé » s'efface
@@ -79,17 +82,32 @@ export function Cahier() {
   // Le focus revient toujours à la pastille de la ligne, même quand le menu vient de la case d'état (qui ne
   // prennent pas le focus) ; elle est gardée pour le rendre aussi à la fermeture de la fiche client ouverte depuis le menu
   const dernierRetour = useRef<HTMLElement | null>(null);
+  // Le pop-up d'une réservation : au survol de la souris, fixé par un clic, un toucher ou Entrée
+  const { bulle, survoler, bouger, quitter: quitterBulle, retenir: retenirBulle, fixer, oublier: oublierBulle, fermer: refermerBulle } = useBulle();
+  const retourBulle = bulle?.retour;
+  const fermerBulle = useCallback((rendreFocus: boolean) => { if (rendreFocus) retourBulle?.focus({ preventScroll: true }); refermerBulle(); }, [retourBulle, refermerBulle]);
+  const fichesLues = useRef(new Map<string, { le: number; lecture: Promise<ClientLu> }>());
+  const lireFiche = useCallback((id: string): Promise<ClientLu> => {
+    const connue = fichesLues.current.get(id);
+    if (connue && Date.now() - connue.le < FICHE_FRAICHE_MS) return connue.lecture;
+    const lecture = lireClient({ id });
+    fichesLues.current.set(id, { le: Date.now(), lecture });
+    // Une lecture ratée se refait à la prochaine ouverture
+    void lecture.then((x) => { if (!x.client && fichesLues.current.get(id)?.lecture === lecture) fichesLues.current.delete(id); });
+    return lecture;
+  }, []);
   const ouvrirMenu = useCallback((r: Reservation, el: HTMLElement) => {
+    refermerBulle();
     const retour = el.closest("tr")?.querySelector<HTMLElement>(".resa-etat") ?? el;
     dernierRetour.current = retour;
     setMenu({ id: r.id, ancre: ancreDe(el), retour });
-  }, []);
+  }, [refermerBulle]);
   const retourMenu = menu?.retour;
   const fermerMenu = useCallback((rendreFocus: boolean) => { if (rendreFocus) retourMenu?.focus(); setMenu(null); }, [retourMenu]);
-  // La fiche du client d'une réservation, ouverte depuis le menu : elle se lit et se modifie dans sa fenêtre (FicheClientCahier)
-  const [clientVu, setClientVu] = useState<{ tel: string; nom: string } | null>(null);
-  const fermerClient = useCallback(() => { setClientVu(null); dernierRetour.current?.focus(); }, []);
-  const voirClient = (r: Reservation) => { if (r.telephone) setClientVu({ tel: r.telephone, nom: nomComplet(r) }); };
+  // La fiche du client d'une réservation, ouverte depuis le menu ou le pop-up : elle se lit et se modifie dans sa fenêtre (FicheClientCahier)
+  const [clientVu, setClientVu] = useState<{ id?: string; tel: string; nom: string } | null>(null);
+  const fermerClient = useCallback(() => { fichesLues.current.clear(); setClientVu(null); dernierRetour.current?.focus(); }, []);
+  const voirClient = (r: Reservation) => { if (r.client_id || r.telephone) setClientVu({ id: r.client_id ?? undefined, tel: r.telephone ?? "", nom: nomComplet(r) }); };
   // Les deux fenêtres d'échange avec le client d'une réservation : le message libre et le nouvel horaire proposé
   const [echange, setEchange] = useState<{ id: string; quoi: "message" | "horaire" } | null>(null);
   // Le plan montre un service à la fois : celui de l'heure qu'il est, tant qu'on n'en choisit pas un autre
@@ -128,12 +146,12 @@ export function Cahier() {
         if (!annule) setErreur(message);
         return;
       }
-      const j = (await res.json()) as { reservations: Reservation[]; venues?: Record<string, number>; avant?: Record<string, number> | null; vip?: Record<string, EtiquetteTeintee[]>; enrichie?: boolean; catalogueReservations?: CatalogueEtiquettes | null; capacites: Capacites; reglages?: ReglagesResa; equipe?: string[]; plan?: unknown; planDispose?: boolean; planVersion?: string | null; planIllisible?: boolean; modifiable?: boolean; lienSuivi?: boolean };
+      const j = (await res.json()) as { reservations: Reservation[]; venues?: Record<string, number>; avant?: Record<string, number> | null; vip?: Record<string, EtiquetteTeintee[]>; fiches?: Donnees["fiches"]; enrichie?: boolean; catalogueReservations?: CatalogueEtiquettes | null; capacites: Capacites; reglages?: ReglagesResa; equipe?: string[]; plan?: unknown; planDispose?: boolean; planVersion?: string | null; planIllisible?: boolean; modifiable?: boolean; lienSuivi?: boolean };
       if (annule) return;
       setErreur(null);
       // Un plan illisible ne casse pas le cahier : les tables de départ s'affichent, sans pouvoir être réenregistrées
       const lu = j.plan ? lirePlan(j.plan) : null, planLu = lu && lu.salles.length > 0 ? lu : null;
-      setDonnees({ cle: `${etabId}|${lundi}`, liste: j.reservations ?? [], venues: j.venues ?? {}, avant: j.avant ?? null, vip: j.vip ?? {}, enrichie: j.enrichie === true, catalogueResa: j.catalogueReservations ?? null, lienSuivi: j.lienSuivi !== false, capacites: { ...SANS_PLACES, ...j.capacites }, reglages: j.reglages ?? null, equipe: Array.isArray(j.equipe) ? j.equipe : [], plan: planLu ?? PLAN_BELLO_MIO, planDispose: !!planLu && !!j.planDispose, planVersion: j.planVersion ?? null, planIllisible: !!j.planIllisible || (j.plan != null && !planLu), modifiable: !!j.modifiable });
+      setDonnees({ cle: `${etabId}|${lundi}`, liste: j.reservations ?? [], venues: j.venues ?? {}, avant: j.avant ?? null, vip: j.vip ?? {}, fiches: j.fiches ?? {}, enrichie: j.enrichie === true, catalogueResa: j.catalogueReservations ?? null, lienSuivi: j.lienSuivi !== false, capacites: { ...SANS_PLACES, ...j.capacites }, reglages: j.reglages ?? null, equipe: Array.isArray(j.equipe) ? j.equipe : [], plan: planLu ?? PLAN_BELLO_MIO, planDispose: !!planLu && !!j.planDispose, planVersion: j.planVersion ?? null, planIllisible: !!j.planIllisible || (j.plan != null && !planLu), modifiable: !!j.modifiable });
     })();
     return () => { annule = true; };
   }, [etabId, lundi, piccola, tic]);
@@ -163,10 +181,15 @@ export function Cahier() {
     // La météo d'un jour passé n'est qu'une prévision restée en base, jamais le temps qu'il a fait : elle ne décide plus rien
     return !chargement && donnees.reglages ? { ...defaut, ...donnees.reglages, enLigne: donnees.reglages.enLigne ?? defaut.enLigne, jardin: donnees.reglages.jardin ?? defaut.jardin, previsions: sansPrevisionsPassees(donnees.reglages.previsions, aujourdhui) } : defaut;
   }, [chargement, donnees.reglages, joursFermeture, aujourdhui]);
-  const duJour = useMemo(() => (chargement ? [] : trier(donnees.liste.filter((r) => r.jour === jour))), [donnees, jour, chargement]);
+  // Une réservation sans prénom montre celui de sa fiche client : un affichage, rien n'est réécrit sur elle
+  const { liste: brutes, fiches } = donnees;
+  const liste = useMemo(() => brutes.map((r) => avecPrenomFiche(r, fiches)), [brutes, fiches]);
+  const resaFiche = useMemo(() => (fiche?.resa ? avecPrenomFiche(fiche.resa, fiches) : null), [fiche?.resa, fiches]);
+  const duJour = useMemo(() => (chargement ? [] : trier(liste.filter((r) => r.jour === jour))), [liste, jour, chargement]);
   // La réservation du menu n'est plus dans la liste du jour (autre jour, minuit passé, retirée ailleurs) : le menu est
   // refermé pour de bon, il ne ressurgit pas à son ancienne place si la ligne revient
   if (menu && !duJour.some((x) => x.id === menu.id)) setMenu(null);
+  if (bulle && !duJour.some((x) => x.id === bulle.id)) oublierBulle();
   const totaux = useMemo(() => ({ midi: totalService(duJour, "midi"), soir: totalService(duJour, "soir") }), [duJour]);
   const parJour = useMemo(() => {
     const m = new Map<string, number>();
@@ -176,6 +199,8 @@ export function Cahier() {
 
   /** Après un enregistrement : la ligne est remplacée tout de suite, puis le cahier est relu */
   const appliquer = useCallback((r: Reservation | null, retiree?: string) => {
+    // Une arrivée ou un no-show change le compte de ses venues ou de ses absences : la fiche se relit au prochain pop-up
+    fichesLues.current.clear();
     setDonnees((d) => ({ ...d, liste: [...d.liste.filter((x) => x.id !== (r?.id ?? retiree)), ...(r ? [r] : [])] }));
     // La fiche restée ouverte sur cette réservation suit pour ce qu'elle montre (son journal, le nouvel horaire proposé)
     // sans perdre ce qui y est saisi ; ce qu'elle enregistre se compare toujours à la réservation lue à son ouverture
@@ -255,7 +280,7 @@ export function Cahier() {
     if (enCours.current.has(r.id)) return;
     // Ce geste écrirait au client (même règle que le serveur) : on le demande avant, un e-mail parti ne se reprend pas
     const ecrit = doitConfirmer({ emailsActifs, email: r.email, origine: r.origine, statutAvant: r.statut, statutApres: statut, jour: r.jour, heure: r.heure, option: r.option_jusqu_au, maintenant: { jour: getParisDate(), heure: maintenant() } });
-    if (ecrit && !window.confirm(`Confirmer la réservation de ${r.nom} et envoyer l'e-mail de confirmation à ${r.email} ?`)) return;
+    if (ecrit && !window.confirm(`Confirmer la réservation de ${nomComplet(r)} et envoyer l'e-mail de confirmation à ${r.email} ?`)) return;
     enCours.current.add(r.id);
     try {
       const res = await fetchApi("/api/reservations", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: r.id, statut, statut_avant: r.statut }) }).catch(() => null);
@@ -365,8 +390,15 @@ export function Cahier() {
   };
   const serviceAuto = serviceDe(heureActuelle);
   const svcPlan: ServiceResa = (servicePlan && servicePlan.jour === jour && servicePlan.auto === serviceAuto ? servicePlan.s : null) ?? service ?? (jour === aujourdhui ? serviceAuto : "midi");
-  const attendus = totaux.midi.attendus + totaux.soir.attendus;
-  const arrives = totaux.midi.arrives + totaux.soir.arrives;
+  // Celle dont le pop-up est ouvert reste allumée, dans la liste et sur le plan, même quand la souris est dans le pop-up
+  const allumee = survol ?? bulle?.id ?? null;
+  /** Les gestes d'une ligne : la souris qui survole, puis le clic, le toucher ou Entrée (sans position : le nom du client sert d'ancre) */
+  const gestes = (r: Reservation): GestesLigne => ({
+    onClick: (e) => fixer(r.id, e.currentTarget, e.detail > 0 ? e.clientX : null),
+    onPointerEnter: (e) => { if (e.pointerType === "mouse") { setSurvol(r.id); survoler(r.id, e.currentTarget, { x: e.clientX, y: e.clientY }); } },
+    onPointerMove: (e) => { if (e.pointerType === "mouse") bouger(r.id, e.currentTarget, { x: e.clientX, y: e.clientY }); },
+    onPointerLeave: (e) => { setSurvol(null); if (e.pointerType === "mouse") quitterBulle(); },
+  });
   const affiches = SERVICES.filter((s) => !service || service === s);
 
   return (
@@ -374,7 +406,7 @@ export function Cahier() {
     <div style={{ display: "grid", gap: 14, gridTemplateColumns: "minmax(0, 1fr)", alignContent: "start" }}>
       {/* Le retard clignote doucement ; sans animation pour qui l'a demandé dans son système.
           Écran large : la liste à gauche, le plan de salle à droite ; sinon le plan passe sous la liste. */}
-      <style>{".resa-page{max-width:900px;display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}@media (min-width:1560px){.resa-page{max-width:1700px;grid-template-columns:minmax(0,1.25fr) minmax(480px,1fr)}.resa-plan{position:sticky;top:72px;align-self:start}}@keyframes resa-retard{50%{opacity:.3}}.resa-retard{animation:resa-retard 1.2s ease-in-out infinite}.resa-etat:focus-visible{outline:2px solid #1a1a1a;outline-offset:-10px}@media (prefers-reduced-motion:reduce){.resa-retard{animation:none}}"}</style>
+      <style>{".resa-page{max-width:900px;display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}@media (min-width:1560px){.resa-page{max-width:1700px;grid-template-columns:minmax(0,1.25fr) minmax(480px,1fr)}.resa-plan{position:sticky;top:72px;align-self:start}}@keyframes resa-retard{50%{opacity:.3}}.resa-retard{animation:resa-retard 1.2s ease-in-out infinite}.resa-etat:focus-visible{outline:2px solid #1a1a1a;outline-offset:-10px}.resa-nom{border:0;background:none;padding:0;margin:0;font:inherit;color:inherit;text-align:left;cursor:pointer;overflow-wrap:anywhere}.resa-nom:focus-visible{outline:2px solid #1a1a1a;outline-offset:2px}@media (prefers-reduced-motion:reduce){.resa-retard{animation:none}}"}</style>
       <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
         <div>
           <h1 style={h1(bureau)}>Réservations</h1>
@@ -423,13 +455,12 @@ export function Cahier() {
         })}
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: bureau ? "repeat(4, minmax(0, 1fr))" : "repeat(2, minmax(0, 1fr))", gap: bureau ? 12 : 8 }}>
+      {/* Attendus et arrivés se lisent dans les compteurs de chaque service : ces deux tuiles ne gardent que les places et le choix du service */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: bureau ? 12 : 8 }}>
         {SERVICES.map((s) => {
           const p = places(s);
-          return <Tuile key={s} libelle={`Couverts du ${LIBELLE_SERVICE[s].toLowerCase()}`} valeur={p.valeur} sous={p.sous} couleur={p.couleur} icone="couverts" compacte={!bureau} active={service === s} onClick={() => setService(service === s ? null : s)} />;
+          return <Tuile key={s} unie libelle={`Couverts du ${LIBELLE_SERVICE[s].toLowerCase()}`} valeur={p.valeur} sous={p.sous} couleur={p.couleur} icone="couverts" compacte={!bureau} active={service === s} onClick={() => setService(service === s ? null : s)} />;
         })}
-        <Tuile libelle="Encore attendus" valeur={attendus} sous="couverts pas encore arrivés" couleur={INFO} icone="attente" compacte={!bureau} />
-        <Tuile libelle="Arrivés" valeur={arrives} sous="couverts installés" couleur={BON} icone="recu" compacte={!bureau} />
       </div>
 
       {erreur && <div style={message(MAUVAIS)}>{erreur}</div>}
@@ -442,7 +473,7 @@ export function Cahier() {
             action={<button type="button" style={PRINCIPAL} onClick={() => setFiche({ resa: null })}>Nouvelle réservation</button>} />
         </div>
       ) : affiches.map((s) => {
-        const lignes = duJour.filter((r) => r.service === s);
+        const lignes = duJour.filter((r) => r.service === s), compteurs = compteursService(lignes, s), n = compteurs.total.reservations;
         const reperes = (r: Reservation) => ({
           instant, catalogue: donnees.catalogueResa, leverOption,
           niveau: <>{(r.client_id ? donnees.vip[r.client_id] ?? [] : []).map((e) => <PiluleEtiquette key={e.nom} nom={e.nom} couleur={COULEUR_TEINTE[e.couleur]} choisie />)}<PiluleNiveau niveaux={reglages.habitues} venues={r.client_id ? venuesHorsVisite(donnees.venues[r.client_id], VENUS.includes(r.statut)) : null} /></>,
@@ -450,10 +481,10 @@ export function Cahier() {
         return (
           <div key={s} style={{ display: "grid", gap: 8 }}>
             <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8 }}>
-              <span style={INTERTITRE}>{LIBELLE_SERVICE[s]} · {couvertsTexte(totaux[s].couverts)}{noteService(s)}</span>
+              <span style={INTERTITRE}>{LIBELLE_SERVICE[s]} · {n > 0 && `${n} réservation${n > 1 ? "s" : ""} · `}{couvertsTexte(totaux[s].couverts)}{noteService(s)}</span>
               <button type="button" style={{ ...BTN, padding: "4px 10px", fontSize: 12.5 }} onClick={() => setFiche({ resa: null, service: s })}>Ajouter</button>
             </div>
-            {lignes.length > 0 && <Compteurs compteurs={compteursService(lignes, s)} listeAttente={lignes.filter((r) => r.statut === "liste_attente").length} bureau={bureau} />}
+            {lignes.length > 0 && <Compteurs compteurs={compteurs} listeAttente={lignes.filter((r) => r.statut === "liste_attente").length} bureau={bureau} />}
             {lignes.length === 0 ? (
               <div style={{ ...CADRE, padding: "14px 16px", color: MUTED, fontSize: 13 }}>Aucune réservation pour le {LIBELLE_SERVICE[s].toLowerCase()}.</div>
             ) : bureau ? (
@@ -473,7 +504,7 @@ export function Cahier() {
                     {parCreneau(lignes).map((g) => (
                       <React.Fragment key={g.heure}>
                         <tr><td colSpan={6} style={ENTETE_CRENEAU}><Creneau g={g} max={reglesCreneau(jour, s, g.heure, reglages).maxCouverts} nouveaux={nouveauxClients(g.lignes, donnees.liste, donnees.avant)} /></td></tr>
-                        {g.lignes.map((r) => <LigneBureau key={r.id} r={r} retard={enRetard(r, aujourdhui, heureActuelle, reglages)} ouvrir={() => setFiche({ resa: r })} ouvrirMenu={ouvrirMenu} menuOuvert={menu?.id === r.id} changerStatut={changerStatut} annuler={annulerPour(r)} allumee={survol === r.id} surSurvol={setSurvol} echange={noteEchange(r, instant)} {...reperes(r)} />)}
+                        {g.lignes.map((r) => <LigneBureau key={r.id} r={r} retard={enRetard(r, aujourdhui, heureActuelle, reglages)} gestes={gestes(r)} ouvrirMenu={ouvrirMenu} menuOuvert={menu?.id === r.id} changerStatut={changerStatut} annuler={annulerPour(r)} allumee={allumee === r.id} echange={noteEchange(r, instant)} {...reperes(r)} />)}
                       </React.Fragment>
                     ))}
                   </tbody>
@@ -484,7 +515,7 @@ export function Cahier() {
                 {parCreneau(lignes).map((g) => (
                   <React.Fragment key={g.heure}>
                     <tr><td colSpan={3} style={{ ...ENTETE_CRENEAU, padding: "7px 10px" }}><Creneau g={g} max={reglesCreneau(jour, s, g.heure, reglages).maxCouverts} nouveaux={nouveauxClients(g.lignes, donnees.liste, donnees.avant)} /></td></tr>
-                    {g.lignes.map((r) => <LigneMobile key={r.id} r={r} retard={enRetard(r, aujourdhui, heureActuelle, reglages)} ouvrir={() => setFiche({ resa: r })} ouvrirMenu={ouvrirMenu} menuOuvert={menu?.id === r.id} changerStatut={changerStatut} annuler={annulerPour(r)} echange={noteEchange(r, instant)} {...reperes(r)} />)}
+                    {g.lignes.map((r) => <LigneMobile key={r.id} r={r} retard={enRetard(r, aujourdhui, heureActuelle, reglages)} gestes={gestes(r)} ouvrirMenu={ouvrirMenu} menuOuvert={menu?.id === r.id} changerStatut={changerStatut} annuler={annulerPour(r)} allumee={allumee === r.id} echange={noteEchange(r, instant)} {...reperes(r)} />)}
                   </React.Fragment>
                 ))}
               </TableauMobile>
@@ -494,16 +525,16 @@ export function Cahier() {
       })}
 
       {fiche && (
-        <FicheReservation key={fiche.resa?.id ?? (fiche.modele ? `copie-${fiche.modele.id ?? fiche.modele.telephone}` : fiche.passage ? "passage" : `nouvelle-${fiche.table?.nom ?? ""}`)} resa={fiche.resa} modele={fiche.modele} plan={donnees.plan} tableDepart={fiche.table} jour={fiche.passage ? aujourdhui : jour} semaine={semaine} service={fiche.service} passage={!!fiche.passage} duJour={donnees.liste} capacites={donnees.capacites} reglages={reglages} equipe={donnees.equipe} charge={!chargement}
+        <FicheReservation key={fiche.resa?.id ?? (fiche.modele ? `copie-${fiche.modele.id ?? fiche.modele.telephone}` : fiche.passage ? "passage" : `nouvelle-${fiche.table?.nom ?? ""}`)} resa={resaFiche} modele={fiche.modele} plan={donnees.plan} tableDepart={fiche.table} jour={fiche.passage ? aujourdhui : jour} semaine={semaine} service={fiche.service} passage={!!fiche.passage} duJour={donnees.liste} capacites={donnees.capacites} reglages={reglages} equipe={donnees.equipe} charge={!chargement}
           fermer={() => setFiche(null)} enrichie={donnees.enrichie} catalogueResa={donnees.catalogueResa} manager={donnees.modifiable} heureActuelle={heureActuelle} relire={charger} lienSuivi={donnees.lienSuivi}
-          echanger={(quoi) => { const r = fiche.resa; if (!r) return; if (quoi === "retirer") void retirerProposition(r); else setEchange({ id: r.id, quoi }); }} enregistree={(r, retiree, courriel, accords) => { setFiche(null); direCourriel(courriel, r); if (accords) dire(`Réservation enregistrée. ${courriel === "non_envoye" ? "E-mail de confirmation non envoyé. " : ""}${accords}`, ATTENTION); appliquer(r, retiree); if (r && r.jour !== jour) setJour(r.jour); }} />
+          echanger={(quoi) => { const r = fiche.resa; if (!r) return; if (quoi === "retirer") void retirerProposition(r); else setEchange({ id: r.id, quoi }); }} enregistree={(r, retiree, courriel, accords) => { fichesLues.current.clear(); setFiche(null); direCourriel(courriel, r); if (accords) dire(`Réservation enregistrée. ${courriel === "non_envoye" ? "E-mail de confirmation non envoyé. " : ""}${accords}`, ATTENTION); appliquer(r, retiree); if (r && r.jour !== jour) setJour(r.jour); }} />
       )}
     </div>
     {!chargement && (
       <div className="resa-plan">
         <PlanSalle plan={donnees.plan} dispose={donnees.planDispose} modifiable={donnees.modifiable && !donnees.planIllisible} liste={duJour} jour={jour} instant={instant} catalogue={donnees.catalogueResa}
-          service={svcPlan} changerService={(x) => setServicePlan({ s: x, jour, auto: serviceAuto })} survol={survol} surSurvol={setSurvol}
-          ouvrirResa={(r) => { setSurvol(null); setFiche({ resa: r }); }} nouvelleSur={(t) => { setSurvol(null); setFiche({ resa: null, service: svcPlan, table: t }); }}
+          service={svcPlan} changerService={(x) => setServicePlan({ s: x, jour, auto: serviceAuto })} survol={allumee} surSurvol={setSurvol} survoler={(r, el, p) => survoler(r.id, el, p, true)} bouger={(r, el, p) => bouger(r.id, el, p, true)} quitter={quitterBulle}
+          ouvrirResa={(r, el) => fixer(r.id, el, null)} nouvelleSur={(t) => { setSurvol(null); refermerBulle(); setFiche({ resa: null, service: svcPlan, table: t }); }}
           ouvrirAtelier={() => setAtelier(true)} />
       </div>
     )}
@@ -521,11 +552,19 @@ export function Cahier() {
       const r = menu ? duJour.find((x) => x.id === menu.id) : undefined;
       return menu && r && <MenuFlottant nom={`Réservation de ${nomComplet(r)}`} titre={`${nomComplet(r)} · ${r.heure} · ${couvertsTexte(r.couverts)}`} lignes={lignesMenu(r)} ancre={menu.ancre} fermer={fermerMenu} />;
     })()}
-    {clientVu && <FicheClientCahier key={clientVu.tel} nom={clientVu.nom} telephone={clientVu.tel} fermer={fermerClient}
+    {(() => {
+      const r = bulle ? duJour.find((x) => x.id === bulle.id) : undefined;
+      if (!bulle || !r) return null;
+      const venues = r.client_id ? venuesHorsVisite(donnees.venues[r.client_id], VENUS.includes(r.statut)) : null;
+      const partir = (action: () => void) => { dernierRetour.current = bulle.retour; setSurvol(null); refermerBulle(); action(); };
+      return <BulleReservation key={r.id} bulle={bulle} r={r} ou={place(r)} retard={enRetard(r, aujourdhui, heureActuelle, reglages)} instant={instant} vip={r.client_id ? donnees.vip[r.client_id] ?? [] : []} venues={venues} niveaux={reglages.habitues} catalogueResa={donnees.catalogueResa} note={noteEchange(r, instant)}
+        lire={lireFiche} retenir={retenirBulle} quitter={quitterBulle} fermer={fermerBulle} voirClient={() => partir(() => voirClient(r))} modifier={() => partir(() => setFiche({ resa: r }))} />;
+    })()}
+    {clientVu && <FicheClientCahier key={clientVu.id ?? clientVu.tel} id={clientVu.id} nom={clientVu.nom} telephone={clientVu.tel} fermer={fermerClient}
       nouvelleReservation={(c) => { setClientVu(null); setFiche({ resa: null, modele: modeleClient(c) }); }} />}
     {(() => {
       // La réservation est relue dans le cahier : si elle n'y est plus (supprimée ailleurs, autre semaine), la fenêtre ne s'affiche pas
-      const r = echange ? donnees.liste.find((x) => x.id === echange.id) : undefined;
+      const r = echange ? liste.find((x) => x.id === echange.id) : undefined;
       if (!echange || !r) return null;
       const fermer = () => { setEchange(null); dernierRetour.current?.focus(); };
       return echange.quoi === "message"
@@ -610,7 +649,7 @@ function priseLe(r: Reservation): string | null {
 }
 
 /**
- * La pastille d'état d'une ligne, devenue un bouton : elle ouvre le menu de la réservation sans ouvrir la fiche.
+ * La pastille d'état d'une ligne, devenue un bouton : elle ouvre le menu de la réservation sans ouvrir son pop-up.
  * Sa zone sensible fait 44 px de haut pour le doigt (marges négatives autour de la pastille). Sur téléphone elle ne
  * dépasse pas sous la ligne (marge basse dans celle de la cellule) et le nom du client, posé au-dessus, passe devant elle.
  */
@@ -625,15 +664,17 @@ function PastilleEtat({ r, retard, ouvrirMenu, menuOuvert, marges }: { r: Reserv
   );
 }
 
-function LigneBureau({ niveau, instant, catalogue, leverOption, r, retard, ouvrir, ouvrirMenu, menuOuvert, changerStatut, annuler, allumee, surSurvol, echange }: ReperesLigne & { /** Un nouvel horaire qui attend la réponse du client, ou une table à replacer après son accord */ echange: string | null; r: Reservation; retard: boolean; ouvrir: () => void; ouvrirMenu: (r: Reservation, el: HTMLElement) => void; menuOuvert: boolean; changerStatut: (r: Reservation, s: StatutResa) => void; annuler?: () => void; allumee: boolean; surSurvol: (id: string | null) => void }) {
-  const survol = allumee;
-  const setSurvol = (v: boolean) => surSurvol(v ? r.id : null);
+type GestesLigne = Required<Pick<React.HTMLAttributes<HTMLTableRowElement>, "onClick" | "onPointerEnter" | "onPointerMove" | "onPointerLeave">>;
+/** Le nom du client, bouton de la ligne au clavier : Entrée remonte à la ligne et ouvre le pop-up de la réservation */
+const NomResa = ({ r, style }: { r: Reservation; style?: CSSProperties }) => <button type="button" className="resa-nom" aria-haspopup="dialog" style={{ ...style, textDecoration: r.statut === "annulee" ? "line-through" : "none" }}>{nomComplet(r)}</button>;
+
+function LigneBureau({ niveau, instant, catalogue, leverOption, r, retard, gestes, ouvrirMenu, menuOuvert, changerStatut, annuler, allumee, echange }: ReperesLigne & { /** Un nouvel horaire qui attend la réponse du client, ou une table à replacer après son accord */ echange: string | null; r: Reservation; retard: boolean; gestes: GestesLigne; ouvrirMenu: (r: Reservation, el: HTMLElement) => void; menuOuvert: boolean; changerStatut: (r: Reservation, s: StatutResa) => void; annuler?: () => void; allumee: boolean }) {
   const efface = !compte(r);
   return (
-    <tr onClick={ouvrir} onPointerEnter={(e) => { if (e.pointerType === "mouse") setSurvol(true); }} onPointerLeave={() => setSurvol(false)} style={{ cursor: "pointer", ...ligneSurlignee(COULEUR_STATUT[r.statut]), ...fondCouleur(r.couleur), ...(survol ? { background: "#f5e9e2" } : {}) }}>
-      {/* La case d'état ouvre le menu ; le reste de la ligne ouvre la fiche */}
+    <tr {...gestes} style={{ cursor: "pointer", ...ligneSurlignee(COULEUR_STATUT[r.statut]), ...fondCouleur(r.couleur), ...(allumee ? { background: "#f5e9e2" } : {}) }}>
+      {/* La case d'état ouvre le menu ; le reste de la ligne ouvre le pop-up de la réservation */}
       <td style={{ ...TD, opacity: efface ? 0.5 : 1 }}>
-        <div style={{ fontWeight: 600, fontSize: 14, textDecoration: r.statut === "annulee" ? "line-through" : "none" }}>{nomComplet(r)}<span style={{ display: "inline-flex", flexWrap: "wrap", gap: 6, marginLeft: 8, verticalAlign: "middle" }}><PastilleOrigine origine={r.origine} />{niveau}</span></div>
+        <div style={{ fontWeight: 600, fontSize: 14 }}><NomResa r={r} /><span style={{ display: "inline-flex", flexWrap: "wrap", gap: 6, marginLeft: 8, verticalAlign: "middle" }}><PastilleOrigine origine={r.origine} />{niveau}</span></div>
         <Reperes r={r} instant={instant} catalogue={catalogue} leverOption={leverOption} />
         {(r.telephone || r.notes || r.created_at) && <div style={{ color: MUTED, fontSize: 12.5, marginTop: 1 }}>{[afficherTelephone(r.telephone), r.notes, priseLe(r)].filter(Boolean).join(" · ")}</div>}
         {annuleeParClient(r) && <div style={{ color: MUTED, fontSize: 12, marginTop: 1 }}>Annulée par le client</div>}
@@ -648,13 +689,13 @@ function LigneBureau({ niveau, instant, catalogue, leverOption, r, retard, ouvri
   );
 }
 
-function LigneMobile({ niveau, instant, catalogue, leverOption, r, retard, ouvrir, ouvrirMenu, menuOuvert, changerStatut, annuler, echange }: ReperesLigne & { echange: string | null; r: Reservation; retard: boolean; ouvrir: () => void; ouvrirMenu: (r: Reservation, el: HTMLElement) => void; menuOuvert: boolean; changerStatut: (r: Reservation, s: StatutResa) => void; annuler?: () => void }) {
+function LigneMobile({ niveau, instant, catalogue, leverOption, r, retard, gestes, ouvrirMenu, menuOuvert, changerStatut, annuler, allumee, echange }: ReperesLigne & { echange: string | null; r: Reservation; retard: boolean; gestes: GestesLigne; ouvrirMenu: (r: Reservation, el: HTMLElement) => void; menuOuvert: boolean; changerStatut: (r: Reservation, s: StatutResa) => void; annuler?: () => void; allumee: boolean }) {
   const efface = !compte(r);
   const cellule: CSSProperties = { padding: "9px 8px 9px 10px", borderBottom: "1px solid #ece6db", verticalAlign: "top" };
   return (
-    <tr onClick={ouvrir} style={{ cursor: "pointer", ...ligneSurlignee(COULEUR_STATUT[r.statut]), ...fondCouleur(r.couleur) }}>
+    <tr {...gestes} style={{ cursor: "pointer", ...ligneSurlignee(COULEUR_STATUT[r.statut]), ...fondCouleur(r.couleur), ...(allumee ? { background: "#f5e9e2" } : {}) }}>
       <td style={{ ...cellule, fontFamily: OSWALD, fontWeight: 700, fontSize: 15, opacity: efface ? 0.5 : 1, whiteSpace: "nowrap" }}>{r.couverts} p.</td>
-      <CelluleProduit style={cellule} titre={<span style={{ position: "relative", opacity: efface ? 0.5 : 1, textDecoration: r.statut === "annulee" ? "line-through" : "none" }}>{nomComplet(r)}</span>}
+      <CelluleProduit style={cellule} titre={<NomResa r={r} style={{ position: "relative", opacity: efface ? 0.5 : 1 }} />}
         droite={ETAPE_SUIVANTE[r.statut] || annuler ? <ActionRapide r={r} changerStatut={changerStatut} annuler={annuler} /> : undefined}>
         <div style={{ color: MUTED, fontSize: 12, lineHeight: 1.35 }}>
           {/* L'état est toujours écrit, « Confirmé » compris : c'est le bouton qui ouvre le menu de la réservation */}

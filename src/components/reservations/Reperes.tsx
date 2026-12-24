@@ -17,7 +17,7 @@ import { LIBELLE_ORIGINE, type Reservation } from "@/lib/reservations";
 export type InstantParis = { jour: string; heure: string };
 const VIDE: CatalogueEtiquettes = { categories: [] };
 
-/** Le fond d'une ligne à la couleur choisie pour la réservation ; rien sans couleur. Le bord de la ligne garde celle de l'état. */
+/** Le fond d'une ligne à la couleur choisie pour la réservation ; rien sans couleur. La pastille garde celle de l'état. */
 export const fondCouleur = (couleur: TeinteEtiquette | null | undefined): CSSProperties => (couleur && COULEUR_TEINTE[couleur] ? { background: teinte(COULEUR_TEINTE[couleur], 0.12) } : {});
 
 /** « Option jusqu'au 24/12 à 18:00 » ; en rouge une fois la limite passée. Rien si elle n'est pas sous option. */
@@ -48,19 +48,19 @@ export function ChoixCouleur({ valeur, choisir }: { valeur: TeinteEtiquette | nu
   );
 }
 
-const COMPTEURS: { cle: Compteur | "total"; libelle: string; couleur: string }[] = [
-  { cle: "total", libelle: "Total", couleur: SOMBRE }, { cle: "aVenir", libelle: "À venir", couleur: INFO }, { cle: "enSalle", libelle: "En salle", couleur: BON },
+const COMPTEURS: { cle: Compteur; libelle: string; couleur: string }[] = [
+  { cle: "aVenir", libelle: "À venir", couleur: INFO }, { cle: "enSalle", libelle: "En salle", couleur: BON },
   { cle: "terminees", libelle: "Terminées", couleur: MUTED }, { cle: "enAttente", libelle: "En attente", couleur: ATTENTION },
 ];
-/** En tête d'un service : réservations et couverts, au total puis par moment du service */
+/** En tête d'un service : réservations et couverts par moment du service ; le total est dans le titre du service */
 export function Compteurs({ compteurs, listeAttente, bureau }: { compteurs: CompteursService; /** Réservations en liste d'attente, hors du total */ listeAttente: number; bureau: boolean }) {
   return (
     <div style={{ display: "grid", gap: 6 }}>
-      <dl style={{ margin: 0, display: "grid", gridTemplateColumns: bureau ? "repeat(5, minmax(0, 1fr))" : "repeat(auto-fit, minmax(98px, 1fr))", gap: bureau ? 8 : 6 }}>
+      <dl style={{ margin: 0, display: "grid", gridTemplateColumns: `repeat(${bureau ? 4 : 2}, minmax(0, 1fr))`, gap: bureau ? 8 : 6 }}>
         {COMPTEURS.map(({ cle, libelle, couleur }) => {
           const { reservations, couverts } = compteurs[cle];
           return (
-            <div key={cle} style={{ background: "#fff", border: `1px solid ${BORD}`, borderRadius: 10, padding: "7px 10px", minWidth: 0 }}>
+            <div key={cle} style={{ background: "#fff", border: `1px solid ${BORD}`, borderRadius: 10, padding: bureau ? "7px 10px" : "4px 10px", minWidth: 0, ...(bureau ? {} : { display: "flex", flexWrap: "wrap", alignItems: "center", columnGap: 8 }) }}>
               <dt style={{ fontSize: 12, fontWeight: 600, color: MUTED, display: "flex", alignItems: "center", gap: 6 }}>
                 <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 4, background: couleur, flex: "none" }} />{libelle}
               </dt>
