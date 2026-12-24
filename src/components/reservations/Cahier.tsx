@@ -14,7 +14,7 @@ import { AtelierPlan } from "@/components/reservations/AtelierPlan";
 import { useReglageDemande, useReglageNomme } from "@/hooks/useReglageDemande";
 import { estAncreReglages, lienReglagesCahier } from "@/lib/reservationsReglages";
 import { PLAN_BELLO_MIO, lirePlan, type PlanSalle as Plan, type TableSituee } from "@/lib/reservationsPlan";
-import { useBureau } from "@/hooks/useBureau";
+import { useBureau, useLarge } from "@/hooks/useBureau";
 import { useEtablissement } from "@/lib/EtablissementContext";
 import { fetchApi } from "@/lib/fetchApi";
 import { getParisDate } from "@/lib/dateHelpers";
@@ -53,6 +53,8 @@ const couvertsTexte = (n: number) => `${n} couvert${n > 1 ? "s" : ""}`;
 
 export function Cahier() {
   const bureau = useBureau();
+  // Le tableau à six colonnes écrase le nom du client sur une tablette debout : elle garde la liste du téléphone
+  const enTableau = useLarge();
   const { current: etab, isGroupView } = useEtablissement();
   const etabId = etab?.id ?? "";
   const piccola = !!etab?.slug?.includes("piccola");
@@ -487,7 +489,7 @@ export function Cahier() {
             {lignes.length > 0 && <Compteurs compteurs={compteurs} listeAttente={lignes.filter((r) => r.statut === "liste_attente").length} bureau={bureau} />}
             {lignes.length === 0 ? (
               <div style={{ ...CADRE, padding: "14px 16px", color: MUTED, fontSize: 13 }}>Aucune réservation pour le {LIBELLE_SERVICE[s].toLowerCase()}.</div>
-            ) : bureau ? (
+            ) : enTableau ? (
               <div style={CADRE}>
                 <table style={{ borderCollapse: "collapse", width: "100%" }}>
                   <thead>
