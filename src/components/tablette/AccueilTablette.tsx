@@ -2,17 +2,11 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import {
-  IconBook, IconTag, IconCalculator, IconChefHat, IconClipboard, IconShoppingBag, IconPackage, IconTruck, IconCalendarEvent, IconFileText, IconUsers, IconTrendingUp, IconSettings, IconBox,
-} from "@/components/layout/Icons";
+import { ICONES_NAV } from "@/components/layout/iconesNav";
 import { COULEUR_MIDI, COULEUR_SOIR } from "@/components/analyse/gabarit";
 import { ACCENT, BON, BORD, BTN, CADRE, MAUVAIS, MUTED, OSWALD } from "@/components/ui/charte";
 
 /** Accueil de la tablette, la partie affichage (05/11/2026) : cartes blanches à bord fin, la couleur seulement sur l'icône et le point de la section */
-const ICONES: Record<string, (p: { size?: number; color?: string }) => React.ReactElement> = {
-  book: IconBook, tag: IconTag, calculator: IconCalculator, chefHat: IconChefHat, clipboard: IconClipboard, shoppingBag: IconShoppingBag,
-  package: IconPackage, truck: IconTruck, calendarEvent: IconCalendarEvent, fileText: IconFileText, users: IconUsers, trendingUp: IconTrendingUp, settings: IconSettings, box: IconBox,
-};
 const COULEURS: Record<string, string> = { Service: "#D4775A", Cuisine: "#4a6741", "Achats et stock": "#2563EB" };
 export type MeteoTablette = { service: string; emoji: string | null; description: string | null; temp: number | null };
 export type SectionTablette = { titre: string; pages: { href: string; label: string; icon?: string }[] };
@@ -92,7 +86,7 @@ export function AccueilTabletteVue({ prenom, etabNom, meteo, sections, bureau, p
             </span>
             <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 12 }}>
               {s.pages.map((p) => {
-                const Icone = p.icon ? ICONES[p.icon] : null;
+                const Icone = p.icon ? ICONES_NAV[p.icon] : null;
                 return (
                   <Link key={p.href} href={p.href} style={{ width: largeur, background: "#fff", border: `1px solid ${BORD}`, borderRadius: 14, padding: "18px 12px 16px", display: "grid", justifyItems: "center", gap: 10, textDecoration: "none", color: "#1a1a1a", touchAction: "manipulation" }}>
                     <span style={{ width: 48, height: 48, borderRadius: 24, background: `${c}1f`, display: "flex", alignItems: "center", justifyContent: "center" }}>

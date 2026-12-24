@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useEffect } from "react";
+import React, { Suspense, useEffect, useLayoutEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useProfile } from "@/lib/ProfileContext";
 import { canAccess } from "@/lib/rbac";
@@ -9,6 +9,7 @@ import { OngletsPilotage } from "./OngletsPilotage";
 import { MobileHeader } from "./MobileHeader";
 import { TopBarDesktop } from "./TopBarDesktop";
 import { useTablette } from "@/lib/tablette/store";
+import { useMenuReplie } from "@/lib/menuReplie";
 import { TabletteVerrou } from "@/components/tablette/TabletteVerrou";
 
 // /reserver : la page publique de réservation du site, sans menu ni connexion
@@ -45,6 +46,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { role, loading, can } = useProfile();
   const excluded = isExcluded(pathname);
   const tablette = useTablette();
+  const menuReplie = useMenuReplie();
+
+  // Sur <html> : les barres fixes et les écrans portés dans <body> suivent la même largeur (globals.css). Avant l'affichage, pour ne pas voir le menu clignoter.
+  useLayoutEffect(() => {
+    document.documentElement.toggleAttribute("data-menu-replie", menuReplie);
+  }, [menuReplie]);
 
   // Pas de session (jeton expiré, déconnexion) sur une page de l'app :
   // renvoyer vers la connexion au lieu de laisser une page blanche.

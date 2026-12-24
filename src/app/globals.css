@@ -279,7 +279,6 @@ html, body{
   right: 0;
   left: calc(var(--sidebar-width) + 16px);
   z-index: 45;
-  transition: left 0.25s ease;
 }
 
 body {
@@ -392,7 +391,7 @@ body {
   .period-sticky { display: none !important; }
 }
 
-/* Barre latérale fixe sur bureau et tablette (02/11/2026, Paul) : plus de bouton de repli */
+/* Barre latérale fixe sur bureau et tablette ; le burger de la barre du haut la rétracte (24/12/2026, Paul) : règles en fin de bloc tablette */
 
 /* ── Tablet (768–1024px) ── */
 @media (min-width: 768px) and (max-width: 1024px) {
@@ -413,6 +412,15 @@ body {
   .ventes-marge-kpis { grid-template-columns: repeat(2, 1fr) !important; }
   .ventes-duration-kpis { grid-template-columns: repeat(2, 1fr) !important; }
 }
+
+/* Menu de gauche rétracté en colonne d'icônes (attribut posé sur <html> par AppShell) : la page et les barres fixes s'élargissent */
+@media (min-width: 768px) {
+  html[data-menu-replie] { --sidebar-width: var(--sidebar-collapsed-width); }
+  html[data-menu-replie] .sidebar-desktop { width: var(--sidebar-width) !important; }
+  html[data-menu-replie] .app-main { margin-left: calc(var(--sidebar-width) + 16px) !important; }
+  html[data-menu-replie] .topbar-desktop { left: calc(var(--sidebar-width) + 16px); }
+}
+.menu-etroit::-webkit-scrollbar { display: none; }
 
 /* Hide monetary values when user lacks show_money permission */
 .no-money [data-money] { filter: blur(8px); pointer-events: none; user-select: none; }
