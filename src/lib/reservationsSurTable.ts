@@ -50,10 +50,11 @@ export function lignesNom(r: Pick<Reservation, "nom" | "prenom" | "prenom_fiche"
   if (tient(nom)) return lignes >= 2 ? [initiale, nom] : [nom];
   return [couper(nom, largeur, taille)];
 }
-/** « 20:00 · 2 p », sinon « 20:00 · 2 », sinon sur deux lignes, sinon l'heure seule (les couverts sont dans le pop-up) */
-export function lignesInfo(r: Pick<Reservation, "heure" | "couverts">, largeur: number, lignes: number, taille: number): string[] {
-  for (const t of [`${r.heure} · ${r.couverts} p`, `${r.heure} · ${r.couverts}`]) if (largeurTexte(t, taille) <= largeur) return [t];
-  return lignes >= 2 ? [r.heure, `${r.couverts} p`] : [r.heure];
+/** Une fois les clients assis, `temps` (« 1h36 ») remplace l'heure d'arrivée. « 20:00 · 2 p », sinon « 20:00 · 2 », sinon sur deux lignes, sinon l'heure seule (les couverts sont dans le pop-up) */
+export function lignesInfo(r: Pick<Reservation, "heure" | "couverts">, largeur: number, lignes: number, taille: number, temps: string | null = null): string[] {
+  const debut = temps ?? r.heure;
+  for (const t of [`${debut} · ${r.couverts} p`, `${debut} · ${r.couverts}`]) if (largeurTexte(t, taille) <= largeur) return [t];
+  return lignes >= 2 ? [debut, `${r.couverts} p`] : [debut];
 }
 
 /** Une chaise autour d'une table : son centre par rapport à celui de la table, en centimètres, et son angle */

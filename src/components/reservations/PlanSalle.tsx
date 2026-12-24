@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { BORD_LIGNE, BTN, CADRE, CHAMP, FAIBLE, INTERTITRE, MUTED, SOMBRE, filtre } from "@/components/ui/charte";
+import { tempsATable } from "@/lib/reservationsAssises";
 import { LIBELLE_STATUT, compte, creneaux, nomComplet, ouEnBref, type ReglagesResa, type Reservation, type ServiceResa } from "@/lib/reservations";
 import { EtiquettesResa, PastilleOption, type InstantParis } from "@/components/reservations/Reperes";
 import { type CatalogueEtiquettes } from "@/lib/reservationsEtiquettes";
@@ -208,7 +209,8 @@ export function PlanSalle({ plan, dispose, modifiable, liste, jour, reglages, in
             return <TableDuPlan key={t.id} t={t} place={boite(t, salle)} pxParMetre={pxParMetre} resas={resas} fermee={fermee} allumees={survol && allumees.has(cleNom(t.nom)) ? survol : null} choisie={detail === t.id}
               titre={`Table ${t.nom} · ${places(t)}${liberee ? " · libérée" : ""}${t.bloquee ? " · bloquée" : ""}${heures ? ` · ${heures.length > 0 ? `arrivées ${plagesEnClair(heures)}` : "fermée sur ce service"}` : ""}`}
               glissee={glisse?.id ?? null} destination={vers.get(cleNom(t.nom)) ?? null} visee={visees.has(cleNom(t.nom))}
-              propsResa={(r) => { const dit = [etatOption(r, instant)?.texte, ...(r.etiquettes ?? [])].filter(Boolean).join(" · "); return { ...surResa(r), "aria-label": `Table ${t.nom} · ${nomComplet(r)} · ${r.couverts} couverts · ${r.heure} · ${LIBELLE_STATUT[r.statut]}${dit ? ` · ${dit}` : ""}` }; }}
+              temps={(r) => tempsATable(r, instant)}
+              propsResa={(r) => { const depuis = tempsATable(r, instant), dit = [depuis && `à table depuis ${depuis}`, etatOption(r, instant)?.texte, ...(r.etiquettes ?? [])].filter(Boolean).join(" · "); return { ...surResa(r), "aria-label": `Table ${t.nom} · ${nomComplet(r)} · ${r.couverts} couverts · ${r.heure} · ${LIBELLE_STATUT[r.statut]}${dit ? ` · ${dit}` : ""}` }; }}
               ouvrirListe={() => setDetail(detail === t.id ? null : t.id)} nouvelle={() => nouvelleSur(situee)} />;
           })}
         </div>

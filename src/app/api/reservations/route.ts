@@ -6,10 +6,12 @@ import { doitConfirmer, lienSuivi, maintenantParis, prenomPourCourriel } from "@
 import { clientConnu, lireClientsPeriode, lireFicheClient, noterAccords, rattacherClient } from "./clients";
 import { absentEnBase, envoyerConfirmation, jetonDe, nouveauJeton, origineSuivi, retirerDuJournal, type IssueCourriel } from "./courriel";
 import { lireJournalDe, lireJournalPeriode } from "./journal";
+import { lireAssisesEtab, noterAssise } from "./assises";
 import { CLES_PROPOSITION, COLONNES_ENRICHIES, MIGRATION_ENRICHIE_ABSENTE, UUID, avecProposition, pourCahier, vueReservations, type VueResa } from "./lignes";
 import { PROPOSITION_VIDE, propositionCaduque } from "@/lib/reservationsEchanges";
 import { ERREUR_ETIQUETTES_CHANGEES, catalogueVisible, etiquettesEquipier, etiquettesOntChange, etiquettesVisibles, familleClients, familleReservations } from "@/lib/reservationsEtiquettes";
 import { MAX_ETIQUETTES_RESA, validerAccords, validerEnrichie } from "@/lib/reservationsPrise";
+import { aTable } from "@/lib/reservationsAssises";
 import { occupeUneTable } from "@/lib/reservationsPlacement";
 import { lireCatalogueEtab } from "./etiquettes";
 import { lireDemandeAuto, placerAuto, refusTropPetit, seulSurLeJour } from "./placement";
@@ -158,12 +160,13 @@ export async function GET(req: NextRequest) {
       lirePlanEtab(a.etabId).catch(() => null),
       // Le journal est accessoire lui aussi : illisible, chaque réservation porte une liste vide
       lireJournalPeriode(a.etabId, du, au),
+      lireAssisesEtab(a.etabId),
     ]);
   } catch {
     // Réglages ou places illisibles : mieux vaut une erreur que des valeurs de départ prises pour les vraies
     return NextResponse.json({ error: "Les réglages du cahier n'ont pas pu être lus. Réessayez." }, { status: 500 });
   }
-  const [{ data, error, enrichie }, { places, reglages }, equipe, planLu, journal] = lu;
+  const [{ data, error, enrichie }, { places, reglages }, equipe, planLu, journal, assises] = lu;
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   // Les étiquettes, celles des clients (VIP) et celles des réservations : catalogue illisible, un équipier n'en reçoit aucune
   const catalogue = await lireCatalogueEtab(a.etabId).then((c) => c.catalogue, () => null);
@@ -171,7 +174,7 @@ export async function GET(req: NextRequest) {
   const { venues, avant, vip, fiches } = await lireClientsPeriode(a.etabId, du, au, catalogue && { manager: a.manager, catalogue: familleClients(catalogue) });
   return NextResponse.json({
     venues, avant, vip, fiches, enrichie, catalogueReservations: vue.catalogue && catalogueVisible(vue.catalogue, a.manager),
-    reservations: ((data ?? []) as unknown as Record<string, unknown>[]).map((r) => ({ ...heureCourte(r, vue), journal: journal.get(r.id as string) ?? [] })),
+    reservations: ((data ?? []) as unknown as Record<string, unknown>[]).map((r) => ({ ...heureCourte(r, vue), journal: journal.get(r.id as string) ?? [], assise_le: assises[r.id as string] ?? null })),
     // Vrai si les e-mails peuvent porter le lien de suivi (adresse publique de l'appli réglée) ; le rappel en a besoin
     lienSuivi: origineSuivi() != null,
     capacites: places, reglages, equipe, plan: planLu?.plan ?? null, planDispose: !!planLu?.enregistre, planVersion: planLu?.version ?? null, planIllisible: !planLu, modifiable: a.manager,
@@ -235,8 +238,10 @@ export async function POST(req: NextRequest) {
   if (error || !data) return NextResponse.json({ error: error?.message ?? "La réservation n'a pas pu être enregistrée." }, { status: 500 });
   const ecrite = data as unknown as LigneEcrite;
   const courriel = await confirmerParCourriel(a.etabId, { emails: reglages.enLigne.emails, telephone: reglages.telephoneRestaurant }, ecrite, null, corps.sans_courriel === true);
+  // Un client de passage est installé tout de suite : son temps à table part de là
+  const assise_le = aTable(ecrite.statut as StatutResa) ? await noterAssise(a.etabId, a.userId, { id: ecrite.id, jour: ecrite.jour as string, statut: ecrite.statut as StatutResa }) : null;
   const accords = voulus.accords ? await noterAccords(a.etabId, (ligne.client_id as string | undefined) ?? null, voulus.accords, ecrite.email) : null;
-  return NextResponse.json({ reservation: { ...heureCourte(ecrite, vue), journal: await lireJournalDe(a.etabId, ecrite.id) }, courriel, accords, attribution });
+  return NextResponse.json({ reservation: { ...heureCourte(ecrite, vue), journal: await lireJournalDe(a.etabId, ecrite.id), assise_le }, courriel, accords, attribution });
 }
 
 export async function PATCH(req: NextRequest) {
@@ -382,9 +387,11 @@ export async function PATCH(req: NextRequest) {
       ? (aConfirmer(true, ecrite, etatAvant, sansCourriel) ? "non_envoye" : "aucun")
       : await confirmerParCourriel(a.etabId, regles, ecrite, etatAvant, sansCourriel);
   }
+  // L'heure d'installation suit l'état ; sans changement d'état, l'écran garde celle qu'il a
+  const assise = maj.statut !== undefined && gagne ? { assise_le: await noterAssise(a.etabId, a.userId, { id, jour: ecrite.jour as string, statut: ecrite.statut as StatutResa }) } : {};
   // Jamais d'accord écrit sur la fiche de l'ancien client
   const accords = voulus.accords ? await noterAccords(a.etabId, rattachementRate ? null : ecrite.client_id ?? null, voulus.accords, ecrite.email) : null;
-  return NextResponse.json({ reservation: { ...heureCourte(ecrite, vue), journal: await lireJournalDe(a.etabId, id) }, courriel, accords });
+  return NextResponse.json({ reservation: { ...heureCourte(ecrite, vue), journal: await lireJournalDe(a.etabId, id), ...assise }, courriel, accords });
 }
 
 export async function DELETE(req: NextRequest) {

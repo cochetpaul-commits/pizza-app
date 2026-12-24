@@ -7,6 +7,7 @@ import { useLargeur } from "@/components/reservations/PlanSalle";
 import { COULEUR_STATUT, plein } from "@/components/reservations/commun";
 import { EtiquettesResa, PastilleOption, PictoOrigine, fondCouleur, type InstantParis } from "@/components/reservations/Reperes";
 import { ETAPE_SUIVANTE, LIBELLE_STATUT, LIBELLE_ZONE, annuleeParClient, compte, nomComplet, type Reservation, type StatutResa } from "@/lib/reservations";
+import { tempsATable } from "@/lib/reservationsAssises";
 import { PICTO_ONGLET } from "@/components/reservations/Pictos";
 import { ONGLETS, statutCourt, type GroupeCreneau, type Onglet } from "@/lib/reservationsCahier";
 import type { CatalogueEtiquettes } from "@/lib/reservationsEtiquettes";
@@ -145,7 +146,7 @@ export function LigneResa({ r, forme, retard, niveau, instant, catalogue, leverO
   /** Un nouvel horaire qui attend la réponse du client, ou une table à replacer après son accord */
   echange: string | null;
 }) {
-  const efface = !compte(r) ? 0.55 : 1, option = etatOption(r, instant), etiquettes = (r.etiquettes ?? []).length > 0, geste = !!annuler || !!ETAPE_SUIVANTE[r.statut];
+  const efface = !compte(r) ? 0.55 : 1, option = etatOption(r, instant), temps = tempsATable(r, instant), etiquettes = (r.etiquettes ?? []).length > 0, geste = !!annuler || !!ETAPE_SUIVANTE[r.statut];
   const petit = [r.jardin_souhaite && r.zone !== "jardin" ? "Jardin si beau" : null, r.zone ? LIBELLE_ZONE[r.zone] : null, priseLe(r)].filter(Boolean).join(" · ");
   // Volet étroit : la zone et la date de prise se mettent à la suite de l'état, un rang de moins par ligne
   const serree = forme === "serree", detail = !!((petit && !serree) || r.notes || option || etiquettes || echange || annuleeParClient(r));
@@ -155,6 +156,7 @@ export function LigneResa({ r, forme, retard, niveau, instant, catalogue, leverO
       <span style={{ gridArea: "nom", minWidth: 0, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "2px 6px" }}>
         {/* Le nom du client, bouton de la ligne au clavier : Entrée remonte à la ligne et ouvre le pop-up de la réservation */}
         <button type="button" className="resa-nom" aria-haspopup="dialog" style={{ fontWeight: 700, fontSize: 14.5, lineHeight: 1.25, opacity: efface, textDecoration: r.statut === "annulee" ? "line-through" : "none" }}>{nomComplet(r)}</button>{niveau}
+        {temps && <span style={{ fontSize: 12.5, color: MUTED, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>À table : {temps}</span>}
       </span>
       <span style={{ gridArea: "couverts", position: "relative", textAlign: "right", whiteSpace: "nowrap", fontFamily: OSWALD, fontWeight: 700, fontSize: 15, opacity: efface }}><span aria-hidden="true">{r.couverts} p</span><span className="resa-lu">{r.couverts} couvert{r.couverts > 1 ? "s" : ""}</span></span>
       <span style={{ gridArea: "etat", display: "flex", alignItems: "center", justifyContent: serree ? "flex-start" : "flex-end", flexWrap: serree ? "wrap" : "nowrap", gap: "2px 8px", minWidth: 0 }}><PastilleEtat r={r} retard={retard} ouvrirMenu={ouvrirMenu} menuOuvert={menuOuvert} /><PictoOrigine origine={r.origine} />{serree && petit && <span style={{ color: MUTED, fontSize: 12.5, lineHeight: 1.35 }}>{petit}</span>}</span>

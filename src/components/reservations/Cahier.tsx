@@ -223,7 +223,8 @@ export function Cahier() {
   const appliquer = useCallback((r: Reservation | null, retiree?: string) => {
     // Une arrivée ou un no-show change le compte de ses venues ou de ses absences : la fiche se relit au prochain pop-up
     fichesLues.current.clear();
-    setDonnees((d) => ({ ...d, liste: [...d.liste.filter((x) => x.id !== (r?.id ?? retiree)), ...(r ? [r] : [])] }));
+    // Une réponse qui ne dit pas l'heure d'installation (un changement de table) ne fait pas disparaître le temps à table
+    setDonnees((d) => ({ ...d, liste: [...d.liste.filter((x) => x.id !== (r?.id ?? retiree)), ...(r ? [{ ...r, assise_le: r.assise_le !== undefined ? r.assise_le : d.liste.find((x) => x.id === r.id)?.assise_le }] : [])] }));
     // La fiche restée ouverte sur cette réservation suit pour ce qu'elle montre (son journal, le nouvel horaire proposé)
     // sans perdre ce qui y est saisi ; ce qu'elle enregistre se compare toujours à la réservation lue à son ouverture
     if (r) setFiche((f) => (f?.resa?.id === r.id ? { ...f, resa: r } : f));

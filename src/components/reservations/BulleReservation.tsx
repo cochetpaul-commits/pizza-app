@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState, type CSSProperties, ty
 import { ATTENTION, BORD, BORD_LIGNE, BTN, FAIBLE, MAUVAIS, MUTED, OCRE_FONCE, OSWALD, SOMBRE, pastille } from "@/components/ui/charte";
 import { CasePicto, type LigneMenu } from "@/components/ui/MenuFlottant";
 import { memePoint, placerBulle, type AncreBulle, type PointSouris } from "@/lib/menuFlottant";
+import { tempsATable } from "@/lib/reservationsAssises";
 import { LIBELLE_STATUT, VENUS, nomComplet, type Reservation } from "@/lib/reservations";
 import { venuesEnBref } from "@/lib/reservationsImport";
 import { venuesHorsVisite, type NiveauHabitue } from "@/lib/reservationsNiveaux";
@@ -124,7 +125,7 @@ export function BulleReservation({ bulle, r, ou, retard, instant, vip, venues, n
   /** Ferme le pop-up, puis fait l'action */
   partir: (action: () => void) => void;
 }) {
-  const { fixe } = bulle, clientId = r.client_id;
+  const { fixe } = bulle, clientId = r.client_id, temps = tempsATable(r, instant);
   const cadre = useRef<HTMLDivElement>(null), arme = useRef(false);
   const [lu, setLu] = useState<({ id: string } & ClientLu) | null>(null);
   // Le pop-up n'est monté qu'une fois ouvert : une souris qui ne fait que passer ne lit rien
@@ -195,6 +196,7 @@ export function BulleReservation({ bulle, r, ou, retard, instant, vip, venues, n
 
           <div style={{ borderTop: `1px solid ${BORD_LIGNE}`, paddingTop: 10, display: "grid", gap: 6 }}>
             <div><b style={{ fontFamily: OSWALD, fontSize: 17 }}>{r.heure} · {r.couverts} couvert{r.couverts > 1 ? "s" : ""}</b>{ou && <span style={{ fontSize: 13.5 }}> · {ou}</span>}</div>
+            {temps && <div style={{ fontSize: 13.5 }}>À table depuis {temps}</div>}
             <div style={RANGEE}>
               {retard && <span style={pastille(ATTENTION)}>En retard</span>}
               <span style={pastille(COULEUR_STATUT[r.statut])}>{LIBELLE_STATUT[r.statut]}</span>

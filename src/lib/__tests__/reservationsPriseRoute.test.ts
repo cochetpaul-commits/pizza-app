@@ -175,3 +175,20 @@ describe("avec la migration", () => {
     expect(base.resa?.etiquettes).toEqual(["Séminaire"]);
   });
 });
+
+describe("le temps à table : l'heure d'installation suit l'état", () => {
+  it("notée au passage à « Assis », absente d'une modification sans changement d'état", async () => {
+    const { maintenantParis } = await import("@/lib/reservationsPublic");
+    base.migree = true; base.params = null; base.ops = [];
+    base.resa = { id: ID, ...SAISIE, jour: maintenantParis(new Date()).jour, service: "soir", client_id: null, table_label: null };
+    const assis = await appeler(PATCH as typeof POST, { id: ID, statut: "assise" });
+    expect(assis.status).toBe(200);
+    expect(typeof (assis.corps.reservation as Ligne).assise_le).toBe("string");
+    const ecrits = (base.ops as Op[]).filter((o) => o.table === "etablissement_params");
+    expect(ecrits.map((o) => [o.geste, o.valeurs?.cle])).toEqual([["insert", "reservations_assises"]]);
+    base.ops = [];
+    const note = await appeler(PATCH as typeof POST, { id: ID, notes: "Poussette" });
+    expect("assise_le" in (note.corps.reservation as Ligne)).toBe(false);
+    expect((base.ops as Op[]).some((o) => o.table === "etablissement_params")).toBe(false);
+  });
+});
