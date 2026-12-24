@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { STATUTS, type Reservation } from "@/lib/reservations";
-import { chaisesDe, fondTable, largeurTexte, lignesInfo, lignesNom, partsTable } from "@/lib/reservationsSurTable";
+import { COULEUR_ETAT, COULEUR_RETARD, chaisesDe, fondTable, largeurTexte, lignesInfo, lignesNom, partsTable } from "@/lib/reservationsSurTable";
 import { SOMBRE } from "@/components/ui/charte";
 
 const resa = (id: string, heure: string, statut: Reservation["statut"] = "confirmee") => ({ id, heure, statut, couverts: 2, nom: "Essai", prenom: "Camille" }) as Reservation;
@@ -45,4 +45,13 @@ it("une chaise par place, toutes hors de la table", () => {
 it("le texte reste lisible sur chaque couleur d'état (contraste 4,5 au moins)", () => {
   const lum = (hex: string) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
   for (const s of STATUTS) expect((lum(fondTable(s)) + 0.05) / (lum(SOMBRE) + 0.05)).toBeGreaterThan(4.5);
+});
+
+describe("COULEUR_ETAT : l'état se lit à sa couleur dans la liste", () => {
+  const tons = [...Object.values(COULEUR_ETAT), COULEUR_RETARD];
+  it("Toutes différentes, retard compris", () => { expect(new Set(tons.map((c) => c.toLowerCase())).size).toBe(tons.length); });
+  it("Le picto blanc se voit sur chacune (contraste de 3 au moins)", () => {
+    const clair = (h: string) => { const [r, g, b] = [1, 3, 5].map((i) => { const v = parseInt(h.slice(i, i + 2), 16) / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    for (const c of tons) expect(1.05 / (clair(c) + 0.05), c).toBeGreaterThanOrEqual(3);
+  });
 });

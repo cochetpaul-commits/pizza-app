@@ -1,14 +1,14 @@
 "use client";
 
 import React, { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { ACCENT, ATTENTION, BON, BORD, BTN, FAIBLE, FOND_SURVOL, INFO, INTERTITRE, MAUVAIS, MUTED, OCRE_FONCE, OSWALD, SOMBRE, messageEtat, pastille } from "@/components/ui/charte";
+import { ACCENT, ATTENTION, BON, BORD, BTN, FOND_SURVOL, INFO, INTERTITRE, MAUVAIS, MUTED, OCRE_FONCE, OSWALD, SOMBRE, messageEtat, pastille } from "@/components/ui/charte";
 import { fetchApi } from "@/lib/fetchApi";
 import { getParisDate } from "@/lib/dateHelpers";
 import { langueEnClair, venuesEnBref } from "@/lib/reservationsImport";
 import { COULEUR_TEINTE, ID_ALLERGIES, ID_VIP, etiquettesDe, type CatalogueEtiquettes } from "@/lib/reservationsEtiquettes";
 import type { NiveauHabitue } from "@/lib/reservationsNiveaux";
 import type { PlatHabituelLu } from "@/lib/reservationsPreferences";
-import { afficherTelephone, nomComplet, type ServiceResa, type StatutResa } from "@/lib/reservations";
+import { afficherTelephone, nomComplet, type ServiceResa } from "@/lib/reservations";
 import { useBureau } from "@/hooks/useBureau";
 import { ListeEtiquettes, PiluleEtiquette, PiluleNiveau } from "@/components/reservations/PiluleEtiquette";
 
@@ -34,10 +34,7 @@ export const maintenant = () => {
 };
 
 /** La couleur d'un état, dans la liste du jour comme sur la fiche client */
-export const COULEUR_STATUT: Record<StatutResa, string> = {
-  en_attente: ATTENTION, liste_attente: ATTENTION, a_reconfirmer: ATTENTION, confirmee: INFO, reconfirmee: INFO,
-  arrivee: BON, assise: BON, addition: BON, terminee: MUTED, annulee: FAIBLE, no_show: MAUVAIS,
-};
+export { COULEUR_ETAT as COULEUR_STATUT } from "@/lib/reservationsSurTable";
 
 export async function lireErreur(res: Response): Promise<string> {
   const j = (await res.json().catch(() => null)) as { error?: string } | null;

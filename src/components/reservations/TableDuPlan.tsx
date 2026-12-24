@@ -6,7 +6,7 @@ import { type Reservation } from "@/lib/reservations";
 import { COULEUR_TEINTE } from "@/lib/reservationsEtiquettes";
 import type { TablePlan } from "@/lib/reservationsPlan";
 import type { Destination } from "@/lib/reservationsDeplacement";
-import { COULEUR_TABLE, chaisesDe, fondTable, lignesInfo, lignesNom, partsTable } from "@/lib/reservationsSurTable";
+import { COULEUR_ETAT, chaisesDe, fondTable, lignesInfo, lignesNom, partsTable } from "@/lib/reservationsSurTable";
 
 /**
  * Une table du plan (24/12/2026) : ses chaises, son numéro, et qui l'occupe. Occupée, elle est remplie à la couleur douce de
@@ -43,7 +43,7 @@ export function TableDuPlan({ t, place, pxParMetre, resas, fermee, titre, allume
   // Deux moitiés l'une sous l'autre, pour garder la largeur du nom ; côte à côte seulement sur une table bien plus large que haute
   const coteACote = l > p * 1.5;
   const eteinte = destination != null && destination.etat !== "libre" && destination.etat !== "meme";
-  const bord = destination?.etat === "libre" ? `2px solid ${BON}` : `1px ${t.bloquee ? "dashed" : "solid"} ${parts[0] ? COULEUR_TABLE[parts[0].statut] : t.bloquee || fermee ? FAIBLE : BORD}`;
+  const bord = destination?.etat === "libre" ? `2px solid ${BON}` : `1px ${t.bloquee ? "dashed" : "solid"} ${parts[0] ? COULEUR_ETAT[parts[0].statut] : t.bloquee || fermee ? FAIBLE : BORD}`;
   const allumee = parts.some((r) => r.id === allumees);
   const BOUTON: CSSProperties = { border: "none", padding: 0, margin: 0, font: "inherit", color: SOMBRE, cursor: "pointer", overflow: "hidden", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", alignContent: "center", justifyItems: "center", lineHeight: INTERLIGNE, minWidth: 0, minHeight: 0, userSelect: "none", WebkitUserSelect: "none", WebkitTouchCallout: "none" };
 
@@ -61,7 +61,7 @@ export function TableDuPlan({ t, place, pxParMetre, resas, fermee, titre, allume
       <div aria-hidden="true" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
         {chaisesDe(t).map((c, i) => <span key={i} style={{ position: "absolute", left: `calc(50% + ${(c.x / 100) * pxParMetre}px)`, top: `calc(50% + ${(c.y / 100) * pxParMetre}px)`, width: 0.36 * pxParMetre, height: Math.max(3, 0.08 * pxParMetre), borderRadius: 4, background: BORD, transform: `translate(-50%, -50%) rotate(${c.angle}deg)` }} />)}
       </div>
-      <div style={{ position: "absolute", inset: 0, boxSizing: "border-box", border: bord, borderRadius: rayon, overflow: "hidden", background: parts.length > 1 ? COULEUR_TABLE[parts[1].statut] : fermee && parts.length === 0 ? BORD_LIGNE : "#fff",
+      <div style={{ position: "absolute", inset: 0, boxSizing: "border-box", border: bord, borderRadius: rayon, overflow: "hidden", background: parts.length > 1 ? COULEUR_ETAT[parts[1].statut] : fermee && parts.length === 0 ? BORD_LIGNE : "#fff",
         display: "grid", gap: parts.length > 1 ? 1 : 0, gridTemplate: parts.length > 1 ? (coteACote ? "minmax(0, 1fr) / repeat(2, minmax(0, 1fr))" : "repeat(2, minmax(0, 1fr)) / minmax(0, 1fr)") : "minmax(0, 1fr) / minmax(0, 1fr)",
         boxShadow: visee ? `0 0 0 3px ${SOMBRE}` : choisie || (allumee && parts.length === 1) ? `0 0 0 3px ${SOMBRE}` : "none" }}>
         {parts.length === 0

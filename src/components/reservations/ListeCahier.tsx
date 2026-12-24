@@ -1,17 +1,18 @@
 "use client";
 
 import React, { useEffect, useRef, type CSSProperties } from "react";
-import { ChevronDown, Clock, Search, X } from "lucide-react";
-import { ACCENT, ATTENTION, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, FAIBLE, INFO, MAUVAIS, MUTED, OCRE_FONCE, OSWALD, SOMBRE, alpha, filtre, ligneSurlignee } from "@/components/ui/charte";
+import { Clock, Search, X } from "lucide-react";
+import { ACCENT, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, FAIBLE, INFO, MAUVAIS, MUTED, OCRE_FONCE, OSWALD, SOMBRE, alpha, filtre, foncee, ligneSurlignee } from "@/components/ui/charte";
 import { useLargeur } from "@/components/reservations/PlanSalle";
 import { COULEUR_STATUT } from "@/components/reservations/commun";
 import { EtiquettesResa, InfosResa, PastilleOption, PictoOrigine, fondCouleur, type InstantParis } from "@/components/reservations/Reperes";
 import { LIBELLE_STATUT, annuleeParClient, compte, nomComplet, type Reservation } from "@/lib/reservations";
 import { tempsATable } from "@/lib/reservationsAssises";
-import { STYLE_TUILES, styleTuile } from "@/components/ui/MenuFlottant";
+import { STYLE_TUILES } from "@/components/ui/MenuFlottant";
 import { PICTO_ONGLET, PICTO_STATUT } from "@/components/reservations/Pictos";
-import { ONGLETS, statutCourt, type GroupeCreneau, type Onglet } from "@/lib/reservationsCahier";
+import { ONGLETS, type GroupeCreneau, type Onglet } from "@/lib/reservationsCahier";
 import type { CatalogueEtiquettes } from "@/lib/reservationsEtiquettes";
+import { COULEUR_RETARD } from "@/lib/reservationsSurTable";
 import { tablesDe } from "@/lib/reservationsPlan";
 import { deplacable } from "@/lib/reservationsDeplacement";
 import { etatOption, type CompteursService } from "@/lib/reservationsPrise";
@@ -97,29 +98,26 @@ export function EnteteCreneau({ g, forme }: { g: GroupeCreneau; forme: FormeLign
 }
 
 /**
- * Le bouton d'état d'une ligne (24/12/2026, demande de Paul) : le seul, à droite. Il dit l'état actuel et ouvre le tiroir
- * des états et des actions, sans ouvrir le pop-up de la ligne. Fond teinté, texte plus foncé, contour quand on appuie.
+ * Le bouton d'état d'une ligne (choisi par Paul sur maquette le 24/12/2026) : à gauche, haut et plein, le picto seul en blanc.
+ * Il ouvre le tiroir des états et des actions, sans ouvrir le pop-up de la ligne. Le doigt a plus large que le dessin (STYLE de Cahier.tsx).
  */
 function BoutonEtat({ r, retard, ouvrirMenu, menuOuvert }: { r: Reservation; retard: boolean; ouvrirMenu: (r: Reservation, el: HTMLElement) => void; menuOuvert: boolean }) {
-  const Picto = retard ? Clock : PICTO_STATUT[r.statut];
+  const Picto = retard ? Clock : PICTO_STATUT[r.statut], dit = `${retard ? "En retard, " : ""}${LIBELLE_STATUT[r.statut]}`;
   return (
-    <button type="button" className="resa-etat tuile-etat" aria-haspopup="menu" aria-expanded={menuOuvert} title={LIBELLE_STATUT[r.statut]} aria-label={`${nomComplet(r)} : ${retard ? "en retard, " : ""}${LIBELLE_STATUT[r.statut]}. Changer l'état ou ouvrir les actions`}
-      style={{ ...styleTuile(retard ? ATTENTION : COULEUR_STATUT[r.statut]), display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 5, boxSizing: "border-box", minHeight: 44, width: 156, maxWidth: "100%", flex: "none", padding: "0 6px", borderRadius: 12, fontSize: 13, whiteSpace: "nowrap" }}
+    <button type="button" className={retard ? "resa-etat resa-retard" : "resa-etat"} aria-haspopup="menu" aria-expanded={menuOuvert} title={dit} aria-label={`${nomComplet(r)} : ${dit}. Changer l'état ou ouvrir les actions`}
+      style={{ position: "relative", display: "inline-flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box", width: 32, height: 54, padding: 0, flex: "none", border: "none", borderRadius: 9, background: retard ? COULEUR_RETARD : COULEUR_STATUT[r.statut], color: "#fff", cursor: "pointer" }}
       onClick={(e) => { e.stopPropagation(); ouvrirMenu(r, e.currentTarget); }}>
-      <Picto size={16} aria-hidden="true" style={{ flex: "none" }} />
-      <span className={retard ? "resa-retard" : undefined} style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{retard ? "En retard" : statutCourt(r.statut)}</span>
-      <ChevronDown size={14} aria-hidden="true" style={{ flex: "none", opacity: 0.7 }} />
+      <Picto size={18} aria-hidden="true" />
     </button>
   );
 }
 
 export type GestesLigne = Required<Pick<React.HTMLAttributes<HTMLElement>, "onClick" | "onPointerEnter" | "onPointerMove" | "onPointerLeave">>;
-/** Selon la largeur du volet : tout sur un rang, ou les informations l'une sous l'autre et les tables dans leur colonne (téléphone, iPad couché) */
-export type FormeLigne = "large" | "moyenne" | "serree";
-export const formeLigne = (largeur: number): FormeLigne => (largeur >= 620 ? "large" : largeur >= 440 ? "moyenne" : "serree");
+/** Selon la largeur du volet : l'heure et la table en colonnes, ou tout sous le nom avec les tables à droite (téléphone, iPad couché) */
+export type FormeLigne = "large" | "serree";
+export const formeLigne = (largeur: number): FormeLigne => (largeur >= 440 ? "large" : "serree");
 const GRILLES: Record<FormeLigne, CSSProperties> = {
-  large: { gridTemplateColumns: "42px minmax(0, 1fr) 40px 58px 156px", gridTemplateAreas: '"heure nom couverts table etat" ". detail detail detail detail"' },
-  moyenne: { gridTemplateColumns: "42px minmax(0, 1fr) 40px 56px 156px", gridTemplateAreas: '"heure nom couverts table etat" ". detail detail detail detail"' },
+  large: { gridTemplateColumns: "32px 42px minmax(0, 1fr) 40px 58px", gridTemplateAreas: '"etat heure nom couverts table" "etat . detail detail table"' },
   serree: { gridTemplateColumns: "minmax(0, 1fr) 54px" },
 };
 
@@ -137,6 +135,7 @@ export function LigneResa({ r, forme, retard, niveau, instant, catalogue, leverO
   const etat = <BoutonEtat r={r} retard={retard} ouvrirMenu={ouvrirMenu} menuOuvert={menuOuvert} />;
   // Le nom du client, bouton de la ligne au clavier : Entrée remonte à la ligne et ouvre le pop-up de la réservation
   const nom = <button type="button" className="resa-nom" aria-haspopup="dialog" style={{ fontWeight: 700, fontSize: 14.5, lineHeight: 1.25, opacity: efface, textDecoration: r.statut === "annulee" ? "line-through" : "none" }}>{nomComplet(r)}</button>;
+  const tard = retard && <span style={{ fontSize: 12.5, fontWeight: 700, color: foncee(COULEUR_RETARD), whiteSpace: "nowrap" }}>En retard</span>;
   const depuis = temps && <span style={{ fontSize: 12.5, color: MUTED, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>À table : {temps}</span>;
   const couverts = <><span aria-hidden="true">{r.couverts} p</span><span className="resa-lu">{r.couverts} couvert{r.couverts > 1 ? "s" : ""}</span></>;
   // Plusieurs tables réunies se lisent l'une sous l'autre : la colonne reste étroite
@@ -164,16 +163,16 @@ export function LigneResa({ r, forme, retard, niveau, instant, catalogue, leverO
   // Volet étroit (téléphone, iPad couché) : tout s'aligne à gauche, l'heure et les couverts à droite, les tables dans leur colonne
   if (forme === "serree") return (
     <li data-resa={r.id} {...gestes} style={ligne}>
-      <div style={{ minWidth: 0, padding: "8px 10px 8px 12px", display: "grid", gap: 4 }}>
+      <div style={{ minWidth: 0, padding: "8px 10px", display: "flex", alignItems: "flex-start", gap: 10 }}>
+        {etat}
+        <div style={{ flex: 1, minWidth: 0, display: "grid", gap: 4 }}>
         <div style={{ display: "flex", alignItems: "flex-start", gap: 8, minWidth: 0 }}>
-          <span style={{ flex: 1, minWidth: 0, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "2px 6px" }}>{nom}<PictoOrigine origine={r.origine} />{niveau}{depuis}</span>
+          <span style={{ flex: 1, minWidth: 0, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "2px 6px" }}>{nom}{niveau}{tard}{depuis}</span>
           <span style={{ position: "relative", flex: "none", textAlign: "right", fontFamily: OSWALD, fontWeight: 700, fontSize: 14.5, lineHeight: 1.3, color: SOMBRE, opacity: efface, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{r.heure}<span aria-hidden="true" style={{ color: FAIBLE, fontWeight: 500 }}> · </span>{couverts}</span>
         </div>
-        <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 8, minWidth: 0 }}>
-          <InfosResa r={r} colonne reprise={reprendre || undefined} />
-          {etat}
-        </div>
+        <InfosResa r={r} reprise={reprendre || undefined} fin={<PictoOrigine origine={r.origine} />} />
         {suite}
+        </div>
       </div>
       <div style={{ position: "relative", minWidth: 0, padding: "8px 4px", background: alpha(SOMBRE, 0.045), display: "flex", flexDirection: "column", justifyContent: "center", gap: 1, textAlign: "center", fontFamily: OSWALD, fontWeight: 700, fontSize: 15, lineHeight: 1.3, color: SOMBRE }}>
         <div style={{ opacity: efface }}>{colonneTables}{sansTable && inconnue}</div>
@@ -183,9 +182,9 @@ export function LigneResa({ r, forme, retard, niveau, instant, catalogue, leverO
   return (
     <li data-resa={r.id} {...gestes} style={{ ...ligne, padding: "7px 12px", columnGap: 8, rowGap: 3, alignItems: "center" }}>
       <span style={{ gridArea: "heure", fontFamily: OSWALD, fontWeight: 700, fontSize: 14, color: SOMBRE, opacity: efface, fontVariantNumeric: "tabular-nums" }}>{r.heure}</span>
-      <span style={{ gridArea: "nom", minWidth: 0, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "2px 6px" }}>{nom}<PictoOrigine origine={r.origine} />{niveau}{depuis}{reprendre}</span>
+      <span style={{ gridArea: "nom", minWidth: 0, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "2px 6px" }}>{nom}<PictoOrigine origine={r.origine} />{niveau}{tard}{depuis}{reprendre}</span>
       <span style={{ gridArea: "couverts", position: "relative", textAlign: "right", whiteSpace: "nowrap", fontFamily: OSWALD, fontWeight: 700, fontSize: 15, opacity: efface }}>{couverts}</span>
-      <span style={{ gridArea: "etat", justifySelf: "end", minWidth: 0, maxWidth: "100%" }}>{etat}</span>
+      <span style={{ gridArea: "etat", alignSelf: "start", display: "flex" }}>{etat}</span>
       <span style={{ gridArea: "table", position: "relative", justifySelf: "end", maxWidth: "100%" }}>
         {tables.length > 0 ? <span style={{ display: "inline-block", boxSizing: "border-box", minWidth: 34, maxWidth: "100%", background: "#fff", border: `1px solid ${BORD}`, borderRadius: 8, padding: "2px 6px", textAlign: "center", fontFamily: OSWALD, fontWeight: 700, fontSize: 13.5, lineHeight: 1.25, opacity: efface }}>{colonneTables}</span> : <>{colonneTables}{sansTable && inconnue}</>}
       </span>

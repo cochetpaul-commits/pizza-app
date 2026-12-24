@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
-import { ATTENTION, BORD, BORD_LIGNE, BTN, FAIBLE, MAUVAIS, MUTED, OCRE_FONCE, OSWALD, SOMBRE, pastille } from "@/components/ui/charte";
+import { BORD, BORD_LIGNE, BTN, FAIBLE, MAUVAIS, MUTED, OCRE_FONCE, OSWALD, SOMBRE, pastille } from "@/components/ui/charte";
 import { CasePicto, GRILLE_TUILES, STYLE_TUILES, TuileEtat, type LigneMenu } from "@/components/ui/MenuFlottant";
 import { memePoint, placerBulle, type AncreBulle, type PointSouris } from "@/lib/menuFlottant";
 import { tempsATable } from "@/lib/reservationsAssises";
@@ -9,6 +9,7 @@ import { LIBELLE_STATUT, VENUS, nomComplet, type Reservation } from "@/lib/reser
 import { venuesEnBref } from "@/lib/reservationsImport";
 import { venuesHorsVisite, type NiveauHabitue } from "@/lib/reservationsNiveaux";
 import { COULEUR_TEINTE, type CatalogueEtiquettes, type EtiquetteTeintee } from "@/lib/reservationsEtiquettes";
+import { COULEUR_RETARD } from "@/lib/reservationsSurTable";
 import { COULEUR_STATUT, ETIQUETTES_MASQUEES, PilulesClient, absencesEnBref, useClavier, type ClientLu } from "@/components/reservations/commun";
 import { PiluleEtiquette, PiluleNiveau } from "@/components/reservations/PiluleEtiquette";
 import { EtiquettesResa, PastilleOption, PastilleOrigine, type InstantParis } from "@/components/reservations/Reperes";
@@ -200,7 +201,7 @@ export function BulleReservation({ bulle, r, ou, retard, instant, vip, venues, n
             <div><b style={{ fontFamily: OSWALD, fontSize: 17 }}>{r.heure} · {r.couverts} couvert{r.couverts > 1 ? "s" : ""}</b>{ou && <span style={{ fontSize: 13.5 }}> · {ou}</span>}</div>
             {temps && <div style={{ fontSize: 13.5 }}>À table depuis {temps}</div>}
             <div style={RANGEE}>
-              {retard && <span style={pastille(ATTENTION)}>En retard</span>}
+              {retard && <span style={pastille(COULEUR_RETARD)}>En retard</span>}
               <span style={pastille(COULEUR_STATUT[r.statut])}>{LIBELLE_STATUT[r.statut]}</span>
               <PastilleOrigine origine={r.origine} /><PastilleOption r={r} instant={instant} /><EtiquettesResa r={r} catalogue={catalogueResa} />
             </div>

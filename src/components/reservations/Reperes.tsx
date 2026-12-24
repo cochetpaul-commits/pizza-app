@@ -42,11 +42,10 @@ const COULEUR_ZONE: Record<ZoneResa, string> = { salle: COULEUR_TEINTE.bleu, per
 const QUAND = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 /**
  * Les informations d'une ligne, un picto puis un texte : la zone, ce que le client a demandé, quand la réservation a été
- * prise et par qui. `colonne` : l'une sous l'autre, pictos alignés (volet étroit, demande de Paul du 24/12/2026 d'après
- * Zenchef) ; sinon côte à côte. La zone est sur fond coloré quand le client l'a demandée ; sans fond, c'était sans
+ * prise et par qui, côte à côte. La zone est sur fond coloré quand le client l'a demandée ; sans fond, c'était sans
  * importance, on peut le déplacer. `reprise` : de quoi reprendre un geste, à la place de la date et du prénom.
  */
-export function InfosResa({ r, colonne = false, reprise }: { r: Reservation; colonne?: boolean; reprise?: React.ReactNode }) {
+export function InfosResa({ r, reprise, fin }: { r: Reservation; reprise?: React.ReactNode; fin?: React.ReactNode }) {
   const prise = r.created_at ? new Date(r.created_at) : null, date = prise && !Number.isNaN(prise.getTime()) ? QUAND.format(prise).replace(",", "") : null;
   const souhait = r.zone_souhaitee ?? null, demandee = !!r.zone && (souhait ?? (r.jardin_souhaite ? "jardin" : null)) === r.zone, ton = r.zone && COULEUR_ZONE[r.zone];
   const info = (cle: string, Picto: typeof MapPin, titre: string, lu: string, texte: string, style: CSSProperties = {}) => (
@@ -55,16 +54,17 @@ export function InfosResa({ r, colonne = false, reprise }: { r: Reservation; col
     </span>
   );
   return (
-    <span style={{ position: "relative", display: "flex", minWidth: 0, color: MUTED, fontSize: 12.5, lineHeight: 1.35, fontVariantNumeric: "tabular-nums", ...(colonne ? { flex: 1, flexDirection: "column", alignItems: "flex-start", gap: 1 } : { flexWrap: "wrap", alignItems: "center", gap: "2px 12px" }) }}>
-      {/* Le fond déborde à gauche : le picto reste aligné sur les autres */}
+    <span style={{ position: "relative", display: "flex", minWidth: 0, color: MUTED, fontSize: 12.5, lineHeight: 1.35, fontVariantNumeric: "tabular-nums", flexWrap: "wrap", alignItems: "center", gap: "2px 12px" }}>
+      {/* Le fond déborde à gauche : le picto reste aligné sous le nom */}
       {r.zone && ton && info("zone", MapPin, `${LIBELLE_ZONE[r.zone]}${demandee ? ", demandée par le client" : r.zone_souhaitee === null && !r.jardin_souhaite ? ", sans préférence du client" : ""}`, demandee ? "Zone demandée par le client : " : "Zone : ", LIBELLE_ZONE[r.zone],
-        demandee ? { background: alpha(ton, 0.16), color: foncee(ton), fontWeight: 600, borderRadius: 6, padding: "0 6px", ...(colonne ? { marginLeft: -6 } : {}) } : {})}
+        demandee ? { background: alpha(ton, 0.16), color: foncee(ton), fontWeight: 600, borderRadius: 6, padding: "0 6px", marginLeft: -6 } : {})}
       {souhait && !demandee && info("souhait", MapPin, `Le client a demandé : ${LIBELLE_ZONE[souhait]}`, "", `Voulait ${LIBELLE_ZONE[souhait].toLowerCase()}`, { color: OCRE_FONCE, fontWeight: 600 })}
       {r.jardin_souhaite && r.zone !== "jardin" && info("jardin", Sun, "Installation au jardin si la météo le permet", "", "Jardin si beau")}
       {reprise ?? <>
         {date && info("date", CalendarPlus, `Prise le ${date}`, "Prise le ", date)}
         {r.pris_par && info("par", User, `Prise par ${r.pris_par}`, "Prise par ", r.pris_par)}
       </>}
+      {fin}
     </span>
   );
 }
