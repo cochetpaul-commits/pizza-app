@@ -24,6 +24,7 @@ import { getParisDate } from "@/lib/dateHelpers";
 import { doitConfirmer } from "@/lib/reservationsPublic";
 import { messagePossible, propositionEnAttente, propositionPossible } from "@/lib/reservationsEchanges";
 import { COULEUR_STATUT, LIBELLE_SERVICE, PRINCIPAL, SERVICES, lireClient, lireErreur, maintenant, message, type ClientConnu, type ClientLu } from "@/components/reservations/commun";
+import { PICTO_ACTION, PICTO_STATUT } from "@/components/reservations/Pictos";
 import { BulleReservation, useBulle } from "@/components/reservations/BulleReservation";
 import { PiluleEtiquette, PiluleNiveau } from "@/components/reservations/PiluleEtiquette";
 import { venuesHorsVisite } from "@/lib/reservationsNiveaux";
@@ -351,25 +352,27 @@ export function Cahier() {
     const enAttente = propositionEnAttente(r, instant);
     const proposer = propositionPossible({ email: r.email, emailsActifs, lienSuivi: donnees.lienSuivi, statut: r.statut, jour: r.jour, heure: r.heure, maintenant: instant });
     return [
-      { cle: "message", libelle: "Envoyer un message", separe: true, ...(ecrire.possible ? { action: () => setEchange({ id: r.id, quoi: "message" }) } : { inactif: ecrire.raison }) },
+      { cle: "message", libelle: "Envoyer un message", icone: PICTO_ACTION.message, separe: true, ...(ecrire.possible ? { action: () => setEchange({ id: r.id, quoi: "message" }) } : { inactif: ecrire.raison }) },
       enAttente
-        ? { cle: "retirer-horaire", libelle: "Retirer le nouvel horaire proposé", detail: enAttente.heure, action: () => void retirerProposition(r) }
-        : { cle: "horaire", libelle: "Proposer un nouvel horaire", ...(proposer.possible ? { action: () => setEchange({ id: r.id, quoi: "horaire" }) } : { inactif: proposer.raison }) },
+        ? { cle: "retirer-horaire", libelle: "Retirer le nouvel horaire proposé", icone: PICTO_ACTION.retirerHoraire, detail: enAttente.heure, action: () => void retirerProposition(r) }
+        : { cle: "horaire", libelle: "Proposer un nouvel horaire", icone: PICTO_ACTION.horaire, ...(proposer.possible ? { action: () => setEchange({ id: r.id, quoi: "horaire" }) } : { inactif: proposer.raison }) },
     ];
   };
-  const lignesMenu = (r: Reservation): LigneMenu[] => {
-    const etats: LigneMenu[] = etatsProposes(r, aujourdhui).map((e) => ({ cle: e.vers, libelle: e.libelle, couleur: COULEUR_STATUT[e.vers], action: () => void changerStatut(r, e.vers) }));
+  /** Les mêmes lignes dans le menu de la pastille d'état et dans le pop-up d'une réservation touchée ; `retour` : le bouton d'où l'on vient */
+  const lignesMenu = (r: Reservation, retour: HTMLElement | null): LigneMenu[] => {
+    const etats: LigneMenu[] = etatsProposes(r, aujourdhui).map((e) => ({ cle: e.vers, libelle: e.libelle, icone: PICTO_STATUT[e.vers], couleur: COULEUR_STATUT[e.vers], action: () => void changerStatut(r, e.vers) }));
     const tel = r.telephone;
     return [
-      ...(sousOption(r) && r.statut !== "en_attente" ? [{ cle: "option", libelle: "Lever l'option (confirmer)", couleur: BON, action: () => void leverOption(r) }] : []),
+      ...(sousOption(r) && r.statut !== "en_attente" ? [{ cle: "option", libelle: "Lever l'option (confirmer)", icone: PICTO_ACTION.option, couleur: BON, action: () => void leverOption(r) }] : []),
       ...etats,
-      { cle: "modifier", libelle: "Modifier la réservation", separe: true, action: () => setFiche({ resa: r }) },
-      ...(estPassage(r.origine, r.statut) ? [] : [{ cle: "dupliquer", libelle: "Dupliquer la réservation", action: () => setFiche({ resa: null, modele: r }) }]),
+      { cle: "modifier", libelle: "Modifier la réservation", icone: PICTO_ACTION.modifier, separe: true, action: () => setFiche({ resa: r }) },
+      ...(deplacable(r) ? [{ cle: "table", libelle: r.table_label ? "Changer de table" : "Choisir une table", icone: PICTO_ACTION.table, action: () => deplacement.ouvrirChoix(r, retour) }] : []),
+      ...(estPassage(r.origine, r.statut) ? [] : [{ cle: "dupliquer", libelle: "Dupliquer la réservation", icone: PICTO_ACTION.dupliquer, action: () => setFiche({ resa: null, modele: r }) }]),
       // Écrire au client : grisé, avec la raison, quand la réservation n'a pas d'adresse ou que les e-mails sont éteints
       ...(estPassage(r.origine, r.statut) ? [] : lignesEchange(r)),
+      ...(tel || r.client_id ? [{ cle: "client", libelle: "Voir la fiche client", icone: PICTO_ACTION.client, separe: true, action: () => voirClient(r) }] : []),
       ...(tel ? [
-        { cle: "client", libelle: "Voir la fiche client", separe: true, action: () => voirClient(r) },
-        { cle: "appeler", libelle: "Appeler le client", detail: afficherTelephone(tel), href: `tel:${tel}` },
+        { cle: "appeler", libelle: "Appeler le client", icone: PICTO_ACTION.appeler, detail: afficherTelephone(tel), href: `tel:${tel}` },
       ] : []),
     ];
   };
@@ -595,16 +598,15 @@ export function Cahier() {
     {(() => {
       // La réservation du menu, relue dans la liste du jour : si elle n'y est plus (autre jour, supprimée ailleurs), le menu ne s'affiche pas
       const r = menu ? duJour.find((x) => x.id === menu.id) : undefined;
-      return menu && r && <MenuFlottant nom={`Réservation de ${nomComplet(r)}`} titre={[nomComplet(r), r.heure, couvertsTexte(r.couverts), ouEnBref(r.zone, r.table_label)].filter(Boolean).join(" · ")} lignes={lignesMenu(r)} ancre={menu.ancre} fermer={fermerMenu} />;
+      return menu && r && <MenuFlottant nom={`Réservation de ${nomComplet(r)}`} titre={[nomComplet(r), r.heure, couvertsTexte(r.couverts), ouEnBref(r.zone, r.table_label)].filter(Boolean).join(" · ")} lignes={lignesMenu(r, dernierRetour.current)} ancre={menu.ancre} fermer={fermerMenu} />;
     })()}
     {(() => {
       const r = bulle ? duJour.find((x) => x.id === bulle.id) : undefined;
       if (!bulle || !r) return null;
       const venues = r.client_id ? venuesHorsVisite(donnees.venues[r.client_id], VENUS.includes(r.statut)) : null;
-      const partir = (action: () => void) => { dernierRetour.current = bulle.retour; setSurvol(null); refermerBulle(); action(); };
+      const partir = (action: () => void) => { dernierRetour.current = bulle.retour; setSurvol(null); refermerBulle(); bulle.retour?.focus({ preventScroll: true }); action(); };
       return <BulleReservation key={r.id} bulle={bulle} r={r} ou={place(r)} retard={enRetard(r, aujourdhui, heureActuelle, reglages)} instant={instant} vip={r.client_id ? donnees.vip[r.client_id] ?? [] : []} venues={venues} niveaux={reglages.habitues} catalogueResa={donnees.catalogueResa} note={noteEchange(r, instant)}
-        lire={lireFiche} retenir={retenirBulle} quitter={quitterBulle} fermer={fermerBulle} voirClient={() => partir(() => voirClient(r))} modifier={() => partir(() => setFiche({ resa: r }))}
-        changerTable={deplacable(r) ? () => partir(() => deplacement.ouvrirChoix(r, bulle.retour)) : null} />;
+        lire={lireFiche} retenir={retenirBulle} quitter={quitterBulle} fermer={fermerBulle} lignes={lignesMenu(r, bulle.retour)} partir={partir} />;
     })()}
     {deplacement.fenetres}
     {clientVu && <FicheClientCahier key={clientVu.id ?? clientVu.tel} id={clientVu.id} nom={clientVu.nom} telephone={clientVu.tel} fermer={fermerClient}

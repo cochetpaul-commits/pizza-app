@@ -1,13 +1,14 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
-import { ATTENTION, BORD, BORD_LIGNE, BTN, MAUVAIS, MUTED, OCRE_FONCE, OSWALD, SOMBRE, pastille } from "@/components/ui/charte";
+import { ATTENTION, BORD, BORD_LIGNE, BTN, FAIBLE, MAUVAIS, MUTED, OCRE_FONCE, OSWALD, SOMBRE, pastille } from "@/components/ui/charte";
+import { CasePicto, type LigneMenu } from "@/components/ui/MenuFlottant";
 import { memePoint, placerBulle, type AncreBulle, type PointSouris } from "@/lib/menuFlottant";
-import { LIBELLE_STATUT, VENUS, afficherTelephone, nomComplet, type Reservation } from "@/lib/reservations";
+import { LIBELLE_STATUT, VENUS, nomComplet, type Reservation } from "@/lib/reservations";
 import { venuesEnBref } from "@/lib/reservationsImport";
 import { venuesHorsVisite, type NiveauHabitue } from "@/lib/reservationsNiveaux";
 import { COULEUR_TEINTE, type CatalogueEtiquettes, type EtiquetteTeintee } from "@/lib/reservationsEtiquettes";
-import { COULEUR_STATUT, ETIQUETTES_MASQUEES, PRINCIPAL, PilulesClient, absencesEnBref, useClavier, type ClientLu } from "@/components/reservations/commun";
+import { COULEUR_STATUT, ETIQUETTES_MASQUEES, PilulesClient, absencesEnBref, useClavier, type ClientLu } from "@/components/reservations/commun";
 import { PiluleEtiquette, PiluleNiveau } from "@/components/reservations/PiluleEtiquette";
 import { EtiquettesResa, PastilleOption, PastilleOrigine, type InstantParis } from "@/components/reservations/Reperes";
 
@@ -97,13 +98,16 @@ export function useBulle() {
 
 const STYLE = `.bulle-voile{position:fixed;inset:0;z-index:950}.bulle-voile.sombre{background:rgba(26,26,26,.35);touch-action:none}
 .bulle-resa{position:fixed;z-index:951;box-sizing:border-box;overflow-y:auto;overscroll-behavior:contain;background:#fff;border:1px solid ${BORD};border-radius:16px;box-shadow:0 6px 20px rgba(26,26,26,.10);outline:none}
+.bulle-place{position:fixed;top:8px;bottom:8px;z-index:951;display:flex;flex-direction:column;pointer-events:none}.bulle-place>.bulle-resa{position:static;flex:none;width:100%;max-height:100%;pointer-events:auto}
+@media (hover:hover){.bulle-ligne:not([aria-disabled]):hover{background:#f7f3ec!important}}
 .bulle-resa.feuille{border-width:1px 0 0;border-radius:16px 16px 0 0;box-shadow:none}
 .bulle-resa button:focus-visible,.bulle-resa a:focus-visible{outline:2px solid #1a1a1a;outline-offset:2px}`;
 const RANGEE: CSSProperties = { display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" };
 const court = (lignes: number): CSSProperties => ({ display: "-webkit-box", WebkitLineClamp: lignes, WebkitBoxOrient: "vertical", overflow: "hidden", overflowWrap: "anywhere" });
-const BOUTON: CSSProperties = { minHeight: 44, fontSize: 14.5, width: "100%", boxSizing: "border-box", display: "flex", alignItems: "center", justifyContent: "center", textDecoration: "none", whiteSpace: "normal" };
+const LIGNE: CSSProperties = { display: "flex", alignItems: "center", gap: 10, width: "100%", minHeight: 44, boxSizing: "border-box", padding: "4px 8px", border: "none", borderRadius: 10, background: "transparent", font: "inherit", fontSize: 14.5, fontWeight: 600, color: SOMBRE, textAlign: "left", textDecoration: "none", cursor: "pointer" };
+const AU_SURVOL = ["modifier", "client", "appeler"];
 
-export function BulleReservation({ bulle, r, ou, retard, instant, vip, venues, niveaux, catalogueResa, note, lire, retenir, quitter, fermer, voirClient, modifier, changerTable }: {
+export function BulleReservation({ bulle, r, ou, retard, instant, vip, venues, niveaux, catalogueResa, note, lire, retenir, quitter, fermer, lignes, partir }: {
   bulle: Bulle; r: Reservation;
   /** Zone et table, en clair */
   ou: string; retard: boolean; instant: InstantParis;
@@ -115,9 +119,10 @@ export function BulleReservation({ bulle, r, ou, retard, instant, vip, venues, n
   lire: (clientId: string) => Promise<ClientLu>;
   retenir: () => void; quitter: () => void;
   fermer: (rendreFocus: boolean) => void;
-  voirClient: () => void; modifier: () => void;
-  /** Choisir une autre table dans une liste : ce que le glisser fait, pour le clavier et le lecteur d'écran. null : elle n'occupe pas de table */
-  changerTable: (() => void) | null;
+  /** Ce qu'on peut faire de cette réservation, comme dans le menu de sa pastille d'état. Au survol, les trois plus courantes. */
+  lignes: LigneMenu[];
+  /** Ferme le pop-up, puis fait l'action */
+  partir: (action: () => void) => void;
 }) {
   const { fixe } = bulle, clientId = r.client_id;
   const cadre = useRef<HTMLDivElement>(null), arme = useRef(false);
@@ -161,12 +166,17 @@ export function BulleReservation({ bulle, r, ou, retard, instant, vip, venues, n
   const plats = (client?.plats_habituels ?? []).filter((p) => !p.plusALaCarte).map((p) => p.nom);
   const noteTexte = (titre: string, texte: string): ReactNode => <div style={{ ...court(3), fontSize: 13.5, lineHeight: 1.4 }}><span style={{ color: MUTED }}>{titre} : </span>{texte}</div>;
   const place: CSSProperties = feuille ? { left: 0, right: 0, bottom: clavier.bas, maxHeight: `calc(100dvh - ${clavier.haut + clavier.bas + 24}px)` } : placerBulle(bulle.ancre);
+  // Touché, le pop-up porte toutes les actions : il prend la hauteur de l'écran s'il le faut, sous sa ligne quand il y tient, sinon il remonte (l'espace au-dessus se réduit)
+  const deplie = fixe && !feuille, bords = placerBulle(bulle.ancre);
+  const enPlace = (contenu: ReactNode) => (deplie
+    ? <div className="bulle-place" style={{ left: bords.left, width: bords.width }}><div aria-hidden="true" style={{ flex: `0 1 ${Math.max(0, bulle.ancre.bas - 2)}px`, minHeight: 0 }} />{contenu}</div>
+    : contenu);
   return (
     <>
       <style>{STYLE}</style>
       {/* Fixé : toucher ailleurs le ferme, sans ouvrir ce qui se trouve dessous */}
       {fixe && <div className={`bulle-voile${feuille ? " sombre" : ""}`} onClick={(e) => { e.stopPropagation(); if (arme.current) fermer(true); }} />}
-      <div ref={cadre} tabIndex={-1} role="dialog" aria-modal={fixe || undefined} aria-label={`Réservation de ${nomComplet(r)}`} className={`bulle-resa${feuille ? " feuille" : ""}`} style={place}
+      {enPlace(<div ref={cadre} tabIndex={-1} role="dialog" aria-modal={fixe || undefined} aria-label={`Réservation de ${nomComplet(r)}`} className={`bulle-resa${feuille ? " feuille" : ""}`} style={deplie ? undefined : place}
         onKeyDown={tourner} onClickCapture={(e) => { if (!arme.current) { e.preventDefault(); e.stopPropagation(); } }}
         onPointerEnter={(e) => { if (e.pointerType === "mouse") retenir(); }} onPointerLeave={(e) => { if (e.pointerType === "mouse") quitter(); }}>
         <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 10, padding: feuille ? "14px 16px calc(16px + env(safe-area-inset-bottom, 0px))" : 14, color: SOMBRE }}>
@@ -198,14 +208,21 @@ export function BulleReservation({ bulle, r, ou, retard, instant, vip, venues, n
             {clientId && !client && <div role="status" style={{ color: fiche ? OCRE_FONCE : MUTED, fontSize: 13 }}>{fiche ? "La fiche du client n'a pas pu être lue : allergies et notes ne sont pas affichées." : "Lecture de la fiche du client…"}</div>}
           </div>
 
-          <div style={{ display: "grid", gap: 8 }}>
-            {clientId && <button type="button" style={{ ...BTN, ...BOUTON }} onClick={voirClient}>Voir la fiche client</button>}
-            <button type="button" style={{ ...PRINCIPAL, ...BOUTON }} onClick={modifier}>Modifier la réservation</button>
-            {changerTable && <button type="button" style={{ ...BTN, ...BOUTON }} onClick={changerTable}>{r.table_label ? "Changer de table" : "Choisir une table"}</button>}
-            {r.telephone && <a href={`tel:${r.telephone}`} style={{ ...BTN, ...BOUTON, borderRadius: 10 }}>Appeler&nbsp;<span style={{ color: MUTED, fontWeight: 500 }}>{afficherTelephone(r.telephone)}</span></a>}
+          <div role="group" aria-label="Actions" style={{ borderTop: `1px solid ${BORD_LIGNE}`, margin: "0 -8px", paddingTop: 6 }}>
+            {(fixe ? lignes : lignes.filter((l) => AU_SURVOL.includes(l.cle))).map((l, i) => {
+              const contenu = <><CasePicto ligne={l} /><span style={{ flex: 1, minWidth: 0, display: "grid", lineHeight: 1.25 }}><span>{l.libelle}</span>{l.inactif && <span style={{ fontSize: 11.5, fontWeight: 400, color: MUTED }}>{l.inactif}</span>}</span>{l.detail && <span style={{ color: MUTED, fontWeight: 400, fontSize: 13, whiteSpace: "nowrap" }}>{l.detail}</span>}</>;
+              return (
+                <React.Fragment key={l.cle}>
+                  {fixe && l.separe && i > 0 && <div aria-hidden="true" style={{ height: 1, background: BORD_LIGNE, margin: "4px 8px" }} />}
+                  {l.href
+                    ? <a className="bulle-ligne" href={l.href} style={LIGNE}>{contenu}</a>
+                    : <button type="button" className="bulle-ligne" aria-disabled={l.inactif ? true : undefined} style={{ ...LIGNE, ...(l.inactif ? { color: FAIBLE, cursor: "default" } : {}) }} onClick={() => { if (!l.inactif && l.action) partir(l.action); }}>{contenu}</button>}
+                </React.Fragment>
+              );
+            })}
           </div>
         </div>
-      </div>
+      </div>)}
     </>
   );
 }

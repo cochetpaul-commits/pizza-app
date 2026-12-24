@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useEffect, useRef, type CSSProperties, type KeyboardEvent } from "react";
-import { BORD, BORD_LIGNE, FAIBLE, MUTED, SOMBRE } from "@/components/ui/charte";
+import type { LucideIcon } from "lucide-react";
+import { BORD, BORD_LIGNE, FAIBLE, MUTED, SOMBRE, alpha, teinte } from "@/components/ui/charte";
 import { LIGNE_MENU, MARGE_MENU, MARGE_PHRASE, TITRE_MENU, hauteurMenu, hauteurPhrase, placerMenu, type AncreMenu } from "@/lib/menuFlottant";
 
 /**
@@ -20,6 +21,8 @@ export type LigneMenu = {
   detail?: string;
   /** Pastille ronde devant le libellé : la couleur d'un état */
   couleur?: string;
+  /** Un picto devant le libellé, dans une case teintée de `couleur` si elle est donnée ; il remplace la pastille ronde */
+  icone?: LucideIcon;
   /** Un trait sépare cette ligne de la précédente */
   separe?: boolean;
   /** Une adresse à suivre (tel:) plutôt qu'un geste */
@@ -42,6 +45,16 @@ const LIGNE: CSSProperties = {
   display: "flex", alignItems: "center", gap: 10, width: "100%", minHeight: LIGNE_MENU, boxSizing: "border-box", padding: "0 12px", border: "none", borderRadius: 10,
   background: "transparent", font: "inherit", fontSize: 14, fontWeight: 600, color: SOMBRE, textAlign: "left", textDecoration: "none", cursor: "pointer",
 };
+
+/** La case du picto d'une ligne : teintée pour un état, blanche à bord fin pour une action */
+export function CasePicto({ ligne }: { ligne: Pick<LigneMenu, "icone" | "couleur" | "inactif"> }) {
+  const Icone = ligne.icone, ton = ligne.inactif ? undefined : ligne.couleur;
+  return Icone ? (
+    <span aria-hidden="true" style={{ width: 34, height: 34, boxSizing: "border-box", borderRadius: 9, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", border: `1px solid ${ton ? alpha(ton, 0.35) : BORD}`, background: ton ? teinte(ton, 0.14) : "#fff", color: ton ?? (ligne.inactif ? FAIBLE : SOMBRE) }}>
+      <Icone size={18} />
+    </span>
+  ) : null;
+}
 
 export function MenuFlottant({ titre, message, nom, lignes, ancre, fermer }: {
   /** Rappel de ce sur quoi porte le menu, en tête (pas une ligne à choisir) */
@@ -100,7 +113,8 @@ export function MenuFlottant({ titre, message, nom, lignes, ancre, fermer }: {
         {lignes.map((l, i) => {
           const contenu = (
             <>
-              {l.couleur && <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 5, background: l.couleur, flexShrink: 0 }} />}
+              {l.icone && <CasePicto ligne={l} />}
+              {!l.icone && l.couleur && <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 5, background: l.couleur, flexShrink: 0 }} />}
               <span style={{ flex: 1, minWidth: 0, display: "grid", lineHeight: 1.25 }}>
                 <span>{l.libelle}</span>
                 {l.inactif && <span style={{ fontSize: 11.5, fontWeight: 400, color: MUTED, ...(message ? { overflowWrap: "anywhere" } : { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }) }}>{l.inactif}</span>}

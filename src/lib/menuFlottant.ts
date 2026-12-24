@@ -6,7 +6,7 @@
 export type AncreMenu = { haut: number; bas: number; gauche: number; largeurEcran: number; hauteurEcran: number };
 export type PlaceMenu = { top: number; left: number; width: number; maxHeight: number };
 
-export const LARGEUR_MENU = 290;
+export const LARGEUR_MENU = 320;
 /** Hauteur d'une ligne : la cible du doigt */
 export const LIGNE_MENU = 44;
 /** Ce que le menu ajoute autour de ses lignes : son titre, un trait de séparation, ses marges, l'écart avec les bords de l'écran */
