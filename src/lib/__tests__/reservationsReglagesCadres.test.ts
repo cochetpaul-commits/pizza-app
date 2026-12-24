@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ANCIENS_CADRES, CADRES_REGLAGES, CADRE_D_AVANT, ancienCadreDepasse, cadresChanges, estAncienCadre, lireModifs, lireReglages, miseAJourDuCadre, miseAJourEnClair, type CadreReglages, type Capacites, type ReglagesResa } from "@/lib/reservations";
-import { ANCRES_REGLAGES, SAISIE_VIDE, SUJETS_REGLAGES, apresEnregistrement, brouillonsDe, cleSaisieGardee, controlerCadre, corpsCadre, creneauxProposes, estAncreReglages, lienReglagesCahier, memeBrouillon, poserBrouillon, reprendreSaisie, retirerBrouillon, sujetDemande, sujetsDesCadres, sujetsVisibles, texteSaisie, type Brouillons, type ContexteReglages } from "@/lib/reservationsReglages";
+import { ANCRES_REGLAGES, SAISIE_VIDE, SUJETS_REGLAGES, apresEnregistrement, brouillonsDe, cleOrdreGarde, cleSaisieGardee, controlerCadre, corpsCadre, creneauxProposes, estAncreReglages, lienReglagesCahier, memeBrouillon, poserBrouillon, reprendreOrdre, reprendreSaisie, retirerBrouillon, sujetDemande, sujetsDesCadres, sujetsVisibles, texteOrdre, texteSaisie, type Brouillons, type ContexteReglages } from "@/lib/reservationsReglages";
 import { MODULES_PARAMETRES } from "@/lib/parametres";
 import { canAccess } from "@/lib/rbac";
 
@@ -157,7 +157,7 @@ describe("page des réglages du cahier : qui a changé quoi", () => {
 
   it("aucun nom d'ancien cadre n'est celui d'un cadre d'aujourd'hui, et chaque cadre découpé sait d'où il vient", () => {
     for (const a of ANCIENS_CADRES) expect((CADRES_REGLAGES as readonly string[]).includes(a), a).toBe(false);
-    expect(Object.keys(CADRE_D_AVANT).sort()).toEqual(CADRES_REGLAGES.filter((c) => !["zones", "prise", "telephone", "habitues"].includes(c)).sort());
+    expect(Object.keys(CADRE_D_AVANT).sort()).toEqual(CADRES_REGLAGES.filter((c) => !["zones", "prise", "telephone", "habitues", "ordre-zones", "deuxieme-service", "heures-tables"].includes(c)).sort());
     for (const a of Object.values(CADRE_D_AVANT)) expect(ANCIENS_CADRES).toContain(a);
   });
 
@@ -429,6 +429,14 @@ describe("page des réglages du cahier : la saisie gardée dans l'onglet", () =>
   it("une saisie devenue égale à ce qui est enregistré entre-temps n'est pas reprise", () => {
     const depuis = brouillonsDe({ reglages: lireReglages({ ...reglages, groupeMax: 10 }), capacites });
     expect(Object.keys(reprendreSaisie(texteSaisie(saisie), depuis).brouillons)).toEqual(["ouverture"]);
+  });
+
+  it("l'ordre des tables gardé n'est repris que sur les plans d'où il est parti", () => {
+    expect(cleOrdreGarde("a")).not.toBe(cleSaisieGardee("a"));
+    expect(reprendreOrdre(texteOrdre(["x", "y"], "v1"), "v1")).toEqual(["x", "y"]);
+    expect(reprendreOrdre(texteOrdre(["x"], null), null)).toEqual(["x"]);
+    expect(reprendreOrdre(texteOrdre(["x"], "v1"), "v2")).toBeNull();
+    for (const texte of [null, "", "{", "12", JSON.stringify({ liste: ["x"] }), JSON.stringify({ liste: [1], version: null })]) expect(reprendreOrdre(texte, null)).toBeNull();
   });
 
   it("un texte illisible, une autre version, un cadre inconnu, une forme qui a changé ou une date manquante : rien n'est repris", () => {

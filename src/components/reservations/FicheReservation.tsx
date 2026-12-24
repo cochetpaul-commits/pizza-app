@@ -3,7 +3,8 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ACCENT, ATTENTION, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, FAIBLE, INFO, MAUVAIS, MUTED, OCRE_FONCE, OSWALD, SOMBRE, pastille, surligne } from "@/components/ui/charte";
 import { LIBELLE_TABLE_PREFEREE, cleNom, couvertsPresents, ecrireTables, occupationTables, tablesDe, tablesInconnues, tablesPrises as tablesPrisesA, toutesTables, type PlanSalle as Plan, type TableSituee } from "@/lib/reservationsPlan";
-import { OU_ZONE, attribuerTables, occupeUneTable, phraseHorsZone, phrasePlaces, phraseTouchee, tablesHorsZone, tropPetit } from "@/lib/reservationsPlacement";
+import { OU_ZONE, attribuerTables, motifSansTable, occupeUneTable, phraseHorsZone, phrasePlaces, phraseTouchee, phrasesHorsHeures, tablesHorsZone, tropPetit } from "@/lib/reservationsPlacement";
+import { plagesEnClair, plagesOuvertes, tableOuverte } from "@/lib/reservationsHeures";
 import { useLargeurMin } from "@/hooks/useBureau";
 import { fetchApi } from "@/lib/fetchApi";
 import { getParisDate } from "@/lib/dateHelpers";
@@ -255,7 +256,7 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
   const large = useLargeurMin(1000);
   const [etape, setEtape] = useState<1 | 2>(1);
   const parcours = !resa && !passage && !large;
-  const [ouverts, setOuverts] = useState<Partial<Record<Repli, boolean>>>(passage && !tableDepart ? { table: true } : passage || resa ? {} : { accords: true });
+  const [ouverts, setOuverts] = useState<Partial<Record<Repli, boolean>>>(passage && !tableDepart ? { table: true } : {});
   const repli = (cle: Repli) => ({ ouvert: !!ouverts[cle], basculer: () => setOuverts((o) => ({ ...o, [cle]: !o[cle] })) });
   const replier = (cle: Repli) => setOuverts((o) => ({ ...o, [cle]: false }));
   // Modifier sur un petit écran : l'heure retenue seule, les autres horaires à la demande
@@ -427,6 +428,9 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
   /** La table est attribuée par la règle : le serveur la revérifie, et en reprend une autre au besoin */
   const dOffice = auto && !garde && occupe;
 
+  /** Rien ne convient : le constat, et les heures d'ouverture des tables quand ce sont elles qui empêchent */
+  const sansRien = useMemo(() => (connu && occupe && pour && plan.salles.length > 0 && (auto ? dOffice && !attribuee : table.trim() === "") ? motifSansTable(plan, autres, pour, reglages, { zone: resa ? null : zoneVoulue, maintenant: instant }) : null), [connu, occupe, pour, plan, auto, dOffice, attribuee, table, autres, reglages, resa, zoneVoulue, instant]);
+
   const alertes = useMemo(() => {
     const liste: string[] = [];
     if (dateAChoisir || !svc || !compte({ statut })) return liste;
@@ -441,7 +445,7 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
     const creneau = heureLue ? reglesCreneau(date, svc, heureLue, reglages) : null;
     if (creneau?.maxResa != null && couverts > creneau.maxResa && !passage) liste.push(`${couverts} couverts : ce créneau est prévu pour ${creneau.maxResa} au plus par réservation.`);
     if (!connu) return liste;
-    if (dOffice && pour && !attribuee && plan.salles.length > 0) liste.push(`Aucune table libre${zoneVoulue ? ` ${OU_ZONE[zoneVoulue]}` : ""} pour ${couverts} à cette heure : la réservation sera sans table.`);
+    if (dOffice && sansRien) liste.push(`${sansRien.constat} : la réservation sera sans table.`);
     if (heureLue && creneau?.maxCouverts != null) {
       const surCreneau = (pris.get(heureLue) ?? 0) + couverts;
       if (surCreneau > creneau.maxCouverts) liste.push(`${surCreneau} couverts arriveraient à ${heureLue}, pour ${creneau.maxCouverts} au plus sur ce créneau.`);
@@ -450,7 +454,7 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
     const total = z.pris + couverts;
     if (z.places != null && total > z.places) liste.push(`Avec cette réservation, le ${LIBELLE_SERVICE[svc].toLowerCase()} passe à ${total} couverts ${OU_ZONE[ou]} pour ${z.places} places.`);
     return liste;
-  }, [dateAChoisir, svc, couverts, statut, autres, date, zone, capacites, reglages, heureLue, pris, connu, passage, dOffice, pour, attribuee, plan, zoneVoulue]);
+  }, [dateAChoisir, svc, couverts, statut, autres, date, zone, capacites, reglages, heureLue, pris, connu, passage, dOffice, sansRien]);
 
   // Les tables du plan pour la zone choisie (toutes si aucune), et celles déjà prises sur ce service par d'autres
   const tablesPlan = useMemo(() => toutesTables(plan), [plan]);
@@ -464,6 +468,10 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
   const tablesChoisies = tablesDe(table), choisies = tablesChoisies.map(cleNom);
   const inconnues = tablesInconnues(table, plan);
   const bloquees = tablesPlan.filter((t) => t.bloquee && choisies.includes(cleNom(t.nom))).map((t) => t.nom);
+  /** Fermées à cette heure d'arrivée (heures d'ouverture des tables) : l'équipe peut quand même les prendre, la fiche prévient */
+  const horsHeures = occupe && pour ? phrasesHorsHeures(table, plan, pour, reglages) : [];
+  const fermee = (t: TableSituee) => !!pour && !tableOuverte(t, pour, reglages);
+  const heuresDe = (t: TableSituee) => { const l = pour ? plagesOuvertes(t, pour.jour, pour.service, reglages) : null; return l && l.length > 0 ? `Arrivées ${plagesEnClair(l)} seulement` : "Fermée sur ce service"; };
   const dejaPrises = pour ? tablesChoisies.filter((n) => tablesPrises.has(cleNom(n))) : [];
   // Trop petite : bloque l'enregistrement, sauf « Placer quand même ». Une réservation ancienne déjà serrée reste modifiable
   // tant que ni ses couverts ni sa table ne changent. Remise en service (elle était en attente ou annulée) : à contrôler,
@@ -474,7 +482,7 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
   const bloquePlace = placesTrop != null && placeTouchee && !force;
   // La table habituelle, à poser en un appui quand celle de la réservation manque ou ne convient pas. En modification, rien
   // de libre dans sa zone : une autre zone est proposée, écrite sur le bouton.
-  const sansBonneTable = !auto && table.trim() === "" || placesTrop != null || dejaPrises.length > 0;
+  const sansBonneTable = !auto && table.trim() === "" || placesTrop != null || dejaPrises.length > 0 || horsHeures.length > 0;
   const proposition = useMemo(() => {
     if (!sansBonneTable || !connu || !occupe || !pour) return null;
     const chercher = (z: ZoneResa | null) => attribuerTables(plan, autres, pour, reglages, { zone: z, maintenant: instant, preferees });
@@ -539,6 +547,9 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
   });
   // Seulement ce qui peut s'écrire : pas d'accord sans numéro, ni d'accord e-mail sans adresse ou déjà donné et gardé
   const accordsEcrits: AccordsPrise = telValide ? { ...(accords.sms !== undefined ? { sms: accords.sms } : {}), ...(accords.email === false || (accords.email && email.trim() && (client?.optin_email !== true || adresseChange)) ? { email: accords.email } : {}) } : {};
+  const accordsDonnes = [client?.optin_email && !adresseChange ? "E-mails" : null, client?.optin_sms ? "SMS" : null].filter(Boolean).join(" et ");
+  // L'accord e-mail tombe avec l'ancienne adresse : la ligne repliée le dit aussi
+  const accordTombe = client?.optin_email === true && adresseChange;
   const accordsTouches = Object.keys(accordsEcrits).length > 0;
 
   // Tout ce qui est saisi, à plat. Ce que la fiche du client a rempli seule n'est pas une saisie à perdre.
@@ -683,7 +694,7 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
 
   /** La table que le serveur a retenue, face à celle que la fiche montrait */
   const avisPlace = (a: { table_label: string | null; zone: ZoneResa | null }): AvisPlace => {
-    if (!a.table_label) return { alerte: true, texte: `Réservation enregistrée sans table : aucune n'est libre pour ${couverts} à cette heure.` };
+    if (!a.table_label) return { alerte: true, texte: `Réservation enregistrée sans table : aucune n'est disponible pour ${couverts} à cette heure.` };
     const change = table !== "" && a.table_label !== table;
     return { alerte: change, texte: `${change ? `${ouEnBref(zone, table)} n'est plus libre. ` : ""}Réservation enregistrée : ${ouEnBref(a.zone, a.table_label)}.` };
   };
@@ -853,7 +864,7 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
       </div>
       {exige.email && <label>{etiquette("E-mail", true)}{champEmail}</label>}
       {prisParEnVue && <label>{etiquette("Prise par", true)}{champPrisPar}</label>}
-      <Ligne encadree titre="Accords du client" valeur={accordsTouches ? "À noter à l'enregistrement" : [client?.optin_email && !adresseChange ? "e-mails" : null, client?.optin_sms ? "SMS" : null].filter(Boolean).join(", ") || "Rien de noté"} vide={!accordsTouches} {...repli("accords")}>
+      <Ligne encadree titre="Accords du client" valeur={accordsTouches ? "À noter à l'enregistrement" : accordTombe ? `E-mails : à redemander${client?.optin_sms ? ", SMS acceptés" : ""}` : accordsDonnes ? `${accordsDonnes} acceptés` : "e-mails, SMS"} vide={!accordsTouches && !accordTombe && !accordsDonnes} {...repli("accords")}>
         <AccordsClient client={client} touches={accords} changer={setAccords} adresse={email} telephone={telValide} adresseChange={adresseChange} />
       </Ligne>
       {client && (client.plats_habituels ?? []).length > 0 && (
@@ -874,9 +885,9 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
           <div style={RANGEE}>
             {(preferees ?? []).map((nomTable, i) => {
               const t = tablesPlan.find((x) => cleNom(x.nom) === cleNom(nomTable)), choisie = choisies.includes(cleNom(nomTable)), prise = tablesPrises.get(cleNom(nomTable));
-              const suite = !t ? "plus dans le plan" : prise ? `prise à ${prise[0].heure}` : t.bloquee ? "bloquée" : `${LIBELLE_ZONE[t.zone].toLowerCase()}, ${t.max} p`;
+              const suite = !t ? "plus dans le plan" : prise ? `prise à ${prise[0].heure}` : t.bloquee ? "bloquée" : fermee(t) ? "fermée à cette heure" : `${LIBELLE_ZONE[t.zone].toLowerCase()}, ${t.max} p`;
               return (
-                <button key={nomTable} type="button" disabled={!t} aria-pressed={choisie} style={{ ...choix(choisie), opacity: !t || (prise && !choisie) ? 0.5 : 1 }}
+                <button key={nomTable} type="button" disabled={!t} aria-pressed={choisie} style={{ ...choix(choisie), opacity: !t || ((prise || fermee(t)) && !choisie) ? 0.5 : 1 }}
                   // Ce sont des choix, l'un ou l'autre : la table touchée remplace celle qui était posée, et la zone suit.
                   // Déjà posée, elle seule s'en va : une table réunie avec elle reste
                   onClick={() => { if (!t) return; if (choisie) basculerTable(t); else poser(t.nom, t.zone); }}>
@@ -905,6 +916,7 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
         </div>
       ) : <div style={aSavoir}>{phraseTrop}{force ? " Placée quand même." : ""}</div>)}
       {horsZone && <div style={aSavoir}>{horsZone}</div>}
+      {horsHeures.length > 0 && <div role="status" style={aSavoir}>{horsHeures.join(" ")} Vous pouvez quand même y placer cette réservation.</div>}
       {dejaPrises.map((n) => (
         <div key={n} style={aSavoir}>La table {n} est déjà prise à {tablesPrises.get(cleNom(n))!.map((r) => `${r.heure} (${r.nom})`).join(", ")}.</div>
       ))}
@@ -919,8 +931,8 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
       )}
       {table.trim() === "" && !pour && occupe && <span style={AIDE}>{auto ? "La table s'attribue" : "La table proposée s'affiche"} dès que la date et l&apos;heure sont choisies.</span>}
       {dOffice && pour && !connu && <span role="status" style={AIDE}>La table sera attribuée à l&apos;enregistrement.</span>}
-      {dOffice && pour && connu && !attribuee && tablesPlan.length > 0 && <span style={{ fontSize: 15 }}>Sans table : aucune n&apos;est libre pour {pour.couverts}{zoneVoulue ? ` ${OU_ZONE[zoneVoulue]}` : ""} à cette heure.</span>}
-      {!auto && connu && occupe && table.trim() === "" && pour && !proposition && tablesPlan.length > 0 && <div style={aSavoir}>Aucune table libre{zoneVoulue && !resa ? ` ${OU_ZONE[zoneVoulue]}` : ""} pour {pour.couverts} à cette heure.</div>}
+      {dOffice && sansRien && <span style={{ fontSize: 15, lineHeight: 1.4 }}>Sans table. {sansRien.constat}.{sansRien.raison ? ` ${sansRien.raison}` : ""}</span>}
+      {!auto && sansRien && !proposition && <div style={aSavoir}>{sansRien.constat}.{sansRien.raison ? ` ${sansRien.raison}` : ""}</div>}
       {bloquees.length > 0 && <div style={aSavoir}>{bloquees.length > 1 ? `Les tables ${bloquees.join(", ")} sont bloquées` : `La table ${bloquees[0]} est bloquée`} dans le plan de salle : elle{bloquees.length > 1 ? "s ne sont" : " n'est"} jamais proposée{bloquees.length > 1 ? "s" : ""} d&apos;office. Vous pouvez quand même y placer cette réservation.</div>}
       {inconnues.length > 0 && <div style={aSavoir}>{inconnues.join(", ")} : pas dans le plan de salle. Pour réunir des tables, séparez-les par +.</div>}
 
@@ -933,16 +945,16 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
           <>
             <div role="group" aria-label="Tables" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(92px, 1fr))", gap: 8 }}>
               {tablesZone.map((t) => {
-                const choisie = choisies.includes(cleNom(t.nom)), prise = tablesPrises.get(cleNom(t.nom));
+                const choisie = choisies.includes(cleNom(t.nom)), prise = tablesPrises.get(cleNom(t.nom)), close = fermee(t);
                 return (
-                  <button key={t.id} type="button" aria-pressed={choisie} title={prise ? `Déjà prise à ${prise.map((r) => r.heure).join(", ")}` : t.bloquee ? "Table bloquée dans le plan de salle" : undefined}
-                    style={{ ...choix(choisie), padding: "6px 4px", minHeight: 52, display: "grid", justifyItems: "center", lineHeight: 1.25, opacity: prise && !choisie ? 0.5 : 1, ...(t.bloquee ? { border: `1px dashed ${choisie ? ACCENT : BORD}`, color: choisie ? SOMBRE : FAIBLE } : {}) }} onClick={() => basculerTable(t)}>
-                    <b style={{ fontSize: 16 }}>{t.nom}</b> <span style={{ color: t.bloquee ? FAIBLE : MUTED, fontWeight: 500, fontSize: 12.5 }}>{t.max} p{prise ? ` · ${prise[0].heure}` : t.bloquee ? " · bloquée" : ""}</span>
+                  <button key={t.id} type="button" aria-pressed={choisie} title={prise ? `Déjà prise à ${prise.map((r) => r.heure).join(", ")}` : t.bloquee ? "Table bloquée dans le plan de salle" : close ? heuresDe(t) : undefined}
+                    style={{ ...choix(choisie), padding: "6px 4px", minHeight: 52, display: "grid", justifyItems: "center", lineHeight: 1.25, opacity: (prise || close) && !choisie ? 0.5 : 1, ...(t.bloquee ? { border: `1px dashed ${choisie ? ACCENT : BORD}`, color: choisie ? SOMBRE : FAIBLE } : {}) }} onClick={() => basculerTable(t)}>
+                    <b style={{ fontSize: 16 }}>{t.nom}</b> <span style={{ color: t.bloquee ? FAIBLE : MUTED, fontWeight: 500, fontSize: 12.5 }}>{t.max} p{prise ? ` · ${prise[0].heure}` : t.bloquee ? " · bloquée" : close ? " · fermée" : ""}</span>
                   </button>
                 );
               })}
             </div>
-            <div style={AIDE}>{dOffice && table ? "Touchez une table pour la choisir à la place, puis d'autres pour les réunir." : "Touchez plusieurs tables pour les réunir."} Une table grisée est prise pendant le temps de table de cette réservation.{tablesZone.some((t) => t.bloquee) ? " Une table en pointillé est bloquée dans le plan de salle." : ""}</div>
+            <div style={AIDE}>{dOffice && table ? "Touchez une table pour la choisir à la place, puis d'autres pour les réunir." : "Touchez plusieurs tables pour les réunir."} Une table grisée est prise pendant le temps de table de cette réservation{tablesZone.some(fermee) ? ", ou fermée à cette heure d'arrivée" : ""}.{tablesZone.some((t) => t.bloquee) ? " Une table en pointillé est bloquée dans le plan de salle." : ""}</div>
           </>
         )}
         <label><span style={ETIQUETTE}>Ou écrire le numéro</span><input value={table} onChange={(e) => ecrireTable(e.target.value)} placeholder="12, ou 12 + 13" maxLength={200} autoComplete="off" style={SAISIE} /></label>

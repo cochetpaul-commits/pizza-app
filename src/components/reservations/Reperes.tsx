@@ -93,7 +93,7 @@ export function AccordsClient({ client, touches, changer, adresse, telephone, ad
     const nom = cle === "email" ? "E-mails d'information" : "SMS d'information";
     const donne = cle === "email" ? client?.optin_email === true : client?.optin_sms === true, depuis = cle === "email" ? client?.optin_email_le : client?.optin_sms_le;
     const tombe = cle === "email" && donne && adresseChange, manque = !telephone ? "Il faut d'abord un numéro de téléphone." : cle === "email" && !adresse.trim() ? "Il faut d'abord une adresse e-mail." : null;
-    const actuel = client ? <div style={AIDE}>Accord actuel : <b style={{ color: SOMBRE }}>{accordEnClair(donne, depuis)}</b>{tombe ? ". L'adresse change : cet accord tombera, redemandez-le." : ""}</div> : null;
+    const actuel = client ? <div style={AIDE}>Accord actuel : <b style={{ color: SOMBRE }}>{accordEnClair(donne, depuis)}</b>{tombe ? ". L'adresse change : à redemander." : ""}</div> : null;
     if (donne && !tombe) {
       return (
         <div key={cle} style={{ display: "grid", gap: 6, justifyItems: "start" }}>
@@ -108,7 +108,7 @@ export function AccordsClient({ client, touches, changer, adresse, telephone, ad
       <div key={cle} style={{ display: "grid", gap: 4 }}>
         <label style={{ display: "flex", alignItems: "center", gap: 10, minHeight: 44, fontSize: 15, fontWeight: 600, cursor: manque ? "default" : "pointer", color: manque ? MUTED : SOMBRE }}>
           <input type="checkbox" checked={!manque && touches[cle] === true} disabled={!!manque} onChange={(e) => poser(cle, e.target.checked ? true : undefined)} style={{ width: 22, height: 22, flex: "none", margin: 0 }} />
-          Le client accepte les {cle === "email" ? "e-mails" : "SMS"} d&apos;information
+          Accepte nos {cle === "email" ? "e-mails" : "SMS"}
         </label>
         <div style={AIDE}>À lui dire : {PHRASE_ACCORD[cle]}</div>
         {actuel}
@@ -119,5 +119,5 @@ export function AccordsClient({ client, touches, changer, adresse, telephone, ad
       </div>
     );
   };
-  return <>{(["email", "sms"] as const).map(accord)}<div style={AIDE}>Facultatif. Ne cochez que si le client a dit oui : son accord et la date du jour sont notés sur sa fiche. Sans rapport avec l&apos;e-mail de confirmation de sa réservation.</div></>;
+  return <>{(["email", "sms"] as const).map(accord)}<div style={AIDE}>Facultatif : cochez seulement si le client dit oui.</div></>;
 }

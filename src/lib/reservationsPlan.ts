@@ -1,3 +1,4 @@
+import { tableOuverte } from "@/lib/reservationsHeures";
 import { ZONES, compte, jardinDu, minutes, reglesCreneau, trancheDe, type ReglagesResa, type Reservation, type ServiceResa, type ZoneResa } from "@/lib/reservations";
 
 /**
@@ -61,7 +62,8 @@ export type PlanSalle = {
   groupes: GroupePlan[];
   /**
    * L'ordre de priorité, unique pour les tables (leur nom en minuscules, `cleNom`) et les groupes (« g: » + identifiant).
-   * Ce qui n'y figure pas vient après, dans l'ordre du plan.
+   * Ce qui n'y figure pas vient après, dans l'ordre du plan. Une seule liste en base, mais elle ne se compare qu'à
+   * l'intérieur d'une zone : à l'écran ce sont trois listes, une par zone (`ordreParZone`).
    */
   ordre: string[];
 };
@@ -307,6 +309,23 @@ export function reprendreReleve(salles: SallePlan[], releve: Pick<PlanSalle, "gr
   const ordre = releve.ordre.flatMap((k) => (duReleve.has(k) ? (repris.has(k) ? [k] : []) : ou.has(k) ? [cleTable(ou.get(k)!.id)] : []));
   return { reperes: { groupes, ordre: [...new Set(ordre)] }, ecartes };
 }
+/**
+ * Les trois listes de l'ordre d'attribution, une par zone, tables et groupes : ce qui a été rangé garde son rang, le reste
+ * suit dans l'ordre du plan (les tables, puis les groupes). Un ordre saisi quand la liste était unique se répartit ainsi.
+ */
+export function ordreParZone(salles: SallePlan[], r: Reperes): Record<ZoneResa, string[]> {
+  const de = (z: ZoneResa) => {
+    const siennes = salles.filter((s) => s.zone === z), ids = new Set(siennes.map((s) => s.id));
+    const cles = [...siennes.flatMap((s) => s.tables.map((t) => cleTable(t.id))), ...r.groupes.filter((g) => ids.has(g.salle)).map((g) => cleGroupe(g.id))];
+    return [...r.ordre.filter((k) => cles.includes(k)), ...cles.filter((k) => !r.ordre.includes(k))];
+  };
+  return { salle: de("salle"), pergolas: de("pergolas"), jardin: de("jardin") };
+}
+/** L'ordre après avoir rangé une zone (null : elle revient à l'ordre du plan) ; celui des autres zones ne bouge pas */
+export function rangerZone(salles: SallePlan[], r: Reperes, zone: ZoneResa, liste: string[] | null): string[] {
+  const siennes = new Set(ordreParZone(salles, r)[zone]);
+  return [...r.ordre.filter((k) => !siennes.has(k)), ...(liste ?? [])];
+}
 /** Les groupes et l'ordre d'un plan, reportés sur de nouvelles salles : un renommage suit, une table retirée s'efface */
 export const suivreTables = (avant: PlanSalle, salles: SallePlan[]): PlanSalle => planAvec(salles, reperesDe(avant));
 
@@ -448,6 +467,22 @@ export function tablesPrises(liste: Reservation[], pour: Pick<Reservation, "jour
   return m;
 }
 
+/**
+ * Regrouper le deuxième service : une table « se libère juste avant » une arrivée si une réservation du même service la
+ * quitte au plus tant de minutes avant l'heure demandée. Au-delà, la table a attendu : ce n'est plus un renouvellement.
+ */
+export const RENOUVELLEMENT_MINUTES = 45;
+/** Les tables qui se libèrent juste avant cette arrivée. Des clients déjà repartis comptent, même partis plus tôt que prévu. */
+export function tablesRenouvelees(liste: Reservation[], pour: Pick<Reservation, "jour" | "service" | "heure">, reglages: ReglagesResa, sauf?: string | null, maintenant?: Maintenant): Set<string> {
+  const arrivee = minutes(pour.heure), m = new Set<string>();
+  for (const r of liste) {
+    if (r.id === sauf || r.jour !== pour.jour || r.service !== pour.service || !compte(r)) continue;
+    const p = tempsDeTable(r, reglages, maintenant), fin = r.statut === "terminee" ? Math.min(p.fin, arrivee) : p.fin;
+    if (p.debut < arrivee && fin <= arrivee && arrivee - fin <= RENOUVELLEMENT_MINUTES) for (const nom of tablesDe(r.table_label)) m.add(cleNom(nom));
+  }
+  return m;
+}
+
 const MAX_REUNIES = 6;
 /** Deux tables sont voisines si moins de 1,6 m les sépare, bord à bord : au-delà, on ne les réunit pas */
 export const ECART_VOISINES = 1.6;
@@ -455,74 +490,86 @@ const ecartEntre = (a: TablePlan, b: TablePlan) => Math.hypot(Math.max(0, Math.a
 /** Ce qu'une recherche a le droit de proposer : chaque table, et chaque groupe (dont toutes les tables doivent passer aussi) */
 export type FiltrePlan = { table: (t: TablePlan, s: SallePlan) => boolean; groupe?: (g: GroupePlan, s: SallePlan) => boolean };
 /**
- * La table à proposer pour une réservation, parmi ce qui est libre pendant son temps de table et n'est pas bloqué :
- * une table où le groupe tient (sans descendre sous son minimum si possible), ou un groupe de tables défini dans le
- * plan, toutes ses tables libres, pour un nombre de couverts entre son mini et son maxi.
- * Le choix : le moins de places vides (pour un groupe, celles de ses tables) ; à égalité, une table seule avant un groupe ;
- * puis le premier dans l'ordre de priorité du plan ; puis l'ordre du plan.
- * Si rien ne convient, on réunit des tables voisines de la même salle, le moins possible et les plus proches, sauf quand
- * un groupe du plan est défini pour ce nombre de couverts : alors seules les compositions définies réunissent des
- * tables (`voisines` lève cette réserve : sert à situer les réservations sans table, que l'équipe placera à la main).
- * Un nombre de couverts qu'aucun groupe ne couvre se réunit donc encore par voisinage, même dans un plan qui a des groupes.
- * Avec une zone demandée, on ne cherche que là ; sinon partout, sauf au jardin quand il est fermé ce jour-là sur ce service (voir jardinDu).
- * Rend les noms des tables, ou null si rien ne convient.
+ * La table à proposer pour une réservation, parmi ce qui est libre pendant son temps de table, pas bloqué, et ouvert à son
+ * heure d'arrivée (réglage `heuresTables`) : une table, ou un groupe de tables défini dans le plan dont toutes les tables
+ * conviennent. La même règle pour l'équipe, la revérification du serveur et la réservation en ligne.
+ *
+ * Avec une zone demandée, on ne cherche que là. Sinon les zones se suivent dans l'ordre réglé (`ordreZones`), sans celles
+ * fermées sur ce service, ni le jardin quand il est fermé ce jour-là (voir jardinDu) :
+ * 1. la première zone qui a une table ou un groupe à la bonne taille (couverts entre son mini et son maxi) ;
+ * 2. aucune zone n'en a : la première qui a une table plus grande que nécessaire ;
+ * 3. toujours rien : la première où des tables voisines se réunissent.
+ * Dans une zone : le moins de places vides (pour un groupe, celles de ses tables) ; une table seule avant un groupe ; puis,
+ * si `regrouperServices` est allumé, ce qui se libère juste avant (pour un groupe, toutes ses tables) ; puis l'ordre de la
+ * zone (`ordre`), et à défaut celui du plan.
+ *
+ * Tables voisines réunies : de la même salle, le moins possible et les plus proches, sauf quand un groupe du plan est
+ * défini pour ce nombre de couverts : alors seules les compositions définies réunissent des tables (`voisines` lève cette
+ * réserve : sert à situer les réservations sans table, que l'équipe placera à la main). Un nombre de couverts qu'aucun
+ * groupe ne couvre se réunit donc encore par voisinage, même dans un plan qui a des groupes.
+ * `horsHeures` : ne pas regarder les heures d'ouverture (pour dire pourquoi rien n'est proposé, ou situer une réservation
+ * que l'équipe mettra quand même quelque part). Rend les noms des tables, ou null si rien ne convient.
  *
  * `preferees` (26/12/2026) : les tables préférées du client, dans son ordre. La première qui est libre pendant son temps
- * de table, non bloquée, assez grande pour le groupe et dans une zone où l'on cherche (la zone demandée, sinon une zone
- * ouverte sur ce service, le jardin seulement s'il est ouvert) est proposée avant tout le reste, avec `preferee: true`.
- * Aucune ne convient : la règle habituelle. Seul le cahier passe cette option, pour un client que l'équipe a reconnu ;
- * la réservation en ligne ne la passe jamais (rien n'y identifie le client de façon sûre : un numéro tapé suffirait à
- * prendre la table d'un habitué).
+ * de table, non bloquée, ouverte à cette heure, assez grande pour le groupe et dans une zone où l'on cherche est proposée
+ * avant tout le reste, avec `preferee: true`. Aucune ne convient : la règle habituelle. Seul le cahier passe cette option,
+ * pour un client que l'équipe a reconnu ; la réservation en ligne ne la passe jamais (rien n'y identifie le client de façon
+ * sûre : un numéro tapé suffirait à prendre la table d'un habitué).
  */
 export function proposerTables(plan: PlanSalle, liste: Reservation[], pour: Pick<Reservation, "jour" | "service" | "heure" | "couverts">, reglages: ReglagesResa,
-  options: { zone?: ZoneResa | null; sauf?: string | null; maintenant?: Maintenant; filtre?: FiltrePlan; voisines?: boolean; preferees?: readonly string[] | null } = {}): { tables: string[]; zone: ZoneResa; preferee?: true } | null {
+  options: { zone?: ZoneResa | null; sauf?: string | null; maintenant?: Maintenant; filtre?: FiltrePlan; voisines?: boolean; preferees?: readonly string[] | null; horsHeures?: boolean } = {}): { tables: string[]; zone: ZoneResa; preferee?: true } | null {
   const prises = tablesPrises(liste, pour, reglages, options.sauf, options.maintenant);
   const f = options.filtre;
-  const libre = (t: TablePlan, s: SallePlan) => !t.bloquee && !prises.has(cleNom(t.nom)) && (!f || f.table(t, s));
-  const dans = (salles: SallePlan[]) => chercher(plan, salles, libre, f?.groupe, pour.couverts, !!options.voisines);
+  const libre = (t: TablePlan, s: SallePlan) => !t.bloquee && !prises.has(cleNom(t.nom)) && (!f || f.table(t, s)) && (!!options.horsHeures || tableOuverte({ id: t.id, zone: s.zone }, pour, reglages));
   // Sans zone demandée : jamais une zone fermée sur ce service ; le jardin seulement s'il est ouvert
-  const ouvertes = plan.salles.filter((s) => reglages.enLigne.zones[pour.service][s.zone] !== "fermee");
-  const jardinOuvert = () => jardinDu(pour.jour, pour.service, reglages).ouvert;
-  if (options.preferees && options.preferees.length > 0) {
-    const cherchees = options.zone ? plan.salles.filter((s) => s.zone === options.zone) : ouvertes.filter((s) => s.zone !== "jardin" || jardinOuvert());
-    for (const nom of options.preferees) {
-      if (typeof nom !== "string") continue;
-      for (const s of cherchees) {
-        const t = s.tables.find((x) => cleNom(x.nom) === cleNom(nom));
-        if (t && t.max >= pour.couverts && libre(t, s)) return { tables: [t.nom], zone: s.zone, preferee: true };
-      }
+  const zones = options.zone ? [options.zone] : reglages.ordreZones.filter((z) => reglages.enLigne.zones[pour.service][z] !== "fermee" && (z !== "jardin" || jardinDu(pour.jour, pour.service, reglages).ouvert));
+  const parZone = zones.map((z) => plan.salles.filter((s) => s.zone === z));
+  for (const nom of options.preferees ?? []) {
+    if (typeof nom !== "string") continue;
+    for (const s of parZone.flat()) {
+      const t = s.tables.find((x) => cleNom(x.nom) === cleNom(nom));
+      if (t && t.max >= pour.couverts && libre(t, s)) return { tables: [t.nom], zone: s.zone, preferee: true };
     }
   }
-  if (options.zone) return dans(plan.salles.filter((s) => s.zone === options.zone));
-  // À l'abri d'abord, le jardin seulement s'il ne reste rien d'autre
-  return dans(ouvertes.filter((s) => s.zone !== "jardin")) ?? (jardinOuvert() ? dans(ouvertes.filter((s) => s.zone === "jardin")) : null);
+  const renouvelees = reglages.regrouperServices ? tablesRenouvelees(liste, pour, reglages, options.sauf, options.maintenant) : new Set<string>();
+  return chercher(plan, parZone, libre, f?.groupe, pour.couverts, !!options.voisines, renouvelees);
 }
 /** Ce que le cahier écrit à côté d'une table proposée parce que le client la préfère */
 export const LIBELLE_TABLE_PREFEREE = "table préférée du client";
-function chercher(plan: PlanSalle, salles: SallePlan[], libre: (t: TablePlan, s: SallePlan) => boolean, groupeOk: FiltrePlan["groupe"], n: number, voisines: boolean): { tables: string[]; zone: ZoneResa } | null {
-  const libres = salles.map((s) => ({ salle: s, tables: s.tables.filter((t) => libre(t, s)) }));
+type Libres = { salle: SallePlan; tables: TablePlan[] }[];
+type Choisies = { tables: string[]; zone: ZoneResa };
+/** `parZone` : les salles de chaque zone où chercher, dans l'ordre des zones */
+function chercher(plan: PlanSalle, parZone: SallePlan[][], libre: (t: TablePlan, s: SallePlan) => boolean, groupeOk: FiltrePlan["groupe"], n: number, voisines: boolean, renouvelees: ReadonlySet<string>): Choisies | null {
+  const zones: Libres[] = parZone.map((salles) => salles.map((s) => ({ salle: s, tables: s.tables.filter((t) => libre(t, s)) })));
   const rangs = new Map(plan.ordre.map((k, i) => [k, i]));
-  const rang = (cle: string) => rangs.get(cle) ?? Number.MAX_SAFE_INTEGER;
-  // Les tables seules, dans l'ordre du plan, puis les groupes définis
-  const candidats: { noms: string[]; zone: ZoneResa; vides: number; rang: number }[] = [];
-  for (const { salle, tables } of libres) for (const t of tables) {
-    if (t.max >= n) candidats.push({ noms: [t.nom], zone: salle.zone, vides: t.max - n + (n < t.min ? 100 : 0), rang: rang(cleNom(t.nom)) });
+  type Candidat = Choisies & { juste: boolean; vides: number; renouvelee: number; rang: number };
+  const candidat = (tables: TablePlan[], zone: ZoneResa, juste: boolean, cle: string): Candidat => ({
+    tables: tables.map((t) => t.nom), zone, juste, rang: rangs.get(cle) ?? Number.MAX_SAFE_INTEGER,
+    // Les places vides d'un groupe sont celles des tables, pas le maxi déclaré ; un groupe où l'on serre n'en laisse aucune
+    vides: Math.max(0, tables.reduce((s, t) => s + t.max, 0) - n), renouvelee: tables.every((t) => renouvelees.has(cleNom(t.nom))) ? 0 : 1,
+  });
+  // Dans chaque zone, les tables seules dans l'ordre du plan, puis les groupes définis : le tri garde cet ordre à égalité
+  const candidats = zones.map((libres) => [
+    ...libres.flatMap(({ salle, tables }) => tables.filter((t) => t.max >= n).map((t) => candidat([t], salle.zone, n >= t.min, cleNom(t.nom)))),
+    ...plan.groupes.flatMap((g) => {
+      const l = n < g.min || n > g.max ? undefined : libres.find((x) => x.salle.id === g.salle);
+      if (!l || (groupeOk && !groupeOk(g, l.salle))) return [];
+      const tables = g.tables.flatMap((nom) => l.tables.find((t) => cleNom(t.nom) === cleNom(nom)) ?? []);
+      return tables.length === g.tables.length ? [candidat(tables, l.salle.zone, true, cleGroupe(g.id))] : [];
+    }),
+  ].sort((a, b) => a.vides - b.vides || a.tables.length - b.tables.length || a.renouvelee - b.renouvelee || a.rang - b.rang));
+  for (const juste of [true, false]) for (const l of candidats) {
+    const c = l.find((x) => x.juste === juste);
+    if (c) return { tables: c.tables, zone: c.zone };
   }
-  for (const g of plan.groupes) {
-    if (n < g.min || n > g.max) continue;
-    const l = libres.find((x) => x.salle.id === g.salle);
-    if (!l || (groupeOk && !groupeOk(g, l.salle))) continue;
-    const tables = g.tables.map((nom) => l.tables.find((t) => cleNom(t.nom) === cleNom(nom)));
-    if (tables.some((t) => !t)) continue;
-    // Les places vides sont celles des tables, pas le maxi déclaré ; un groupe où l'on serre n'en laisse aucune
-    candidats.push({ noms: tables.map((t) => t!.nom), zone: l.salle.zone, vides: Math.max(0, tables.reduce((s, t) => s + t!.max, 0) - n), rang: rang(cleGroupe(g.id)) });
-  }
-  // À égalité de places vides, une table seule avant un groupe ; le tri garde l'ordre du plan entre candidats à égalité
-  const choisi = candidats.sort((a, b) => a.vides - b.vides || a.noms.length - b.noms.length || a.rang - b.rang)[0];
-  if (choisi) return { tables: choisi.noms, zone: choisi.zone };
   // Un groupe est défini pour ce nombre de couverts : on ne réunit que par les groupes. Les tailles qu'aucun groupe ne
   // couvre (tant que tous ne sont pas saisis) se réunissent encore par voisinage.
   if (!voisines && plan.groupes.some((g) => n >= g.min && n <= g.max)) return null;
+  for (const libres of zones) { const r = reunirVoisines(libres, n); if (r) return r; }
+  return null;
+}
+/** Des tables voisines d'une même salle, réunies pour ce nombre de couverts ; null si aucune réunion n'y suffit */
+function reunirVoisines(libres: Libres, n: number): Choisies | null {
   // Des tables à réunir : depuis chaque table libre, on ajoute une voisine jusqu'à ce que le groupe tienne.
   // Celle qui fait tenir le groupe au plus juste si elle existe, sinon la plus grande : c'est ce qui réunit le moins de tables.
   let mieux: { noms: string[]; zone: ZoneResa; cout: number } | null = null;

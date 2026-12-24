@@ -547,7 +547,7 @@ export function Cahier() {
     </div>
     {!chargement && (
       <div className="resa-plan">
-        <PlanSalle plan={donnees.plan} dispose={donnees.planDispose} modifiable={donnees.modifiable && !donnees.planIllisible} liste={duJour} jour={jour} instant={instant} catalogue={donnees.catalogueResa}
+        <PlanSalle plan={donnees.plan} dispose={donnees.planDispose} modifiable={donnees.modifiable && !donnees.planIllisible} liste={duJour} jour={jour} reglages={reglages} instant={instant} catalogue={donnees.catalogueResa}
           service={svcPlan} changerService={(x) => setServicePlan({ s: x, jour, auto: serviceAuto })} survol={allumee} surSurvol={setSurvol} survoler={(r, el, p) => survoler(r.id, el, p, true)} bouger={(r, el, p) => bouger(r.id, el, p, true)} quitter={quitterBulle}
           ouvrirResa={(r, el) => fixer(r.id, el, null)} nouvelleSur={(t) => { setSurvol(null); refermerBulle(); setFiche({ resa: null, service: svcPlan, table: t }); }}
           ouvrirAtelier={() => setAtelier(true)} />

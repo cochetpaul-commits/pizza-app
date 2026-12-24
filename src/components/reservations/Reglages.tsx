@@ -5,6 +5,8 @@ import Link from "next/link";
 import { ACCENT, ATTENTION, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, MAUVAIS, MUTED, OSWALD, SOMBRE, TD, TH, filtre, h1, messageEtat, surligne } from "@/components/ui/charte";
 import { EtatVide } from "@/components/ui/EtatVide";
 import { Bloc, CadreReglage, Ligne, Rangee, type EtatCadre } from "@/components/reservations/CadreReglage";
+import { HeuresTables } from "@/components/reservations/HeuresTables";
+import { ListeOrdre, OrdreTables } from "@/components/reservations/OrdreTables";
 import { PiluleEtiquette } from "@/components/reservations/PiluleEtiquette";
 import { ReglagesEtiquettes } from "@/components/reservations/ReglagesEtiquettes";
 import { useBureau, useLargeurMin } from "@/hooks/useBureau";
@@ -15,13 +17,14 @@ import { useProfile } from "@/lib/ProfileContext";
 import {
   CADRES_REGLAGES, ETATS_ZONE, LIBELLE_ETAT_ZONE, LIBELLE_OBLIGATOIRE, LIBELLE_POSITION_JARDIN, LIBELLE_TYPE_PLUIE, LIBELLE_ZONE, PAS_POSSIBLES, POSITIONS_JARDIN,
   TRANCHES, TYPES_PLUIE, ZONES, dureeTexte, estJourMois, jourMoisEnClair, miseAJourDuCadre,
-  type CadreReglages, type Capacites, type Fermeture, type Obligatoires, type ReglagesResa, type ServiceResa,
+  type CadreReglages, type Capacites, type Fermeture, type Obligatoires, type ReglagesResa, type ServiceResa, type ZoneResa,
 } from "@/lib/reservations";
 import {
-  CRENEAU_VIDE, EXCEPTION_VIDE, NIVEAU_VIDE, apresEnregistrement, brouillonsDe, cleSaisieGardee, controlerCadre, corpsCadre, creneauxProposes, lienReglagesCahier, listeCreneaux, memeBrouillon,
-  poserBrouillon, reprendreSaisie, retirerBrouillon, sujetDemande, sujetsDesCadres, sujetsVisibles, texteSaisie,
+  CRENEAU_VIDE, EXCEPTION_VIDE, NIVEAU_VIDE, apresEnregistrement, brouillonsDe, cleOrdreGarde, cleSaisieGardee, controlerCadre, corpsCadre, creneauxProposes, lienReglagesCahier, listeCreneaux, memeBrouillon,
+  poserBrouillon, reprendreOrdre, reprendreSaisie, retirerBrouillon, sujetDemande, sujetsDesCadres, sujetsVisibles, texteOrdre, texteSaisie,
   type AncreReglages, type Brouillons, type ContexteReglages, type DatesAvant, type SaisieCreneau, type SaisieException, type SaisieNiveau, type SaisieReglages,
 } from "@/lib/reservationsReglages";
+import { RENOUVELLEMENT_MINUTES, lirePlan, ordreParZone, planAvec, reperesDe, type PlanSalle } from "@/lib/reservationsPlan";
 import { COULEUR_TEINTE, LIBELLE_TEINTE, TEINTES, type TeinteEtiquette } from "@/lib/reservationsEtiquettes";
 import { BORNES_NIVEAUX } from "@/lib/reservationsNiveaux";
 import { gardePosee, peutSortir, poserGarde } from "@/lib/sortieGardee";
@@ -79,8 +82,10 @@ const codeIntegration = (adresse: string, slug: string): string => {
 <script>window.addEventListener("message",function(e){var f=document.getElementById("${id}");if(f&&e.source===f.contentWindow&&e.data&&e.data.reserverHauteur>0){f.style.height=Math.ceil(e.data.reserverHauteur)+"px";}});</script>`;
 };
 
-type Donnees = { etabId: string; reglages: ReglagesResa; capacites: Capacites; lienSuivi: boolean; plansLisibles: boolean; modifiable: boolean };
-type Reponse = { reglages?: ReglagesResa; capacites?: Capacites; dates?: DatesAvant; lienSuivi?: boolean; plansLisibles?: boolean; modifiable?: boolean; error?: string; conflit?: boolean; cadreChange?: boolean };
+type Donnees = { etabId: string; reglages: ReglagesResa; capacites: Capacites; lienSuivi: boolean; plansLisibles: boolean; modifiable: boolean; plans: Plans | null };
+/** Les plans de salle lus avec les réglages ; `version` null : jamais enregistrés, ce sont ceux de départ */
+type Plans = { plan: PlanSalle; version: string | null };
+type Reponse = { reglages?: ReglagesResa; capacites?: Capacites; dates?: DatesAvant; lienSuivi?: boolean; plansLisibles?: boolean; plan?: unknown; planVersion?: string | null; modifiable?: boolean; error?: string; conflit?: boolean; cadreChange?: boolean };
 const SANS_PLACES: Capacites = { salle: null, pergolas: null, jardin: null };
 const entetes = (etabId: string) => ({ "Content-Type": "application/json", "x-etablissement-id": etabId });
 
@@ -104,7 +109,7 @@ export function ReglagesCahier() {
       if (annule) return;
       if (!res || !res.ok || !j?.reglages) { setPanne({ etabId, message: j?.error ?? "Connexion perdue : les réglages n'ont pas pu être lus." }); return; }
       setPanne(null);
-      setDonnees({ etabId, reglages: j.reglages, capacites: { ...SANS_PLACES, ...j.capacites }, lienSuivi: j.lienSuivi !== false, plansLisibles: j.plansLisibles !== false, modifiable: !!j.modifiable });
+      setDonnees({ etabId, reglages: j.reglages, capacites: { ...SANS_PLACES, ...j.capacites }, lienSuivi: j.lienSuivi !== false, plansLisibles: j.plansLisibles !== false, modifiable: !!j.modifiable, plans: j.plan ? { plan: lirePlan(j.plan), version: j.planVersion ?? null } : null });
     })();
     return () => { annule = true; };
   }, [etabId, piccola, isGroupView, tour]);
@@ -142,14 +147,15 @@ export function ReglagesCahier() {
       )}
       <Cadres key={etabId} donnees={lues} slug={etab.slug ?? ""} direction={direction} sujet={sujetDemande(demande, direction)} nomme={demande != null}
         relire={() => setTour((t) => t + 1)}
-        enregistres={(reglages, capacites) => setDonnees((d) => (d && d.etabId === etabId ? { ...d, reglages, capacites } : d))} />
+        enregistres={(reglages, capacites) => setDonnees((d) => (d && d.etabId === etabId ? { ...d, reglages, capacites } : d))}
+        plansEnregistres={(plans) => setDonnees((d) => (d && d.etabId === etabId ? { ...d, plans } : d))} />
     </div>
   );
 }
 
 type PropsCadre<C extends CadreReglages> = { b: Brouillons[C]; poser: (v: Brouillons[C]) => void; ctx: ContexteReglages };
 
-function Cadres({ donnees, slug, direction, sujet, nomme, relire, enregistres }: {
+function Cadres({ donnees, slug, direction, sujet, nomme, relire, enregistres, plansEnregistres }: {
   donnees: Donnees; slug: string; direction: boolean;
   /** Le sous-menu que dit l'adresse (le premier si elle n'en dit aucun) */
   sujet: AncreReglages;
@@ -157,6 +163,7 @@ function Cadres({ donnees, slug, direction, sujet, nomme, relire, enregistres }:
   nomme: boolean;
   relire: () => void;
   enregistres: (r: ReglagesResa, c: Capacites) => void;
+  plansEnregistres: (p: Plans) => void;
 }) {
   const colonne = useLargeurMin(LARGEUR_COLONNE);
   const { reglages, capacites, etabId } = donnees;
@@ -188,13 +195,52 @@ function Cadres({ donnees, slug, direction, sujet, nomme, relire, enregistres }:
   const poser = <C extends CadreReglages>(c: C) => (v: Brouillons[C]) => { setSaisie((s) => poserBrouillon(s, c, v, base, reglages.modifs, proposes)); setEtats((p) => (p[c]?.envoi ? p : { ...p, [c]: undefined })); };
   const annuler = (c: CadreReglages) => { setSaisie((s) => retirerBrouillon(s, c)); poserEtat(c, null); };
   const modifies = CADRES_REGLAGES.filter((c) => modifie(c));
-  const enAttente = modifies.length > 0;
+  // L'ordre des tables se range dans les plans de salle : il a sa saisie et son envoi à lui (/api/reservations/plan), avec
+  // la version des plans lue quand la saisie a commencé
+  const { plans } = donnees;
+  const [ordre, setOrdre] = useState<{ liste: string[]; depuis: Plans } | null>(() => {
+    if (!plans) return null;
+    let texte: string | null = null;
+    try { texte = window.sessionStorage.getItem(cleOrdreGarde(etabId)); } catch { /* onglet sans mémoire : rien à reprendre */ }
+    const gardee = reprendreOrdre(texte, plans.version);
+    return gardee ? { liste: gardee, depuis: plans } : null;
+  });
+  // Gardé dans l'onglet comme les autres saisies. Plans illisibles : ce qui était gardé attend
+  const plansLus = plans != null;
+  useEffect(() => {
+    try {
+      if (ordre) window.sessionStorage.setItem(cleOrdreGarde(etabId), texteOrdre(ordre.liste, ordre.depuis.version));
+      else if (plansLus) window.sessionStorage.removeItem(cleOrdreGarde(etabId));
+    } catch { /* onglet sans mémoire : la saisie reste tenue par la page */ }
+  }, [ordre, etabId, plansLus]);
+  const [etatOrdre, setEtatOrdre] = useState<EtatCadre>({});
+  const planOrdre = ordre?.depuis.plan ?? plans?.plan ?? null;
+  const reperes = planOrdre ? reperesDe(planOrdre) : null, reperesVus = reperes && ordre ? { ...reperes, ordre: ordre.liste } : reperes;
+  const ordreModifie = !!planOrdre && !!reperes && !!reperesVus && !!ordre && JSON.stringify(ordreParZone(planOrdre.salles, reperesVus)) !== JSON.stringify(ordreParZone(planOrdre.salles, reperes));
+  const enregistrerOrdre = async () => {
+    if (!ordre || !reperesVus || !ordreModifie || etatOrdre.envoi) return;
+    setEtatOrdre({ envoi: true });
+    const { depuis } = ordre;
+    const res = await fetchApi("/api/reservations/plan", { method: "PUT", headers: entetes(etabId), body: JSON.stringify({ plan: planAvec(depuis.plan.salles, reperesVus), version: depuis.version }) }).catch(() => null);
+    const j = res ? ((await res.json().catch(() => null)) as { plan?: unknown; version?: string | null; error?: string } | null) : null;
+    if (!res || !res.ok || !j?.plan) {
+      const change = res?.status === 409;
+      setEtatOrdre({ erreur: change ? "Les plans de salle ont été modifiés sur un autre poste : la page les relit, refaites votre changement." : j?.error ?? (res ? "L'ordre n'a pas pu être enregistré. Réessayez." : "Connexion perdue : l'enregistrement n'est pas confirmé. La page relit les plans : vérifiez l'ordre.") });
+      // Sans réponse ou plans changés ailleurs : la saisie repart de ce qui est en base
+      if (!res || change) { setOrdre(null); relire(); }
+      return;
+    }
+    plansEnregistres({ plan: lirePlan(j.plan), version: j.version ?? null });
+    setOrdre(null); setEtatOrdre({ ok: true });
+  };
+  const enAttente = modifies.length > 0 || ordreModifie;
 
   const sujets = sujetsVisibles(direction);
   const rang = Math.max(0, sujets.findIndex((s) => s.cle === sujet));
   const courant = sujets[rang];
-  const nonEnregistres = sujetsDesCadres(modifies);
-  const enErreur = sujetsDesCadres(CADRES_REGLAGES.filter((c) => !!etats[c]?.erreur));
+  const avecPlans = (l: AncreReglages[], oui: boolean): AncreReglages[] => (oui && !l.includes("plans") ? [...l, "plans"] : l);
+  const nonEnregistres = avecPlans(sujetsDesCadres(modifies), ordreModifie);
+  const enErreur = avecPlans(sujetsDesCadres(CADRES_REGLAGES.filter((c) => !!etats[c]?.erreur)), !!etatOrdre.erreur);
   const titreSujet = (cle: AncreReglages) => sujets.find((s) => s.cle === cle)?.titre ?? "";
 
   // Changer de sous-menu : le clavier et le lecteur d'écran repartent du titre du sujet, ramené en vue s'il ne l'était
@@ -325,9 +371,33 @@ function Cadres({ donnees, slug, direction, sujet, nomme, relire, enregistres }:
       );
       case "telephone": return <CadreReglage titre="Téléphone du restaurant" {...commun("telephone")}><CadreTelephone {...passe("telephone")} /></CadreReglage>;
       case "plans": return (
+        <>
         <CadreReglage id="plans" titre="Plans de salle"
           sous={donnees.plansLisibles ? "Créer les salles, choisir leur taille, poser et placer les tables rondes, carrées ou rectangles." : "Les plans de salle n'ont pas pu être lus : l'atelier ne peut pas s'ouvrir pour le moment."}
           action={donnees.plansLisibles ? <Link href="/reservations?reglage=atelier" style={{ ...BTN, textDecoration: "none" }}>Ouvrir l&apos;atelier</Link> : undefined} />
+        <CadreReglage titre="Ordre des zones" sous="Quand le client n'a pas de préférence, on cherche une table dans cet ordre : d'abord une table à la bonne taille dans chaque zone, puis seulement une table plus grande. La bonne taille se lit entre « au moins » et « au plus » dans l'atelier : une table de 8 réglée à 1 au moins compte comme à la bonne taille pour 2. Le jardin ne compte que lorsqu'il est ouvert." {...commun("ordre-zones")}>
+          <Bloc><div style={{ maxWidth: 420, minWidth: 0 }}><ListeOrdre nom="Ordre des zones" elements={valeur("ordre-zones").ordreZones.map((z) => ({ cle: z, nom: LIBELLE_ZONE[z] }))} changer={(l) => poser("ordre-zones")({ ordreZones: l as ZoneResa[] })} /></div></Bloc>
+        </CadreReglage>
+        <CadreReglage titre="Deuxième service" {...commun("deuxieme-service")}>
+          <Ligne large libelle="Regrouper le deuxième service" aide={`À taille et zone égales, on reprend d'abord une table qui se libère juste avant, ${RENOUVELLEMENT_MINUTES} minutes au plus avant l'heure demandée. Éteint : seul l'ordre des tables compte.`}>
+            <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, cursor: "pointer", minHeight: 40 }}>
+              <input type="checkbox" checked={valeur("deuxieme-service").regrouper} onChange={(e) => poser("deuxieme-service")({ regrouper: e.target.checked })} />
+              Reprendre d&apos;abord les tables qui se libèrent
+            </label>
+          </Ligne>
+        </CadreReglage>
+        <CadreReglage titre="Heures d'ouverture des tables" sous="Les heures d'arrivée acceptées par une zone ou par quelques tables. En dehors, la table n'est jamais attribuée d'office et le site ne la propose pas ; l'équipe peut la choisir à la main, la fiche prévient. Une table suit à la fois ses règles et celles de sa zone." {...commun("heures-tables")}>
+          {plans ? <HeuresTables regles={valeur("heures-tables").regles} poser={(regles) => poser("heures-tables")({ regles })} plan={plans.plan} horaires={reglages.horaires} />
+            : <Bloc><div style={{ fontSize: 13, color: MUTED }}>Les plans de salle n&apos;ont pas pu être lus : les règles ne se modifient pas pour le moment.</div></Bloc>}
+        </CadreReglage>
+        {/* En dernier : ses trois listes sont longues */}
+        {planOrdre && reperesVus && (
+          <CadreReglage id="ordre-tables" titre="Ordre des tables" sous={`Dans chaque zone, la table qui laisse le moins de places vides passe en premier. À égalité, c'est la première de sa liste.${plans && plans.version === null ? " Vos plans n'ont jamais été enregistrés : enregistrer l'ordre enregistre aussi les plans de départ." : ""}`}
+            modifie={ordreModifie} etat={etatOrdre} enregistrer={() => { void enregistrerOrdre(); }} annuler={() => { setOrdre(null); setEtatOrdre({}); }}>
+            <Bloc><OrdreTables salles={planOrdre.salles} reperes={reperesVus} changer={(liste) => { if (etatOrdre.envoi || !(ordre?.depuis ?? plans)) return; setOrdre({ liste, depuis: ordre?.depuis ?? plans! }); setEtatOrdre({}); }} /></Bloc>
+          </CadreReglage>
+        )}
+        </>
       );
       case "etiquettes": return <ReglagesEtiquettes etabId={etabId} />;
       case "habitues": return <CadreReglage titre="Niveaux d'habitués" sous="Un niveau par nombre de venues : le cahier l'affiche tout seul à côté du client, sans rien écrire sur sa fiche." {...commun("habitues")}><CadreHabitues {...passe("habitues")} /></CadreReglage>;

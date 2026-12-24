@@ -5,7 +5,7 @@ import {
 } from "@/lib/reservationsPublic";
 import { sousOption, type Reservation } from "@/lib/reservations";
 import { PROPOSITION_VIDE, ecritureAcceptation, propositionEnAttente, tableApresAcceptation } from "@/lib/reservationsEchanges";
-import { lireReglagesEtab } from "../../../reservations/acces";
+import { lirePlanEtab, lireReglagesEtab } from "../../../reservations/acces";
 import { absentEnBase, envoyerSuivi, noterGeste, retirerDuJournal } from "../../../reservations/courriel";
 import { compterEssais } from "../essais";
 
@@ -135,15 +135,16 @@ async function repondreHoraire(resa: Lue, action: "accepter_horaire" | "garder_h
     await noterGeste(suivi, "proposition_refusee");
     return json({ ok: true, etat: etatSuivi({ statut: resa.statut, jour: resa.jour, heure: resa.heure, maintenant, option: resa.option_jusqu_au }), jour: resa.jour, heure: resa.heure });
   }
-  // La table suit si elle est libre au nouvel horaire : il faut les réglages (durée des tables) et les réservations de
+  // La table suit si elle est libre et ouverte au nouvel horaire : il faut les réglages (durées, heures des tables), le plan et les réservations de
   // ce jour-là. Illisibles : rien n'est changé, la page dit de réessayer.
-  const [reglages, { data: duJour, error }] = await Promise.all([
+  const [reglages, { data: duJour, error }, { plan }] = await Promise.all([
     lireReglagesEtab(resa.etablissement_id),
     supabaseAdmin.from("reservations").select("id, jour, heure, service, couverts, statut, table_label").eq("etablissement_id", resa.etablissement_id).eq("jour", p.jour).limit(2000),
+    lirePlanEtab(resa.etablissement_id),
   ]);
   if (error) throw new Error(error.message);
   const liste = ((duJour ?? []) as unknown as Reservation[]).map((x) => ({ ...x, heure: String(x.heure).slice(0, 5) }));
-  const table = tableApresAcceptation(resa, p, liste, reglages, maintenant);
+  const table = tableApresAcceptation(resa, p, liste, plan, reglages, maintenant);
   const { valeurs, retirerRappel } = ecritureAcceptation(resa, p, table);
   if (!(await ecrire(valeurs))) return json({ error: CHANGEE }, 409);
   // Le jour a changé : le rappel de la veille valait pour l'ancienne date, il repartira pour la nouvelle

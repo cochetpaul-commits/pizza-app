@@ -112,8 +112,8 @@ export function adresseRemplacee(c: { fiche: string | null | undefined; saisie: 
 }
 /** La phrase à dire au client avant de cocher : à quoi il dit oui, et qu'il peut changer d'avis */
 export const PHRASE_ACCORD = {
-  email: "« Souhaitez-vous recevoir nos nouvelles et nos événements par e-mail ? Vous pourrez arrêter quand vous voulez. »",
-  sms: "« Souhaitez-vous recevoir nos nouvelles et nos événements par SMS ? Vous pourrez arrêter quand vous voulez. »",
+  email: "« Nos nouvelles et nos événements par e-mail ? Vous arrêtez quand vous voulez. »",
+  sms: "« Nos nouvelles et nos événements par SMS ? Vous arrêtez quand vous voulez. »",
 } as const;
 
 /* ── La liste du jour ──────────────────────────────────── */

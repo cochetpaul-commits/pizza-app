@@ -8,7 +8,8 @@ import {
   ATTENDUS, CIVILITES, LIBELLE_ZONE, couvertsParCreneau, decalerJour, estJour, jardinDu, occupation, reglesCreneau, reglesDu, serviceDe, suiteModification, totalService, zoneComptee,
   type Capacites, type CiviliteResa, type LigneJournalResa, type ReglagesResa, type Reservation, type ServiceResa, type StatutResa, type ZoneResa,
 } from "@/lib/reservations";
-import { cleNom, tablesDe, tablesPrises } from "@/lib/reservationsPlan";
+import { cleNom, tablesDe, tablesPrises, type PlanSalle } from "@/lib/reservationsPlan";
+import { phrasesHorsHeures } from "@/lib/reservationsPlacement";
 import { BORNES, SOURCE_IMPORT, lireLangue, memeAdresse, reunirEtiquettes } from "@/lib/reservationsImport";
 import { cleEtiquette } from "@/lib/reservationsEtiquettes";
 import { formePlatsHabituels, formeTablesPreferees, lirePlatsHabituels, lireTablesPreferees, type PlatHabituel, type SaisiePlat } from "@/lib/reservationsPreferences";
@@ -173,12 +174,12 @@ const LIBELLE_SERVICE: Record<ServiceResa, string> = { midi: "midi", soir: "soir
 const OU_ZONE: Record<ZoneResa, string> = { salle: "en salle", pergolas: "sous les pergolas", jardin: "au jardin" };
 /**
  * Ce que le nouvel horaire bouscule, avec les règles du cahier (les mêmes que la fiche d'une réservation) : service
- * fermé, heure hors des horaires, jardin fermé, zone fermée, créneau ou zone qui déborde, table déjà prise. Ce sont
+ * fermé, heure hors des horaires, jardin fermé, zone fermée, créneau ou zone qui déborde, table déjà prise ou fermée à cette heure. Ce sont
  * des alertes : elles préviennent l'employé, elles n'empêchent pas de proposer. `liste` : les réservations du jour proposé.
  */
 export function alertesProposition(c: {
   resa: Pick<Reservation, "id" | "couverts" | "zone" | "table_label">; jour: string; heure: string;
-  liste: Reservation[]; reglages: ReglagesResa; capacites: Capacites; maintenant?: Maintenant;
+  liste: Reservation[]; plan: PlanSalle; reglages: ReglagesResa; capacites: Capacites; maintenant?: Maintenant;
 }): string[] {
   const { resa, jour, heure, reglages } = c, service = serviceDe(heure), alertes: string[] = [];
   const regles = reglesDu(jour, service, reglages);
@@ -203,18 +204,22 @@ export function alertesProposition(c: {
     const qui = prises.get(cleNom(nom));
     if (qui) alertes.push(`La table ${nom} est déjà prise à ce moment-là (${qui.map((r) => `${r.heure}, ${r.nom}`).join(" ; ")}) : si le client accepte, la réservation passera sans table.`);
   }
+  for (const p of phrasesHorsHeures(resa.table_label, c.plan, { jour, service, heure }, reglages)) alertes.push(`${p} Si le client accepte, la réservation passera sans table.`);
   return alertes;
 }
 
 /**
  * La table de la réservation une fois le nouvel horaire accepté : elle la garde si aucune de ses tables n'est prise par
- * une autre réservation pendant son nouveau temps de table ; sinon elle passe sans table (null) et l'équipe la replace.
+ * une autre réservation pendant son nouveau temps de table, et si toutes sont ouvertes à la nouvelle heure (une table hors
+ * du plan n'a pas d'heures : elle est gardée) ; sinon elle passe sans table (null) et l'équipe la replace.
  * `liste` : les réservations du jour proposé.
  */
-export function tableApresAcceptation(resa: Pick<Reservation, "id" | "couverts" | "table_label">, p: Proposition, liste: Reservation[], reglages: ReglagesResa, maintenant?: Maintenant): string | null {
+export function tableApresAcceptation(resa: Pick<Reservation, "id" | "couverts" | "table_label">, p: Proposition, liste: Reservation[], plan: PlanSalle, reglages: ReglagesResa, maintenant?: Maintenant): string | null {
   const noms = tablesDe(resa.table_label);
   if (noms.length === 0) return null;
-  const prises = tablesPrises(liste, { jour: p.jour, service: serviceDe(p.heure), heure: p.heure, couverts: resa.couverts }, reglages, resa.id, maintenant);
+  const pour = { jour: p.jour, service: serviceDe(p.heure), heure: p.heure, couverts: resa.couverts };
+  if (phrasesHorsHeures(resa.table_label, plan, pour, reglages).length > 0) return null;
+  const prises = tablesPrises(liste, pour, reglages, resa.id, maintenant);
   return noms.some((n) => prises.has(cleNom(n))) ? null : (resa.table_label ?? null);
 }
 

@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { CADRES_REGLAGES, PLAFOND, POSITIONS_JARDIN, TYPES_PLUIE, ancienCadreDepasse, cadresChanges, estAncienCadre, estJourMois, fusionnerTelephoneRestaurant, lireJardin, lireReglages, type CadreReglages, type Capacites, type ModifsReglages, type PositionJardin, type ReglagesResa, type TypePluie } from "@/lib/reservations";
 import { validerNiveaux } from "@/lib/reservationsNiveaux";
+import { nettoyerRegles, validerHeuresTables } from "@/lib/reservationsHeures";
+import { toutesTables } from "@/lib/reservationsPlan";
 import { accesReservations, ecrireReglages, lireCapacites, lirePlanEtab, lireReglagesEtab, lireReglagesVersion } from "../acces";
 import { origineSuivi } from "../courriel";
 
@@ -10,7 +12,8 @@ export const runtime = "nodejs";
 /**
  * Réglages du cahier de réservations (23/12/2026) : horaires, jours d'ouverture, créneaux, limites, fermetures.
  * GET : les réglages et les places (et `lienSuivi` : les e-mails peuvent-ils porter le lien de suivi du client ?
- * `plansLisibles` : l'atelier des plans de salle peut-il s'ouvrir ?).
+ * `plansLisibles` : l'atelier des plans de salle peut-il s'ouvrir ? ; `plan`, `planVersion`, `planEnregistre` : les plans,
+ * pour l'ordre des tables et leurs heures d'ouverture).
  * PUT { reglages, capacites, cadre?, vu? } : réservé aux managers et à la direction. La page des réglages enregistre
  * cadre par cadre : elle n'envoie que les champs d'un cadre, et tout ce qui n'est pas envoyé garde sa valeur en base.
  * Les cadres sont ceux de CADRES_REGLAGES (un sous-menu en montre un ou plusieurs) : le cadre des places n'envoie que
@@ -31,8 +34,8 @@ export async function GET(req: NextRequest) {
   if ("erreur" in a) return a.erreur;
   try {
     const reglages = await lireReglagesEtab(a.etabId);
-    const [capacites, plansLisibles] = await Promise.all([lireCapacites(a.etabId, reglages), lirePlanEtab(a.etabId).then(() => true, () => false)]);
-    return NextResponse.json({ reglages, capacites, modifiable: a.manager, lienSuivi: origineSuivi() != null, plansLisibles });
+    const [capacites, plans] = await Promise.all([lireCapacites(a.etabId, reglages), lirePlanEtab(a.etabId).catch(() => null)]);
+    return NextResponse.json({ reglages, capacites, modifiable: a.manager, lienSuivi: origineSuivi() != null, plansLisibles: !!plans, plan: plans?.plan ?? null, planVersion: plans?.version ?? null, planEnregistre: plans?.enregistre ?? false });
   } catch {
     return NextResponse.json({ error: "Les réglages du cahier n'ont pas pu être lus. Réessayez." }, { status: 500 });
   }
@@ -86,6 +89,9 @@ export async function PUT(req: NextRequest) {
     const n = validerNiveaux(recus.habitues);
     if ("erreur" in n) return refus(`Habitués : ${n.erreur} Rien n'est enregistré.`, 400);
   }
+  // Les heures d'ouverture des tables : dites ici règle par règle, la relecture laisserait tomber une règle bancale
+  const heures = recus.heuresTables === undefined ? null : validerHeuresTables(recus.heuresTables);
+  if (heures && "erreur" in heures) return refus(`${heures.erreur} Rien n'est enregistré.`, 400);
   const cadre = CADRES_REGLAGES.includes(corps.cadre as CadreReglages) ? (corps.cadre as CadreReglages) : null;
   // Une page restée ouverte sur la version d'avant les sous-menus envoie le nom d'un ancien cadre, avec tous ses champs
   const ancien = estAncienCadre(corps.cadre) ? corps.cadre : null;
@@ -176,9 +182,18 @@ export async function PUT(req: NextRequest) {
     // refusé ici, pour qu'il ne disparaisse pas en silence des pages et des e-mails
     const tel = fusionnerTelephoneRestaurant(avant.telephoneRestaurant, (recus as { telephoneRestaurant?: unknown }).telephoneRestaurant);
     if ("erreur" in tel) return { reponse: refus(tel.erreur, 400) };
+    // Les tables nommées par les règles d'heures doivent être au plan ; celles retirées depuis en sortent
+    let heuresTables = avant.heuresTables;
+    if (heures) {
+      const plans = await lirePlanEtab(a.etabId).catch(() => null);
+      if (!plans) return { reponse: refus("Les plans de salle n'ont pas pu être lus. Rien n'est enregistré, réessayez.", 500) };
+      const n = nettoyerRegles(heures.regles, new Set(toutesTables(plans.plan).map((t) => t.id)), avant.heuresTables);
+      if ("erreur" in n) return { reponse: refus(`${n.erreur} Rien n'est enregistré.`, 400) };
+      heuresTables = n.regles;
+    }
     // Tout part des réglages de la base : horaires, jours d'ouverture, écart, limites et fermetures compris, qu'un
     // cadre qui ne les porte pas ne remet donc pas à leur valeur de départ. Les traces `modifs` ne viennent jamais de l'écran.
-    return { reglages: lireReglages({ ...avant, ...recus, jardin, enLigne: fusion, placesPergolas: pergolas, telephoneRestaurant: tel.valeur, modifs: avant.modifs }, joursFermeture), places };
+    return { reglages: lireReglages({ ...avant, ...recus, jardin, heuresTables, enLigne: fusion, placesPergolas: pergolas, telephoneRestaurant: tel.valeur, modifs: avant.modifs }, joursFermeture), places };
   };
 
   // On n'écrit que si les réglages n'ont pas changé depuis leur lecture. Changés entre-temps (« Ouvrir quand même »

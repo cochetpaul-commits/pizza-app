@@ -361,16 +361,19 @@ describe("cahier de réservations", () => {
     const bloquee = plan({ ordre: ["a"] }, [t("A", 2, 1, { bloquee: true }), t("B", 2, 2), t("C", 4, 3), t("D", 4, 4)]);
     expect(proposerTables(bloquee, [], pour(2), r)!.tables).toEqual(["B"]);
     expect(proposerTables(bloquee, [prise("B"), prise("C"), prise("D")], pour(2), r)).toBeNull();
-    // Le plan de départ : GR6PAX (50 + 60) pour six, 120-130 pour trois à quatre, et l'ordre relevé commence aux pergolas
+    // Le plan de départ : GR6PAX (50 + 60) pour six, 120-130 pour trois à quatre, et sans préférence la salle d'abord ; les pergolas en tête, leur ordre relevé commence par la 180
     expect(proposerTables(PLAN_BELLO_MIO, [], pour(6), r)).toEqual({ tables: ["50", "60"], zone: "salle" });
-    expect(proposerTables(PLAN_BELLO_MIO, [], pour(2), r)).toEqual({ tables: ["180"], zone: "pergolas" });
+    expect(proposerTables(PLAN_BELLO_MIO, [], pour(2), r)).toEqual({ tables: ["1"], zone: "salle" });
+    expect(proposerTables(PLAN_BELLO_MIO, [], pour(2), { ...r, ordreZones: ["pergolas", "salle", "jardin"] })).toEqual({ tables: ["180"], zone: "pergolas" });
     expect(proposerTables(PLAN_BELLO_MIO, [], pour(3), r, { zone: "pergolas" })!.tables).toEqual(["160"]);
     expect(proposerTables(PLAN_BELLO_MIO, [prise("160"), prise("150")], pour(3), r, { zone: "pergolas" })!.tables).toEqual(["120", "130"]);
     // Aucun groupe du plan de départ ne couvre 5, 7, 8 ou 10 couverts : ces tailles se réunissent encore par voisinage
     for (const n of [7, 8, 10]) expect(placesDes(proposerTables(PLAN_BELLO_MIO, [], pour(n), r)!.tables, PLAN_BELLO_MIO)).toBeGreaterThanOrEqual(n);
     expect(proposerTables(PLAN_BELLO_MIO, [], pour(8), r, { zone: "salle" })!.tables).toHaveLength(2);
-    // Cinq couverts, la 20 prise : deux tables réunies à l'abri, pas le jardin
-    const cinq = proposerTables(PLAN_BELLO_MIO, [prise("20")], pour(5), r)!;
+    // Cinq couverts, la 20 prise : jardin fermé, deux tables réunies en salle ; jardin ouvert, sa table à la bonne taille passe avant
+    const jardin = (position: "ferme" | "ouvert") => ({ ...r, jardin: { ...r.jardin, position } });
+    expect(proposerTables(PLAN_BELLO_MIO, [prise("20")], pour(5), jardin("ouvert"))!.zone).toBe("jardin");
+    const cinq = proposerTables(PLAN_BELLO_MIO, [prise("20")], pour(5), jardin("ferme"))!;
     expect([cinq.zone, cinq.tables.length]).toEqual(["salle", 2]);
     // Six couverts sont couverts par GR6PAX : la 50 prise, la salle ne réunit rien d'autre pour six
     expect(proposerTables(PLAN_BELLO_MIO, [prise("50")], pour(6), r, { zone: "salle" })).toBeNull();

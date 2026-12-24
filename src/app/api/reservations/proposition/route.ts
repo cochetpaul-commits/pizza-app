@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import type { Reservation } from "@/lib/reservations";
+import type { PlanSalle } from "@/lib/reservationsPlan";
 import { lienSuivi, maintenantParis, prenomPourCourriel } from "@/lib/reservationsPublic";
 import { PROPOSITION_VIDE, alertesProposition, etatProposition, propositionPossible, textePropositionHoraire, validerProposition } from "@/lib/reservationsEchanges";
-import { accesReservations, lireCapacites, lireReglagesAvecMeteo } from "../acces";
+import { accesReservations, lireCapacites, lirePlanEtab, lireReglagesAvecMeteo } from "../acces";
 import { absentEnBase, envoyerSuivi, jetonDe, origineSuivi } from "../courriel";
 import { COLONNES, MIGRATION_ABSENTE, UUID, pourCahier, relirePourCahier } from "../lignes";
 
@@ -52,20 +53,21 @@ export async function POST(req: NextRequest) {
   const voulu = validerProposition(corps, resa, maintenant);
   if ("erreur" in voulu) return non(voulu.erreur, 400);
 
-  // Les règles du cahier pour le jour proposé : réglages (avec la météo, pour le jardin), places, réservations du jour
-  let reglages, capacites, liste: Reservation[], etabNom: string;
+  // Les règles du cahier pour le jour proposé : réglages (avec la météo, pour le jardin), places, plan de salle, réservations du jour
+  let reglages, capacites, liste: Reservation[], plan: PlanSalle, etabNom: string;
   try {
     reglages = await lireReglagesAvecMeteo(a.etabId, voulu.jour, voulu.jour);
-    const [c, { data: duJour, error: e1 }, { data: etab, error: e2 }] = await Promise.all([
+    const [c, { data: duJour, error: e1 }, { data: etab, error: e2 }, lu] = await Promise.all([
       lireCapacites(a.etabId, reglages),
       supabaseAdmin.from("reservations").select(COLONNES).eq("etablissement_id", a.etabId).eq("jour", voulu.jour).limit(2000),
       supabaseAdmin.from("etablissements").select("nom").eq("id", a.etabId).maybeSingle(),
+      lirePlanEtab(a.etabId),
     ]);
     if (e1 || e2) throw new Error((e1 ?? e2)!.message);
-    capacites = c; etabNom = String(etab?.nom ?? "");
+    capacites = c; plan = lu.plan; etabNom = String(etab?.nom ?? "");
     liste = ((duJour ?? []) as unknown as Record<string, unknown>[]).map((r) => pourCahier(r, { manager: true, catalogue: null }) as unknown as Reservation);
   } catch { return non("Les réglages du cahier n'ont pas pu être lus. Réessayez.", 503); }
-  const alertes = alertesProposition({ resa, jour: voulu.jour, heure: voulu.heure, liste, reglages, capacites, maintenant });
+  const alertes = alertesProposition({ resa, jour: voulu.jour, heure: voulu.heure, liste, plan, reglages, capacites, maintenant });
   if (corps.verifier === true) return NextResponse.json({ alertes });
 
   const origine = origineSuivi();

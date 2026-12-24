@@ -1,4 +1,5 @@
 import { compte, type ReglagesResa, type Reservation, type ZoneResa } from "@/lib/reservations";
+import { enumerer, phrasesFermees, tableOuverte } from "@/lib/reservationsHeures";
 import { cleGroupe, cleNom, ecrireTables, proposerTables, tablesDe, tablesPrises, toutesTables, type Maintenant, type PlanSalle, type TableSituee } from "@/lib/reservationsPlan";
 
 /**
@@ -28,8 +29,7 @@ export function tropPetit(label: string | null | undefined, couverts: number, pl
   return places != null && places < couverts ? places : null;
 }
 
-/** « 50, 60 et 70 » */
-export const enumerer = (noms: readonly string[]): string => (noms.length < 2 ? noms.join("") : `${noms.slice(0, -1).join(", ")} et ${noms[noms.length - 1]}`);
+export { enumerer };
 /** « La table 1 a 2 places », « Les tables 1 et 2 ont 4 places » */
 export function phrasePlaces(noms: readonly string[], places: number): string {
   const p = `${places} place${places > 1 ? "s" : ""}`;
@@ -58,7 +58,7 @@ export type OptionsAttribution = { /** La zone demandée ; null : pas de préfé
 /**
  * La ou les tables retenues d'office. Sans table touchée : la proposition habituelle (`proposerTables`).
  * Avec une table touchée sur le plan : elle, si la réservation y tient ; sinon le groupe du plan qui la contient, prévu
- * pour ce nombre de couverts et entièrement libre (le moins de places vides, puis l'ordre de priorité) ; sinon la
+ * pour ce nombre de couverts, entièrement libre et ouvert à cette heure (le moins de places vides, puis l'ordre de priorité) ; sinon la
  * proposition habituelle, dans sa zone d'abord. Une autre zone demandée ensuite fait oublier la table touchée.
  */
 export function attribuerTables(plan: PlanSalle, liste: Reservation[], pour: Pour, reglages: ReglagesResa, options: OptionsAttribution = {}): Attribution | null {
@@ -71,11 +71,23 @@ export function attribuerTables(plan: PlanSalle, liste: Reservation[], pour: Pou
   const groupes = plan.groupes.flatMap((g) => {
     if (pour.couverts < g.min || pour.couverts > g.max || !g.tables.some((n) => cleNom(n) === cleNom(touchee.nom))) return [];
     const tables = g.tables.map((n) => plan.salles.find((s) => s.id === g.salle)?.tables.find((t) => cleNom(t.nom) === cleNom(n)));
-    if (tables.some((t) => !t || t.bloquee || prises.has(cleNom(t.nom)))) return [];
+    if (tables.some((t) => !t || t.bloquee || prises.has(cleNom(t.nom)) || !tableOuverte({ id: t.id, zone: touchee.zone }, pour, reglages))) return [];
     return [{ noms: tables.map((t) => t!.nom), vides: Math.max(0, tables.reduce((n, t) => n + t!.max, 0) - pour.couverts), rang: rang(g.id) }];
   }).sort((a, b) => a.vides - b.vides || a.rang - b.rang);
   if (groupes[0]) return { tables: groupes[0].noms, zone: touchee.zone };
   return habituelle(touchee.zone) ?? (zone ? null : habituelle(null));
+}
+
+/** Les tables choisies qui n'ouvrent pas à cette heure d'arrivée : ce que la fiche écrit pour prévenir, sans bloquer */
+export function phrasesHorsHeures(label: string | null | undefined, plan: PlanSalle, pour: Pick<Pour, "jour" | "service" | "heure">, reglages: ReglagesResa): string[] {
+  const cles = tablesDe(label).map(cleNom);
+  return phrasesFermees(toutesTables(plan).filter((t) => cles.includes(cleNom(t.nom))), pour, reglages).map((p) => `${p}.`);
+}
+/** Aucune table ne convient : le dire, et citer les heures d'ouverture quand ce sont elles qui empêchent */
+export function motifSansTable(plan: PlanSalle, liste: Reservation[], pour: Pour, reglages: ReglagesResa, options: Pick<OptionsAttribution, "zone" | "maintenant"> = {}): { constat: string; raison: string | null } {
+  const ou = options.zone ? ` ${OU_ZONE[options.zone]}` : "", autrement = proposerTables(plan, liste, pour, reglages, { ...options, horsHeures: true });
+  const raison = autrement ? phrasesHorsHeures(ecrireTables(autrement.tables), plan, pour, reglages).join(" ") : "";
+  return { constat: `Aucune table libre${raison ? " et ouverte" : ""}${ou} pour ${pour.couverts} à ${pour.heure}`, raison: raison || null };
 }
 
 /** Pourquoi la table touchée n'est pas celle retenue, en une phrase ; null si elle l'est, ou si elle ne compte plus */
@@ -87,13 +99,13 @@ export function phraseTouchee(depart: { nom: string; max: number }, couverts: nu
 }
 
 /**
- * Au moment d'écrire : la table que l'écran avait attribuée vaut encore si elle est libre et assez grande. Sinon la même
+ * Au moment d'écrire : la table que l'écran avait attribuée vaut encore si elle est libre, ouverte à cette heure et assez grande. Sinon la même
  * règle en reprend une autre ; null : plus rien ne convient.
  */
 export function confirmerAttribution(plan: PlanSalle, liste: Reservation[], pour: Pour, reglages: ReglagesResa, label: string | null, options: OptionsAttribution = {}): { label: string | null; zone: ZoneResa | null } {
   const noms = tablesDe(label), prises = tablesPrises(liste, pour, reglages, null, options.maintenant);
   const auPlan = toutesTables(plan).filter((t) => noms.some((n) => cleNom(n) === cleNom(t.nom)));
-  if (noms.length > 0 && auPlan.length === noms.length && auPlan.every((t) => !t.bloquee && !prises.has(cleNom(t.nom))) && tropPetit(label, pour.couverts, plan) == null) return { label: ecrireTables(noms), zone: auPlan[0].zone };
+  if (noms.length > 0 && auPlan.length === noms.length && auPlan.every((t) => !t.bloquee && !prises.has(cleNom(t.nom)) && tableOuverte(t, pour, reglages)) && tropPetit(label, pour.couverts, plan) == null) return { label: ecrireTables(noms), zone: auPlan[0].zone };
   const autre = attribuerTables(plan, liste, pour, reglages, options);
   if (autre) return { label: ecrireTables(autre.tables), zone: autre.zone };
   const touchee = options.depart ? toutesTables(plan).find((t) => cleNom(t.nom) === cleNom(options.depart!)) : undefined;

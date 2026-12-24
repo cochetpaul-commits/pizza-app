@@ -184,9 +184,10 @@ describe("moteur de disponibilité : les dix cas de l'audit", () => {
     const table = (nom: string, plus: { enLigne?: boolean; bloquee?: boolean }) => ({ ...PLAN_BELLO_MIO, salles: PLAN_BELLO_MIO.salles.map((s) => ({ ...s, tables: s.tables.map((t) => (t.nom === nom ? { ...t, ...plus } : t)) })) });
     expect(avec(table("60", { enLigne: false }))).toMatchObject({ ok: false, refus: "complet" });
     expect(avec(table("50", { bloquee: true }))).toMatchObject({ ok: false, refus: "complet" });
-    // Une table bloquée n'est jamais proposée en ligne : la 180 bloquée, la suivante en ligne dans l'ordre est la 140
-    expect(repondre({ ...six, couverts: 2 }, ctx())).toMatchObject({ ok: true, tables: ["180"] });
-    expect(repondre({ ...six, couverts: 2 }, { ...ctx(), plan: table("180", { bloquee: true }) })).toMatchObject({ ok: true, tables: ["140"] });
+    // Pergolas d'abord. Une table bloquée n'est jamais proposée en ligne : la 180 bloquée, la suivante en ligne dans l'ordre est la 140
+    const pergolasDabord = { ...REGLAGES, ordreZones: ["pergolas" as const, "salle" as const, "jardin" as const] };
+    expect(repondre({ ...six, couverts: 2 }, { ...ctx(), reglages: pergolasDabord })).toMatchObject({ ok: true, tables: ["180"] });
+    expect(repondre({ ...six, couverts: 2 }, { ...ctx(), reglages: pergolasDabord, plan: table("180", { bloquee: true }) })).toMatchObject({ ok: true, tables: ["140"] });
     // Aucun groupe défini pour huit : le site réunit encore des tables voisines en ligne
     expect(repondre({ ...six, couverts: 8 }, { ...ctx(), reglages: { ...REGLAGES, enLigne: { ...REGLAGES.enLigne, confirmationAuto: null } } })).toMatchObject({ ok: true, statut: "confirmee" });
     // Un groupe défini pour sept à huit, réservé au téléphone : le site ne réunit rien d'autre pour huit
@@ -216,14 +217,29 @@ describe("moteur de disponibilité : les dix cas de l'audit", () => {
     expect(repondre({ jour: MERCREDI, heure: "19:30", couverts: 2 }, { ...ctx([], { jour: MERCREDI, heure: "17:01" }), reglages: regle({ delaiMinutes: 120 }) })).toMatchObject({ ok: false, refus: "trop_tard" });
     expect(repondre({ jour: "2026-12-24", heure: "19:30", couverts: 2 }, { ...ctx(), reglages: regle({ avanceMaxJours: 14 }) })).toMatchObject({ ok: true });
     expect(repondre({ jour: "2027-01-05", heure: "19:30", couverts: 2 }, { ...ctx(), reglages: regle({ avanceMaxJours: 14 }) })).toMatchObject({ ok: false, refus: "trop_tot" });
-    // La proposition de l'équipe évite seule une zone fermée ; toutes zones ouvertes, l'ordre relevé commence par la 180, aux pergolas
+    // La proposition de l'équipe évite seule une zone fermée ; les pergolas en tête de l'ordre des zones, c'est la 180, la première de leur liste
     const a1930 = { jour: MERCREDI, service: "soir" as const, heure: "19:30", couverts: 2 };
-    expect(proposerTables(PLAN_BELLO_MIO, [], a1930, REGLAGES)).toEqual({ tables: ["180"], zone: "pergolas" });
+    expect(proposerTables(PLAN_BELLO_MIO, [], a1930, { ...REGLAGES, ordreZones: ["pergolas", "salle", "jardin"] })).toEqual({ tables: ["180"], zone: "pergolas" });
     const sansLesPergolas = { ...REGLAGES, enLigne: { ...REGLAGES.enLigne, zones: { ...REGLAGES.enLigne.zones, soir: { salle: "en_ligne" as const, pergolas: "fermee" as const, jardin: "main" as const } } } };
     expect(proposerTables(PLAN_BELLO_MIO, [], a1930, sansLesPergolas)!.zone).toBe("salle");
     // Une zone fermée sur le service n'est proposée ni en ligne ni par la proposition de l'équipe
     const sansPergolas = { ...REGLAGES, enLigne: { ...REGLAGES.enLigne, zones: { ...REGLAGES.enLigne.zones, soir: { salle: "fermee" as const, pergolas: "en_ligne" as const, jardin: "main" as const } } } };
     expect(repondre({ jour: MERCREDI, heure: "19:30", couverts: 2 }, { ...ctx(), reglages: sansPergolas })).toMatchObject({ ok: true, zone: "pergolas" });
     expect(proposerTables(PLAN_BELLO_MIO, [], a1930, sansPergolas)!.zone).toBe("pergolas");
+  });
+});
+
+describe("réponse du client à la question du jardin", () => {
+  const salle = (id: string, zone: "salle" | "jardin", nom: string, min: number, max: number) => ({ ...PLAN_BELLO_MIO.salles[0], id, zone, tables: [{ ...PLAN_BELLO_MIO.salles[0].tables[0], id: `t-${nom}`, nom, min, max, enLigne: true, bloquee: false }] });
+  const plan: PlanSalle = { ...PLAN_BELLO_MIO, salles: [salle("a", "salle", "S", 3, 4), salle("b", "jardin", "J", 1, 2)], groupes: [], ordre: [] };
+  const reglages = { ...REGLAGES, enLigne: { ...REGLAGES.enLigne, zones: { ...REGLAGES.enLigne.zones, soir: { salle: "en_ligne" as const, pergolas: "en_ligne" as const, jardin: "en_ligne" as const } } } };
+  const demande = { jour: MERCREDI, heure: "19:30", couverts: 2 };
+  it("« Non » : à l'abri tant qu'il y reste une table, même plus grande ; sans réponse, l'ordre habituel", () => {
+    const c = { ...ctx(), plan, reglages };
+    expect(repondre({ ...demande, jardin: false }, c)).toMatchObject({ ok: true, tables: ["S"], zone: "salle" });
+    for (const jardin of [true, null, undefined]) expect(repondre({ ...demande, jardin }, c)).toMatchObject({ ok: true, tables: ["J"], zone: "jardin" });
+  });
+  it("« Non » et plus rien à l'abri : le jardin, pour ne pas refuser un horaire affiché libre", () => {
+    expect(repondre({ ...demande, jardin: false }, { ...ctx([resa({ table_label: "S" })]), plan, reglages })).toMatchObject({ ok: true, tables: ["J"] });
   });
 });

@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { TYPES_JOURNAL, journalEnClair, reglagesDefaut, type LigneJournalResa, type Reservation } from "@/lib/reservations";
+import { TYPES_JOURNAL, journalEnClair, lireReglages, reglagesDefaut, type LigneJournalResa, type Reservation } from "@/lib/reservations";
+import { PLAN_BELLO_MIO, toutesTables } from "@/lib/reservationsPlan";
 import { ADRESSE_CONTACT } from "@/lib/reservationsPublic";
 import {
   ERREUR_RESERVE_MANAGER, MESSAGE_MAX, MESSAGES_ETAB_PAR_JOUR, MESSAGES_PAR_JOUR, PROPOSITION_VIDE, alertesProposition, ecritureAcceptation, ecritureFicheClient, etatProposition, etiquettesUtilisees, ficheDepassee, lienChoix, lireChoix,
@@ -325,22 +326,22 @@ describe("alertes du nouvel horaire : elles préviennent, sans bloquer", () => {
   const capacites = { salle: 20, pergolas: null, jardin: null };
   const autre = resa({ id: "r2", nom: "Durand", heure: "20:30", couverts: 8, table_label: "12" });
   it("rien à signaler sur un créneau libre", () => {
-    expect(alertesProposition({ resa: resa(), jour: "2026-12-26", heure: "21:00", liste: [resa()], reglages, capacites })).toEqual([]);
+    expect(alertesProposition({ resa: resa(), jour: "2026-12-26", heure: "21:00", liste: [resa()], plan: PLAN_BELLO_MIO, reglages, capacites })).toEqual([]);
   });
   it("créneau qui déborde et table déjà prise à cette heure", () => {
-    const alertes = alertesProposition({ resa: resa(), jour: "2026-12-26", heure: "20:30", liste: [resa(), autre], reglages, capacites });
+    const alertes = alertesProposition({ resa: resa(), jour: "2026-12-26", heure: "20:30", liste: [resa(), autre], plan: PLAN_BELLO_MIO, reglages, capacites });
     expect(alertes).toContain("12 couverts arriveraient à 20:30, pour 10 au plus sur ce créneau.");
     expect(alertes.some((a) => a.startsWith("La table 12 est déjà prise à ce moment-là (20:30, Durand)") && a.endsWith("la réservation passera sans table."))).toBe(true);
   });
   it("service fermé, heure hors des horaires, salle pleine", () => {
     const ferme = { ...reglages, fermetures: [{ du: "2026-12-27", au: "2026-12-27", motif: "congés" }] };
-    expect(alertesProposition({ resa: resa(), jour: "2026-12-27", heure: "20:00", liste: [], reglages: ferme, capacites })[0]).toBe("Le restaurant n'est pas ouvert à ce moment-là : fermeture exceptionnelle (congés).");
-    expect(alertesProposition({ resa: resa(), jour: "2026-12-26", heure: "22:45", liste: [], reglages, capacites })[0]).toBe("22:45 est en dehors des horaires de réservation ce jour-là (19:00 à 22:00).");
+    expect(alertesProposition({ resa: resa(), jour: "2026-12-27", heure: "20:00", liste: [], plan: PLAN_BELLO_MIO, reglages: ferme, capacites })[0]).toBe("Le restaurant n'est pas ouvert à ce moment-là : fermeture exceptionnelle (congés).");
+    expect(alertesProposition({ resa: resa(), jour: "2026-12-26", heure: "22:45", liste: [], plan: PLAN_BELLO_MIO, reglages, capacites })[0]).toBe("22:45 est en dehors des horaires de réservation ce jour-là (19:00 à 22:00).");
     const plein = resa({ id: "r3", heure: "19:00", couverts: 18, table_label: null });
-    expect(alertesProposition({ resa: resa(), jour: "2026-12-26", heure: "21:00", liste: [resa(), plein], reglages, capacites })).toContain("Avec cette réservation, le soir passe à 22 couverts en salle pour 20 places.");
+    expect(alertesProposition({ resa: resa(), jour: "2026-12-26", heure: "21:00", liste: [resa(), plein], plan: PLAN_BELLO_MIO, reglages, capacites })).toContain("Avec cette réservation, le soir passe à 22 couverts en salle pour 20 places.");
   });
   it("la réservation elle-même ne compte pas contre elle", () => {
-    expect(alertesProposition({ resa: resa({ couverts: 10 }), jour: "2026-12-26", heure: "19:30", liste: [resa({ couverts: 10 })], reglages, capacites })).toEqual([]);
+    expect(alertesProposition({ resa: resa({ couverts: 10 }), jour: "2026-12-26", heure: "19:30", liste: [resa({ couverts: 10 })], plan: PLAN_BELLO_MIO, reglages, capacites })).toEqual([]);
   });
 });
 
@@ -348,14 +349,26 @@ describe("acceptation par le client", () => {
   const reglages = reglagesDefaut();
   const p = { jour: "2026-12-26", heure: "20:30" };
   it("la table est gardée si elle est libre au nouvel horaire, retirée sinon", () => {
-    expect(tableApresAcceptation(resa(), p, [resa()], reglages)).toBe("12");
+    expect(tableApresAcceptation(resa(), p, [resa()], PLAN_BELLO_MIO, reglages)).toBe("12");
     const prise = resa({ id: "r2", heure: "21:00", table_label: "12" });
-    expect(tableApresAcceptation(resa(), p, [resa(), prise], reglages)).toBeNull();
+    expect(tableApresAcceptation(resa(), p, [resa(), prise], PLAN_BELLO_MIO, reglages)).toBeNull();
     // Une table réunie : il suffit qu'une des deux soit prise
-    expect(tableApresAcceptation(resa({ table_label: "11 + 12" }), p, [prise], reglages)).toBeNull();
+    expect(tableApresAcceptation(resa({ table_label: "11 + 12" }), p, [prise], PLAN_BELLO_MIO, reglages)).toBeNull();
     // Annulée, ou repartie : elle ne prend pas la table
-    expect(tableApresAcceptation(resa(), p, [{ ...prise, statut: "annulee" }], reglages)).toBe("12");
-    expect(tableApresAcceptation(resa({ table_label: null }), p, [], reglages)).toBeNull();
+    expect(tableApresAcceptation(resa(), p, [{ ...prise, statut: "annulee" }], PLAN_BELLO_MIO, reglages)).toBe("12");
+    expect(tableApresAcceptation(resa({ table_label: null }), p, [], PLAN_BELLO_MIO, reglages)).toBeNull();
+  });
+  it("une table fermée à la nouvelle heure n'est pas gardée, et l'alerte le dit avant l'envoi", () => {
+    const t50 = toutesTables(PLAN_BELLO_MIO).find((t) => t.nom === "50")!;
+    const r = lireReglages({ heuresTables: [{ zone: null, tables: [t50.id], service: "soir", plages: [{ debut: "19:45", fin: "20:30" }], jours: [0, 1, 2, 3, 4, 5, 6] }] });
+    const tard = { jour: "2026-12-26", heure: "21:15" }, sur50 = resa({ table_label: "50" });
+    const alertes = (heure: string, x = sur50) => alertesProposition({ resa: x, jour: "2026-12-26", heure, liste: [], plan: PLAN_BELLO_MIO, reglages: r, capacites: { salle: null, pergolas: null, jardin: null } });
+    expect(tableApresAcceptation(sur50, tard, [], PLAN_BELLO_MIO, r)).toBeNull();
+    expect(tableApresAcceptation(sur50, p, [], PLAN_BELLO_MIO, r)).toBe("50");
+    expect(alertes("21:15")).toContain("La table 50 n'est ouverte que pour les arrivées de 19:45 à 20:30. Si le client accepte, la réservation passera sans table.");
+    expect(alertes("20:30").join()).not.toContain("ouverte");
+    // Un nom hors du plan n'a pas d'heures
+    expect(tableApresAcceptation(resa({ table_label: "Bar" }), tard, [], PLAN_BELLO_MIO, r)).toBe("Bar");
   });
   it("écrit le jour, l'heure, le service, vide la proposition ; la table seulement si elle est libérée", () => {
     expect(ecritureAcceptation({ statut: "confirmee", jour: "2026-12-26", table_label: "12" }, p, "12")).toEqual({

@@ -779,10 +779,10 @@ const CATALOGUE: ModuleParametres[] = [
       },
       {
         intitule: "Plans de salle",
-        detail: "Dessiner les salles, leur taille, les tables (forme, places) et le décor.",
+        detail: "Dessiner les salles et les tables, régler l'ordre des zones et des tables, et leurs heures d'ouverture.",
         href: reglageCahier("plans"),
         roles: ["group_admin", "manager"],
-        motsCles: ["plan", "tables", "salle", "atelier", "dessin", "murs", "bar"],
+        motsCles: ["plan", "tables", "salle", "atelier", "dessin", "murs", "bar", "ordre", "attribution", "zones", "deuxième service", "heures d'ouverture", "fermer une table"],
         parEtablissement: true,
       },
       {

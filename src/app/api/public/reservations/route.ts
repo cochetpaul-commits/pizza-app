@@ -134,7 +134,7 @@ async function enregistrer(etabSlug: unknown, d: DemandePublique, bailTenu: () =
   if (recentes.error) throw new Error(recentes.error.message);
   if ((recentes.count ?? 0) >= MAX_DEMANDES) return { status: 429, corps: { error: TROP } };
   const maintenant = maintenantParis(new Date());
-  const rep = repondre({ jour: d.jour, heure: d.heure, couverts: d.couverts }, { reglages: { ...o.reglages, previsions }, plan, liste, maintenant });
+  const rep = repondre({ jour: d.jour, heure: d.heure, couverts: d.couverts, jardin: d.jardin_souhaite }, { reglages: { ...o.reglages, previsions }, plan, liste, maintenant });
   if (!rep.ok) return { status: 409, corps: { error: rep.message } };
   // Le doublon ne se dit qu'après la décision du moteur, donc pour un horaire à venir et encore réservable : sur un jour
   // passé ou fermé, la réponse est la même que le numéro ait eu une table ou non, et on ne peut pas sonder les venues de quelqu'un

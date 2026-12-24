@@ -1,18 +1,20 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { ATTENTION, BON, BORD, BTN, CADRE, FAIBLE, INFO, INTERTITRE, MAUVAIS, MUTED, filtre } from "@/components/ui/charte";
-import { LIBELLE_STATUT, compte, nomComplet, ouEnBref, type Reservation, type ServiceResa, type StatutResa } from "@/lib/reservations";
+import { ATTENTION, BON, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, FAIBLE, INFO, INTERTITRE, MAUVAIS, MUTED, filtre } from "@/components/ui/charte";
+import { LIBELLE_STATUT, compte, creneaux, nomComplet, ouEnBref, type ReglagesResa, type Reservation, type ServiceResa, type StatutResa } from "@/lib/reservations";
 import { EtiquettesResa, PastilleOption, type InstantParis } from "@/components/reservations/Reperes";
 import { COULEUR_TEINTE, type CatalogueEtiquettes } from "@/lib/reservationsEtiquettes";
+import { TOUS_LES_JOURS, phraseRegle, plagesEnClair, plagesOuvertes, reglesDuService, tableOuverte } from "@/lib/reservationsHeures";
 import type { PointSouris } from "@/lib/menuFlottant";
 import { etatOption } from "@/lib/reservationsPrise";
-import { aMontrer, cleNom, occupationTables, sansTable, tablesDe, type PlanSalle as Plan, type SallePlan, type TablePlan, type TableSituee } from "@/lib/reservationsPlan";
+import { aMontrer, cleNom, occupationTables, sansTable, tablesDe, toutesTables, type PlanSalle as Plan, type SallePlan, type TablePlan, type TableSituee } from "@/lib/reservationsPlan";
 
 /**
  * Plan de salle du cahier de réservations (23/12/2026) : les tables d'une salle, à l'échelle, colorées par l'état
  * de la réservation qui les occupe sur le service choisi. Survoler une table allume sa réservation dans la liste,
- * et l'inverse. Les salles et leurs tables se dessinent dans l'atelier (Réglages, « Plans de salle »).
+ * et l'inverse. Quand des tables ont des heures d'ouverture ce jour-là, « Arrivée à » grise celles qui sont fermées à
+ * l'heure choisie ; sans heure, les règles se lisent sous le plan. Les salles et leurs tables se dessinent dans l'atelier (Réglages, « Plans de salle »).
  */
 const SERVICES: ServiceResa[] = ["midi", "soir"];
 const LIBELLE_SERVICE: Record<ServiceResa, string> = { midi: "Midi", soir: "Soir" };
@@ -47,13 +49,15 @@ export function boite(e: { x: number; y: number; l: number; p: number }, salle: 
 export const FOND_SALLE: CSSProperties = { ...CADRE, position: "relative", background: "#faf7f1", overflow: "hidden" };
 export const DECOR: CSSProperties = { background: "#e6dfd2", borderRadius: 4, display: "grid", placeItems: "center", color: MUTED, fontSize: 10, overflow: "hidden", whiteSpace: "nowrap" };
 
-export function PlanSalle({ plan, dispose, modifiable, liste, jour, instant, catalogue, service, changerService, survol, surSurvol, survoler, bouger, quitter, ouvrirResa, nouvelleSur, ouvrirAtelier }: {
+export function PlanSalle({ plan, dispose, modifiable, liste, jour, reglages, instant, catalogue, service, changerService, survol, surSurvol, survoler, bouger, quitter, ouvrirResa, nouvelleSur, ouvrirAtelier }: {
   plan: Plan;
   /** Faux tant que les plans n'ont jamais été dessinés dans l'atelier */
   dispose: boolean;
   modifiable: boolean;
   liste: Reservation[];
   jour: string;
+  /** Pour les heures d'ouverture des tables */
+  reglages: ReglagesResa;
   /** L'heure et le jour qu'il est à Paris (options dépassées) */
   instant: InstantParis;
   /** Les étiquettes « pour les réservations », pour leurs couleurs */
@@ -76,6 +80,9 @@ export function PlanSalle({ plan, dispose, modifiable, liste, jour, instant, cat
   const [salleId, setSalleId] = useState<string | null>(null);
   const [detail, setDetail] = useState<string | null>(null);
   const [cadre, largeurPx] = useLargeur<HTMLDivElement>();
+  // L'heure d'arrivée regardée ne vaut que pour le jour et le service où elle a été choisie
+  const [arrivee, setArrivee] = useState<{ cle: string; heure: string } | null>(null);
+  const cleArrivee = `${jour}|${service}`, heureVue = arrivee?.cle === cleArrivee ? arrivee.heure : "";
   const salle = plan.salles.find((s) => s.id === salleId) ?? plan.salles[0] ?? null;
 
   const occupees = useMemo(() => occupationTables(liste, jour, service), [liste, jour, service]);
@@ -99,6 +106,10 @@ export function PlanSalle({ plan, dispose, modifiable, liste, jour, instant, cat
   const tableDetail = detail ? salle.tables.find((t) => t.id === detail) ?? null : null;
   const resasDetail = tableDetail ? occupees.get(cleNom(tableDetail.nom)) ?? [] : [];
 
+  // Les règles d'heures de ce jour et de ce service, sans celles dont les tables ne sont plus au plan
+  const noms = new Map(toutesTables(plan).map((t) => [t.id, t.nom]));
+  const regles = reglesDuService(jour, service, reglages).filter((x) => x.zone ? plan.salles.some((s) => s.zone === x.zone) : x.tables.some((id) => noms.has(id)));
+
   return (
     <div style={{ display: "grid", gap: 10 }}>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
@@ -115,6 +126,17 @@ export function PlanSalle({ plan, dispose, modifiable, liste, jour, instant, cat
         </div>
       )}
 
+      {regles.length > 0 && (
+        <label style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, fontSize: 13 }}>
+          Arrivée à
+          <select value={heureVue} onChange={(e) => setArrivee({ cle: cleArrivee, heure: e.target.value })} style={{ ...CHAMP, width: 120, height: 40 }}>
+            <option value="">Aucune</option>
+            {creneaux(service, reglages, jour).map((h) => <option key={h} value={h}>{h}</option>)}
+          </select>
+          <span style={{ color: MUTED, flex: "1 1 160px", minWidth: 0 }}>{heureVue ? "Les tables grisées sont fermées à cette heure." : "Choisissez une heure pour voir les tables fermées."}</span>
+        </label>
+      )}
+
       <div ref={cadre} style={{ ...FOND_SALLE, aspectRatio: `${salle.largeur} / ${salle.profondeur}` }}>
         {salle.tables.length === 0 && <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", color: MUTED, fontSize: 13 }}>Aucune table dans cette salle.</div>}
         {salle.decors.map((d) => <div key={d.id} style={{ ...boite(d, salle), ...DECOR }}>{d.nom}</div>)}
@@ -123,11 +145,14 @@ export function PlanSalle({ plan, dispose, modifiable, liste, jour, instant, cat
           const r = aMontrer(resas);
           const c = r ? COULEUR_TABLE[r.statut] : null;
           const allumee = (r && survol === r.id) || allumees.has(cleNom(t.nom));
+          // Fermée à l'heure regardée : grisée. Occupée, elle garde la couleur de sa réservation
+          const ferme = heureVue !== "" && !tableOuverte({ id: t.id, zone: salle.zone }, { jour, service, heure: heureVue }, reglages), eteinte = t.bloquee || ferme;
+          const heures = plagesOuvertes({ id: t.id, zone: salle.zone }, jour, service, reglages);
           const cote = (Math.min(t.l, t.p) / 100) * pxParMetre;
           const style: CSSProperties = {
             // Bloquée : bord en pointillé, et le nom s'efface tant que personne n'y est placé
-            ...boite(t, salle), padding: 0, borderRadius: t.forme === "rond" ? "50%" : Math.max(3, cote * 0.12), border: `1px ${t.bloquee ? "dashed" : "solid"} ${c ?? (t.bloquee ? FAIBLE : BORD)}`,
-            background: c ? `color-mix(in srgb, ${c} 16%, #fff)` : "#fff", color: t.bloquee && !r ? FAIBLE : "#1a1a1a", display: "grid", placeContent: "center", justifyItems: "center",
+            ...boite(t, salle), padding: 0, borderRadius: t.forme === "rond" ? "50%" : Math.max(3, cote * 0.12), border: `1px ${t.bloquee ? "dashed" : "solid"} ${c ?? (eteinte ? FAIBLE : BORD)}`,
+            background: c ? `color-mix(in srgb, ${c} 16%, #fff)` : ferme ? BORD_LIGNE : "#fff", color: r ? "#1a1a1a" : ferme ? MUTED : t.bloquee ? FAIBLE : "#1a1a1a", display: "grid", placeContent: "center", justifyItems: "center",
             cursor: "pointer", fontFamily: "inherit", lineHeight: 1.1, overflow: "hidden",
             boxShadow: allumee || detail === t.id ? "0 0 0 3px #1a1a1a" : "none", zIndex: allumee ? 2 : 1,
           };
@@ -137,7 +162,7 @@ export function PlanSalle({ plan, dispose, modifiable, liste, jour, instant, cat
           return (
             <button key={t.id} type="button" style={style}
               // Une table occupée dit tout dans son pop-up ; la petite bulle du navigateur viendrait par-dessus
-              title={r ? undefined : `Table ${t.nom} · ${places(t)}${liberee ? " · libérée" : ""}${t.bloquee ? " · bloquée" : ""}`}
+              title={r ? undefined : `Table ${t.nom} · ${places(t)}${liberee ? " · libérée" : ""}${t.bloquee ? " · bloquée" : ""}${heures ? ` · ${heures.length > 0 ? `arrivées ${plagesEnClair(heures)}` : "fermée sur ce service"}` : ""}`}
               aria-label={r ? `Table ${t.nom} · ${nomComplet(r)} · ${r.couverts} couverts · ${r.heure} · ${LIBELLE_STATUT[r.statut]}${dit ? ` · ${dit}` : ""}` : undefined} aria-haspopup={r && resas.length === 1 ? "dialog" : undefined}
               {...survole(r)}
               onClick={(e) => { if (resas.length > 1) setDetail(detail === t.id ? null : t.id); else if (r) ouvrirResa(r, e.currentTarget); else nouvelleSur({ ...t, salle: salle.nom, zone: salle.zone }); }}>
@@ -145,12 +170,17 @@ export function PlanSalle({ plan, dispose, modifiable, liste, jour, instant, cat
               <span style={{ fontFamily: OSWALD, fontWeight: 700, fontSize: Math.max(9, Math.min(16, cote * 0.3)) }}>{t.nom}</span>
               {cote >= 34 && (r
                 ? <span style={{ fontSize: Math.max(8, Math.min(11, cote * 0.19)), fontWeight: 700, color: c ?? MUTED }}>{r.heure}{cote >= 44 ? ` · ${r.couverts} p` : ""}{resas.length > 1 ? " +" : ""}</span>
-                : <span style={{ fontSize: Math.max(8, Math.min(11, cote * 0.19)), color: t.bloquee ? FAIBLE : MUTED }}>{t.bloquee ? "bloquée" : liberee ? "libérée" : places(t)}</span>)}
+                : <span style={{ fontSize: Math.max(8, Math.min(11, cote * 0.19)), color: t.bloquee && !ferme ? FAIBLE : MUTED }}>{t.bloquee ? "bloquée" : ferme ? "fermée" : liberee ? "libérée" : places(t)}</span>)}
             </button>
           );
         })}
       </div>
       <div style={{ fontSize: 12, color: FAIBLE }}>{salle.nom} · {String(salle.largeur).replace(".", ",")} m sur {String(salle.profondeur).replace(".", ",")} m · {salle.tables.length} tables · {salle.tables.reduce((n, t) => n + t.max, 0)} places{salle.tables.some((t) => t.bloquee) ? " · en pointillé : table bloquée, jamais proposée d'office" : ""}</div>
+      {regles.length > 0 && !heureVue && (
+        <div style={{ fontSize: 12.5, color: MUTED, lineHeight: 1.45 }}>
+          Heures d&apos;ouverture des tables : {regles.map((x) => phraseRegle({ ...x, jours: TOUS_LES_JOURS }, noms)).join(" ; ")}.
+        </div>
+      )}
 
       {reperees.length > 0 && (
         <div style={{ display: "grid", gap: 6 }}>
