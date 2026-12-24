@@ -96,7 +96,7 @@ export const PARAMETRES_ITEMS: NavItemV2[] = [
   { label: "Configuration", href: "/settings/section/configuration", icon: "building" },
   { label: "Mon planning", href: "/mon-planning", icon: "calendar" },
   { label: "Mes congés", href: "/mes-conges", icon: "beach" },
-  { label: "Mon compte", href: "/settings/account", icon: "settings" },
+  { label: "Mon compte", href: "/settings/account", icon: "compte" },
 ];
 
 /* ── Listes ────────────────────────────────────────────── */
@@ -192,7 +192,7 @@ export const NAV_EQUIPIER: NavEntry[] = [
   { kind: "page", label: "Paramètres", href: "/settings", icon: "settings" },
   { kind: "page", label: "Mon planning", href: "/mon-planning", icon: "calendar" },
   { kind: "page", label: "Mes congés", href: "/mes-conges", icon: "beach" },
-  { kind: "page", label: "Mon compte", href: "/settings/account", icon: "settings" },
+  { kind: "page", label: "Mon compte", href: "/settings/account", icon: "compte" },
 ];
 
 /** Vue groupe (administrateurs) : le tableau de bord iFratelli et la configuration */

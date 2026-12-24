@@ -14,7 +14,7 @@ import { etiquettesMasquees, etiquettesVisibles, familleReservations, type Catal
 export const COLONNES = "id, jour, heure, service, couverts, nom, prenom, civilite, pris_par, jardin_souhaite, telephone, email, zone, table_label, statut, origine, notes, client_id, created_at";
 export const COLONNES_PROPOSITION = "proposition_jour, proposition_heure, proposition_le";
 export const CLES_PROPOSITION = ["proposition_jour", "proposition_heure", "proposition_le"] as const;
-export const COLONNES_ENRICHIES = "etiquettes, couleur, option_jusqu_au";
+export const COLONNES_ENRICHIES = "etiquettes, couleur, option_jusqu_au, zone_souhaitee";
 export const MIGRATION_ENRICHIE_ABSENTE = "Les étiquettes, la couleur et l'option d'une réservation ne peuvent pas encore être enregistrées : une mise à jour de la base de données (« reservations_etiquettes_couleur_option ») n'est pas appliquée. Rien n'est enregistré.";
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const MIGRATION_ABSENTE = "Cette fonction attend une mise à jour de la base de données (« reservations_messages »), pas encore appliquée. Rien n'est envoyé ni enregistré.";

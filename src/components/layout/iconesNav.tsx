@@ -1,5 +1,5 @@
 import React from "react";
-import { Carrot, CircleQuestionMark, HandCoins, ListChecks, NotebookPen, Percent, Receipt, Thermometer, UserRoundCheck, Wine } from "lucide-react";
+import { Carrot, CircleQuestionMark, CircleUserRound, HandCoins, ListChecks, NotebookPen, Percent, Receipt, Thermometer, UserRoundCheck, Wine } from "lucide-react";
 import {
   IconDashboard, IconUsers, IconCalendar, IconClock, IconBeach, IconClipboard, IconCalculator, IconSettings, IconWallet,
   IconShoppingBag, IconTruck, IconFileText, IconPackage, IconBarChart, IconTrendingUp, IconBook, IconTag,
@@ -24,5 +24,5 @@ export const ICONES_NAV: Record<string, IconeNav> = {
   box: IconBox, chefHat: IconChefHat, building: IconBuilding, store: IconStore,
   verre: trait(Wine), question: trait(CircleQuestionMark), thermometre: trait(Thermometer), carotte: trait(Carrot),
   liste: trait(ListChecks), carnet: trait(NotebookPen), pourboire: trait(HandCoins), ticket: trait(Receipt),
-  pourcent: trait(Percent), personne: trait(UserRoundCheck),
+  pourcent: trait(Percent), personne: trait(UserRoundCheck), compte: trait(CircleUserRound),
 };

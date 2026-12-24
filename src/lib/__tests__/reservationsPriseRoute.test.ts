@@ -55,7 +55,7 @@ vi.mock("@/app/api/reservations/courriel", async (original) => ({
   ...(await original<object>()),
   envoyerConfirmation: async () => { envois.liste.push({ sansCourriel: false }); return "envoye"; },
 }));
-import { PATCH, POST } from "@/app/api/reservations/route";
+import { DELETE, PATCH, POST } from "@/app/api/reservations/route";
 import { lireClientsPeriode } from "@/app/api/reservations/clients";
 import { POST as RENOMMER } from "@/app/api/reservations/etiquettes/renommer/route";
 
@@ -81,6 +81,27 @@ beforeEach(() => {
   base.migree = false; base.clientsMuets = false; base.ops = []; base.params = null; manager.oui = true; envois.liste = [];
   base.resa = { id: ID, ...SAISIE, telephone: "+33639980001", heure: "20:00:00", service: "soir", client_id: "c1", updated_at: "2099-01-01T00:00:00Z" };
   base.fiche = { id: "c1", nom: "Essai", email: "claire@exemple.fr", notes: null, source: null, optin_email: false, optin_email_le: null, optin_sms: false, optin_sms_le: null };
+});
+
+describe("supprimer une réservation", () => {
+  const supprimer = async () => {
+    const r = await DELETE(new NextRequest(`http://exemple.fr/api/reservations?id=${ID}`, { method: "DELETE" }));
+    return { status: r.status, corps: (await r.json()) as Ligne };
+  };
+  it("un équipier : 403, avec la marche à suivre, et rien n'est supprimé", async () => {
+    manager.oui = false;
+    expect(await supprimer()).toEqual({ status: 403, corps: { error: expect.stringContaining("« Annulé »") } });
+    expect(base.ops).toEqual([]);
+  });
+  it("un manager ou la direction : cette réservation seulement, dans son établissement", async () => {
+    expect((await supprimer()).status).toBe(200);
+    expect(base.ops).toEqual([expect.objectContaining({ table: "reservations", geste: "delete", filtres: [["id", ID], ["etablissement_id", "00000000-0000-4000-8000-000000000001"]] })]);
+  });
+  it("un équipier garde « Annulé »", async () => {
+    manager.oui = false;
+    expect((await appeler(PATCH, { id: ID, statut: "annulee" })).status).toBe(200);
+    expect(base.resa?.statut).toBe("annulee");
+  });
 });
 
 describe("sans la migration", () => {

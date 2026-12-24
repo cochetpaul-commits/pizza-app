@@ -10,7 +10,7 @@ import { TOUS_LES_JOURS, phraseRegle, plagesEnClair, plagesOuvertes, reglesDuSer
 import type { PointSouris } from "@/lib/menuFlottant";
 import { etatOption } from "@/lib/reservationsPrise";
 import { deplacable, destinations, nomTables, type Destination } from "@/lib/reservationsDeplacement";
-import { COULEUR_TABLE, partsTable } from "@/lib/reservationsSurTable";
+import { COULEUR_ETAT, partsTable } from "@/lib/reservationsSurTable";
 import { TableDuPlan } from "@/components/reservations/TableDuPlan";
 import { useGlisser } from "@/components/reservations/useGlisser";
 import { cleNom, occupationTables, sansTable, tablesDe, toutesTables, type PlanSalle as Plan, type SallePlan, type TablePlan, type TableSituee } from "@/lib/reservationsPlan";
@@ -245,7 +245,7 @@ export function PlanSalle({ plan, dispose, modifiable, liste, jour, reglages, in
         <div ref={listeTable} style={{ ...CADRE, padding: 12, display: "grid", gap: 8 }}>
           <span style={INTERTITRE}>Table {tableDetail.nom} · {LIBELLE_SERVICE[service].toLowerCase()}</span>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-            {resasDetail.map((r) => <button key={r.id} type="button" style={{ ...BTN, ...GLISSABLE, minHeight: 44, fontWeight: 500, whiteSpace: "normal", borderColor: COULEUR_TABLE[r.statut] }} {...surResa(r)}>{r.heure} · {nomComplet(r)} · {r.couverts} p · {LIBELLE_STATUT[r.statut]}</button>)}
+            {resasDetail.map((r) => <button key={r.id} type="button" style={{ ...BTN, ...GLISSABLE, minHeight: 44, fontWeight: 500, whiteSpace: "normal", borderColor: COULEUR_ETAT[r.statut] }} {...surResa(r)}>{r.heure} · {nomComplet(r)} · {r.couverts} p · {LIBELLE_STATUT[r.statut]}</button>)}
             <button type="button" style={{ ...BTN, minHeight: 44 }} onClick={() => { nouvelleSur({ ...tableDetail, salle: salle.nom, zone: salle.zone }); setDetail(null); }}>Nouvelle réservation à cette table</button>
           </div>
         </div>

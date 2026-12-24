@@ -8,11 +8,12 @@ import { useSyncExternalStore } from "react";
  */
 const CLE = "menu:replie";
 const abonnes = new Set<() => void>();
-/** Sert quand le stockage de l'appareil est refusé : le bouton marche quand même, jusqu'au rechargement */
-let secours = false;
+/** Sert quand le stockage de l'appareil est refusé : le bouton marche quand même, jusqu'au rechargement. Nul tant que l'écriture passe. */
+let secours: boolean | null = null;
 
 function lire(): boolean {
-  try { return localStorage.getItem(CLE) === "1"; } catch { return secours; }
+  if (secours !== null) return secours;
+  try { return localStorage.getItem(CLE) === "1"; } catch { return false; }
 }
 const abonner = (f: () => void) => {
   abonnes.add(f);
@@ -25,7 +26,6 @@ export function useMenuReplie(): boolean {
   return useSyncExternalStore(abonner, lire, () => false);
 }
 export function replierMenu(replie: boolean) {
-  secours = replie;
-  try { localStorage.setItem(CLE, replie ? "1" : "0"); } catch { /* stockage indisponible */ }
+  try { localStorage.setItem(CLE, replie ? "1" : "0"); secours = null; } catch { secours = replie; }
   abonnes.forEach((f) => f());
 }

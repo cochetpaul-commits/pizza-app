@@ -1,14 +1,14 @@
 "use client";
 
 import React, { type CSSProperties } from "react";
-import { AtSign, CircleHelp, Phone, Store } from "lucide-react";
-import { BORD, BTN, MAUVAIS, MUTED, OCRE_FONCE, SOMBRE, alpha, pastille, teinte } from "@/components/ui/charte";
+import { AtSign, CalendarPlus, CircleHelp, MapPin, Phone, Store, Sun, User } from "lucide-react";
+import { BORD, BTN, MAUVAIS, MUTED, OCRE_FONCE, SOMBRE, alpha, foncee, pastille, teinte } from "@/components/ui/charte";
 import { ListeEtiquettes } from "@/components/reservations/PiluleEtiquette";
 import type { ClientConnu } from "@/components/reservations/commun";
 import { accordEnClair, memeAdresse } from "@/lib/reservationsImport";
 import { COULEUR_TEINTE, LIBELLE_TEINTE, TEINTES, type CatalogueEtiquettes, type TeinteEtiquette } from "@/lib/reservationsEtiquettes";
 import { PHRASE_ACCORD, etatOption, type AccordsPrise } from "@/lib/reservationsPrise";
-import { LIBELLE_ORIGINE, type Reservation } from "@/lib/reservations";
+import { LIBELLE_ORIGINE, LIBELLE_ZONE, type Reservation, type ZoneResa } from "@/lib/reservations";
 
 /**
  * Ce qui aide à repérer une réservation d'un coup d'œil (27/12/2026) : ses étiquettes, sa couleur, son option, d'où elle
@@ -35,6 +35,38 @@ const PICTO_ORIGINE = { telephone: Phone, en_ligne: AtSign, sur_place: Store, au
 export function PictoOrigine({ origine }: { origine: Reservation["origine"] }) {
   const Picto = PICTO_ORIGINE[origine] ?? CircleHelp, nom = LIBELLE_ORIGINE[origine] ?? LIBELLE_ORIGINE.autre;
   return <span role="img" aria-label={nom} title={nom} style={{ display: "inline-flex", color: MUTED, flex: "none" }}><Picto size={16} aria-hidden="true" /></span>;
+}
+
+/** La couleur de chaque zone, la même partout */
+const COULEUR_ZONE: Record<ZoneResa, string> = { salle: COULEUR_TEINTE.bleu, pergolas: COULEUR_TEINTE.ocre, jardin: COULEUR_TEINTE.vert };
+const QUAND = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+/**
+ * Les informations d'une ligne, un picto puis un texte : la zone, ce que le client a demandé, quand la réservation a été
+ * prise et par qui, côte à côte. La zone est sur fond coloré quand le client l'a demandée ; sans fond, c'était sans
+ * importance, on peut le déplacer. `reprise` : de quoi reprendre un geste, à la place de la date et du prénom.
+ */
+export function InfosResa({ r, reprise, fin }: { r: Reservation; reprise?: React.ReactNode; fin?: React.ReactNode }) {
+  const prise = r.created_at ? new Date(r.created_at) : null, date = prise && !Number.isNaN(prise.getTime()) ? QUAND.format(prise).replace(",", "") : null;
+  const souhait = r.zone_souhaitee ?? null, demandee = !!r.zone && (souhait ?? (r.jardin_souhaite ? "jardin" : null)) === r.zone, ton = r.zone && COULEUR_ZONE[r.zone];
+  const info = (cle: string, Picto: typeof MapPin, titre: string, lu: string, texte: string, style: CSSProperties = {}) => (
+    <span key={cle} title={titre} style={{ display: "inline-flex", alignItems: "center", gap: 6, minWidth: 0, maxWidth: "100%", boxSizing: "border-box", minHeight: 19, ...style }}>
+      <Picto size={14} aria-hidden="true" style={{ flex: "none" }} /><span className="resa-lu">{lu}</span><span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{texte}</span>
+    </span>
+  );
+  return (
+    <span style={{ position: "relative", display: "flex", minWidth: 0, color: MUTED, fontSize: 12.5, lineHeight: 1.35, fontVariantNumeric: "tabular-nums", flexWrap: "wrap", alignItems: "center", gap: "2px 12px" }}>
+      {/* Le fond déborde à gauche : le picto reste aligné sous le nom */}
+      {r.zone && ton && info("zone", MapPin, `${LIBELLE_ZONE[r.zone]}${demandee ? ", demandée par le client" : r.zone_souhaitee === null && !r.jardin_souhaite ? ", sans préférence du client" : ""}`, demandee ? "Zone demandée par le client : " : "Zone : ", LIBELLE_ZONE[r.zone],
+        demandee ? { background: alpha(ton, 0.16), color: foncee(ton), fontWeight: 600, borderRadius: 6, padding: "0 6px", marginLeft: -6 } : {})}
+      {souhait && !demandee && info("souhait", MapPin, `Le client a demandé : ${LIBELLE_ZONE[souhait]}`, "", `Voulait ${LIBELLE_ZONE[souhait].toLowerCase()}`, { color: OCRE_FONCE, fontWeight: 600 })}
+      {r.jardin_souhaite && r.zone !== "jardin" && info("jardin", Sun, "Installation au jardin si la météo le permet", "", "Jardin si beau")}
+      {reprise ?? <>
+        {date && info("date", CalendarPlus, `Prise le ${date}`, "Prise le ", date)}
+        {r.pris_par && info("par", User, `Prise par ${r.pris_par}`, "Prise par ", r.pris_par)}
+      </>}
+      {fin}
+    </span>
+  );
 }
 
 /** Les étiquettes de la réservation, en pilules à la couleur de leur catégorie */

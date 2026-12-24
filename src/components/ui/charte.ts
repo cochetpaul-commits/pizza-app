@@ -60,6 +60,12 @@ export const messageEtat = (couleur: string): CSSProperties => ({ ...surligne(co
 /** Ligne d'un tableau à la couleur de son état : un fond teinté sur toute la ligne, sans bord (il coupait les coins arrondis du bloc) */
 export const ligneSurlignee = (couleur: string): CSSProperties => ({ background: teinte(couleur, 0.08) });
 
+/** La même couleur, assombrie : le texte d'une pastille sur son fond teinté */
+export function foncee(hex: string, part = 0.35): string {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return hex;
+  return `#${[0, 2, 4].map((i) => Math.round(parseInt(m[1].slice(i, i + 2), 16) * (1 - part) + 26 * part).toString(16).padStart(2, "0")).join("")}`;
+}
 export function alpha(hex: string, a: number): string {
   const m = /^#([0-9a-f]{6})$/i.exec(hex.trim());
   if (!m) return hex;

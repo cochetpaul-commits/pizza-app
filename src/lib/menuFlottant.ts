@@ -12,6 +12,14 @@ export const LIGNE_MENU = 44;
 /** Ce que le menu ajoute autour de ses lignes : son titre, un trait de séparation, ses marges, l'écart avec les bords de l'écran */
 export const TITRE_MENU = 34, SEPARATION_MENU = 9, MARGE_MENU = 6, BORD_ECRAN = 8;
 
+/** Les tuiles (les états d'une réservation) : trois par rang, et l'en-tête du menu qui en porte */
+export const TUILE_MENU = 62, ECART_TUILES = 6, TUILES_PAR_RANG = 3, TETE_MENU = 58;
+export const hauteurTuiles = (n: number): number => (n > 0 ? Math.ceil(n / TUILES_PAR_RANG) * (TUILE_MENU + ECART_TUILES) + ECART_TUILES : 0);
+/** Un petit écran ouvre le menu en tiroir, ancré en bas ; les autres, près du bouton */
+export const enTiroir = (a: Pick<AncreMenu, "largeurEcran" | "hauteurEcran">): boolean => a.largeurEcran < 768 || a.hauteurEcran < 480;
+/** Descendre le tiroir du doigt d'au moins cette distance le ferme */
+export const GLISSE_FERME = 70;
+
 /** La hauteur du menu pour ce nombre de lignes et de séparations, avant de le borner à l'écran */
 export const hauteurMenu = (lignes: number, separations: number, titre: boolean): number =>
   lignes * LIGNE_MENU + separations * SEPARATION_MENU + (titre ? TITRE_MENU : 0) + 2 * MARGE_MENU + 2;

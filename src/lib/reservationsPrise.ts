@@ -1,4 +1,4 @@
-import { STATUTS, VENUS, estJour, lireHeure, sousOption, type Reservation, type ServiceResa, type StatutResa } from "@/lib/reservations";
+import { STATUTS, VENUS, ZONES, estJour, lireHeure, sousOption, type Reservation, type ServiceResa, type StatutResa, type ZoneResa } from "@/lib/reservations";
 import { BORNES_CATALOGUE, TEINTES, cleEtiquette, type TeinteEtiquette } from "@/lib/reservationsEtiquettes";
 import { lireDateExport, memeAdresse } from "@/lib/reservationsImport";
 import { maintenantParis } from "@/lib/reservationsPublic";
@@ -14,8 +14,8 @@ import { maintenantParis } from "@/lib/reservationsPublic";
 /** Étiquettes au plus sur une réservation (contrainte de la base) */
 export const MAX_ETIQUETTES_RESA = 10;
 /** Les champs qui attendent la migration « reservations_etiquettes_couleur_option » */
-export const CLES_ENRICHIES = ["etiquettes", "couleur", "option_jusqu_au"] as const;
-export type SaisieEnrichie = { etiquettes?: string[]; couleur?: TeinteEtiquette | null; option_jusqu_au?: string | null };
+export const CLES_ENRICHIES = ["etiquettes", "couleur", "option_jusqu_au", "zone_souhaitee"] as const;
+export type SaisieEnrichie = { etiquettes?: string[]; couleur?: TeinteEtiquette | null; option_jusqu_au?: string | null; zone_souhaitee?: ZoneResa | null };
 
 const propre = (s: string) => s.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();
 /** Une liste d'étiquettes reçue de l'écran : nettoyée, sans doublon (casse et accents ignorés) ; null si elle est illisible */
@@ -32,7 +32,7 @@ function lireListe(v: unknown): string[] | null {
 }
 
 /**
- * Contrôle de ces trois champs. Seuls ceux qui sont présents dans l'envoi sont rendus : absents, rien n'est écrit et la
+ * Contrôle de ces champs. Seuls ceux qui sont présents dans l'envoi sont rendus : absents, rien n'est écrit et la
  * migration n'est pas nécessaire. Vide (liste vide, null) efface.
  */
 export function validerEnrichie(corps: Record<string, unknown>): { valeurs: SaisieEnrichie; depart?: string[] } | { erreur: string } {
@@ -51,6 +51,10 @@ export function validerEnrichie(corps: Record<string, unknown>): { valeurs: Sais
     const t = typeof corps.option_jusqu_au === "string" && corps.option_jusqu_au.length <= 40 ? Date.parse(corps.option_jusqu_au) : NaN;
     if (corps.option_jusqu_au !== null && !(t > Date.UTC(2020, 0, 1) && t < Date.UTC(2100, 0, 1))) return { erreur: "La limite de l'option n'est pas valide : indiquez une date et une heure." };
     valeurs.option_jusqu_au = corps.option_jusqu_au === null ? null : new Date(t).toISOString();
+  }
+  if (corps.zone_souhaitee !== undefined) {
+    if (corps.zone_souhaitee !== null && !ZONES.includes(corps.zone_souhaitee as ZoneResa)) return { erreur: "La zone demandée par le client n'est pas reconnue." };
+    valeurs.zone_souhaitee = corps.zone_souhaitee as ZoneResa | null;
   }
   if (corps.etiquettes_depart === undefined) return { valeurs };
   const depart = lireListe(corps.etiquettes_depart);

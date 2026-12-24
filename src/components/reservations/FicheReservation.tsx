@@ -225,6 +225,8 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
   const [auto, setAuto] = useState(!resa);
   const [depart, setDepart] = useState(tableDepart ?? null);
   const [zoneVoulue, setZoneVoulue] = useState<ZoneResa | null>(resa?.zone ?? null);
+  // La zone que le client a demandée, à part de celle où il est placé ; vide : sans préférence
+  const [souhait, setSouhait] = useState<ZoneResa | null>(resa?.zone_souhaitee ?? null);
   const [placeMain, setPlaceMain] = useState<{ table: string; zone: ZoneResa | null }>({ table: resa?.table_label ?? "", zone: resa?.zone ?? null });
   // « Placer quand même » vaut pour ces tables et ce nombre de couverts, pas pour la suite
   const [quandMeme, setQuandMeme] = useState<string | null>(null);
@@ -513,7 +515,7 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
   // En modification rien ne se déplace d'office : la table reste, et la fiche le signale.
   const choisirZone = (z: ZoneResa | null) => {
     if (!resa && !auto && tablesHorsZone(table, z, plan).length > 0) { setDepart(null); setAuto(true); }
-    setZoneVoulue(z); setPlaceMain((m) => ({ ...m, zone: z })); setZoneTables(undefined);
+    setZoneVoulue(z); if (!resa) setSouhait(z); setPlaceMain((m) => ({ ...m, zone: z })); setZoneTables(undefined);
   };
 
   /** Ce qui a été envoyé au client et ce qu'il a fait depuis son lien, en clair */
@@ -556,7 +558,7 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
   const saisie = JSON.stringify([
     dateAChoisir ? "" : date, heureLue, couverts, !source?.nom && client && nom === client.nom ? (passage ? PASSAGE : "") : nom.trim(), prenom.trim(), civilite, prisPar.trim(), jardin, telephone.trim(),
     nouvelle && !source?.email && email === emailFiche ? "" : email.trim(), ...(auto ? ["auto", zoneVoulue] : [zone, table.trim()]), notes.trim(), origine, statut, noteClient === null || noteClient === (client?.notes ?? "") ? "" : noteClient,
-    etiquettes, couleur, option, accordsEcrits,
+    etiquettes, couleur, option, accordsEcrits, enrichie ? souhait : null,
   ]);
   const [saisieDepart] = useState(saisie);
   const enAttente = saisie !== saisieDepart;
@@ -651,6 +653,7 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
       const lues = ouverte?.etiquettes ?? [];
       if (JSON.stringify(etiquettes) !== JSON.stringify(lues)) { reperes.etiquettes = etiquettes; if (resa) reperes.etiquettes_depart = lues; }
       if (couleur !== (ouverte?.couleur ?? null)) reperes.couleur = couleur;
+      if (souhait !== (ouverte?.zone_souhaitee ?? null)) reperes.zone_souhaitee = souhait;
       if (option ? optionPosee && JSON.stringify(option) !== JSON.stringify(optionDepart) : optionDepart) reperes.option_jusqu_au = option ? limite : null;
     }
     if (accordsTouches) reperes.accords = accordsEcrits;
@@ -793,12 +796,19 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
       <Ligne encadree titre="Zone" valeur={auto && !zoneVoulue ? `Pas de préférence${zone ? ` (${LIBELLE_ZONE[zone]})` : ""}` : zone ? LIBELLE_ZONE[zone] : "Pas de préférence"} vide={auto ? !zoneVoulue : !zone} {...repli("zone")}>
         <div role="group" aria-label="Zone" style={{ display: "grid", gap: 8 }}>
           {([null, ...ZONES] as (ZoneResa | null)[]).map((z) => (
-            <button key={z ?? "aucune"} type="button" aria-pressed={(auto ? zoneVoulue : zone) === z} style={{ ...choix((auto ? zoneVoulue : zone) === z), minHeight: 48, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, textAlign: "left" }} onClick={() => { choisirZone(z); replier("zone"); }}>
+            <button key={z ?? "aucune"} type="button" aria-pressed={(auto ? zoneVoulue : zone) === z} style={{ ...choix((auto ? zoneVoulue : zone) === z), minHeight: 48, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, textAlign: "left" }} onClick={() => { choisirZone(z); if (!resa || !enrichie) replier("zone"); }}>
               <span>{z ? LIBELLE_ZONE[z] : "Pas de préférence"}</span>
               {z && <span style={{ color: MUTED, fontWeight: 500, fontSize: 13, textAlign: "right" }}>{detailZone(z)}</span>}
             </button>
           ))}
         </div>
+        {/* Déplacer quelqu'un ne change pas ce qu'il a demandé : en modification, la demande se choisit à part */}
+        {resa && enrichie && (
+          <div role="group" aria-label="Zone demandée par le client" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 12 }}>
+            <span style={{ ...ETIQUETTE, flexBasis: "100%" }}>Demandée par le client</span>
+            {([null, ...ZONES] as (ZoneResa | null)[]).map((z) => <button key={z ?? "aucune"} type="button" aria-pressed={souhait === z} style={{ ...choix(souhait === z), minHeight: 44 }} onClick={() => setSouhait(z)}>{z ? LIBELLE_ZONE[z] : "Sans préférence"}</button>)}
+          </div>
+        )}
       </Ligne>
 
       {!dateAChoisir && (
@@ -1079,7 +1089,8 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
       {depassee && <div role="alert" style={avisPied}>{ERREUR_FICHE_DEPASSEE}</div>}
       {erreurVue ? <div role="alert" style={avisPied}>{erreurVue.texte}</div>
         : manques.length > 0 && !depassee && <div style={{ ...AIDE, flex: "1 1 100%" }}>Il manque : {manques.map(([, libelle]) => libelle).join(", ")}.</div>}
-      {resa && <button type="button" style={{ ...BTN, border: "none", background: "transparent", color: MAUVAIS, minHeight: 48 }} onClick={() => setASupprimer(true)}>Supprimer</button>}
+      {/* Supprimer ne laisse aucune trace : managers et direction seulement (le serveur le contrôle aussi). Les autres ont « Annulé ». */}
+      {resa && manager && <button type="button" style={{ ...BTN, border: "none", background: "transparent", color: MAUVAIS, minHeight: 48 }} onClick={() => setASupprimer(true)}>Supprimer</button>}
       {parcours && etape === 2 && <button type="button" style={{ ...BTN, minHeight: 50, fontSize: 15 }} onClick={() => allerA(1)}>Retour</button>}
       {parcours && etape === 1
         ? <button type="button" style={grosBouton} onClick={() => { if (controlerQuand()) allerA(2); }}>Continuer</button>

@@ -60,6 +60,8 @@ export type Reservation = {
   etiquettes?: string[];
   /** Vrai : la réservation porte des étiquettes que cette personne ne peut pas lire */
   etiquettes_masquees?: boolean;
+  /** La zone que le client a demandée ; vide : sans préférence, l'équipe le place où elle veut. Absente tant que la base ne la porte pas. */
+  zone_souhaitee?: ZoneResa | null;
   /** Une teinte de la palette des étiquettes */
   couleur?: TeinteEtiquette | null;
   /** « Sous option » : la limite pour la confirmer (horodatage de la base) */
@@ -178,14 +180,6 @@ export const ATTENDUS: StatutResa[] = ["en_attente", "confirmee", "a_reconfirmer
 export const sousOption = (r: { statut: string | null | undefined; option_jusqu_au?: string | null }): boolean => !!r.option_jusqu_au && (ATTENDUS as string[]).includes(String(r.statut));
 /** Venus : arrivés, à table, à l'addition ou repartis */
 export const VENUS: StatutResa[] = ["arrivee", "assise", "addition", "terminee"];
-/** L'étape suivante proposée en un geste dans la liste du jour ; null quand il n'y en a pas */
-export const ETAPE_SUIVANTE: Record<StatutResa, { vers: StatutResa; libelle: string } | null> = {
-  en_attente: { vers: "confirmee", libelle: "Confirmer" },
-  confirmee: { vers: "arrivee", libelle: "Arrivé" }, a_reconfirmer: { vers: "arrivee", libelle: "Arrivé" }, reconfirmee: { vers: "arrivee", libelle: "Arrivé" },
-  arrivee: { vers: "assise", libelle: "Assis" }, assise: { vers: "addition", libelle: "Addition" }, addition: { vers: "terminee", libelle: "Terminé" },
-  // Sortir de la liste d'attente ajoute des couverts : cela passe par la fiche, qui montre les alertes de places
-  terminee: null, annulee: null, no_show: null, liste_attente: null,
-};
 /** Une ligne du menu ouvert depuis la pastille d'état : l'état où passer, et son nom dans le menu */
 export type EtatPropose = { vers: StatutResa; libelle: string };
 /** Les états du service, dans l'ordre du menu : la vie de la table, puis ce qui la retire du cahier */

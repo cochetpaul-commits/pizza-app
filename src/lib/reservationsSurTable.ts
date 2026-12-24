@@ -1,4 +1,4 @@
-import { ATTENTION, BON, FAIBLE, INFO, MAUVAIS, MUTED, teinte } from "@/components/ui/charte";
+import { ATTENTION, INFO, MAUVAIS, MUTED, teinte } from "@/components/ui/charte";
 import type { Reservation, StatutResa } from "@/lib/reservations";
 import type { TablePlan } from "@/lib/reservationsPlan";
 
@@ -6,13 +6,19 @@ import type { TablePlan } from "@/lib/reservationsPlan";
  * Ce qu'une table du plan montre (24/12/2026, demande de Paul) : le nom coupé proprement selon la place, la table partagée
  * entre deux réservations qui se suivent, et les chaises autour. Du calcul seulement ; le dessin est dans TableDuPlan.tsx.
  */
-/** La couleur de l'état d'une réservation, sur le plan */
-export const COULEUR_TABLE: Record<StatutResa, string> = {
-  en_attente: ATTENTION, liste_attente: ATTENTION, a_reconfirmer: ATTENTION, confirmee: INFO, reconfirmee: INFO,
-  arrivee: BON, assise: BON, addition: BON, terminee: MUTED, annulee: FAIBLE, no_show: MAUVAIS,
+/**
+ * La couleur de chaque état, la même sur le plan, dans la liste, le tiroir et la fiche client. Toutes différentes (demande de
+ * Paul du 24/12/2026) : dans la liste, l'état ne se lit plus qu'à sa couleur et à son picto. Assez foncées pour un picto blanc.
+ */
+export const COULEUR_ETAT: Record<StatutResa, string> = {
+  en_attente: ATTENTION, confirmee: INFO, a_reconfirmer: "#7a4a1e", reconfirmee: "#0e7490",
+  arrivee: "#4d9a4a", assise: "#2b5a2a", addition: "#6d4bb5",
+  terminee: MUTED, annulee: "#8f897e", no_show: MAUVAIS, liste_attente: "#a1458a",
 };
+/** En retard : à part de tous les états */
+export const COULEUR_RETARD = "#d9480f";
 /** Le remplissage d'une table occupée : assez pâle pour que le texte y reste noir et lisible (contraste vérifié dans reservationsSurTable.test.ts) */
-export const fondTable = (statut: StatutResa): string => teinte(COULEUR_TABLE[statut], 0.22);
+export const fondTable = (statut: StatutResa): string => teinte(COULEUR_ETAT[statut], 0.22);
 
 /** Les places d'une table sur le plan : deux réservations au plus, les autres se lisent dans la liste (« +1 ») */
 export type PartsTable = { parts: Reservation[]; reste: number; actives: Reservation[] };

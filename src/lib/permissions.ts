@@ -78,6 +78,7 @@ export const PERM_SECTIONS: PermSection[] = [
     label: "Salle",
     permissions: [
       { key: "salle.reservations", label: "Cahier de réservations" },
+      { key: "salle.prise_reservations", label: "Prend les réservations (son nom est proposé dans « Prise par »)" },
     ],
   },
   {
@@ -98,7 +99,7 @@ export const DEFAULT_PERMS: Record<PermRole, Record<string, PermValue>> = {
     "profil.view_team": false, "heures.edit_team": false,
     "caisse.cloture": false,
     // Toute l'équipe prend les réservations au téléphone (23/12/2026) ; se retire sur la fiche employé
-    "salle.reservations": true,
+    "salle.reservations": true, "salle.prise_reservations": true,
   },
   manager: {
     "performances.view": true, "performances.pilotage": true, "performances.show_money": true,
@@ -106,7 +107,7 @@ export const DEFAULT_PERMS: Record<PermRole, Record<string, PermValue>> = {
     "achats.view": true, "achats.edit": true, "commandes.valider": true, "achats.inventaire": true,
     "profil.view_team": true, "heures.edit_team": true,
     "caisse.cloture": true,
-    "salle.reservations": true,
+    "salle.reservations": true, "salle.prise_reservations": true,
   },
   admin: {
     "performances.view": true, "performances.pilotage": true, "performances.show_money": true,
@@ -114,7 +115,7 @@ export const DEFAULT_PERMS: Record<PermRole, Record<string, PermValue>> = {
     "achats.view": true, "achats.edit": true, "commandes.valider": true, "achats.inventaire": true,
     "profil.view_team": true, "heures.edit_team": true,
     "caisse.cloture": true,
-    "salle.reservations": true,
+    "salle.reservations": true, "salle.prise_reservations": true,
   },
 };
 

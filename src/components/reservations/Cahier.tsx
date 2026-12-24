@@ -1,16 +1,19 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { flushSync } from "react-dom";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ACCENT, ATTENTION, BON, BORD, BTN, CADRE, INTERTITRE, MAUVAIS, MUTED, SOMBRE } from "@/components/ui/charte";
-import { Bolt, BookOpen, ChevronLeft, LayoutGrid, UserPlus } from "lucide-react";
+import { ACCENT, ATTENTION, BON, BORD, BTN, CADRE, INTERTITRE, MAUVAIS, MUTED, SOMBRE, foncee, pastille } from "@/components/ui/charte";
+import { Bolt, BookOpen, ChevronLeft, LayoutGrid, Printer, UserPlus } from "lucide-react";
 import { EtatVide } from "@/components/ui/EtatVide";
 import { MenuFlottant, ancreDe, type LigneMenu } from "@/components/ui/MenuFlottant";
 import type { AncreMenu } from "@/lib/menuFlottant";
 import { ChoixJour, ChoixService, CouvertsPlaces, type PlacesService } from "@/components/reservations/BarreCahier";
 import { EnteteCreneau, LigneResa, OngletsListe, RechercheListe, VoletListe, type FormeLigne, type GestesLigne } from "@/components/reservations/ListeCahier";
 import { PlanSalle } from "@/components/reservations/PlanSalle";
+import { FeuilleService } from "@/components/reservations/FeuilleService";
+import { feuilleService } from "@/lib/reservationsFeuille";
 import { useDeplacement } from "@/components/reservations/Deplacement";
 import { deplacable } from "@/lib/reservationsDeplacement";
 import { AtelierPlan } from "@/components/reservations/AtelierPlan";
@@ -29,7 +32,7 @@ import { BulleReservation, useBulle } from "@/components/reservations/BulleReser
 import { PiluleEtiquette, PiluleNiveau } from "@/components/reservations/PiluleEtiquette";
 import { venuesHorsVisite } from "@/lib/reservationsNiveaux";
 import { compteursService } from "@/lib/reservationsPrise";
-import { chercherResas, choixTient, dansOnglet, groupesCreneaux, horsTotal, libelleOnglet, serviceDuJour, sortieOnglet, type GroupeCreneau, type Onglet } from "@/lib/reservationsCahier";
+import { chercherResas, choixTient, dansOnglet, groupesCreneaux, horsTotal, libelleOnglet, serviceDuJour, sortieOnglet, statutCourt, type GroupeCreneau, type Onglet } from "@/lib/reservationsCahier";
 import { COULEUR_TEINTE, type CatalogueEtiquettes, type EtiquetteTeintee } from "@/lib/reservationsEtiquettes";
 import { FicheReservation, modeleClient, type Courriel, type Ecrite, type Modele } from "@/components/reservations/FicheReservation";
 import { FicheClientCahier } from "@/components/reservations/FicheClientCahier";
@@ -47,7 +50,7 @@ import {
  * connu ramène le nom du client, ses venues et sa note. L'écran se rafraîchit seul toutes les 30 secondes
  * pour que l'iPad de l'accueil et le bureau voient la même chose.
  */
-type Donnees = { cle: string; liste: Reservation[]; /** Venues par client, pour son niveau d'habitué */ venues: Record<string, number>; /** Ses venues d'avant la semaine, pour reconnaître un nouveau client ; null : pas lues */ avant: Record<string, number> | null; vip: Record<string, EtiquetteTeintee[]>; /** Nom et prénom des fiches, pour une réservation sans prénom */ fiches: Record<string, { nom: string | null; prenom: string; civilite?: string | null }>; /** La base porte étiquettes, couleur et option */ enrichie: boolean; /** Les étiquettes « pour les réservations » que cette personne voit ; null : pas lues */ catalogueResa: CatalogueEtiquettes | null; lienSuivi: boolean; capacites: Capacites; reglages: ReglagesResa | null; equipe: string[]; plan: Plan; planDispose: boolean; planVersion: string | null; planIllisible: boolean; modifiable: boolean };
+type Donnees = { cle: string; /** Quand le serveur a répondu pour la dernière fois */ lu: { jour: string; heure: string } | null; liste: Reservation[]; /** Venues par client, pour son niveau d'habitué */ venues: Record<string, number>; /** Ses venues d'avant la semaine, pour reconnaître un nouveau client ; null : pas lues */ avant: Record<string, number> | null; vip: Record<string, EtiquetteTeintee[]>; /** Nom et prénom des fiches, pour une réservation sans prénom */ fiches: Record<string, { nom: string | null; prenom: string; civilite?: string | null }>; /** La base porte étiquettes, couleur et option */ enrichie: boolean; /** Les étiquettes « pour les réservations » que cette personne voit ; null : pas lues */ catalogueResa: CatalogueEtiquettes | null; lienSuivi: boolean; capacites: Capacites; reglages: ReglagesResa | null; equipe: string[]; plan: Plan; planDispose: boolean; planVersion: string | null; planIllisible: boolean; modifiable: boolean };
 
 /** Une fiche client relue par le pop-up sert encore ce temps-là : la souris qui revient sur la ligne ne la redemande pas */
 const FICHE_FRAICHE_MS = 60000;
@@ -82,9 +85,11 @@ export function Cahier() {
   /** La recherche en cours ; null : fermée */
   const [recherche, setRecherche] = useState<string | null>(null);
   const [planOuvert, setPlanOuvert] = useState(false);
+  // La feuille de service, invisible à l'écran : posée au premier appui, elle suit ensuite le jour et le service affichés
+  const [feuille, setFeuille] = useState(false);
   const boutonPlan = useRef<HTMLButtonElement | null>(null);
   const [salleId, setSalleId] = useState<string | null>(null);
-  const [donnees, setDonnees] = useState<Donnees>({ cle: "", liste: [], venues: {}, avant: null, vip: {}, fiches: {}, enrichie: false, catalogueResa: null, lienSuivi: true, capacites: SANS_PLACES, reglages: null, equipe: [], plan: PLAN_BELLO_MIO, planDispose: false, planVersion: null, planIllisible: true, modifiable: false });
+  const [donnees, setDonnees] = useState<Donnees>({ cle: "", lu: null, liste: [], venues: {}, avant: null, vip: {}, fiches: {}, enrichie: false, catalogueResa: null, lienSuivi: true, capacites: SANS_PLACES, reglages: null, equipe: [], plan: PLAN_BELLO_MIO, planDispose: false, planVersion: null, planIllisible: true, modifiable: false });
   const [erreur, setErreur] = useState<string | null>(null);
   const [jardinEnvoi, setJardinEnvoi] = useState(false);
   // Ce qu'il est advenu de l'e-mail de confirmation, dit en bas de l'écran après l'enregistrement : « envoyé » s'efface
@@ -173,7 +178,7 @@ export function Cahier() {
       setErreur(null);
       // Un plan illisible ne casse pas le cahier : les tables de départ s'affichent, sans pouvoir être réenregistrées
       const lu = j.plan ? lirePlan(j.plan) : null, planLu = lu && lu.salles.length > 0 ? lu : null;
-      setDonnees({ cle: `${etabId}|${lundi}`, liste: j.reservations ?? [], venues: j.venues ?? {}, avant: j.avant ?? null, vip: j.vip ?? {}, fiches: j.fiches ?? {}, enrichie: j.enrichie === true, catalogueResa: j.catalogueReservations ?? null, lienSuivi: j.lienSuivi !== false, capacites: { ...SANS_PLACES, ...j.capacites }, reglages: j.reglages ?? null, equipe: Array.isArray(j.equipe) ? j.equipe : [], plan: planLu ?? PLAN_BELLO_MIO, planDispose: !!planLu && !!j.planDispose, planVersion: j.planVersion ?? null, planIllisible: !!j.planIllisible || (j.plan != null && !planLu), modifiable: !!j.modifiable });
+      setDonnees({ cle: `${etabId}|${lundi}`, lu: { jour: getParisDate(), heure: maintenant() }, liste: j.reservations ?? [], venues: j.venues ?? {}, avant: j.avant ?? null, vip: j.vip ?? {}, fiches: j.fiches ?? {}, enrichie: j.enrichie === true, catalogueResa: j.catalogueReservations ?? null, lienSuivi: j.lienSuivi !== false, capacites: { ...SANS_PLACES, ...j.capacites }, reglages: j.reglages ?? null, equipe: Array.isArray(j.equipe) ? j.equipe : [], plan: planLu ?? PLAN_BELLO_MIO, planDispose: !!planLu && !!j.planDispose, planVersion: j.planVersion ?? null, planIllisible: !!j.planIllisible || (j.plan != null && !planLu), modifiable: !!j.modifiable });
     })();
     return () => { annule = true; };
   }, [etabId, lundi, piccola, tic]);
@@ -316,7 +321,7 @@ export function Cahier() {
     if (ecrit && !window.confirm(`Confirmer la réservation de ${nomComplet(r)} et envoyer l'e-mail de confirmation à ${r.email} ?`)) return;
     enCours.current.add(r.id);
     try {
-      const res = await fetchApi("/api/reservations", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: r.id, statut, statut_avant: r.statut }) }).catch(() => null);
+      const res = await fetchApi("/api/reservations", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: r.id, statut, statut_avant: r.statut, ...(reprise ? { reprise: true } : {}) }) }).catch(() => null);
       // L'état a changé entre-temps (le client vient d'annuler depuis son lien, le rappel vient de partir) : rien
       // n'est écrasé, la ligne prend l'état que le serveur rend et l'équipe le voit
       if (res?.status === 409) {
@@ -361,7 +366,7 @@ export function Cahier() {
   };
   /** Les mêmes lignes dans le menu de la pastille d'état et dans le pop-up d'une réservation touchée ; `retour` : le bouton d'où l'on vient */
   const lignesMenu = (r: Reservation, retour: HTMLElement | null): LigneMenu[] => {
-    const etats: LigneMenu[] = etatsProposes(r, aujourdhui).map((e) => ({ cle: e.vers, libelle: e.libelle, icone: PICTO_STATUT[e.vers], couleur: COULEUR_STATUT[e.vers], action: () => void changerStatut(r, e.vers) }));
+    const etats: LigneMenu[] = etatsProposes(r, aujourdhui).map((e) => ({ cle: e.vers, libelle: e.libelle, icone: PICTO_STATUT[e.vers], couleur: COULEUR_STATUT[e.vers], tuile: true, action: () => void changerStatut(r, e.vers) }));
     const tel = r.telephone;
     return [
       ...(sousOption(r) && r.statut !== "en_attente" ? [{ cle: "option", libelle: "Lever l'option (confirmer)", icone: PICTO_ACTION.option, couleur: BON, action: () => void leverOption(r) }] : []),
@@ -453,6 +458,8 @@ export function Cahier() {
     : [{ service: svc, creneaux: groupesCreneaux({ ...base, service: svc, montrer: (r) => dansOnglet(r.statut, onglet) }) }];
   const rien = groupes.every((g) => g.creneaux.length === 0), aPart = horsTotal(lignesService);
   const nouvelle = () => setFiche({ resa: null, service: svc });
+  /** La feuille est dans la page, à l'heure juste, avant d'ouvrir l'impression ; rien n'est demandé au serveur : elle sort aussi sans réseau */
+  const imprimer = () => { flushSync(() => { setFeuille(true); setHeureActuelle(maintenant()); }); window.print(); };
   const fermerPlan = () => { setPlanOuvert(false); setSurvol(null); refermerBulle(); setTimeout(() => boutonPlan.current?.focus({ preventScroll: true })); };
   /** Le bouton « Annuler » du message en bas de l'écran */
   const annulerAvis = avisCourriel?.annuler ?? (avisCourriel?.reprise ? () => void changerStatut(avisCourriel.reprise!.r, avisCourriel.reprise!.vers, true) : undefined);
@@ -465,7 +472,7 @@ export function Cahier() {
       ouvrirAtelier={() => setAtelier(true)} deposer={deplacement.deposer} surGlisse={refermerBulle} />
   );
   const ligne = (r: Reservation, forme: FormeLigne) => (
-    <LigneResa key={r.id} r={r} forme={forme} retard={enRetard(r, aujourdhui, heureActuelle, reglages)} gestes={gestes(r)} ouvrirMenu={ouvrirMenu} menuOuvert={menu?.id === r.id} changerStatut={changerStatut} annuler={annulerPour(r)} allumee={allumee === r.id} echange={noteEchange(r, instant)}
+    <LigneResa key={r.id} r={r} forme={forme} retard={enRetard(r, aujourdhui, heureActuelle, reglages)} gestes={gestes(r)} ouvrirMenu={ouvrirMenu} menuOuvert={menu?.id === r.id} annuler={annulerPour(r)} allumee={allumee === r.id} echange={noteEchange(r, instant)}
       instant={instant} catalogue={donnees.catalogueResa} leverOption={leverOption}
       niveau={<>{(r.client_id ? donnees.vip[r.client_id] ?? [] : []).map((e) => <PiluleEtiquette key={e.nom} nom={e.nom} couleur={COULEUR_TEINTE[e.couleur]} choisie />)}<PiluleNiveau niveaux={reglages.habitues} venues={r.client_id ? venuesHorsVisite(donnees.venues[r.client_id], VENUS.includes(r.statut)) : null} /></>} />
   );
@@ -564,6 +571,12 @@ export function Cahier() {
                     ))}
                   </React.Fragment>
                 ))}
+                {/* Au bas de la liste, à toutes les tailles : la barre du haut est pleine sur iPad et sur téléphone */}
+                {!chargement && !trouvees && lignesService.length > 0 && (
+                  <div style={{ padding: 12, display: "flex", justifyContent: "center" }}>
+                    <button type="button" style={{ ...BTN, minHeight: 44, padding: "0 16px", display: "inline-flex", alignItems: "center", gap: 8 }} onClick={imprimer}><Printer size={18} aria-hidden="true" />Imprimer la feuille de service</button>
+                  </div>
+                )}
               </>
             )}
           </VoletListe>
@@ -599,7 +612,14 @@ export function Cahier() {
     {(() => {
       // La réservation du menu, relue dans la liste du jour : si elle n'y est plus (autre jour, supprimée ailleurs), le menu ne s'affiche pas
       const r = menu ? duJour.find((x) => x.id === menu.id) : undefined;
-      return menu && r && <MenuFlottant nom={`Réservation de ${nomComplet(r)}`} titre={[nomComplet(r), r.heure, couvertsTexte(r.couverts), ouEnBref(r.zone, r.table_label)].filter(Boolean).join(" · ")} lignes={lignesMenu(r, dernierRetour.current)} ancre={menu.ancre} fermer={fermerMenu} />;
+      return menu && r && <MenuFlottant nom={`Réservation de ${nomComplet(r)}`} tiroir tete={
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 16, fontWeight: 700, lineHeight: 1.25, color: SOMBRE, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{nomComplet(r)}</div>
+            <div style={{ fontSize: 13, color: MUTED, lineHeight: 1.35, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{[r.heure, couvertsTexte(r.couverts), ouEnBref(r.zone, r.table_label)].filter(Boolean).join(" · ")}</div>
+          </div>
+          <span style={{ ...pastille(COULEUR_STATUT[r.statut]), color: foncee(COULEUR_STATUT[r.statut]), fontSize: 12.5, padding: "4px 10px" }}>{statutCourt(r.statut)}</span>
+        </div>} lignes={lignesMenu(r, dernierRetour.current)} ancre={menu.ancre} fermer={fermerMenu} />;
     })()}
     {(() => {
       const r = bulle ? duJour.find((x) => x.id === bulle.id) : undefined;
@@ -610,6 +630,7 @@ export function Cahier() {
         lire={lireFiche} retenir={retenirBulle} quitter={quitterBulle} fermer={fermerBulle} lignes={lignesMenu(r, bulle.retour)} partir={partir} />;
     })()}
     {deplacement.fenetres}
+    {feuille && !chargement && <FeuilleService feuille={feuilleService({ duJour, service: svc, instant, vip: donnees.vip })} etabNom={etab.nom ?? ""} jour={jour} service={svc} edite={instant} lu={donnees.lu} />}
     {clientVu && <FicheClientCahier key={clientVu.id ?? clientVu.tel} id={clientVu.id} nom={clientVu.nom} telephone={clientVu.tel} fermer={fermerClient}
       nouvelleReservation={(c) => { setClientVu(null); setFiche({ resa: null, modele: modeleClient(c) }); }} />}
     {(() => {
@@ -678,7 +699,7 @@ const STYLE = `
 .resa-lu{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
 .resa-liste li:last-child{border-bottom:0}
 @keyframes resa-retard{50%{opacity:.3}}.resa-retard{animation:resa-retard 1.2s ease-in-out infinite}
-.resa-etat:focus-visible{outline:2px solid #1a1a1a;outline-offset:-10px}
+.resa-etat:focus-visible,.resa-etat:active,.resa-etat[aria-expanded=true]{outline:2px solid #1a1a1a;outline-offset:2px}.resa-etat::before{content:"";position:absolute;inset:-6px -6px}
 .resa-nom{border:0;background:none;padding:0;margin:0;font:inherit;color:inherit;text-align:left;cursor:pointer;overflow-wrap:anywhere;min-width:0}.resa-nom:focus-visible{outline:2px solid #1a1a1a;outline-offset:2px}
 @media (prefers-reduced-motion:reduce){.resa-retard{animation:none}}
 `;
