@@ -4,7 +4,7 @@ import { cronUnauthorized } from "@/lib/cronAuth";
 import { decalerJour } from "@/lib/reservations";
 import { doitRappeler, lienSuivi, maintenantParis, prenomPourCourriel, texteRappel } from "@/lib/reservationsPublic";
 import { lireReglagesEtab } from "../../reservations/acces";
-import { envoyerSuivi, jetonDe, origineSuivi, rappelParti } from "../../reservations/courriel";
+import { absentEnBase, envoyerSuivi, jetonDe, origineSuivi, rappelParti } from "../../reservations/courriel";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,12 +18,15 @@ const BUDGET_MS = maxDuration * 800;
  * adresse reçoivent un e-mail avec le lien de suivi, puis passent « à reconfirmer » : le client confirme ou annule
  * d'un appui. Un seul rappel par réservation : l'envoi se réserve au journal (index unique), et sans journal rien ne part.
  * Sans adresse publique de l'appli, le lien ne peut pas être fabriqué : aucun rappel ne part, et le compte rendu le dit.
+ * Une réservation sous option n'a pas de rappel et garde son état : rien n'est confirmé au client avant l'équipe.
  * Une réservation prise depuis moins de douze heures vient de recevoir sa confirmation : elle n'a pas de rappel.
  * Les envois se font un par un : si le temps manque, la tâche s'arrête avant d'être coupée et compte ce qui reste
  * (`restants`) ; relancée, elle reprend sans doublon. Un rappel parti dont l'état n'a pas pu être changé est réparé au
  * passage suivant. Le compte rendu ne porte que des nombres : ni nom, ni adresse.
  */
-type Ligne = { id: string; prenom: string | null; email: string | null; origine: string | null; statut: string; jour: string; heure: string; couverts: number; created_at: string | null };
+type Ligne = { id: string; prenom: string | null; email: string | null; origine: string | null; statut: string; jour: string; heure: string; couverts: number; created_at: string | null; option_jusqu_au?: string | null };
+
+const A_LIRE = "id, prenom, email, origine, statut, jour, heure, couverts, created_at";
 
 /** Passe la réservation « à reconfirmer », seulement si elle est encore « confirmée » : un geste de l'équipe entre-temps n'est pas écrasé. Un second essai si la base ne répond pas. */
 async function demanderReconfirmation(id: string): Promise<boolean> {
@@ -55,10 +58,12 @@ export async function GET(req: NextRequest) {
     compte.etablissements++;
     if (!origine) { compte.motif = "L'adresse publique de l'application n'est pas réglée : le lien de suivi ne peut pas être fabriqué, aucun rappel n'est parti."; continue; }
 
-    const { data, error: e2 } = await supabaseAdmin.from("reservations").select("id, prenom, email, origine, statut, jour, heure, couverts, created_at")
-      .eq("etablissement_id", etabId).eq("jour", demain).eq("statut", "confirmee").order("heure").limit(1000);
+    const lire = (colonnes: string) => supabaseAdmin.from("reservations").select(colonnes).eq("etablissement_id", etabId).eq("jour", demain).eq("statut", "confirmee").order("heure").limit(1000);
+    let { data, error: e2 } = await lire(`${A_LIRE}, option_jusqu_au`);
+    // Colonne de l'option pas encore en base (migration « reservations_etiquettes_couleur_option ») : personne n'est sous option
+    if (e2 && absentEnBase(e2)) ({ data, error: e2 } = await lire(A_LIRE));
     if (e2) { compte.echecs++; continue; }
-    const lignes = (data ?? []) as Ligne[];
+    const lignes = (data ?? []) as unknown as Ligne[];
     for (const [i, r] of lignes.entries()) {
       // Le temps manque : on s'arrête ici plutôt que d'être coupé en plein envoi, et le compte rendu le dit
       if (Date.now() - depart > BUDGET_MS) {
@@ -66,7 +71,7 @@ export async function GET(req: NextRequest) {
         compte.motif = "Le temps a manqué : des réservations n'ont pas été traitées. Relancez la tâche, elle reprend sans doublon.";
         break;
       }
-      if (!doitRappeler({ rappelActif, email: r.email, origine: r.origine, statut: r.statut, jour: r.jour, maintenant, creeLe: r.created_at, instant: depart })) { compte.ignores++; continue; }
+      if (!doitRappeler({ rappelActif, email: r.email, origine: r.origine, statut: r.statut, jour: r.jour, maintenant, creeLe: r.created_at, instant: depart, option: r.option_jusqu_au })) { compte.ignores++; continue; }
       // Sans lien, le rappel n'aurait pas de bouton : il ne part pas
       const lien = lienSuivi(origine, await jetonDe(r.id));
       if (!lien) { compte.echecs++; compte.motif ??= "Le lien de suivi n'a pas pu être fabriqué pour une réservation au moins (migration « reservations_suivi » à appliquer ?)."; continue; }

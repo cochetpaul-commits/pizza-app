@@ -8,16 +8,19 @@ import { fetchApi } from "@/lib/fetchApi";
 import { getParisDate } from "@/lib/dateHelpers";
 import { doitConfirmer } from "@/lib/reservationsPublic";
 import { ERREUR_FICHE_DEPASSEE, ficheDepassee } from "@/lib/reservationsEchanges";
-import type { CatalogueEtiquettes } from "@/lib/reservationsEtiquettes";
+import { LIBELLE_TEINTE, type CatalogueEtiquettes, type TeinteEtiquette } from "@/lib/reservationsEtiquettes";
+import { MAX_ETIQUETTES_RESA, adresseRemplacee, limiteEnParis, limiteOption, limiteParDefaut, type AccordsPrise } from "@/lib/reservationsPrise";
+import { AccordsClient, ChoixCouleur, EtiquettesResa } from "@/components/reservations/Reperes";
+import { SelecteurEtiquettes } from "@/components/reservations/SelecteurEtiquettes";
 import { adresseApresNumero, adresseDuChoix, texteProposition, type ClientPropose } from "@/lib/reservationsFichier";
 import { usePropositions } from "@/components/reservations/PropositionsClient";
 import { ListePlats } from "@/components/reservations/PreferencesClient";
-import { ETIQUETTE, Fenetre, LIBELLE_SERVICE, PRINCIPAL, ResumeClient, SERVICES, lireErreur, maintenant, message, plein, type ClientConnu } from "@/components/reservations/commun";
+import { ETIQUETTE, ETIQUETTES_MASQUEES, Fenetre, LIBELLE_SERVICE, PRINCIPAL, ResumeClient, SERVICES, lireErreur, maintenant, message, plein, type ClientConnu } from "@/components/reservations/commun";
 import { EchangesClient } from "@/components/reservations/FenetresEchanges";
 import {
-  CIVILITES, LIBELLE_CIVILITE, LIBELLE_ORIGINE, LIBELLE_STATUT, LIBELLE_ZONE, ORIGINES, STATUTS, ZONES, afficherTelephone, champManquant, compte, couvertsParCreneau, creneauEnCours, creneaux, decalerJour,
+  ATTENDUS, CIVILITES, LIBELLE_CIVILITE, LIBELLE_ORIGINE, LIBELLE_STATUT, LIBELLE_ZONE, ORIGINES, STATUTS, ZONES, afficherTelephone, champManquant, compte, couvertsParCreneau, creneauEnCours, creneaux, decalerJour,
   dureeTexte, estPassage, finPrevue, jardinDu, journalEnClair, lireHeure, nomComplet, normaliserTelephone, occupation, placesOuvertes, reglesCreneau, reglesDu, remplissage, resumeReservation, sansPrevisionsPassees,
-  semaineDe, serviceDe, texteZone, totalService, trancheDe, zoneComptee,
+  semaineDe, serviceDe, sousOption, texteZone, totalService, trancheDe, zoneComptee,
   type Capacites, type CiviliteResa, type OrigineResa, type PrevisionsJardin, type ReglagesResa, type Remplissage, type Reservation, type ServiceResa, type StatutResa, type ZoneResa,
 } from "@/lib/reservations";
 
@@ -28,6 +31,8 @@ import {
  *   « Qui et où » (numéro d'abord, client reconnu, table, détails). Un résumé reste en haut et ramène au premier temps ;
  *   rien ne se perd en allant de l'un à l'autre. À partir de 1000 px de large, les deux temps sont côte à côte.
  * - Modifier, ou client de passage : tout est sur la même page, sans parcours.
+ * Les accords du client (e-mails, SMS) se demandent dans « Qui » et s'écrivent sur sa fiche, seulement si l'équipe a touché
+ * la case. « Repères » : étiquettes, couleur et option de la réservation, « bientôt disponible » tant que la base ne les porte pas.
  * Les options rares sont des lignes repliées qui montrent leur valeur (`Ligne`). Le cahier prévient, il ne bloque pas :
  * un créneau plein se choisit quand même. Rien n'est enregistré avant le bouton du bas.
  */
@@ -36,7 +41,7 @@ const OU_ZONE: Record<ZoneResa, string> = { salle: "en salle", pergolas: "sous l
 
 /** Ce que le serveur dit de l'e-mail de confirmation après une écriture ; « aucun » : rien n'était à envoyer */
 export type Courriel = "envoye" | "non_envoye" | "aucun";
-export type Ecrite = { reservation: Reservation; courriel?: Courriel };
+export type Ecrite = { reservation: Reservation; courriel?: Courriel; /** Les accords du client n'ont pas pu être notés : la phrase à montrer ; null si tout est noté */ accords?: string | null };
 
 /**
  * Ce qu'une nouvelle fiche reprend : une réservation copiée (« Dupliquer »), ou un client seul (« Nouvelle réservation »
@@ -138,11 +143,17 @@ function TuileHoraire({ c, actif, connu, choisir }: { c: CreneauVu; actif: boole
 /* ── La fiche ──────────────────────────────────────────── */
 
 /** Un champ que l'enregistrement peut réclamer : la fiche y mène */
-type Champ = "couverts" | "date" | "heure" | "telephone" | "nom" | "prenom" | "email" | "prisPar";
+type Champ = "couverts" | "date" | "heure" | "telephone" | "nom" | "prenom" | "email" | "prisPar" | "option";
 const CHAMPS_QUAND: Champ[] = ["couverts", "date", "heure"];
-type Repli = "zone" | "heure" | "table" | "note" | "prisPar" | "email" | "courriel" | "jardin" | "civilite" | "noteClient" | "origine";
+type Repli = "zone" | "heure" | "table" | "note" | "prisPar" | "email" | "courriel" | "jardin" | "civilite" | "noteClient" | "origine" | "accords" | "couleur" | "option";
 
-export function FicheReservation({ resa, modele, jour, semaine, service, passage, duJour, capacites, reglages: reglagesCahier, equipe, plan, tableDepart, charge, heureActuelle, fermer, enregistree, relire, lienSuivi, echanger }: {
+export function FicheReservation({ resa, modele, jour, semaine, service, passage, duJour, capacites, reglages: reglagesCahier, equipe, plan, tableDepart, charge, heureActuelle, fermer, enregistree, relire, lienSuivi, echanger, enrichie, catalogueResa, manager }: {
+  /** La base porte étiquettes, couleur et option : sinon ils ne se proposent pas encore */
+  enrichie: boolean;
+  /** Les étiquettes « pour les réservations » que cette personne voit ; null : pas lues */
+  catalogueResa: CatalogueEtiquettes | null;
+  /** Manager ou direction : peut poser une étiquette hors catalogue */
+  manager: boolean;
   /** Les e-mails peuvent porter le lien de suivi (il en faut un pour proposer un nouvel horaire) */
   lienSuivi: boolean;
   /** Ouvre la fenêtre du message ou du nouvel horaire pour cette réservation, ou retire le nouvel horaire proposé */
@@ -172,7 +183,7 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
   /** L'heure qu'il est à Paris, celle du cahier */
   heureActuelle: string;
   fermer: () => void;
-  enregistree: (r: Reservation | null, retiree?: string, courriel?: Courriel) => void;
+  enregistree: (r: Reservation | null, retiree?: string, courriel?: Courriel, accords?: string | null) => void;
   /** Relit le cahier, quand le serveur refuse une modification parce que la réservation a changé entre-temps */
   relire: () => void;
 }) {
@@ -214,6 +225,15 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
   const [client, setClient] = useState<ClientConnu | null>(null);
   const [catalogue, setCatalogue] = useState<CatalogueEtiquettes | null>(null);
   const [noteClient, setNoteClient] = useState<string | null>(null);
+  // Repères de la réservation : jamais repris d'une copie, ils valent pour une réservation précise
+  const [etiquettes, setEtiquettes] = useState<string[]>(resa?.etiquettes ?? []);
+  const [choixEtiquettes, setChoixEtiquettes] = useState(false);
+  const [couleur, setCouleur] = useState<TeinteEtiquette | null>(resa?.couleur ?? null);
+  // Lue même sur une réservation annulée ou pas venue : la rétablir remet l'option en vigueur, l'équipe doit la voir
+  const [optionDepart] = useState(() => (resa ? limiteEnParis(resa.option_jusqu_au) : null));
+  const [option, setOption] = useState<{ jour: string; heure: string } | null>(optionDepart);
+  // Les accords touchés par l'équipe ; ils valent pour la personne à qui on les a demandés
+  const [accords, setAccords] = useState<AccordsPrise>({});
   const [envoi, setEnvoi] = useState(false);
   // E-mail de confirmation : Oui quand l'adresse vient d'être dictée et tapée ; Non quand elle s'est remplie seule depuis la
   // fiche d'un client connu (un essai sur le numéro d'un vrai client ne lui écrit pas), tant que l'équipe n'a pas choisi
@@ -227,7 +247,7 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
   const large = useLargeurMin(1000);
   const [etape, setEtape] = useState<1 | 2>(1);
   const parcours = !resa && !passage && !large;
-  const [ouverts, setOuverts] = useState<Partial<Record<Repli, boolean>>>(passage && !tableDepart ? { table: true } : {});
+  const [ouverts, setOuverts] = useState<Partial<Record<Repli, boolean>>>(passage && !tableDepart ? { table: true } : passage || resa ? {} : { accords: true });
   const repli = (cle: Repli) => ({ ouvert: !!ouverts[cle], basculer: () => setOuverts((o) => ({ ...o, [cle]: !o[cle] })) });
   const replier = (cle: Repli) => setOuverts((o) => ({ ...o, [cle]: false }));
   // Modifier sur un petit écran : l'heure retenue seule, les autres horaires à la demande
@@ -240,8 +260,12 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
   // Le nom tel que l'équipe le voit : le prénom et la civilité de la fiche n'arrivent qu'avec le nom de la fiche
   const nomVu = useRef(nom);
   const nouvelle = !resa;
+  // Un autre client connu prend la place : ce qui a été répondu pour le précédent ne vaut pas pour lui
+  const clientVu = useRef<string | null>(null);
+  const suivreClient = useCallback((id: string | null) => { if (clientVu.current && clientVu.current !== id) setAccords({}); clientVu.current = id; }, []);
   const montrer = useCallback((c: ClientConnu | null) => {
     setClient(c);
+    suivreClient(c?.id ?? null);
     setNoteClient(c?.notes ?? null);
     // Ce que la fiche a rempli seule suit le client ; ce que l'équipe a tapé ne bouge pas. Sans cela, un numéro
     // corrigé garderait le nom du client précédent.
@@ -262,7 +286,7 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
     if (apres.email !== avant.email) setCourrielChoisi((v) => (v === true ? null : v));
     setEmailFiche(apres.email);
     rempli.current = apres;
-  }, [passage, nouvelle, emailDepart]);
+  }, [passage, nouvelle, emailDepart, suivreClient]);
   const chercher = async (brut: string) => {
     const tel = normaliserTelephone(brut);
     if (!tel) { cherche.current = ""; montrer(null); return; }
@@ -285,13 +309,14 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
     setEmail(adresseDuChoix({ vue: email, remplie: rempli.current.email, fiche: adresse, depart: emailDepart, departSansNumero: !source?.telephone }));
     setEmailFiche(adresse); setCourrielChoisi(null);
     rempli.current = { nom: c.nom, prenom: c.prenom ?? "", civilite: c.civilite, email: adresse };
-    setClient(null); setNoteClient(null);
+    setClient(null); setNoteClient(null); suivreClient(c.id);
     cherche.current = c.telephone;
     void lireClient({ id: c.id }).then((lu) => {
       // Fiche illisible : ce qui vient d'être rempli reste, seul le résumé du client manque
       if (cherche.current === c.telephone && lu.client) { setCatalogue(lu.catalogue); montrer(lu.client); }
     });
   };
+  const fermerChoix = useCallback(() => setChoixEtiquettes(false), []);
   const finSaisie = useCallback(() => setEnSaisie(null), []);
   // Ce que l'équipe a tapé en dernier dans chaque champ : ce qu'une fiche a rempli ne resserre pas la recherche
   const [tapes, setTapes] = useState({ nom: "", prenom: "" });
@@ -435,8 +460,12 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
   const adresseCopiee = modele?.id != null && !!modele.email && email === modele.email;
   const adresseReprise = (emailFiche !== "" && email === emailFiche) || adresseCopiee;
   // En modification, seulement quand l'adresse vient d'être reprise d'une fiche client et que confirmer écrirait au client
-  const courrielPropose = !passage && (!resa || (adresseReprise && email !== (ouverte?.email ?? ""))) && doitConfirmer({ emailsActifs: reglages.enLigne.emails, email, origine, statutAvant: resa ? (ouverte ?? resa).statut : undefined, statutApres: statut, jour: date, heure: heureLue, maintenant: instant });
-  const avecCourriel = courrielChoisi ?? !adresseReprise;
+  // Sous option : jamais d'e-mail de confirmation. La lever dans la fiche le propose, sans rien envoyer d'office.
+  const optionPosee = option != null && !passage && (ATTENDUS as string[]).includes(statut), limite = option ? limiteOption(option.jour, option.heure) : null;
+  const optionLevee = !!ouverte && sousOption(ouverte) && !!optionDepart && !option && statut === "confirmee";
+  const levablePar = optionLevee && doitConfirmer({ emailsActifs: reglages.enLigne.emails, email, origine, statutApres: statut, jour: date, heure: heureLue, maintenant: instant });
+  const courrielPropose = levablePar || !passage && !optionPosee && !optionLevee && (!resa || (adresseReprise && email !== (ouverte?.email ?? ""))) && doitConfirmer({ emailsActifs: reglages.enLigne.emails, email, origine, statutAvant: resa ? (ouverte ?? resa).statut : undefined, statutApres: statut, jour: date, heure: heureLue, maintenant: instant });
+  const avecCourriel = courrielChoisi ?? (!adresseReprise && !levablePar);
   // Un client de passage n'a rien à fournir
   const sansExigence = estPassage(origine, statut);
   const exige = { prenom: reglages.obligatoires.prenom && !sansExigence, telephone: reglages.obligatoires.telephone && !sansExigence, email: reglages.obligatoires.email && !sansExigence, prisPar: reglages.obligatoires.prisPar && !sansExigence };
@@ -445,10 +474,22 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
   // Le nom déjà noté reste proposé même si la personne a quitté l'équipe
   const choixEquipe = prisPar && !equipe.includes(prisPar) ? [...equipe, prisPar] : equipe;
 
+  // L'adresse de la fiche client va être remplacée par celle-ci : l'accord donné pour l'ancienne tombera
+  const noteTouchee = telValide && noteClient !== null && noteClient !== (client?.notes ?? "");
+  const adresseChange = !!client && adresseRemplacee({
+    fiche: client.email, saisie: { email, telephone, nom },
+    depart: resa ? { email: ouverte?.email ?? "", telephone: afficherTelephone(ouverte?.telephone), nom: ouverte?.nom ?? "" } : null,
+    rattachee: noteTouchee || (!ouverte?.client_id && accords.sms !== undefined),
+  });
+  // Seulement ce qui peut s'écrire : pas d'accord sans numéro, ni d'accord e-mail sans adresse ou déjà donné et gardé
+  const accordsEcrits: AccordsPrise = telValide ? { ...(accords.sms !== undefined ? { sms: accords.sms } : {}), ...(accords.email === false || (accords.email && email.trim() && (client?.optin_email !== true || adresseChange)) ? { email: accords.email } : {}) } : {};
+  const accordsTouches = Object.keys(accordsEcrits).length > 0;
+
   // Tout ce qui est saisi, à plat. Ce que la fiche du client a rempli seule n'est pas une saisie à perdre.
   const saisie = JSON.stringify([
     dateAChoisir ? "" : date, heureLue, couverts, !source?.nom && client && nom === client.nom ? (passage ? PASSAGE : "") : nom.trim(), prenom.trim(), civilite, prisPar.trim(), jardin, telephone.trim(),
     nouvelle && !source?.email && email === emailFiche ? "" : email.trim(), zone, table.trim(), notes.trim(), origine, statut, noteClient === null || noteClient === (client?.notes ?? "") ? "" : noteClient,
+    etiquettes, couleur, option, accordsEcrits,
   ]);
   const [saisieDepart] = useState(saisie);
   const enAttente = saisie !== saisieDepart;
@@ -491,7 +532,7 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
     setErreur({ texte, champ, saisie });
     if (!champ) return;
     if (parcours) setEtape(CHAMPS_QUAND.includes(champ) ? 1 : 2);
-    if (champ === "email" || champ === "prisPar") setOuverts((o) => ({ ...o, [champ]: true }));
+    if (champ === "email" || champ === "prisPar" || champ === "option") setOuverts((o) => ({ ...o, [champ]: true }));
     setViser({ id: `${idFiche}-${champ}` });
   };
   // Une erreur sur un champ s'efface dès qu'on corrige la saisie ; un refus du serveur reste jusqu'au prochain essai
@@ -528,8 +569,20 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
     const manque = resa ? null : champManquant(saisis, reglages.obligatoires, sansExigence);
     if (manque) { refuser(manque, premierVide(saisis)); return; }
     const corps: Record<string, unknown> = { jour: date, heure: heureLue, couverts, nom, prenom, civilite, pris_par: prisPar, jardin_souhaite: jardin, telephone, email, zone, table_label: table, notes, origine, statut };
-    if (telValide && noteClient !== null && noteClient !== (client?.notes ?? "")) corps.note_client = noteClient;
-    if (courrielPropose && !avecCourriel) corps.sans_courriel = true;
+    if (noteTouchee) corps.note_client = noteClient;
+    // Le refus se dit aussi : si l'option a été levée ailleurs entre-temps, la règle ordinaire écrirait au client
+    if (levablePar) corps[avecCourriel ? "avec_courriel" : "sans_courriel"] = true;
+    else if (courrielPropose && !avecCourriel) corps.sans_courriel = true;
+    // Repères : seulement quand la base les porte, et seulement ce qui a changé (une création n'envoie que ce qui est posé)
+    if (enrichie && option && optionPosee && !limite) { refuser("Indiquez la date et l'heure limites de l'option.", "option"); return; }
+    const reperes: Record<string, unknown> = {};
+    if (enrichie) {
+      const lues = ouverte?.etiquettes ?? [];
+      if (JSON.stringify(etiquettes) !== JSON.stringify(lues)) { reperes.etiquettes = etiquettes; if (resa) reperes.etiquettes_depart = lues; }
+      if (couleur !== (ouverte?.couleur ?? null)) reperes.couleur = couleur;
+      if (option ? optionPosee && JSON.stringify(option) !== JSON.stringify(optionDepart) : optionDepart) reperes.option_jusqu_au = option ? limite : null;
+    }
+    if (accordsTouches) reperes.accords = accordsEcrits;
     if (resa) {
       // Seulement ce qui a changé depuis l'ouverture de la fiche : elle a pu rester ouverte pendant qu'un autre poste notait l'arrivée
       const lue = ouverte ?? resa;
@@ -538,7 +591,7 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
         const v = corps[cle];
         if ((typeof v === "string" ? v.trim() : v) === depart[cle]) delete corps[cle];
       }
-      if (Object.keys(corps).length === 0) { fermer(); return; }
+      if (Object.keys(corps).length === 0 && Object.keys(reperes).length === 0) { fermer(); return; }
       // Une fiche ancienne sans « prise par » reste modifiable : seul un champ exigé qu'on vide est refusé
       const touches = Object.fromEntries(Object.entries(saisis).filter(([c]) => c in corps));
       const vide = champManquant(touches, reglages.obligatoires, estPassage(resa.origine, resa.statut) && origine === "sur_place", true);
@@ -547,13 +600,19 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
       // L'état que la fiche affichait : s'il a changé entre-temps, le serveur refuse au lieu d'écraser
       if ("statut" in corps) corps.statut_avant = lue.statut;
     }
+    Object.assign(corps, reperes);
     setEnvoi(true); setErreur(null);
     const res = await fetchApi("/api/reservations", { method: resa ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corps) }).catch(() => null);
     setEnvoi(false);
-    if (res?.status === 409) { setErreur({ texte: "Cette réservation vient de changer pendant que la fiche était ouverte. Fermez la fiche et rouvrez-la." }); relire(); return; }
+    if (res?.status === 409) {
+      // Sans réservation jointe, le refus a sa propre raison (étiquettes changées ailleurs, mise à jour de la base) : on la dit
+      const refus = (await res.json().catch(() => null)) as { error?: string; reservation?: unknown } | null;
+      setErreur({ texte: refus?.error && !refus.reservation ? refus.error : "Cette réservation vient de changer pendant que la fiche était ouverte. Fermez la fiche et rouvrez-la." });
+      relire(); return;
+    }
     if (!res || !res.ok) { setErreur({ texte: res ? await lireErreur(res) : "Connexion perdue : la réservation n'est pas enregistrée." }); return; }
     const ecrite = (await res.json()) as Ecrite;
-    enregistree(ecrite.reservation, undefined, ecrite.courriel);
+    enregistree(ecrite.reservation, undefined, ecrite.courriel, ecrite.accords);
   };
 
   const supprimer = async () => {
@@ -719,6 +778,9 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
       </div>
       {exige.email && <label>{etiquette("E-mail", true)}{champEmail}</label>}
       {prisParEnVue && <label>{etiquette("Prise par", true)}{champPrisPar}</label>}
+      <Ligne encadree titre="Accords du client" valeur={accordsTouches ? "À noter à l'enregistrement" : [client?.optin_email && !adresseChange ? "e-mails" : null, client?.optin_sms ? "SMS" : null].filter(Boolean).join(", ") || "Rien de noté"} vide={!accordsTouches} {...repli("accords")}>
+        <AccordsClient client={client} touches={accords} changer={setAccords} adresse={email} telephone={telValide} adresseChange={adresseChange} />
+      </Ligne>
       {client && (client.plats_habituels ?? []).length > 0 && (
         <details style={{ border: `1px solid ${BORD}`, borderRadius: 10, padding: "0 12px" }}>
           <summary style={{ cursor: "pointer", fontSize: 15, fontWeight: 600, padding: "13px 0" }}>Ses plats habituels ({(client.plats_habituels ?? []).length})</summary>
@@ -814,7 +876,7 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
         <Ligne titre="E-mail de confirmation" valeur={avecCourriel ? "Oui" : "Non"} {...repli("courriel")}>
           {ouiNon(avecCourriel, setCourrielChoisi)}
           <div style={AIDE}>
-            {avecCourriel ? "Le client reçoit sa confirmation à cette adresse à l'enregistrement."
+            {levablePar && !avecCourriel ? "L'option est levée : aucun e-mail ne part, sauf si vous choisissez Oui." : avecCourriel ? "Le client reçoit sa confirmation à cette adresse à l'enregistrement."
               : courrielChoisi === null ? `Adresse reprise de ${adresseCopiee ? "la réservation copiée" : "la fiche du client"} : aucun e-mail ne part, sauf si vous choisissez Oui.`
               : "Aucun e-mail ne part pour cette réservation."}
           </div>
@@ -840,6 +902,45 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
     </Cadre>
   );
 
+  const instantOption = option && limite && (option.jour < instant.jour || (option.jour === instant.jour && option.heure <= instant.heure));
+  const dateCourte = (d: { jour: string; heure: string }) => `${d.jour ? `${d.jour.slice(8)}/${d.jour.slice(5, 7)}` : "date à choisir"} à ${d.heure || "…"}`;
+  const cadreReperes = !enrichie ? (
+    <div style={{ ...AIDE, padding: "0 4px" }}>Étiquettes (type d&apos;événement), couleur et « sous option » : bientôt disponible.</div>
+  ) : (
+    <Cadre titre="Repères" sansMarge>
+      <div style={{ padding: "12px 16px", borderBottom: `1px solid ${BORD_LIGNE}`, display: "grid", gap: 8 }}>
+        <div style={{ ...RANGEE, justifyContent: "space-between" }}>
+          <span style={{ fontSize: 15, fontWeight: 600 }}>Étiquettes</span>
+          <button type="button" style={choix(false)} disabled={!catalogueResa} onClick={() => setChoixEtiquettes(true)}>{etiquettes.length > 0 ? "Changer" : "Choisir"}</button>
+        </div>
+        {etiquettes.length > 0 ? <div style={RANGEE}><EtiquettesResa r={{ etiquettes }} catalogue={catalogueResa} /></div>
+          : <span style={AIDE}>{!catalogueResa ? "Les étiquettes n'ont pas pu être lues." : resa?.etiquettes_masquees ? "" : "Anniversaire, mariage, séminaire…"}</span>}
+        {resa?.etiquettes_masquees && <span style={{ ...AIDE, fontWeight: 600 }}>{ETIQUETTES_MASQUEES}</span>}
+      </div>
+      <Ligne titre="Couleur" valeur={couleur ? LIBELLE_TEINTE[couleur] : "Aucune"} vide={!couleur} {...repli("couleur")}>
+        <ChoixCouleur valeur={couleur} choisir={setCouleur} />
+        <div style={AIDE}>Pour la repérer dans la liste et sur le plan. La couleur de l&apos;état ne change pas.</div>
+      </Ligne>
+      {!passage && (ATTENDUS as string[]).includes(statut) && (
+        <Ligne titre="Sous option" valeur={option ? `Jusqu'au ${dateCourte(option)}` : "Non"} vide={!option} {...repli("option")}>
+          <div style={RANGEE}>
+            <button type="button" aria-pressed={!!option} style={{ ...choix(!!option), minWidth: 80 }} onClick={() => setOption(option ?? optionDepart ?? limiteParDefaut(dateAChoisir ? "" : date, instant) ?? { jour: "", heure: "" })}>Oui</button>
+            <button type="button" aria-pressed={!option} style={{ ...choix(!option), minWidth: 80 }} onClick={() => setOption(null)}>{optionDepart ? "Lever l'option" : "Non"}</button>
+          </div>
+          {option && (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>
+              <label><span style={ETIQUETTE}>Date limite</span><input id={idDe("option")} type="date" value={option.jour} onChange={(e) => setOption({ ...option, jour: e.target.value })} style={{ ...SAISIE, ...enErreur("option") }} /></label>
+              <label><span style={ETIQUETTE}>Heure limite</span><input type="time" value={option.heure} onChange={(e) => setOption({ ...option, heure: e.target.value })} style={{ ...SAISIE, ...enErreur("option") }} /></label>
+            </div>
+          )}
+          {instantOption && <div style={{ color: OCRE_FONCE, fontSize: 13.5, fontWeight: 600 }}>Cette limite est déjà passée.</div>}
+          {option && limite && !dateAChoisir && heureLue && `${option.jour} ${option.heure}` > `${date} ${heureLue}` && <div style={{ color: OCRE_FONCE, fontSize: 13.5, fontWeight: 600 }}>Cette limite tombe après l&apos;heure de la réservation.</div>}
+          <div style={AIDE}>{option ? "La table est gardée comme pour une réservation confirmée. Le client ne reçoit pas d'e-mail de confirmation tant que l'option n'est pas levée, et rien ne s'annule seul quand la limite passe." : "Pour garder une table en attendant la réponse du client."}</div>
+        </Ligne>
+      )}
+    </Cadre>
+  );
+
   const cadreEtat = resa && (
     <Cadre titre="État">
       <div role="group" aria-label="État" style={RANGEE}>{STATUTS.map((s) => <button key={s} type="button" aria-pressed={statut === s} style={choix(statut === s)} onClick={() => setStatut(s)}>{LIBELLE_STATUT[s]}</button>)}</div>
@@ -857,11 +958,11 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
 
   const deuxColonnes: CSSProperties = large ? { display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 14, alignItems: "start" } : PILE;
   const contenu = parcours ? (
-    etape === 1 ? <>{cadreQuand}{blocAlertes}</> : <>{blocAlertes}{cadreQui}{cadreTable}{cadreDetails}</>
+    etape === 1 ? <>{cadreQuand}{blocAlertes}</> : <>{blocAlertes}{cadreQui}{cadreTable}{cadreReperes}{cadreDetails}</>
   ) : (
     <div style={deuxColonnes}>
       <div style={PILE}>{cadreQuand}{blocAlertes}{passage && cadreTable}{cadreEtat}</div>
-      <div style={PILE}>{cadreQui}{!passage && cadreTable}{cadreDetails}{cadreEchanges}</div>
+      <div style={PILE}>{cadreQui}{!passage && cadreTable}{cadreReperes}{cadreDetails}{cadreEchanges}</div>
     </div>
   );
 
@@ -900,9 +1001,15 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
   const sousTitre = resa ? "Modifier la réservation" : passage ? "Installé tout de suite, sans réservation"
     : [parcours ? (etape === 1 ? "Étape 1 sur 2 : quand" : "Étape 2 sur 2 : qui et où") : null, pourQui ?? (parcours ? null : "Prise au téléphone ou sur place")].filter(Boolean).join(" · ");
   return (
+    <>
     <Fenetre nom={titre} titre={titre} sousTitre={sousTitre} grande largeur={large ? 1080 : 820} fermer={quitter} bandeau={bandeau} pied={pied}
       actions={<button type="button" aria-label="Fermer" style={{ ...BTN, minHeight: 44, minWidth: 44, fontSize: 20, lineHeight: 1, padding: 0, flex: "none" }} onClick={quitter}>×</button>}>
       <div ref={hautDuTemps} tabIndex={-1} style={{ ...PILE, outline: "none", scrollMarginTop: 18 }}>{contenu}</div>
     </Fenetre>
+    {choixEtiquettes && catalogueResa && (
+      <SelecteurEtiquettes pourResa max={MAX_ETIQUETTES_RESA} qui={nom.trim() ? nomComplet({ nom: nom.trim(), prenom: prenom.trim() }) : undefined} catalogue={catalogueResa} depart={etiquettes} libre={manager} bouton="Choisir"
+        fermer={fermerChoix} valider={(e) => { setEtiquettes(e); setChoixEtiquettes(false); }} />
+    )}
+    </>
   );
 }

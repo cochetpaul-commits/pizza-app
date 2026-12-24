@@ -1,14 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { STATUTS, champManquant, suiteModification, estPassage, decalerJour, estJour, normaliserTelephone, validerSaisie, type SaisieResa } from "@/lib/reservations";
+import { STATUTS, sousOption, champManquant, suiteModification, estPassage, decalerJour, estJour, normaliserTelephone, validerSaisie, type SaisieResa } from "@/lib/reservations";
 import { accesReservations as acces, lireCapacites, lirePlanEtab, lireReglagesAvecMeteo, lireReglagesEtab } from "./acces";
 import { doitConfirmer, lienSuivi, maintenantParis, prenomPourCourriel } from "@/lib/reservationsPublic";
-import { clientConnu, lireFicheClient, lireVenuesPeriode, rattacherClient } from "./clients";
+import { clientConnu, lireClientsPeriode, lireFicheClient, noterAccords, rattacherClient } from "./clients";
 import { absentEnBase, envoyerConfirmation, jetonDe, nouveauJeton, origineSuivi, retirerDuJournal, type IssueCourriel } from "./courriel";
 import { lireJournalDe, lireJournalPeriode } from "./journal";
-import { CLES_PROPOSITION, UUID, avecProposition, pourCahier } from "./lignes";
+import { CLES_PROPOSITION, COLONNES_ENRICHIES, MIGRATION_ENRICHIE_ABSENTE, UUID, avecProposition, pourCahier, vueReservations, type VueResa } from "./lignes";
 import { PROPOSITION_VIDE, propositionCaduque } from "@/lib/reservationsEchanges";
-import { catalogueVisible } from "@/lib/reservationsEtiquettes";
+import { ERREUR_ETIQUETTES_CHANGEES, catalogueVisible, etiquettesEquipier, etiquettesOntChange, etiquettesVisibles, familleClients, familleReservations } from "@/lib/reservationsEtiquettes";
+import { MAX_ETIQUETTES_RESA, validerAccords, validerEnrichie } from "@/lib/reservationsPrise";
 import { lireCatalogueEtab } from "./etiquettes";
 
 export const runtime = "nodejs";
@@ -34,6 +35,17 @@ export const runtime = "nodejs";
  * réservation (le journal n'en laisse partir qu'un). L'e-mail porte le lien de suivi du client quand l'adresse publique
  * de l'appli est réglée. Chaque réservation créée ici reçoit un jeton de suivi, sauf un client de passage ; le jeton
  * n'est JAMAIS rendu au navigateur (il n'est pas dans COLONNES).
+ * PRISE ENRICHIE (27/12/2026), migration « reservations_etiquettes_couleur_option » :
+ *   `etiquettes` (10 au plus), `couleur` (palette) et `option_jusqu_au` (limite d'une réservation sous option) se lisent
+ *   quand la base les porte (`enrichie` dans la réponse du GET) ; avant, un envoi qui les contient répond 409 et rien n'est
+ *   écrit. Un équipier ne reçoit, ne pose et ne retire que des étiquettes d'une catégorie ouverte ; ce qu'il ne voit pas
+ *   est gardé. `etiquettes_depart` : la liste reçue à l'ouverture ; si elle a changé, 409.
+ *   Sous option, aucun e-mail de confirmation. Lever l'option (option_jusqu_au: null) n'écrit au client que si l'envoi
+ *   porte `avec_courriel: true`, jamais d'office.
+ * `accords: { email?, sms? }` : les cases que l'équipe a touchées à la prise. Écrits avec leur date sur la FICHE du client
+ *   (noterAccords), jamais sur la réservation ; 400 sans numéro. La réponse porte `accords` : null si c'est noté, sinon la
+ *   phrase à montrer (la réservation est enregistrée quand même). Ne dépend d'aucune migration nouvelle.
+ * Le GET porte aussi, pour la liste du jour : `venues`, `avant` et `vip` par client (lireClientsPeriode).
  * Les champs obligatoires (réglages) sont exigés ici aussi, pas seulement à l'écran.
  * DELETE ?id=… : suppression (erreur de saisie ; une annulation se note par le statut).
  */
@@ -57,7 +69,20 @@ async function lireEquipe(etabId: string): Promise<string[]> {
 }
 
 /** Une ligne rendue par la base, telle que le cahier la reçoit (heures en HH:MM) */
-const heureCourte = (r: unknown): Record<string, unknown> => pourCahier(r as Record<string, unknown>);
+const heureCourte = (r: unknown, vue: VueResa): Record<string, unknown> => pourCahier(r as Record<string, unknown>, vue);
+const refus = (error: string, status: number) => NextResponse.json({ error }, { status });
+const CATALOGUE_ILLISIBLE = "Les étiquettes n'ont pas pu être lues : rien n'est enregistré. Réessayez.";
+
+/** Les étiquettes à écrire selon le rôle : telles quelles pour un manager ; pour un équipier, seulement des catégories ouvertes, le reste gardé */
+function etiquettesAEcrire(vue: VueResa, enBase: unknown, voulues: string[], depart: string[] | undefined): { etiquettes: string[] } | { refus: NextResponse } {
+  const actuelles = Array.isArray(enBase) ? enBase : [];
+  if (!vue.manager && !vue.catalogue) return { refus: refus(CATALOGUE_ILLISIBLE, 500) };
+  const catalogue = vue.catalogue ?? { categories: [] };
+  if (depart && etiquettesOntChange(depart, etiquettesVisibles(catalogue, actuelles, vue.manager))) return { refus: refus(ERREUR_ETIQUETTES_CHANGEES, 409) };
+  if (vue.manager) return { etiquettes: voulues };
+  const e = etiquettesEquipier(catalogue, actuelles, voulues, MAX_ETIQUETTES_RESA);
+  return "erreur" in e ? { refus: refus(e.erreur, e.interdit ? 403 : 400) } : e;
+}
 
 const noteClientDe = (corps: Record<string, unknown>): string | null | undefined => {
   if (!("note_client" in corps)) return undefined;
@@ -67,9 +92,10 @@ const noteClientDe = (corps: Record<string, unknown>): string | null | undefined
 
 /** La règle `doitConfirmer` pour une ligne du cahier, à l'heure qu'il est à Paris */
 const aConfirmer = (emailsActifs: boolean, r: LigneEcrite, statutAvant: string | null, sansCourriel: boolean): boolean =>
-  doitConfirmer({ emailsActifs, email: r.email, origine: r.origine, statutAvant, statutApres: r.statut, jour: r.jour, heure: r.heure, maintenant: maintenantParis(new Date()), sansCourriel });
+  doitConfirmer({ emailsActifs, email: r.email, origine: r.origine, statutAvant, statutApres: r.statut, jour: r.jour, heure: r.heure, maintenant: maintenantParis(new Date()), sansCourriel, option: r.option_jusqu_au });
 
-type LigneEcrite = { id: string; jour: string; heure: string; couverts: number; prenom: string | null; email: string | null; origine: string | null; statut: string; jardin_souhaite: boolean | null };
+type LigneAvant = { id: string; nom: string; prenom: string | null; pris_par: string | null; telephone: string | null; email: string | null; origine: string | null; statut: string; client_id: string | null; jour: string; heure: string; updated_at: string | null; etiquettes?: unknown; option_jusqu_au?: string | null };
+type LigneEcrite = { id: string; jour: string; heure: string; couverts: number; prenom: string | null; email: string | null; origine: string | null; statut: string; jardin_souhaite: boolean | null; client_id?: string | null; option_jusqu_au?: string | null };
 /**
  * Après une écriture réussie : l'e-mail de confirmation, si la règle le demande. « aucun » : rien n'était à envoyer.
  * Rien ici ne fait échouer la réservation, déjà enregistrée ; le nom de l'établissement vient de sa fiche.
@@ -129,13 +155,15 @@ export async function GET(req: NextRequest) {
     // Réglages ou places illisibles : mieux vaut une erreur que des valeurs de départ prises pour les vraies
     return NextResponse.json({ error: "Les réglages du cahier n'ont pas pu être lus. Réessayez." }, { status: 500 });
   }
-  const [{ data, error }, { places, reglages }, equipe, planLu, journal] = lu;
+  const [{ data, error, enrichie }, { places, reglages }, equipe, planLu, journal] = lu;
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  // Les venues des clients de la période, seulement si des niveaux d'habitués sont réglés : sinon la liste n'en montre rien
-  const venues = reglages.habitues.length > 0 ? await lireVenuesPeriode(a.etabId, du, au) : {};
+  // Les étiquettes, celles des clients (VIP) et celles des réservations : catalogue illisible, un équipier n'en reçoit aucune
+  const catalogue = await lireCatalogueEtab(a.etabId).then((c) => c.catalogue, () => null);
+  const vue: VueResa = { manager: a.manager, catalogue: catalogue && familleReservations(catalogue) };
+  const { venues, avant, vip } = await lireClientsPeriode(a.etabId, du, au, catalogue && { manager: a.manager, catalogue: familleClients(catalogue) });
   return NextResponse.json({
-    venues,
-    reservations: ((data ?? []) as unknown as Record<string, unknown>[]).map((r) => ({ ...heureCourte(r), journal: journal.get(r.id as string) ?? [] })),
+    venues, avant, vip, enrichie, catalogueReservations: vue.catalogue && catalogueVisible(vue.catalogue, a.manager),
+    reservations: ((data ?? []) as unknown as Record<string, unknown>[]).map((r) => ({ ...heureCourte(r, vue), journal: journal.get(r.id as string) ?? [] })),
     // Vrai si les e-mails peuvent porter le lien de suivi (adresse publique de l'appli réglée) ; le rappel en a besoin
     lienSuivi: origineSuivi() != null,
     capacites: places, reglages, equipe, plan: planLu?.plan ?? null, planDispose: !!planLu?.enregistre, planVersion: planLu?.version ?? null, planIllisible: !planLu, modifiable: a.manager,
@@ -149,11 +177,22 @@ export async function POST(req: NextRequest) {
   if (!corps) return NextResponse.json({ error: "Saisie illisible." }, { status: 400 });
   const v = validerSaisie(corps, true);
   if ("erreur" in v) return NextResponse.json({ error: v.erreur }, { status: 400 });
+  const plus = validerEnrichie(corps), voulus = validerAccords(corps.accords);
+  if ("erreur" in plus) return refus(plus.erreur, 400);
+  if ("erreur" in voulus) return refus(voulus.erreur, 400);
+  if (voulus.accords && !v.valeurs.telephone) return refus("L'accord du client se note sur sa fiche : il faut d'abord son numéro de téléphone.", 400);
+  const vue = await vueReservations(a.etabId, a.manager);
+  if (Object.keys(plus.valeurs).length > 0) {
+    // Contrôlé avant toute écriture : ni réservation à moitié enregistrée, ni fiche client créée pour rien
+    const { error } = await supabaseAdmin.from("reservations").select(COLONNES_ENRICHIES).limit(1);
+    if (error) return absentEnBase(error) ? refus(MIGRATION_ENRICHIE_ABSENTE, 409) : refus("La base n'a pas répondu : rien n'est enregistré. Réessayez.", 500);
+    if (plus.valeurs.etiquettes) { const e = etiquettesAEcrire(vue, [], plus.valeurs.etiquettes, undefined); if ("refus" in e) return e.refus; plus.valeurs.etiquettes = e.etiquettes; }
+  }
   let reglages;
   try { reglages = await lireReglagesEtab(a.etabId); } catch { return NextResponse.json({ error: "Les réglages du cahier n'ont pas pu être lus. Réessayez." }, { status: 500 }); }
   const manque = champManquant(v.valeurs, reglages.obligatoires, estPassage(v.valeurs.origine, v.valeurs.statut));
   if (manque) return NextResponse.json({ error: manque }, { status: 400 });
-  const ligne: Record<string, unknown> = { ...v.valeurs, etablissement_id: a.etabId, created_by: a.userId, updated_by: a.userId };
+  const ligne: Record<string, unknown> = { ...v.valeurs, ...plus.valeurs, etablissement_id: a.etabId, created_by: a.userId, updated_by: a.userId };
   if (typeof ligne.telephone === "string") {
     const clientId = await rattacherClient(a.etabId, ligne.telephone, ligne.nom as string, (ligne.email as string | null | undefined) ?? null, noteClientDe(corps));
     if (clientId) ligne.client_id = clientId;
@@ -167,7 +206,8 @@ export async function POST(req: NextRequest) {
   if (error || !data) return NextResponse.json({ error: error?.message ?? "La réservation n'a pas pu être enregistrée." }, { status: 500 });
   const ecrite = data as unknown as LigneEcrite;
   const courriel = await confirmerParCourriel(a.etabId, { emails: reglages.enLigne.emails, telephone: reglages.telephoneRestaurant }, ecrite, null, corps.sans_courriel === true);
-  return NextResponse.json({ reservation: { ...heureCourte(ecrite), journal: await lireJournalDe(a.etabId, ecrite.id) }, courriel });
+  const accords = voulus.accords ? await noterAccords(a.etabId, (ligne.client_id as string | undefined) ?? null, voulus.accords, ecrite.email) : null;
+  return NextResponse.json({ reservation: { ...heureCourte(ecrite, vue), journal: await lireJournalDe(a.etabId, ecrite.id) }, courriel, accords });
 }
 
 export async function PATCH(req: NextRequest) {
@@ -178,8 +218,22 @@ export async function PATCH(req: NextRequest) {
   if (!corps || !UUID.test(id)) return NextResponse.json({ error: "Réservation introuvable." }, { status: 400 });
   const v = validerSaisie(corps, false);
   if ("erreur" in v) return NextResponse.json({ error: v.erreur }, { status: 400 });
-  const { data: avant } = await supabaseAdmin.from("reservations").select("id, nom, prenom, pris_par, telephone, email, origine, statut, client_id, jour, heure").eq("id", id).eq("etablissement_id", a.etabId).maybeSingle();
+  const plus = validerEnrichie(corps), voulus = validerAccords(corps.accords);
+  if ("erreur" in plus) return refus(plus.erreur, 400);
+  if ("erreur" in voulus) return refus(voulus.erreur, 400);
+  const A_LIRE = "id, nom, prenom, pris_par, telephone, email, origine, statut, client_id, jour, heure, updated_at";
+  const lireAvant = (colonnes: string) => supabaseAdmin.from("reservations").select(colonnes).eq("id", id).eq("etablissement_id", a.etabId).maybeSingle();
+  let lue = await lireAvant(`${A_LIRE}, ${COLONNES_ENRICHIES}`);
+  if (lue.error && absentEnBase(lue.error)) {
+    // La base ne porte pas encore ces colonnes : refusé avant toute écriture si l'envoi les contient, sinon comme avant
+    if (Object.keys(plus.valeurs).length > 0) return refus(MIGRATION_ENRICHIE_ABSENTE, 409);
+    lue = await lireAvant(A_LIRE);
+  }
+  const avant = lue.data as unknown as LigneAvant | null;
   if (!avant) return NextResponse.json({ error: "Réservation introuvable." }, { status: 404 });
+  if (voulus.accords && !("telephone" in v.valeurs ? v.valeurs.telephone : avant.telephone)) return refus("L'accord du client se note sur sa fiche : il faut d'abord son numéro de téléphone.", 400);
+  const vue = await vueReservations(a.etabId, a.manager);
+  if (plus.valeurs.etiquettes) { const e = etiquettesAEcrire(vue, avant.etiquettes, plus.valeurs.etiquettes, plus.depart); if ("refus" in e) return e.refus; plus.valeurs.etiquettes = e.etiquettes; }
   // Un champ obligatoire ne se vide pas par une modification ; ce qui n'est pas touché n'est pas contrôlé
   // Un client de passage qui devient une réservation (origine changée) doit alors fournir tout ce qui est exigé
   const devientResa = avant.origine === "sur_place" && v.valeurs.origine !== undefined && v.valeurs.origine !== "sur_place";
@@ -192,7 +246,7 @@ export async function PATCH(req: NextRequest) {
     if (manque) return NextResponse.json({ error: manque }, { status: 400 });
   }
 
-  const maj: Record<string, unknown> = { ...v.valeurs, updated_by: a.userId, updated_at: new Date().toISOString() };
+  const maj: Record<string, unknown> = { ...v.valeurs, ...plus.valeurs, updated_by: a.userId, updated_at: new Date().toISOString() };
   // Numéro, nom ou note du client touchés : la fiche client suit (ou se détache si le numéro est retiré)
   const note = noteClientDe(corps);
   // Une demande venue du site n'a pas de fiche tant que l'équipe ne l'a pas reprise : elle la reçoit quand un employé
@@ -212,9 +266,11 @@ export async function PATCH(req: NextRequest) {
   const conflit = async () => {
     const { data: relue } = await avecProposition((colonnes) => supabaseAdmin.from("reservations").select(colonnes).eq("id", id).eq("etablissement_id", a.etabId).maybeSingle());
     if (!relue) return NextResponse.json({ error: "Réservation introuvable." }, { status: 404 });
-    return NextResponse.json({ error: "Cette réservation vient de changer. Vérifiez son nouvel état.", reservation: { ...heureCourte(relue), journal: await lireJournalDe(a.etabId, id) } }, { status: 409 });
+    return NextResponse.json({ error: "Cette réservation vient de changer. Vérifiez son nouvel état.", reservation: { ...heureCourte(relue, vue), journal: await lireJournalDe(a.etabId, id) } }, { status: 409 });
   };
   if (voulu && statutAvant && avant.statut !== statutAvant) return conflit();
+  // Le numéro change et sa fiche n'a pas pu être trouvée ni créée : la réservation garde l'ancien client
+  let rattachementRate = false;
   if ("telephone" in maj || "nom" in maj || "email" in maj || note !== undefined) {
     const telephone = ("telephone" in maj ? maj.telephone : avant.telephone) as string | null;
     const nom = ((maj.nom as string | undefined) ?? avant.nom) as string;
@@ -223,10 +279,16 @@ export async function PATCH(req: NextRequest) {
     else {
       const clientId = await rattacherClient(a.etabId, telephone, nom, email, note);
       if (clientId) maj.client_id = clientId;
+      else rattachementRate = telephone !== avant.telephone;
     }
   }
   else if (reprise) {
     const clientId = (await clientConnu(a.etabId, avant.telephone as string)) ?? (await rattacherClient(a.etabId, avant.telephone as string, avant.nom as string, (avant.email as string | null) ?? null, undefined));
+    if (clientId) maj.client_id = clientId;
+  }
+  // Un accord s'écrit sur une fiche : une réservation qui n'en a pas encore y est rattachée
+  if (voulus.accords && !(maj.client_id ?? avant.client_id)) {
+    const clientId = await rattacherClient(a.etabId, ("telephone" in maj ? maj.telephone : avant.telephone) as string, (maj.nom as string | undefined) ?? avant.nom, ("email" in maj ? maj.email : avant.email) as string | null, undefined);
     if (clientId) maj.client_id = clientId;
   }
   // Le passage d'« en attente » à « confirmée » écrit au client : il ne s'écrit que si la ligne est encore en attente.
@@ -237,7 +299,9 @@ export async function PATCH(req: NextRequest) {
   const garde: string | null = voulu ? (statutAvant ?? (confirme ? "en_attente" : null)) : (suite.statut ? (avant.statut as string) : null);
   const ecrire = async (valeurs: Record<string, unknown>, etatAttendu: string | null) => {
     const tenter = (m: Record<string, unknown>) => avecProposition((colonnes) => {
-      const q = supabaseAdmin.from("reservations").update(m).eq("id", id).eq("etablissement_id", a.etabId);
+      let q = supabaseAdmin.from("reservations").update(m).eq("id", id).eq("etablissement_id", a.etabId);
+      // La liste d'étiquettes remplace celle de la base : elle ne s'écrit que si personne n'a touché la réservation depuis la lecture
+      if ("etiquettes" in m && avant.updated_at) q = q.eq("updated_at", avant.updated_at);
       return (etatAttendu ? q.eq("statut", etatAttendu) : q).select(colonnes).maybeSingle();
     });
     const sans = (m: Record<string, unknown>, cles: readonly string[]) => Object.fromEntries(Object.entries(m).filter(([c]) => !cles.includes(c)));
@@ -250,6 +314,7 @@ export async function PATCH(req: NextRequest) {
   };
   let gagne = true;
   let { data, error } = await ecrire(maj, garde);
+  if (!error && !data && "etiquettes" in maj) return conflit();
   if (!error && !data && garde) {
     // Un autre geste a changé l'état entre la lecture et l'écriture
     if (voulu && statutAvant) return conflit();
@@ -265,18 +330,25 @@ export async function PATCH(req: NextRequest) {
     if (type === "annulation_client" && (!gagne || ecrite.statut === "annulee")) continue;
     await retirerDuJournal(id, type);
   }
+  // Mise sous option : une confirmation déjà partie ne vaut plus. Sans cela, lever l'option ne pourrait plus écrire au client.
+  if (!sousOption(avant) && sousOption(ecrite)) await retirerDuJournal(id, "confirmation");
   // Les réglages ne sont relus que dans ce cas
   let courriel: IssueCourriel | "aucun" = "aucun";
-  if (confirme && gagne && ecrite.statut === "confirmee") {
+  // Sous option jusqu'ici : la lever n'écrit au client que si l'équipe l'a demandé pour ce geste, jamais d'office
+  const etaitOption = sousOption(avant), levee = etaitOption && gagne && !ecrite.option_jusqu_au && ecrite.statut === "confirmee";
+  if (etaitOption ? levee && corps.avec_courriel === true : confirme && gagne && ecrite.statut === "confirmee") {
     const regles = await lireReglagesEtab(a.etabId).then((r) => ({ emails: r.enLigne.emails, telephone: r.telephoneRestaurant }), () => null);
-    const sansCourriel = corps.sans_courriel === true;
+    // L'option levée vaut une création confirmée : la règle est la même (adresse, date à venir, client de passage…)
+    const sansCourriel = corps.sans_courriel === true, etatAvant = etaitOption ? null : avant.statut;
     // Réglages illisibles : on n'écrit pas au client sans savoir si la maison le veut, et l'équipe l'apprend, seulement
     // si un e-mail était dû (même règle que l'envoi, le réglage supposé actif)
     courriel = regles == null
-      ? (aConfirmer(true, ecrite, avant.statut as string, sansCourriel) ? "non_envoye" : "aucun")
-      : await confirmerParCourriel(a.etabId, regles, ecrite, avant.statut as string, sansCourriel);
+      ? (aConfirmer(true, ecrite, etatAvant, sansCourriel) ? "non_envoye" : "aucun")
+      : await confirmerParCourriel(a.etabId, regles, ecrite, etatAvant, sansCourriel);
   }
-  return NextResponse.json({ reservation: { ...heureCourte(ecrite), journal: await lireJournalDe(a.etabId, id) }, courriel });
+  // Jamais d'accord écrit sur la fiche de l'ancien client
+  const accords = voulus.accords ? await noterAccords(a.etabId, rattachementRate ? null : ecrite.client_id ?? null, voulus.accords, ecrite.email) : null;
+  return NextResponse.json({ reservation: { ...heureCourte(ecrite, vue), journal: await lireJournalDe(a.etabId, id) }, courriel, accords });
 }
 
 export async function DELETE(req: NextRequest) {

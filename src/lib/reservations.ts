@@ -2,6 +2,7 @@
  * Cahier de réservations (23/12/2026) : les règles partagées par l'écran et l'API.
  * Pas d'accès à la base ici, seulement du calcul (testé dans __tests__/reservations.test.ts).
  */
+import type { TeinteEtiquette } from "@/lib/reservationsEtiquettes";
 import { NIVEAUX_DEPART, lireNiveaux, type NiveauHabitue } from "@/lib/reservationsNiveaux";
 
 export type ServiceResa = "midi" | "soir";
@@ -47,6 +48,17 @@ export type Reservation = {
   proposition_jour?: string | null;
   proposition_heure?: string | null;
   proposition_le?: string | null;
+  /**
+   * La prise enrichie (migration « reservations_etiquettes_couleur_option », voir reservationsPrise.ts). Absents tant que
+   * la base ne les porte pas. `etiquettes` : celles que cette personne a le droit de lire.
+   */
+  etiquettes?: string[];
+  /** Vrai : la réservation porte des étiquettes que cette personne ne peut pas lire */
+  etiquettes_masquees?: boolean;
+  /** Une teinte de la palette des étiquettes */
+  couleur?: TeinteEtiquette | null;
+  /** « Sous option » : la limite pour la confirmer (horodatage de la base) */
+  option_jusqu_au?: string | null;
 };
 
 /**
@@ -138,6 +150,11 @@ export const LIBELLE_STATUT: Record<StatutResa, string> = {
 };
 /** Pas encore là : c'est sur ces états que porte le signal de retard */
 export const ATTENDUS: StatutResa[] = ["en_attente", "confirmee", "a_reconfirmer", "reconfirmee"];
+/**
+ * Sous option : une limite est posée et la réservation est encore attendue. Arrivée, annulée ou terminée, l'option ne
+ * veut plus rien dire. Elle garde son état et prend sa place comme les autres ; seuls les e-mails s'en trouvent retenus.
+ */
+export const sousOption = (r: { statut: string | null | undefined; option_jusqu_au?: string | null }): boolean => !!r.option_jusqu_au && (ATTENDUS as string[]).includes(String(r.statut));
 /** Venus : arrivés, à table, à l'addition ou repartis */
 export const VENUS: StatutResa[] = ["arrivee", "assise", "addition", "terminee"];
 /** L'étape suivante proposée en un geste dans la liste du jour ; null quand il n'y en a pas */

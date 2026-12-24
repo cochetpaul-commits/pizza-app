@@ -11,12 +11,12 @@ import { PiluleEtiquette } from "@/components/reservations/PiluleEtiquette";
  * Le choix des étiquettes d'un client (26/12/2026) : plein écran sur téléphone, fenêtre ailleurs. Une recherche, puis
  * les étiquettes en pilules rangées par catégorie ; un appui pose l'étiquette (pilule pleine) ou la retire. Rien n'est
  * enregistré avant le bouton du bas. Le catalogue reçu est déjà filtré par le serveur : un équipier n'y trouve aucune
- * catégorie réservée. Une étiquette libre (hors catalogue) ne se crée que par un manager ou la direction (`libre`).
+ * catégorie réservée. Le même choix sert aux étiquettes d'une réservation (`pourResa`). Une étiquette libre (hors catalogue) ne se crée que par un manager ou la direction (`libre`).
  */
 const uneLigne = (s: string) => s.replace(/\s+/g, " ").trim();
 const memeListe = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x) => b.some((y) => cleEtiquette(x) === cleEtiquette(y)));
 
-export function SelecteurEtiquettes({ qui, catalogue, utilisees = [], depart, libre, bouton, envoi = false, erreur = null, valider, fermer }: {
+export function SelecteurEtiquettes({ qui, catalogue, utilisees = [], depart, libre, max = BORNES.etiquettes, pourResa = false, bouton, envoi = false, erreur = null, valider, fermer }: {
   /** Le client, sous le titre */
   qui?: string;
   catalogue: CatalogueEtiquettes;
@@ -24,6 +24,10 @@ export function SelecteurEtiquettes({ qui, catalogue, utilisees = [], depart, li
   utilisees?: readonly string[];
   depart: readonly string[];
   libre: boolean;
+  /** Étiquettes au plus (une fiche client par défaut) */
+  max?: number;
+  /** Pour une réservation, pas pour une fiche client : seuls les mots changent */
+  pourResa?: boolean;
   bouton: string;
   envoi?: boolean; erreur?: string | null;
   valider: (etiquettes: string[]) => void;
@@ -42,7 +46,7 @@ export function SelecteurEtiquettes({ qui, catalogue, utilisees = [], depart, li
   const basculer = (e: string) => {
     setRefus(null);
     if (estChoisie(e)) { setChoisies(choisies.filter((x) => cleEtiquette(x) !== cleEtiquette(e))); return; }
-    if (choisies.length >= BORNES.etiquettes) { setRefus(`Une fiche porte ${BORNES.etiquettes} étiquettes au plus : retirez-en une pour en ajouter une autre.`); return; }
+    if (choisies.length >= max) { setRefus(`Une ${pourResa ? "réservation" : "fiche"} porte ${max} étiquettes au plus : retirez-en une pour en ajouter une autre.`); return; }
     setChoisies([...choisies, e]);
   };
 
@@ -66,7 +70,7 @@ export function SelecteurEtiquettes({ qui, catalogue, utilisees = [], depart, li
 
   const probleme = refus ?? erreur;
   return (
-    <Fenetre nom={qui ? `Étiquettes de ${qui}` : "Étiquettes du client"} titre="Étiquettes" sousTitre={qui} largeur={720} grande fermer={quitter}
+    <Fenetre nom={qui ? `Étiquettes de ${qui}` : pourResa ? "Étiquettes de la réservation" : "Étiquettes du client"} titre={pourResa ? "Étiquettes de la réservation" : "Étiquettes"} sousTitre={qui} largeur={720} grande fermer={quitter}
       pied={
         <>
           {probleme && <div role="alert" style={{ ...message(MAUVAIS), flexBasis: "100%" }}>{probleme}</div>}

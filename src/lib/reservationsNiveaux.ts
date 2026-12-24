@@ -59,6 +59,9 @@ export function lireNiveaux(brut: unknown): NiveauHabitue[] {
 /** Les venues qui comptent : celles notées dans le cahier et celles d'avant le cahier */
 export const venuesDuClient = (cahier: number, importees: number | null | undefined): number => Math.max(0, cahier) + Math.max(0, importees ?? 0);
 
+/** Ses venues sans la visite de la ligne regardée : un nouveau client qui arrive reste nouveau, il n'est pas « déjà venu ». null : pas lues. */
+export const venuesHorsVisite = (venues: number | null | undefined, visiteComptee: boolean): number | null => (venues == null ? null : Math.max(0, venues - (visiteComptee ? 1 : 0)));
+
 /** Le niveau d'un client : le plus haut dont le nombre de venues est atteint. null : aucun niveau réglé, ou pas encore atteint. */
 export function niveauClient(niveaux: readonly NiveauHabitue[] | null | undefined, venues: number): NiveauHabitue | null {
   let atteint: NiveauHabitue | null = null;

@@ -62,7 +62,7 @@ export async function POST(req: NextRequest) {
   // jeton) depuis la première lecture ; le lien neuf ne part jamais à l'ancienne adresse
   const relu = await adresseEtJeton(id, a.etabId, avecLien);
   if (!relu) return non("La réservation n'a pas pu être relue : le message n'est pas parti. Réessayez.", 503);
-  if (!memeAdresse(relu.email, resa.email as string | null)) return non("L'adresse e-mail de cette réservation vient de changer : le message n'est pas parti. Vérifiez l'adresse, puis renvoyez-le.", 409, { reservation: await relirePourCahier(a.etabId, id) });
+  if (!memeAdresse(relu.email, resa.email as string | null)) return non("L'adresse e-mail de cette réservation vient de changer : le message n'est pas parti. Vérifiez l'adresse, puis renvoyez-le.", 409, { reservation: await relirePourCahier(a.etabId, id, a.manager) });
   const lien = avecLien && origine ? lienSuivi(origine, relu.jeton) : null;
   const issue = await envoyerMessage({
     suivi: { reservationId: id, etabId: a.etabId }, etabNom, email: String(resa.email).trim(),
@@ -72,7 +72,7 @@ export async function POST(req: NextRequest) {
   if (issue === "limite") return non(ERREUR_LIMITE_MESSAGES, 429);
   if (issue === "limite_etab") return non(ERREUR_LIMITE_MESSAGES_ETAB, 429);
   if (issue === "panne") return non("Le journal de la réservation ne répond pas : le message n'est pas parti. Réessayez.", 503);
-  const reservation = await relirePourCahier(a.etabId, id);
+  const reservation = await relirePourCahier(a.etabId, id, a.manager);
   if (issue === "non_envoye") return non("L'e-mail n'a pas pu partir. Réessayez, ou appelez le client.", 502, { reservation });
   return NextResponse.json({ reservation, courriel: "envoye" });
 }

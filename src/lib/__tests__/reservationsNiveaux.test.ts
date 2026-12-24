@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BORNES_NIVEAUX, NIVEAUX_DEPART, lireNiveaux, niveauClient, dernierNiveau, validerNiveaux, venuesDuClient, type NiveauHabitue } from "@/lib/reservationsNiveaux";
+import { BORNES_NIVEAUX, NIVEAUX_DEPART, lireNiveaux, niveauClient, dernierNiveau, validerNiveaux, venuesDuClient, venuesHorsVisite, type NiveauHabitue } from "@/lib/reservationsNiveaux";
 import { lireReglages, reglagesDefaut } from "@/lib/reservations";
 
 /** Des noms et des seuils d'essai */
@@ -21,6 +21,13 @@ describe("niveauClient", () => {
     expect(venuesDuClient(4, null)).toBe(4);
     expect(venuesDuClient(2, -5)).toBe(2);
     expect(niveauClient([A], venuesDuClient(1, 2))).toEqual(A);
+  });
+  it("la visite de la ligne ne compte pas pour son propre niveau", () => {
+    expect(venuesHorsVisite(1, true)).toBe(0);
+    expect(niveauClient(NIVEAUX_DEPART, venuesHorsVisite(1, true)!)).toBeNull();
+    expect(venuesHorsVisite(4, false)).toBe(4);
+    expect(venuesHorsVisite(0, true)).toBe(0);
+    expect(venuesHorsVisite(undefined, true)).toBeNull();
   });
   it("le seuil du plus haut niveau", () => {
     expect(dernierNiveau([B, A])).toBe(10);

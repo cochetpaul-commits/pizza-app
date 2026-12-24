@@ -1,8 +1,10 @@
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { ecritureCahier, type FicheDuCahier } from "@/lib/reservationsImport";
 import { VENUS, type StatutResa } from "@/lib/reservations";
-import { etiquettesMasquees, etiquettesVisibles, type CatalogueEtiquettes } from "@/lib/reservationsEtiquettes";
+import { ID_VIP, etiquettesDe, etiquettesMasquees, etiquettesVisibles, type CatalogueEtiquettes, type EtiquetteTeintee } from "@/lib/reservationsEtiquettes";
 import { lirePlatsHabituels, lireTablesPreferees, marquerPlats, tablesHorsPlan, type PlatHabituelLu } from "@/lib/reservationsPreferences";
+import { ecritureFicheClient, type FicheClientEnBase } from "@/lib/reservationsEchanges";
+import type { AccordsPrise } from "@/lib/reservationsPrise";
 import { venuesDuClient } from "@/lib/reservationsNiveaux";
 import { absentEnBase } from "./courriel";
 import { lirePlanEtab } from "./acces";
@@ -105,16 +107,51 @@ export async function lireFicheClient(etabId: string, par: { telephone: string }
   };
 }
 
+export type ClientsPeriode = {
+  /** Toutes les venues de chaque client (cahier et avant le cahier), pour son niveau d'habitué */
+  venues: Record<string, number>;
+  /** Ses venues d'avant la période (cahier et avant le cahier), pour reconnaître un nouveau client ; null : pas lues */
+  avant: Record<string, number> | null;
+  /** Ses étiquettes VIP, celles que cette personne a le droit de voir */
+  vip: Record<string, EtiquetteTeintee[]>;
+};
 /**
- * Les venues (cahier et avant le cahier, ensemble) des clients qui ont une réservation sur la période, pour dire leur
- * niveau d'habitué dans la liste du jour. Une seule lecture, bornée à 1 000 clients : le compte se fait dans la base.
- * Illisible : aucune, la liste s'affiche sans niveau.
+ * Ce que la liste du jour dit des clients qui ont une réservation sur la période. Une seule lecture, bornée à 1 000
+ * clients : les comptes se font dans la base. Illisible : rien, la liste s'affiche sans niveau, sans VIP et sans compte de
+ * nouveaux clients (jamais « 0 nouveau » faute d'avoir lu). `vue` : null si le catalogue des étiquettes est illisible,
+ * aucune étiquette ne part alors.
  */
-export async function lireVenuesPeriode(etabId: string, du: string, au: string): Promise<Record<string, number>> {
-  const { data, error } = await supabaseAdmin.from("reservation_clients").select("id, visites_importees, periode:reservations!inner(id), venues:reservations(count)").eq("etablissement_id", etabId)
-    .gte("periode.jour", du).lte("periode.jour", au).in("venues.statut", VENUS).limit(1000);
-  if (error) { console.error("[reservations] venues de la période :", error.code ?? "erreur"); return {}; }
-  return Object.fromEntries(((data ?? []) as unknown as { id: string; visites_importees: number | null; venues: { count: number }[] }[]).map((c) => [c.id, venuesDuClient(c.venues[0]?.count ?? 0, c.visites_importees)]));
+export async function lireClientsPeriode(etabId: string, du: string, au: string, vue: VueFiche | null): Promise<ClientsPeriode> {
+  const { data, error } = await supabaseAdmin.from("reservation_clients")
+    .select("id, visites_importees, etiquettes, periode:reservations!inner(id), venues:reservations(count), avant:reservations(count)").eq("etablissement_id", etabId)
+    .gte("periode.jour", du).lte("periode.jour", au).in("venues.statut", VENUS).in("avant.statut", VENUS).lt("avant.jour", du).limit(1000);
+  if (error) { console.error("[reservations] clients de la période :", error.code ?? "erreur"); return { venues: {}, avant: null, vip: {} }; }
+  const clients = (data ?? []) as unknown as { id: string; visites_importees: number | null; etiquettes: unknown[] | null; venues: { count: number }[]; avant: { count: number }[] }[];
+  const vip = (e: unknown[] | null) => (vue ? etiquettesDe(vue.catalogue, etiquettesVisibles(vue.catalogue, e, vue.manager), [ID_VIP]) : []);
+  return {
+    venues: Object.fromEntries(clients.map((c) => [c.id, venuesDuClient(c.venues[0]?.count ?? 0, c.visites_importees)])),
+    avant: Object.fromEntries(clients.map((c) => [c.id, venuesDuClient(c.avant[0]?.count ?? 0, c.visites_importees)])),
+    vip: Object.fromEntries(clients.map((c) => [c.id, vip(c.etiquettes)] as const).filter(([, v]) => v.length > 0)),
+  };
+}
+
+/**
+ * Écrit sur la fiche du client les accords que l'équipe vient de toucher en prenant la réservation (jamais sur la
+ * réservation). Mêmes règles que la fiche client (ecritureFicheClient) : Oui note la date du jour, sauf s'il l'avait déjà
+ * donné pour cette adresse ; Non retire. `email` : l'adresse de la réservation, celle pour laquelle l'accord est donné.
+ * Rend null quand c'est écrit, sinon la phrase à montrer : la réservation, elle, est enregistrée.
+ */
+export async function noterAccords(etabId: string, clientId: string | null, accords: AccordsPrise, email: string | null): Promise<string | null> {
+  const RATE = "L'accord du client n'a pas pu être noté. Notez-le sur sa fiche.";
+  if (!clientId) return RATE;
+  const { data, error } = await supabaseAdmin.from("reservation_clients").select("nom, email, notes, optin_email, optin_email_le, optin_sms, optin_sms_le, source").eq("id", clientId).eq("etablissement_id", etabId).maybeSingle();
+  if (error || !data) return RATE;
+  const e = ecritureFicheClient(data as unknown as FicheClientEnBase, { ...(accords.email === true && email ? { email } : {}), ...(accords.email !== undefined ? { optin_email: accords.email } : {}), ...(accords.sms !== undefined ? { optin_sms: accords.sms } : {}) }, new Date().toISOString());
+  if ("erreur" in e) return e.erreur;
+  if (Object.keys(e.maj).length === 0) return null;
+  const { data: ecrit, error: e2 } = await supabaseAdmin.from("reservation_clients").update(e.maj).eq("id", clientId).eq("etablissement_id", etabId).select("id").maybeSingle();
+  if (e2 || !ecrit) { console.error("[reservations] accords non notés :", e2?.code ?? ""); return RATE; }
+  return null;
 }
 
 /**

@@ -12,6 +12,10 @@ import { BON, MAUVAIS, MUTED, OCRE_FONCE } from "@/components/ui/charte";
  *   seulement les étiquettes d'une catégorie ouverte du catalogue. Une étiquette d'une catégorie réservée, et une
  *   étiquette hors catalogue (« Autres » : on ne sait pas ce qu'elle dit), ne lui sont jamais renvoyées ; quand il
  *   enregistre une fiche, elles restent sur la fiche.
+ *
+ * Deux familles, jamais mélangées : `categories`, pour les fiches clients, et `reservations` (27/12/2026), pour les
+ * réservations elles-mêmes (type d'événement…). Mêmes règles pour les deux ; tout ce qui travaille sur une seule
+ * famille reçoit un catalogue simple, rendu par familleClients ou familleReservations.
  */
 export const CLE_ETIQUETTES = "reservations_etiquettes";
 export const BORNES_CATALOGUE = { categories: 12, etiquettes: 120, nom: 40 };
@@ -36,7 +40,13 @@ export type CategorieEtiquettes = {
   /** Les étiquettes, dans l'ordre où elles se montrent */
   etiquettes: string[];
 };
-export type CatalogueEtiquettes = { categories: CategorieEtiquettes[] };
+export type CatalogueEtiquettes = {
+  /** Pour les fiches clients */
+  categories: CategorieEtiquettes[];
+  /** Pour les réservations ; absente d'un catalogue enregistré avant cette famille : celle de départ s'applique (familleReservations) */
+  reservations?: CategorieEtiquettes[];
+};
+export type FamilleEtiquettes = "clients" | "reservations";
 
 /** Deux noms sont le même sans regarder la casse, les accents ni les lettres liées (« Œufs » = « oeufs ») ; même règle que les étiquettes d'une fiche */
 export const cleEtiquette = (e: string): string => e.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/œ/g, "oe").replace(/æ/g, "ae");
@@ -71,16 +81,32 @@ export const CATALOGUE_DEPART: CatalogueEtiquettes = {
   ],
 };
 
+/** La famille « pour les réservations » de départ, tant que rien d'autre n'est enregistré */
+export const DEPART_RESERVATIONS: CategorieEtiquettes[] = [
+  { id: "evenement", nom: "Type d'événement", couleur: "prune", reservee: false, etiquettes: ["Anniversaire", "Mariage", "Séminaire", "Repas de famille", "Repas d'affaires", "Enterrement", "Baptême"] },
+];
+/** Une seule famille, sous la forme d'un catalogue simple : c'est elle qu'on donne au sélecteur, aux pilules et aux filtres par rôle */
+export const familleClients = (c: CatalogueEtiquettes): CatalogueEtiquettes => ({ categories: c.categories });
+export const familleReservations = (c: CatalogueEtiquettes): CatalogueEtiquettes => ({ categories: c.reservations ?? DEPART_RESERVATIONS });
+/** Le catalogue entier avec une famille remplacée, l'autre laissée telle quelle */
+export const avecFamille = (c: CatalogueEtiquettes, famille: FamilleEtiquettes, categories: CategorieEtiquettes[]): CatalogueEtiquettes =>
+  (famille === "clients" ? { ...c, categories } : { ...c, reservations: categories });
+
 const ID = /^[\w-]{1,40}$/;
 
 /**
  * Remet d'aplomb un catalogue lu en base : ce qui est illisible est écarté, une étiquette en double (sans casse ni
- * accents, sur tout le catalogue) n'est gardée qu'à sa première place. Rien d'enregistré (null) : le catalogue de départ.
+ * accents, sur toute sa famille) n'est gardée qu'à sa première place. Rien d'enregistré (null) : le catalogue de départ.
+ * La famille des réservations n'est rendue que si elle est enregistrée. Un identifiant ne sert qu'une fois, familles comprises.
  */
 export function lireCatalogue(brut: unknown): CatalogueEtiquettes {
   if (brut == null) return CATALOGUE_DEPART;
-  const liste = typeof brut === "object" && Array.isArray((brut as { categories?: unknown }).categories) ? (brut as { categories: unknown[] }).categories : [];
-  const ids = new Set<string>(), noms = new Set<string>(), vues = new Set<string>(), categories: CategorieEtiquettes[] = [];
+  const objet = (typeof brut === "object" ? brut : {}) as { categories?: unknown; reservations?: unknown }, ids = new Set<string>();
+  const categories = lireFamille(Array.isArray(objet.categories) ? objet.categories : [], ids);
+  return Array.isArray(objet.reservations) ? { categories, reservations: lireFamille(objet.reservations, ids) } : { categories };
+}
+function lireFamille(liste: unknown[], ids: Set<string>): CategorieEtiquettes[] {
+  const noms = new Set<string>(), vues = new Set<string>(), categories: CategorieEtiquettes[] = [];
   for (const [i, b] of liste.entries()) {
     if (!b || typeof b !== "object" || categories.length >= BORNES_CATALOGUE.categories) continue;
     const c = b as Record<string, unknown>;
@@ -99,19 +125,25 @@ export function lireCatalogue(brut: unknown): CatalogueEtiquettes {
     // Une catégorie dont on ne sait pas lire si elle est réservée l'est : dans le doute, on montre moins
     categories.push({ id, nom, couleur: estTeinte(c.couleur) ? c.couleur : "gris", reservee: c.reservee !== false, etiquettes });
   }
-  return { categories };
+  return categories;
 }
 
 /**
  * Contrôle du catalogue reçu de l'écran avant de l'enregistrer : rien n'est corrigé ni coupé en silence, ce qui ne tient
- * pas debout est dit en une phrase. Noms de catégorie uniques, noms d'étiquette uniques sur tout le catalogue (sans
+ * pas debout est dit en une phrase. Noms de catégorie uniques, noms d'étiquette uniques, dans chaque famille (sans
  * casse ni accents), 12 catégories et 120 étiquettes par catégorie au plus, 40 caractères, couleur prise dans la palette.
  */
 export function validerCatalogue(brut: unknown): { catalogue: CatalogueEtiquettes } | { erreur: string } {
-  const liste = brut && typeof brut === "object" ? (brut as { categories?: unknown }).categories : null;
+  const objet = (brut && typeof brut === "object" ? brut : {}) as { categories?: unknown; reservations?: unknown }, ids = new Set<string>();
+  const clients = validerFamille(objet.categories, ids);
+  if ("erreur" in clients || objet.reservations === undefined) return "erreur" in clients ? clients : { catalogue: { categories: clients.categories } };
+  const resas = validerFamille(objet.reservations, ids);
+  return "erreur" in resas ? resas : { catalogue: { categories: clients.categories, reservations: resas.categories } };
+}
+function validerFamille(liste: unknown, ids: Set<string>): { categories: CategorieEtiquettes[] } | { erreur: string } {
   if (!Array.isArray(liste)) return { erreur: "Le catalogue des étiquettes est illisible." };
   if (liste.length > BORNES_CATALOGUE.categories) return { erreur: `Pas plus de ${BORNES_CATALOGUE.categories} catégories d'étiquettes.` };
-  const ids = new Set<string>(), noms = new Set<string>(), vues = new Map<string, string>(), categories: CategorieEtiquettes[] = [];
+  const noms = new Set<string>(), vues = new Map<string, string>(), categories: CategorieEtiquettes[] = [];
   for (const b of liste) {
     if (!b || typeof b !== "object" || Array.isArray(b)) return { erreur: "Une catégorie d'étiquettes est illisible." };
     const c = b as Record<string, unknown>;
@@ -138,7 +170,7 @@ export function validerCatalogue(brut: unknown): { catalogue: CatalogueEtiquette
     }
     categories.push({ id: c.id, nom, couleur: c.couleur, reservee: c.reservee, etiquettes });
   }
-  return { catalogue: { categories } };
+  return { categories };
 }
 
 /** La catégorie du catalogue qui porte cette étiquette (par le nom, sans casse ni accents) ; null si elle est hors catalogue */
@@ -184,7 +216,9 @@ export function rangerEtiquettes(catalogue: CatalogueEtiquettes, noms: readonly 
 
 /** Le catalogue tel qu'une personne le reçoit : entier pour un manager ou la direction, sans les catégories réservées pour un équipier */
 export function catalogueVisible(catalogue: CatalogueEtiquettes, manager: boolean): CatalogueEtiquettes {
-  return manager ? catalogue : { categories: catalogue.categories.filter((c) => !c.reservee) };
+  if (manager) return catalogue;
+  const ouvertes = (l: CategorieEtiquettes[]) => l.filter((c) => !c.reservee);
+  return { categories: ouvertes(catalogue.categories), ...(catalogue.reservations ? { reservations: ouvertes(catalogue.reservations) } : {}) };
 }
 /** Cette personne a-t-elle le droit de voir cette étiquette ? Un équipier : seulement celles d'une catégorie ouverte du catalogue */
 export function etiquetteVisible(catalogue: CatalogueEtiquettes, nom: string, manager: boolean): boolean {

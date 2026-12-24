@@ -2,7 +2,10 @@
 
 import React, { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ATTENTION, BON, BORD, BTN, CADRE, FAIBLE, INFO, INTERTITRE, MAUVAIS, MUTED, filtre } from "@/components/ui/charte";
-import { LIBELLE_STATUT, nomComplet, type Reservation, type ServiceResa, type StatutResa } from "@/lib/reservations";
+import { LIBELLE_STATUT, compte, nomComplet, type Reservation, type ServiceResa, type StatutResa } from "@/lib/reservations";
+import { EtiquettesResa, PastilleOption, type InstantParis } from "@/components/reservations/Reperes";
+import { COULEUR_TEINTE, type CatalogueEtiquettes } from "@/lib/reservationsEtiquettes";
+import { etatOption } from "@/lib/reservationsPrise";
 import { aMontrer, cleNom, occupationTables, sansTable, tablesDe, type PlanSalle as Plan, type SallePlan, type TablePlan, type TableSituee } from "@/lib/reservationsPlan";
 
 /**
@@ -43,13 +46,17 @@ export function boite(e: { x: number; y: number; l: number; p: number }, salle: 
 export const FOND_SALLE: CSSProperties = { ...CADRE, position: "relative", background: "#faf7f1", overflow: "hidden" };
 export const DECOR: CSSProperties = { background: "#e6dfd2", borderRadius: 4, display: "grid", placeItems: "center", color: MUTED, fontSize: 10, overflow: "hidden", whiteSpace: "nowrap" };
 
-export function PlanSalle({ plan, dispose, modifiable, liste, jour, service, changerService, survol, surSurvol, ouvrirResa, nouvelleSur, ouvrirAtelier }: {
+export function PlanSalle({ plan, dispose, modifiable, liste, jour, instant, catalogue, service, changerService, survol, surSurvol, ouvrirResa, nouvelleSur, ouvrirAtelier }: {
   plan: Plan;
   /** Faux tant que les plans n'ont jamais été dessinés dans l'atelier */
   dispose: boolean;
   modifiable: boolean;
   liste: Reservation[];
   jour: string;
+  /** L'heure et le jour qu'il est à Paris (options dépassées) */
+  instant: InstantParis;
+  /** Les étiquettes « pour les réservations », pour leurs couleurs */
+  catalogue: CatalogueEtiquettes | null;
   service: ServiceResa;
   changerService: (s: ServiceResa) => void;
   /** La réservation survolée dans la liste, ou sur le plan */
@@ -67,6 +74,8 @@ export function PlanSalle({ plan, dispose, modifiable, liste, jour, service, cha
 
   const occupees = useMemo(() => occupationTables(liste, jour, service), [liste, jour, service]);
   const aPlacer = useMemo(() => sansTable(liste, jour, service, plan), [liste, jour, service, plan]);
+  // Les étiquettes et les options ne tiennent pas sur une table dessinée à l'échelle : elles se lisent dessous
+  const reperees = useMemo(() => liste.filter((r) => r.jour === jour && r.service === service && compte(r) && r.statut !== "terminee" && ((r.etiquettes ?? []).length > 0 || etatOption(r, instant))), [liste, jour, service, instant]);
   const allumees = useMemo(() => {
     // Seulement si la réservation survolée est du service affiché : sinon la table s'allumerait pour un autre service
     const r = survol ? liste.find((x) => x.id === survol && x.jour === jour && x.service === service) : null;
@@ -112,12 +121,15 @@ export function PlanSalle({ plan, dispose, modifiable, liste, jour, service, cha
             cursor: "pointer", fontFamily: "inherit", lineHeight: 1.1, overflow: "hidden",
             boxShadow: allumee || detail === t.id ? "0 0 0 3px #1a1a1a" : "none", zIndex: allumee ? 2 : 1,
           };
+          // La couleur de la réservation : un point en haut de la table, cerné de blanc. Le fond et le bord restent à l'état.
+          const point = r?.couleur ? COULEUR_TEINTE[r.couleur] : null, dit = r ? [etatOption(r, instant)?.texte, ...(r.etiquettes ?? [])].filter(Boolean).join(" · ") : "";
           const liberee = resas.length > 0 && !r;
           return (
             <button key={t.id} type="button" style={style}
-              title={r ? `${t.nom} · ${nomComplet(r)} · ${r.couverts} couverts · ${r.heure} · ${LIBELLE_STATUT[r.statut]}` : `Table ${t.nom} · ${places(t)}${liberee ? " · libérée" : ""}${t.bloquee ? " · bloquée" : ""}`}
+              title={r ? `${t.nom} · ${nomComplet(r)} · ${r.couverts} couverts · ${r.heure} · ${LIBELLE_STATUT[r.statut]}${dit ? ` · ${dit}` : ""}` : `Table ${t.nom} · ${places(t)}${liberee ? " · libérée" : ""}${t.bloquee ? " · bloquée" : ""}`}
               onPointerEnter={entre(r?.id ?? null)} onPointerLeave={() => surSurvol(null)}
               onClick={() => { if (resas.length > 1) setDetail(detail === t.id ? null : t.id); else if (r) ouvrirResa(r); else nouvelleSur({ ...t, salle: salle.nom, zone: salle.zone }); }}>
+              {point && <span aria-hidden="true" style={{ position: "absolute", top: 3, left: "50%", marginLeft: -5, width: 8, height: 8, borderRadius: 5, background: point, border: "1px solid #fff" }} />}
               <span style={{ fontFamily: OSWALD, fontWeight: 700, fontSize: Math.max(9, Math.min(16, cote * 0.3)) }}>{t.nom}</span>
               {cote >= 34 && (r
                 ? <span style={{ fontSize: Math.max(8, Math.min(11, cote * 0.19)), fontWeight: 700, color: c ?? MUTED }}>{r.heure}{cote >= 44 ? ` · ${r.couverts} p` : ""}{resas.length > 1 ? " +" : ""}</span>
@@ -127,6 +139,18 @@ export function PlanSalle({ plan, dispose, modifiable, liste, jour, service, cha
         })}
       </div>
       <div style={{ fontSize: 12, color: FAIBLE }}>{salle.nom} · {String(salle.largeur).replace(".", ",")} m sur {String(salle.profondeur).replace(".", ",")} m · {salle.tables.length} tables · {salle.tables.reduce((n, t) => n + t.max, 0)} places{salle.tables.some((t) => t.bloquee) ? " · en pointillé : table bloquée, jamais proposée d'office" : ""}</div>
+
+      {reperees.length > 0 && (
+        <div style={{ display: "grid", gap: 6 }}>
+          <span style={INTERTITRE}>À savoir · {LIBELLE_SERVICE[service].toLowerCase()}</span>
+          {reperees.map((r) => (
+            <button key={r.id} type="button" onClick={() => ouvrirResa(r)} onPointerEnter={entre(r.id)} onPointerLeave={() => surSurvol(null)}
+              style={{ ...BTN, borderRadius: 10, minHeight: 40, fontWeight: 500, whiteSpace: "normal", textAlign: "left", display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
+              <span>{r.heure} · {nomComplet(r)}{r.table_label ? ` · table ${r.table_label}` : ""}</span><PastilleOption r={r} instant={instant} /><EtiquettesResa r={r} catalogue={catalogue} />
+            </button>
+          ))}
+        </div>
+      )}
 
       {tableDetail && (
         <div style={{ ...CADRE, padding: 12, display: "grid", gap: 8 }}>

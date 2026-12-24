@@ -264,9 +264,11 @@ export function tableAReplacer(r: Pick<Reservation, "statut" | "table_label" | "
  * nouvel horaire, d'annuler, un autre poste a noté l'arrivée) : son jour, son heure, sa table ou son état ne sont plus
  * ceux que la fiche a lus à l'ouverture. La fiche ne s'enregistre alors plus : ses champs écraseraient ce changement.
  */
-export function ficheDepassee(ouverte: Pick<Reservation, "jour" | "heure" | "table_label" | "statut">, relue: Pick<Reservation, "jour" | "heure" | "table_label" | "statut">): boolean {
+export function ficheDepassee(ouverte: Pick<Reservation, "jour" | "heure" | "table_label" | "statut"> & { option_jusqu_au?: string | null }, relue: Pick<Reservation, "jour" | "heure" | "table_label" | "statut"> & { option_jusqu_au?: string | null }): boolean {
   const table = (r: { table_label?: string | null }) => (r.table_label ?? "").trim();
-  return ouverte.jour !== relue.jour || String(ouverte.heure).slice(0, 5) !== String(relue.heure).slice(0, 5) || table(ouverte) !== table(relue) || ouverte.statut !== relue.statut;
+  // Une option levée ou déplacée ailleurs : la fiche la reposerait
+  const limite = (r: { option_jusqu_au?: string | null }) => (r.option_jusqu_au ? Date.parse(r.option_jusqu_au) : 0);
+  return ouverte.jour !== relue.jour || String(ouverte.heure).slice(0, 5) !== String(relue.heure).slice(0, 5) || table(ouverte) !== table(relue) || ouverte.statut !== relue.statut || limite(ouverte) !== limite(relue);
 }
 export const ERREUR_FICHE_DEPASSEE = "Cette réservation vient de changer pendant que la fiche était ouverte. Fermez la fiche et rouvrez-la pour la modifier.";
 
