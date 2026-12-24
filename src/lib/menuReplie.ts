@@ -3,8 +3,8 @@
 import { useSyncExternalStore } from "react";
 
 /**
- * Menu de gauche rétracté (24/12/2026, demande de Paul) : le burger de la barre du haut le cache ou le remet, et la page
- * prend toute la largeur. Le choix est gardé sur l'appareil. Sans effet sur téléphone, où le menu est déjà un tiroir.
+ * Menu de gauche rétracté (24/12/2026, demande de Paul) : le burger de la barre du haut le réduit à une colonne
+ * d'icônes ou le remet, et la page prend la place. Le choix est gardé sur l'appareil. Sans effet sur téléphone, où le menu est déjà un tiroir.
  */
 const CLE = "menu:replie";
 const abonnes = new Set<() => void>();

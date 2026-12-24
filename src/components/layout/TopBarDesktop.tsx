@@ -15,7 +15,7 @@ import { EmployeTabletteBouton } from "@/components/tablette/EmployeTabletteBout
  * Barre du haut, bureau uniquement (classe .topbar-desktop, masquée sur mobile où
  * MobileHeader fait ce travail). Fixe au-dessus de toutes les pages : recherche
  * globale, établissement courant, cloche, profil. Le choix d'établissement se fait
- * dans la barre latérale, que le burger rétracte pour donner toute la largeur à la page.
+ * dans la barre latérale, que le burger réduit à une colonne d'icônes pour élargir la page.
  */
 
 function initiales(nom: string | null | undefined): string {

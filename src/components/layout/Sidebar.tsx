@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useMemo, useSyncExternalStore, type CSSProperties } from "react";
+import React, { useCallback, useState, useMemo, useSyncExternalStore, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
@@ -8,16 +9,13 @@ import { useProfile } from "@/lib/ProfileContext";
 import { useEtablissement } from "@/lib/EtablissementContext";
 import { navEtablissement, navTablette, NAV_EQUIPIER, NAV_GROUPE, type NavEntry, type NavItemV2 } from "./SidebarNav";
 import { useTablette } from "@/lib/tablette/store";
-import {
-  IconDashboard, IconUsers, IconCalendar, IconClock, IconBeach,
-  IconClipboard, IconCalculator, IconSettings, IconWallet,
-  IconShoppingBag, IconTruck, IconFileText, IconPackage,
-  IconBarChart, IconTrendingUp, IconBook, IconTag,
-  IconCalendarEvent, IconBox, IconChefHat,
-  IconSwitch, IconBuilding, IconStore,
-} from "./Icons";
+import { IconSwitch, IconStore } from "./Icons";
+import { ICONES_NAV as ICON_MAP } from "./iconesNav";
 import type { Role } from "@/lib/rbac";
 import { peutSortir } from "@/lib/sortieGardee";
+import { useMenuReplie } from "@/lib/menuReplie";
+import { MenuFlottant } from "@/components/ui/MenuFlottant";
+import type { AncreMenu } from "@/lib/menuFlottant";
 
 /**
  * Barre latérale bureau, calquée sur ComandR (08/10/2026) : logo, un bouton
@@ -27,16 +25,6 @@ import { peutSortir } from "@/lib/sortieGardee";
  * contenu sert au téléphone, dans un tiroir latéral ouvert par le burger de
  * la barre du haut (MenuLateral) : plus de barre d'onglets ni de bouton flottant.
  */
-
-const ICON_MAP: Record<string, React.FC<{ size?: number; color?: string }>> = {
-  dashboard: IconDashboard, users: IconUsers, calendar: IconCalendar,
-  clock: IconClock, beach: IconBeach, clipboard: IconClipboard,
-  calculator: IconCalculator, settings: IconSettings, wallet: IconWallet,
-  shoppingBag: IconShoppingBag, truck: IconTruck, fileText: IconFileText,
-  package: IconPackage, barChart: IconBarChart, trendingUp: IconTrendingUp,
-  book: IconBook, tag: IconTag, calendarEvent: IconCalendarEvent,
-  box: IconBox, chefHat: IconChefHat, building: IconBuilding, store: IconStore,
-};
 
 const ROLE_LABELS: Record<string, string> = {
   group_admin: "DIRECTION", admin: "ADMIN", manager: "MANAGER",
@@ -74,7 +62,7 @@ function isRoleAllowed(roles: Role[] | undefined, role: Role | null): boolean {
 
 /** `garderOuvert` (tiroir du téléphone, 03/11/2026) : changer d'établissement ne referme pas le menu, il montre tout de suite
  *  le menu de l'établissement choisi pour aller directement à la bonne page ; le tiroir suit la nouvelle page. */
-export function SidebarContent({ onNaviguer, garderOuvert }: { onNaviguer?: () => void; garderOuvert?: (page: string) => void } = {}) {
+export function SidebarContent({ onNaviguer, garderOuvert, etroit = false }: { onNaviguer?: () => void; garderOuvert?: (page: string) => void; /** Rétracté : une colonne d'icônes */ etroit?: boolean } = {}) {
   const pathname = usePathname();
   const router = useRouter();
   const { role, can } = useProfile();
@@ -83,6 +71,9 @@ export function SidebarContent({ onNaviguer, garderOuvert }: { onNaviguer?: () =
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const tablette = useTablette();
   const [hovered, setHovered] = useState<string | null>(null);
+  /** Menu rétracté : le groupe dont les pages sont ouvertes à côté de son icône */
+  const [groupeOuvert, setGroupeOuvert] = useState<{ label: string; ancre: AncreMenu; bouton: HTMLElement } | null>(null);
+  const fermerGroupe = useCallback((rendreFocus: boolean) => setGroupeOuvert((g) => { if (rendreFocus) g?.bouton.focus({ preventScroll: true }); return null; }), []);
 
   const isManager = role === "group_admin" || role === "manager";
   const isPiccola = !!current?.slug?.includes("piccola");
@@ -216,6 +207,63 @@ export function SidebarContent({ onNaviguer, garderOuvert }: { onNaviguer?: () =
     );
   };
 
+  /* ── Menu rétracté (24/12/2026, demande de Paul, comme sa caisse) : une colonne d'icônes, le nom au survol ── */
+  if (etroit) {
+    const CASE: CSSProperties = { display: "flex", alignItems: "center", justifyContent: "center", width: 44, height: 42, flex: "none", margin: "0 auto", padding: 0, boxSizing: "border-box", borderRadius: 10, border: "none", cursor: "pointer", fontFamily: "inherit", textDecoration: "none" };
+    const survol = (cle: string) => ({ onMouseEnter: () => setHovered(cle), onMouseLeave: () => setHovered(null) });
+    const fond = (cle: string, actif: boolean) => (actif ? C.bgItemActive : hovered === cle ? C.bgItem : "transparent");
+    const groupe = groupeOuvert && entries.find((e): e is Extract<NavEntry, { kind: "group" }> => e.kind === "group" && e.label === groupeOuvert.label);
+    const logo = <Image src="/logo-ifratelli.png" alt="" width={30} height={30} style={{ width: 30, height: 30, objectFit: "contain", borderRadius: 8 }} />;
+    return (
+      <div style={{ display: "flex", flexDirection: "column", height: "100%", width: "100%", padding: "8px 0", boxSizing: "border-box", fontFamily: "var(--font-dm-sans), 'DM Sans', sans-serif" }}>
+        {role === "group_admin"
+          ? <button type="button" onClick={choisirGroupe} title="Accueil iFratelli Group" aria-label="Accueil iFratelli Group" aria-current={isGroupView ? "page" : undefined} style={{ ...CASE, background: isGroupView ? C.bgItemActive : "transparent" }}>{logo}</button>
+          : <div style={{ ...CASE, cursor: "default" }}>{logo}</div>}
+        {etabChoixPossible && etablissements.length > 1 && (
+          <div role="radiogroup" aria-label="Établissement" style={{ display: "grid", gap: 4, padding: "4px 0" }}>
+            {etablissements.map((etab) => {
+              const choisi = !isGroupView && current?.id === etab.id, couleur = etab.couleur ?? C.ifratelli;
+              return (
+                <button key={etab.id} type="button" role="radio" aria-checked={choisi} aria-label={etab.nom} title={etab.nom} onClick={() => choisirEtab(etab)}
+                  style={{ ...CASE, height: 38, fontSize: 12.5, fontWeight: 700, color: choisi ? C.textActive : C.textMuted, border: `1px solid ${choisi ? couleur : C.border}`, background: choisi ? `${couleur}1a` : "rgba(255,255,255,0.7)" }}>
+                  {etab.nom.split(/\s+/).filter(Boolean).map((m) => m[0]).join("").slice(0, 2).toUpperCase()}
+                </button>
+              );
+            })}
+          </div>
+        )}
+        <nav className="menu-etroit" style={{ flex: 1, minHeight: 0, overflowY: "auto", overflowX: "hidden", scrollbarWidth: "none", display: "flex", flexDirection: "column", gap: 2, padding: "4px 0" }}>
+          {!isManager || isGroupView || current ? entries.map((e, i) => {
+            if (e.kind === "divider") return i === 0 ? null : <div key={`div-${i}`} role="separator" aria-label={e.label} style={{ flex: "none", height: 1, margin: "4px 14px", background: C.divider }} />;
+            const Icone = ICON_MAP[e.icon ?? ""] ?? IconStore;
+            if (e.kind === "page") {
+              const actif = isActive(e.href);
+              return <Link key={e.href} href={e.href} onClick={onNaviguer} title={e.label} aria-label={e.label} aria-current={actif ? "page" : undefined} {...survol(e.href)} style={{ ...CASE, background: fond(e.href, actif) }}><Icone size={21} color={actif ? etabColor : C.textNormal} /></Link>;
+            }
+            const cle = `group:${e.label}`, actif = e.items.some((it) => isActive(it.href)), ouvert = groupeOuvert?.label === e.label;
+            return (
+              <button key={cle} type="button" title={e.label} aria-label={e.label} aria-haspopup="menu" aria-expanded={ouvert} {...survol(cle)} style={{ ...CASE, background: fond(cle, actif || ouvert) }}
+                onClick={(ev) => {
+                  // Le menu s'ouvre à droite de l'icône, à sa hauteur, sans la recouvrir
+                  const bouton = ev.currentTarget, b = bouton.getBoundingClientRect();
+                  setGroupeOuvert({ label: e.label, bouton, ancre: { haut: b.bottom + 4, bas: b.top - 4, gauche: b.right + 12, largeurEcran: window.innerWidth, hauteurEcran: window.innerHeight } });
+                }}>
+                <Icone size={21} color={actif ? etabColor : C.textNormal} />
+              </button>
+            );
+          }) : null}
+        </nav>
+        <Link href="/session" title="Changer de session" aria-label={`Changer de session (session ${ROLE_LABELS[role ?? ""]?.toLowerCase() ?? role})`} {...survol("session")} style={{ ...CASE, background: fond("session", false) }}><IconSwitch size={21} color={C.textNormal} /></Link>
+        {/* Porté dans <body> : le flou du menu enfermerait un élément `position: fixed` */}
+        {groupe && groupeOuvert && createPortal(
+          <MenuFlottant nom={groupe.label} titre={groupe.label} ancre={groupeOuvert.ancre} fermer={fermerGroupe}
+            lignes={groupe.items.map((it) => ({ cle: it.href, libelle: it.label, couleur: isActive(it.href) ? etabColor : undefined, action: () => { if (!peutSortir()) return; onNaviguer?.(); router.push(it.href); } }))} />,
+          document.body,
+        )}
+      </div>
+    );
+  }
+
   return (
     <div style={{
       display: "flex", flexDirection: "column", height: "100%",
@@ -314,10 +362,11 @@ export function SidebarContent({ onNaviguer, garderOuvert }: { onNaviguer?: () =
 /* ── Exports ── */
 
 export function Sidebar() {
+  const etroit = useMenuReplie();
   return (
     <>
       <aside id="menu-gauche" aria-label="Menu" className="sidebar-desktop" style={{ position: "fixed", top: 0, left: 0, bottom: 0, zIndex: 40, overflowY: "auto", overflowX: "hidden" }}>
-        <SidebarContent />
+        <SidebarContent etroit={etroit} />
       </aside>
     </>
   );
