@@ -208,13 +208,13 @@ export function EchangesClient({ resa, reglages, lienSuivi, maintenant, ouvrirMe
         {p && (
           <div style={{ ...message(ATTENTION), display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
             <span style={{ flex: 1, minWidth: 180, fontWeight: 600 }}>{propositionEnClair(p, resa.jour)}</span>
-            <button type="button" style={{ ...BTN, padding: "4px 12px", fontSize: 12.5 }} onClick={retirer}>Retirer</button>
+            <button type="button" style={{ ...BTN, minHeight: 44 }} onClick={retirer}>Retirer</button>
           </div>
         )}
         {!p && tableAReplacer(resa) && <div style={message(ATTENTION)}>Nouvel horaire accepté par le client : la réservation est sans table, à placer.</div>}
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-          <button type="button" style={{ ...BTN, ...(ecrire.possible ? {} : grise) }} aria-disabled={!ecrire.possible} onClick={() => { if (ecrire.possible) ouvrirMessage(); }}>Envoyer un message</button>
-          {!p && <button type="button" style={{ ...BTN, ...(proposer.possible ? {} : grise) }} aria-disabled={!proposer.possible} onClick={() => { if (proposer.possible) ouvrirHoraire(); }}>Proposer un nouvel horaire</button>}
+          <button type="button" style={{ ...BTN, minHeight: 44, ...(ecrire.possible ? {} : grise) }} aria-disabled={!ecrire.possible} onClick={() => { if (ecrire.possible) ouvrirMessage(); }}>Envoyer un message</button>
+          {!p && <button type="button" style={{ ...BTN, minHeight: 44, ...(proposer.possible ? {} : grise) }} aria-disabled={!proposer.possible} onClick={() => { if (proposer.possible) ouvrirHoraire(); }}>Proposer un nouvel horaire</button>}
         </div>
         {!ecrire.possible && <span style={{ color: MUTED, fontSize: 12.5 }}>Message : {ecrire.raison.toLowerCase()}.</span>}
         {!p && !proposer.possible && (ecrire.possible || proposer.raison !== ecrire.raison) && <span style={{ color: MUTED, fontSize: 12.5 }}>Nouvel horaire : {proposer.raison.toLowerCase()}.</span>}

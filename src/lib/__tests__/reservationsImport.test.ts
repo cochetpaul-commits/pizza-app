@@ -315,6 +315,23 @@ describe("ce qui s'écrit pour un numéro", () => {
     expect(e.valeurs).toMatchObject({ visites_importees: 5, absence_importee: true, importe_le: QUAND });
     // Une fiche née dans le cahier, jamais importée, les reçoit une première fois
     expect(ecritureImport(enBase({ email: "zoe@exemple.fr", importe_le: null }), f, QUAND).valeurs).toMatchObject({ bloque: true, optin_email: true });
+    // L'accord pour les SMS se change maintenant sur la fiche : un nouvel import ne le réécrit pas non plus
+    for (const interdit of ["optin_sms", "optin_sms_le"]) expect(e.valeurs).not.toHaveProperty(interdit);
+  });
+  it("premier import sur une fiche du cahier : rien de ce que l'équipe a posé n'est retiré", () => {
+    const fichier = fiche({ ...f, bloque: false, optin_email: false, optin_email_le: null, optin_sms: false, optin_sms_le: null });
+    const posee = enBase({ email: "zoe@exemple.fr", bloque: true, optin_email: true, optin_email_le: "2026-12-23T09:00:00.000Z", optin_sms: true, optin_sms_le: "2026-12-23T09:00:00.000Z" });
+    const e = ecritureImport(posee, fichier, QUAND);
+    expect(e.action).toBe("completer");
+    // Bloqué dans le cahier : il le reste, même si le fichier dit non
+    expect(e.valeurs).toHaveProperty("bloque", true);
+    // Accords notés dans le cahier : ni leur valeur ni leur date ne sont réécrites
+    for (const interdit of ["optin_email", "optin_email_le", "optin_sms", "optin_sms_le"]) expect(e.valeurs).not.toHaveProperty(interdit);
+    // Le fichier dit oui là où la fiche n'a encore rien : l'accord et le blocage du fichier se posent
+    const vide = ecritureImport(enBase({ email: "zoe@exemple.fr", bloque: false, optin_email: false, optin_sms: false }), fiche({ ...f, optin_sms: true, optin_sms_le: "2025-02-01T07:00:00.000Z" }), QUAND);
+    expect(vide.valeurs).toMatchObject({ bloque: true, optin_email: true, optin_email_le: "2024-01-01T00:00:00.000Z", optin_sms: true, optin_sms_le: "2025-02-01T07:00:00.000Z" });
+    // Fichier non bloqué, fiche non bloquée : non
+    expect(ecritureImport(enBase({}), fichier, QUAND).valeurs).toHaveProperty("bloque", false);
   });
 });
 

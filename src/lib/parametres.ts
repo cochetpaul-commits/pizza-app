@@ -714,6 +714,30 @@ const CATALOGUE: ModuleParametres[] = [
     detail: "Le cahier de réservations, les plans de salle et le fichier clients.",
     reglages: [
       {
+        intitule: "Étiquettes des clients",
+        detail: "Les étiquettes du fichier clients, rangées par catégorie : créer une catégorie, choisir sa couleur, la réserver aux managers et à la direction, ajouter, renommer ou retirer une étiquette.",
+        href: reglageCahier("etiquettes"),
+        roles: ["group_admin", "manager"],
+        motsCles: ["étiquettes", "tags", "catégories", "couleur", "allergies", "allergènes", "vip", "liste noire", "notes clients", "fiche client"],
+        parEtablissement: true,
+      },
+      {
+        intitule: "Habitués",
+        detail: "Les niveaux d'habitués selon le nombre de venues : un nom, à partir de combien de venues, une couleur. Le niveau d'un client se montre pendant la prise d'une réservation et sur sa fiche.",
+        href: reglageCahier("habitues"),
+        roles: ["group_admin", "manager"],
+        motsCles: ["habitué", "habitués", "fidèle", "niveau", "venues", "nombre de visites", "fiche client"],
+        parEtablissement: true,
+      },
+      {
+        intitule: "Fichier clients",
+        detail: "La liste des clients du cahier : chercher une fiche par nom, numéro ou e-mail, l'ouvrir, la corriger, et créer une fiche hors réservation.",
+        href: "/reservations/clients",
+        roles: ["group_admin", "manager"],
+        motsCles: ["clients", "fiche client", "habitués", "bloqué", "étiquettes", "recherche", "nouveau client", "téléphone"],
+        parEtablissement: true,
+      },
+      {
         intitule: "Fichier clients : import depuis Zenchef",
         detail: "Reprendre dans le cahier les clients enregistrés dans Zenchef : une fiche par numéro de téléphone, avec ses étiquettes, ses notes et ses venues passées.",
         href: "/reservations/import-clients",
@@ -731,7 +755,7 @@ const CATALOGUE: ModuleParametres[] = [
       },
       {
         intitule: "Exceptions et fermetures",
-        detail: "Un service fermé ou ouvert autrement pour un jour ou une période, et les fermetures exceptionnelles du restaurant.",
+        detail: "Un service fermé ou ouvert autrement pour un jour ou une période, et les fermetures exceptionnelles du restaurant, au service près (ouvert le midi, fermé le soir).",
         href: reglageCahier("exceptions"),
         roles: ["group_admin", "manager"],
         motsCles: ["exceptions", "congés", "privatisation", "réveillon", "jour férié", "fermeture"],
@@ -755,10 +779,10 @@ const CATALOGUE: ModuleParametres[] = [
       },
       {
         intitule: "Plans de salle",
-        detail: "Dessiner les salles, leur taille, les tables (forme, places) et le décor.",
+        detail: "Dessiner les salles et les tables, régler l'ordre des zones et des tables, et leurs heures d'ouverture.",
         href: reglageCahier("plans"),
         roles: ["group_admin", "manager"],
-        motsCles: ["plan", "tables", "salle", "atelier", "dessin", "murs", "bar"],
+        motsCles: ["plan", "tables", "salle", "atelier", "dessin", "murs", "bar", "ordre", "attribution", "zones", "deuxième service", "heures d'ouverture", "fermer une table"],
         parEtablissement: true,
       },
       {

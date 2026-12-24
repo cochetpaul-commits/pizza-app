@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState, type CSSProperties } from "react";
 import Link from "next/link";
-import { ACCENT, ATTENTION, BON, BORD_LIGNE, BTN, CADRE, INTERTITRE, MAUVAIS, MUTED, SOMBRE, h1 } from "@/components/ui/charte";
+import { ACCENT, ATTENTION, BON, BORD_LIGNE, BTN, CADRE, INTERTITRE, MAUVAIS, MUTED, SOMBRE, h1, messageEtat as message } from "@/components/ui/charte";
 import { Tuile } from "@/components/ui/Tuile";
 import { EtatVide } from "@/components/ui/EtatVide";
 import { useBureau } from "@/hooks/useBureau";
@@ -37,7 +37,6 @@ const CORPS: CSSProperties = { padding: "14px 16px 16px" };
 const TITRE_CADRE: CSSProperties = { ...INTERTITRE, padding: "12px 16px 10px", borderBottom: `1px solid ${BORD_LIGNE}` };
 const PHRASE: CSSProperties = { fontSize: 13.5, lineHeight: 1.5, color: SOMBRE, margin: 0 };
 const DISCRET: CSSProperties = { fontSize: 13, lineHeight: 1.5, color: MUTED, margin: 0 };
-const message = (couleur: string): CSSProperties => ({ borderRadius: 10, background: "#f7f3ec", boxShadow: `inset 6px 0 0 ${couleur}`, padding: "10px 14px 10px 18px", fontSize: 13, lineHeight: 1.45 });
 const plein = (couleur: string): CSSProperties => ({ ...BTN, background: couleur, border: `1px solid ${couleur}`, color: "#fff" });
 
 /** Les en-têtes d'un envoi : l'établissement est nommé, il n'est pas relu dans le navigateur à chaque lot */

@@ -3,9 +3,9 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import {
   ADRESSE_CONTACT, MAX_ESSAIS_SUIVI, actionsSuivi, adresseVisiteur, estJeton, etatSuivi, lienPerime, maintenantParis, prenomPourCourriel, texteAnnulation,
 } from "@/lib/reservationsPublic";
-import type { Reservation } from "@/lib/reservations";
+import { sousOption, type Reservation } from "@/lib/reservations";
 import { PROPOSITION_VIDE, ecritureAcceptation, propositionEnAttente, tableApresAcceptation } from "@/lib/reservationsEchanges";
-import { lireReglagesEtab } from "../../../reservations/acces";
+import { lirePlanEtab, lireReglagesEtab } from "../../../reservations/acces";
 import { absentEnBase, envoyerSuivi, noterGeste, retirerDuJournal } from "../../../reservations/courriel";
 import { compterEssais } from "../essais";
 
@@ -45,13 +45,15 @@ const json = (corps: unknown, status = 200) => NextResponse.json(corps, { status
 
 type Lue = {
   id: string; etablissement_id: string; prenom: string | null; email: string | null; origine: string | null; jour: string; heure: string; couverts: number; statut: string;
-  table_label: string | null; proposition_jour?: string | null; proposition_heure?: string | null;
+  table_label: string | null; proposition_jour?: string | null; proposition_heure?: string | null; option_jusqu_au?: string | null;
 };
 const A_LIRE = "id, etablissement_id, prenom, email, origine, jour, heure, couverts, statut, table_label";
 /** La réservation de ce jeton, ou null (jeton inconnu, ou colonne pas encore en base). Lève une erreur si la base ne répond pas. */
 async function lire(jeton: string): Promise<Lue | null> {
   const chercher = (colonnes: string) => supabaseAdmin.from("reservations").select(colonnes).eq("jeton", jeton.toLowerCase()).maybeSingle();
-  let { data, error } = await chercher(`${A_LIRE}, proposition_jour, proposition_heure`);
+  let { data, error } = await chercher(`${A_LIRE}, proposition_jour, proposition_heure, option_jusqu_au`);
+  // Limite d'option pas encore en base (migration « reservations_etiquettes_couleur_option ») : personne n'est sous option
+  if (error && absentEnBase(error)) ({ data, error } = await chercher(`${A_LIRE}, proposition_jour, proposition_heure`));
   // Colonnes de la proposition pas encore en base (migration « reservations_messages ») : le suivi répond comme avant
   if (error && absentEnBase(error)) ({ data, error } = await chercher(A_LIRE));
   if (error) { if (absentEnBase(error)) return null; throw new Error(error.message); }
@@ -87,7 +89,8 @@ export async function GET(req: NextRequest) {
     const quand = { statut: resa.statut, jour: resa.jour, heure: resa.heure, maintenant };
     return json({
       etablissement: { nom, telephone }, prenom: prenomPourCourriel(resa.prenom), jour: resa.jour, heure: resa.heure, couverts: resa.couverts,
-      etat: etatSuivi(quand), ...actionsSuivi(quand), proposition: propositionEnAttente(resa, maintenant),
+      // Sous option : « en attente de confirmation », et rien à reconfirmer. La limite ne sort pas d'ici.
+      etat: etatSuivi({ ...quand, option: resa.option_jusqu_au }), ...actionsSuivi(quand), ...(sousOption(resa) ? { reconfirmable: false } : {}), proposition: propositionEnAttente(resa, maintenant),
     });
   } catch (e) {
     console.error("[reservation suivi] lecture :", e instanceof Error ? e.message : "");
@@ -130,24 +133,25 @@ async function repondreHoraire(resa: Lue, action: "accepter_horaire" | "garder_h
   if (action === "garder_horaire") {
     if (!(await ecrire({ ...PROPOSITION_VIDE }))) return json({ error: CHANGEE }, 409);
     await noterGeste(suivi, "proposition_refusee");
-    return json({ ok: true, etat: etatSuivi({ statut: resa.statut, jour: resa.jour, heure: resa.heure, maintenant }), jour: resa.jour, heure: resa.heure });
+    return json({ ok: true, etat: etatSuivi({ statut: resa.statut, jour: resa.jour, heure: resa.heure, maintenant, option: resa.option_jusqu_au }), jour: resa.jour, heure: resa.heure });
   }
-  // La table suit si elle est libre au nouvel horaire : il faut les réglages (durée des tables) et les réservations de
+  // La table suit si elle est libre et ouverte au nouvel horaire : il faut les réglages (durées, heures des tables), le plan et les réservations de
   // ce jour-là. Illisibles : rien n'est changé, la page dit de réessayer.
-  const [reglages, { data: duJour, error }] = await Promise.all([
+  const [reglages, { data: duJour, error }, { plan }] = await Promise.all([
     lireReglagesEtab(resa.etablissement_id),
     supabaseAdmin.from("reservations").select("id, jour, heure, service, couverts, statut, table_label").eq("etablissement_id", resa.etablissement_id).eq("jour", p.jour).limit(2000),
+    lirePlanEtab(resa.etablissement_id),
   ]);
   if (error) throw new Error(error.message);
   const liste = ((duJour ?? []) as unknown as Reservation[]).map((x) => ({ ...x, heure: String(x.heure).slice(0, 5) }));
-  const table = tableApresAcceptation(resa, p, liste, reglages, maintenant);
+  const table = tableApresAcceptation(resa, p, liste, plan, reglages, maintenant);
   const { valeurs, retirerRappel } = ecritureAcceptation(resa, p, table);
   if (!(await ecrire(valeurs))) return json({ error: CHANGEE }, 409);
   // Le jour a changé : le rappel de la veille valait pour l'ancienne date, il repartira pour la nouvelle
   if (retirerRappel) await retirerDuJournal(resa.id, "rappel");
   await noterGeste(suivi, "proposition_acceptee");
   const statut = typeof valeurs.statut === "string" ? valeurs.statut : resa.statut;
-  return json({ ok: true, etat: etatSuivi({ statut, jour: p.jour, heure: p.heure, maintenant }), jour: p.jour, heure: p.heure });
+  return json({ ok: true, etat: etatSuivi({ statut, jour: p.jour, heure: p.heure, maintenant, option: resa.option_jusqu_au }), jour: p.jour, heure: p.heure });
 }
 
 export async function POST(req: NextRequest) {
@@ -161,7 +165,7 @@ export async function POST(req: NextRequest) {
     if (!resa || lienPerime(resa.jour, maintenant.jour)) return json({ error: INCONNU }, 404);
     if (await tropDEssaisSuivi(resa.etablissement_id, req)) return json({ error: TROP }, 429);
     if (action === "accepter_horaire" || action === "garder_horaire") return await repondreHoraire(resa, action, corps ?? {}, maintenant);
-    const permis = actionsSuivi({ statut: resa.statut, jour: resa.jour, heure: resa.heure, maintenant });
+    const possibles = actionsSuivi({ statut: resa.statut, jour: resa.jour, heure: resa.heure, maintenant }), permis = { ...possibles, reconfirmable: possibles.reconfirmable && !sousOption(resa) };
     if (!(action === "annuler" ? permis.annulable : permis.reconfirmable)) return json({ error: refus(action, resa.statut) }, 409);
 
     // L'état ne s'écrit que s'il est encore celui qu'on vient de lire : un geste de l'équipe au même instant n'est pas écrasé

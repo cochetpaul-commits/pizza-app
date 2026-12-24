@@ -1,7 +1,7 @@
 "use client";
 
 import React, { type CSSProperties, type ReactNode } from "react";
-import { ACCENT, ATTENTION, BON, BORD_LIGNE, BTN, CADRE, FAIBLE, MAUVAIS, MUTED, OSWALD, SOMBRE, pastille } from "@/components/ui/charte";
+import { ACCENT, ATTENTION, BON, BORD_LIGNE, BTN, CADRE, FAIBLE, MAUVAIS, MUTED, OSWALD, SOMBRE, messageEtat, pastille, surligne } from "@/components/ui/charte";
 import { useLargeurMin } from "@/hooks/useBureau";
 
 /**
@@ -19,9 +19,8 @@ const LARGEUR_COTE_A_COTE = 1320;
 export type EtatCadre = { envoi?: boolean; ok?: boolean; erreur?: string };
 
 export const AIDE: CSSProperties = { fontSize: 12.5, color: MUTED, lineHeight: 1.45 };
-const messageDe = (couleur: string): CSSProperties => ({ borderRadius: 10, background: "#f7f3ec", boxShadow: `inset 6px 0 0 ${couleur}`, padding: "10px 14px 10px 18px", fontSize: 13, lineHeight: 1.45 });
 
-export function CadreReglage({ id, titre, sous, modifie, etat, miseAJour, enregistrer, annuler, action, children }: {
+export function CadreReglage({ id, titre, sous, modifie, etat, occupe, miseAJour, enregistrer, annuler, action, children }: {
   /** Le nom du cadre (CADRES_REGLAGES), ou un nom libre pour un cadre qui ne s'enregistre pas */
   id: string;
   titre: string;
@@ -29,6 +28,8 @@ export function CadreReglage({ id, titre, sous, modifie, etat, miseAJour, enregi
   /** Des changements ne sont pas encore enregistrés */
   modifie?: boolean;
   etat?: EtatCadre;
+  /** Un autre enregistrement de la page est en cours : le bouton attend */
+  occupe?: boolean;
   /** « Mise à jour le …, par … », ou rien si le cadre n'a jamais été changé */
   miseAJour?: string | null;
   /** Absent : le cadre n'a rien à enregistrer (il mène ailleurs par `action`) */
@@ -37,9 +38,9 @@ export function CadreReglage({ id, titre, sous, modifie, etat, miseAJour, enregi
   action?: ReactNode;
   children?: ReactNode;
 }) {
-  const actif = !!modifie && !etat?.envoi;
+  const actif = !!modifie && !etat?.envoi && !occupe;
   return (
-    <section id={`cadre-${id}`} aria-labelledby={`cadre-${id}-titre`} style={{ ...CADRE, minWidth: 0, boxShadow: modifie ? `inset 6px 0 0 ${ATTENTION}` : undefined }}>
+    <section id={`cadre-${id}`} aria-labelledby={`cadre-${id}-titre`} style={{ ...CADRE, minWidth: 0, ...(modifie ? surligne(ATTENTION) : {}) }}>
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, padding: "14px 16px 12px" }}>
         <div style={{ flex: "1 1 200px", minWidth: 0 }}>
           <h3 id={`cadre-${id}-titre`} style={{ fontFamily: OSWALD, fontWeight: 700, fontSize: 15, textTransform: "uppercase", letterSpacing: ".04em", color: SOMBRE, margin: 0 }}>{titre}</h3>
@@ -51,7 +52,7 @@ export function CadreReglage({ id, titre, sous, modifie, etat, miseAJour, enregi
       {children}
       {enregistrer && (
         <div style={{ borderTop: `1px solid ${BORD_LIGNE}`, padding: "12px 16px", display: "grid", gap: 10 }}>
-          {etat?.erreur && <div role="alert" style={messageDe(MAUVAIS)}>{etat.erreur}</div>}
+          {etat?.erreur && <div role="alert" style={messageEtat(MAUVAIS)}>{etat.erreur}</div>}
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
             <span style={{ ...AIDE, flex: "1 1 180px", minWidth: 0 }}>{miseAJour ?? ""}</span>
             {etat?.ok && !modifie && <span role="status" style={pastille(BON)}>Enregistré</span>}

@@ -1,5 +1,5 @@
 import {
-  ATTENDUS, VENUS, CIVILITES, afficherTelephone, decalerJour, estJour, lireHeure, normaliserTelephone, ouverture, serviceDe,
+  ATTENDUS, VENUS, CIVILITES, afficherTelephone, decalerJour, estJour, lireHeure, normaliserTelephone, ouverture, serviceDe, sousOption,
   type CiviliteResa, type ReglagesResa, type ServiceResa, type StatutResa,
 } from "@/lib/reservations";
 
@@ -200,13 +200,16 @@ export const prenomPourCourriel = (prenom: unknown): string | null => {
  * l'équipe n'a pas dit non pour cette fiche, ET que l'écriture est soit une création confirmée ou en attente, soit une
  * modification qui fait passer la réservation d'« en attente » à « confirmée ». Jamais pour une annulation, une arrivée,
  * un changement de table ou d'heure. `statutAvant` absent : c'est une création.
+ * Jamais tant qu'elle est sous option (`option` : sa limite) : on ne confirme pas au client ce qui ne l'est pas encore.
  */
 export function doitConfirmer(c: {
   emailsActifs: boolean; email: string | null | undefined; origine: string | null | undefined;
   statutAvant?: string | null; statutApres: string | null | undefined; jour: string; maintenant: { jour: string; heure?: string }; sansCourriel?: boolean;
   /** L'heure de la réservation (HH:MM, les secondes sont ignorées) ; sans elle, ou sans l'heure qu'il est, seul le jour est regardé */
   heure?: string | null;
+  option?: string | null;
 }): boolean {
+  if (c.option) return false;
   if (c.emailsActifs !== true || c.sansCourriel === true) return false;
   if (typeof c.email !== "string" || !c.email.trim()) return false;
   if (c.origine === "sur_place") return false;
@@ -338,8 +341,9 @@ export function etatPourClient(statut: string | null | undefined): EtatClient {
  * L'état montré sur la page de suivi : celui d'etatPourClient, sauf quand l'heure du repas est passée à Paris. Une
  * réservation d'hier restée « confirmée » se lit alors « passée » (plus aucun geste n'est proposé) ; une annulée reste annulée.
  */
-export function etatSuivi(c: { statut: string | null | undefined; jour: string; heure: string; maintenant: { jour: string; heure: string } }): EtatClient {
-  const etat = etatPourClient(c.statut);
+export function etatSuivi(c: { statut: string | null | undefined; jour: string; heure: string; maintenant: { jour: string; heure: string }; option?: string | null }): EtatClient {
+  // Sous option, le restaurant n'a pas encore confirmé : la page de suivi ne dit pas le contraire
+  const etat = sousOption({ statut: c.statut, option_jusqu_au: c.option }) ? "en attente de confirmation" : etatPourClient(c.statut);
   return etat !== "annulée" && estJour(c.jour) && !repasAVenir(c.jour, c.heure, c.maintenant) ? "passée" : etat;
 }
 
@@ -355,8 +359,11 @@ export const HEURES_AVANT_RAPPEL = 12;
  */
 export function doitRappeler(c: {
   rappelActif: boolean; email: string | null | undefined; origine: string | null | undefined; statut: string | null | undefined; jour: string; maintenant: { jour: string };
-  creeLe?: string | null; instant?: number;
+  creeLe?: string | null; instant?: number; /** Sa limite d'option : sous option, aucun rappel */ option?: string | null;
+  /** Son service est couvert par une fermeture exceptionnelle : on ne demande pas au client de confirmer sa venue dans un restaurant fermé */ ferme?: boolean;
 }): boolean {
+  if (c.ferme) return false;
+  if (c.option) return false;
   if (c.rappelActif !== true) return false;
   if (typeof c.email !== "string" || !c.email.trim()) return false;
   if (c.origine === "sur_place") return false;

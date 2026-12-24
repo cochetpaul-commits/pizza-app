@@ -85,10 +85,10 @@ export const noterGeste = (s: Suivi, type: TypeGeste): Promise<void> => journalB
 
 /**
  * Retire du journal d'une réservation les lignes d'un type qui ne valent plus : le rappel quand la date change (il
- * repartira la veille de la nouvelle date), l'annulation du client quand l'équipe rétablit la réservation. Un envoi
- * en cours n'est pas touché. Ne lève jamais : journal absent ou muet, rien ne se passe.
+ * repartira la veille de la nouvelle date), l'annulation du client quand l'équipe rétablit la réservation, la
+ * confirmation quand une réservation passe sous option (la lever pourra la renvoyer). Un envoi en cours n'est pas touché. Ne lève jamais : journal absent ou muet, rien ne se passe.
  */
-export async function retirerDuJournal(reservationId: string, type: "rappel" | "annulation_client"): Promise<void> {
+export async function retirerDuJournal(reservationId: string, type: "rappel" | "annulation_client" | "confirmation"): Promise<void> {
   try {
     const { supabaseAdmin } = await import("@/lib/supabaseAdmin");
     const { error } = await supabaseAdmin.from("reservation_journal").delete().eq("reservation_id", reservationId).eq("type", type).neq("issue", "en_cours");

@@ -1,18 +1,19 @@
 "use client";
 
 import React, { useEffect, useRef, useState, type CSSProperties } from "react";
-import { ATTENTION, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, FAIBLE, INTERTITRE, MAUVAIS, MUTED, OSWALD, SOMBRE, filtre, h1 } from "@/components/ui/charte";
+import { ATTENTION, BORD, BTN, CADRE, CHAMP, FAIBLE, INTERTITRE, MAUVAIS, MUTED, OSWALD, SOMBRE, filtre, h1, messageEtat } from "@/components/ui/charte";
 import { fetchApi } from "@/lib/fetchApi";
 import { useBureau } from "@/hooks/useBureau";
 import { LIBELLE_ZONE, ZONES, type ZoneResa } from "@/lib/reservations";
 import { BORNES, PLAN_BELLO_MIO, bornerGroupe, cleGroupe, cleNom, cleTable, dansSalle, lirePlan, nomPropre, planAvec, reperesDe, reperesVivants, reprendreReleve, tailleHabituelle, type DecorPlan, type FormeTable, type GroupePlan, type PlanSalle as Plan, type Reperes, type SallePlan, type TablePlan } from "@/lib/reservationsPlan";
+import { OrdreTables } from "@/components/reservations/OrdreTables";
 import { DECOR, FOND_SALLE, boite, useLargeur } from "@/components/reservations/PlanSalle";
 
 /**
  * Atelier des plans de salle (23/12/2026), ouvert depuis les réglages du cahier : créer des salles, choisir leur
  * taille en mètres, y poser des tables rondes, carrées ou rectangles à leur taille réelle, un mur ou un bar, et tout
  * placer en faisant glisser. Deux autres vues : les groupes de tables (les tables que l'on réunit, choisies en les
- * touchant sur le plan) et l'ordre d'attribution (qui passe en premier quand plusieurs tables conviennent autant).
+ * touchant sur le plan) et l'ordre d'attribution (une liste par zone : qui passe en premier quand plusieurs tables conviennent autant).
  * Rien n'est enregistré avant « Enregistrer ».
  * Pendant le travail, groupes et ordre désignent les tables par leur identifiant (`Reperes`) : un renommage ne les
  * touche pas, et ils sont traduits en noms à l'enregistrement.
@@ -20,8 +21,6 @@ import { DECOR, FOND_SALLE, boite, useLargeur } from "@/components/reservations/
 type Vue = "tables" | "groupes" | "ordre";
 const LIBELLE_VUE: Record<Vue, string> = { tables: "Tables et décor", groupes: "Groupes de tables", ordre: "Ordre d'attribution" };
 const VUES: Vue[] = ["tables", "groupes", "ordre"];
-/** Un bouton carré de 40 px, pour le doigt */
-const CARRE: CSSProperties = { ...BTN, width: 40, height: 40, padding: 0, display: "grid", placeItems: "center", fontSize: 16 };
 const PLEIN: CSSProperties = { ...BTN, background: "#D4775A", borderColor: "#D4775A", color: "#fff" };
 const LIBELLE_FORME: Record<FormeTable, string> = { rond: "Ronde", carre: "Carrée", rectangle: "Rectangle" };
 const FORMES: FormeTable[] = ["rond", "carre", "rectangle"];
@@ -211,17 +210,6 @@ export function AtelierPlan({ plan, version, fermer, enregistre }: { plan: Plan;
   };
   const retirerGroupe = (id: string) => { setModifie(true); setReperes((r) => ({ groupes: r.groupes.filter((g) => g.id !== id), ordre: r.ordre.filter((k) => k !== cleGroupe(id)) })); setGroupeId(null); };
 
-  // Ordre d'attribution : ce qui a été rangé, puis le reste dans l'ordre du plan (les tables salle par salle, puis les groupes)
-  const toutesCles = [...salles.flatMap((s) => s.tables.map((t) => cleTable(t.id))), ...reperes.groupes.map((g) => cleGroupe(g.id))];
-  const rangees = [...reperes.ordre.filter((k) => toutesCles.includes(k)), ...toutesCles.filter((k) => !reperes.ordre.includes(k))];
-  const deplacer = (cle: string, vers: number) => {
-    const de = rangees.indexOf(cle);
-    if (de < 0 || vers < 0 || vers >= rangees.length || vers === de) return;
-    const l = rangees.filter((k) => k !== cle);
-    l.splice(vers, 0, cle);
-    setModifie(true);
-    setReperes((r) => ({ ...r, ordre: l }));
-  };
   const changerVue = (v: Vue) => { if (v === vue || garderBrouillon()) return; setVue(v); setChoix(null); setBrouillon(null); setErreur(null); };
 
   // Glisser : on retient où l'élément a été pris, et rien ne bouge avant 4 pixels, pour qu'un simple appui le choisisse sans le déplacer
@@ -311,13 +299,13 @@ export function AtelierPlan({ plan, version, fermer, enregistre }: { plan: Plan;
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
           <div style={{ flex: 1, minWidth: 200 }}>
             <h1 style={h1(bureau)}>Plans de salle</h1>
-            <div style={{ color: MUTED, fontSize: 13 }}>{vue === "tables" ? "Dessinez chaque salle à sa taille, posez les tables et faites-les glisser à leur place" : vue === "groupes" ? "Les tables que l'on réunit pour un groupe, et pour combien de couverts" : "Qui passe en premier quand plusieurs tables conviennent autant"}</div>
+            <div style={{ color: MUTED, fontSize: 13 }}>{vue === "tables" ? "Dessinez chaque salle à sa taille, posez les tables et faites-les glisser à leur place" : vue === "groupes" ? "Les tables que l'on réunit pour un groupe, et pour combien de couverts" : "Dans chaque zone, qui passe en premier quand plusieurs tables conviennent autant"}</div>
           </div>
           <button type="button" style={BTN} onClick={quitter}>Fermer</button>
           <button type="button" style={{ ...PLEIN, opacity: envoi || !modifie ? 0.6 : 1 }} disabled={envoi || !modifie} onClick={() => void enregistrer()}>{envoi ? "Enregistrement…" : "Enregistrer"}</button>
         </div>
-        {erreur && <div style={{ ...CADRE, padding: "10px 14px", boxShadow: `inset 6px 0 0 ${MAUVAIS}`, color: MAUVAIS, fontSize: 13.5 }}>{erreur}</div>}
-        {note && <div style={{ ...CADRE, padding: "10px 14px", boxShadow: `inset 6px 0 0 ${ATTENTION}`, fontSize: 13.5, display: "flex", gap: 10, alignItems: "center" }}><span style={{ flex: 1 }}>{note}</span><button type="button" style={BTN} onClick={() => setNote(null)}>Fermer</button></div>}
+        {erreur && <div style={{ ...messageEtat(MAUVAIS), color: MAUVAIS, fontSize: 13.5 }}>{erreur}</div>}
+        {note && <div style={{ ...messageEtat(ATTENTION), fontSize: 13.5, display: "flex", gap: 10, alignItems: "center" }}><span style={{ flex: 1 }}>{note}</span><button type="button" style={BTN} onClick={() => setNote(null)}>Fermer</button></div>}
 
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
           {VUES.map((v) => <button key={v} type="button" style={{ ...filtre(vue === v), minHeight: 40 }} onClick={() => changerVue(v)}>{LIBELLE_VUE[v]}{v === "groupes" && reperes.groupes.length > 0 ? ` · ${reperes.groupes.length}` : ""}</button>)}
@@ -331,41 +319,14 @@ export function AtelierPlan({ plan, version, fermer, enregistre }: { plan: Plan;
         )}
 
         {vue === "ordre" && (
-          <div style={{ display: "grid", gap: 10, maxWidth: 720 }}>
+          <div style={{ display: "grid", gap: 14 }}>
             <div style={{ fontSize: 13.5, color: MUTED, lineHeight: 1.5 }}>
-              Pour chaque réservation, le cahier et le site proposent la table, ou le groupe de tables, qui laisse le moins de places vides.
-              Quand plusieurs conviennent autant, c&apos;est le premier de cette liste qui est proposé. Une table bloquée n&apos;est jamais proposée, où qu&apos;elle soit dans la liste.
+              Pour chaque réservation, le cahier et le site prennent la table, ou le groupe de tables, qui laisse le moins de places vides.
+              Quand plusieurs conviennent autant dans une zone, c&apos;est la première de sa liste. Une table bloquée n&apos;est jamais attribuée d&apos;office.
+              L&apos;ordre des zones se règle dans les réglages du cahier, « Plans de salle ».
             </div>
             {boutonReleve}
-            {reperes.ordre.length > 0 && <div><button type="button" style={BTN} onClick={() => { if (window.confirm("Revenir à l'ordre du plan : les tables salle par salle, puis les groupes ?")) { setModifie(true); setReperes((r) => ({ ...r, ordre: [] })); } }}>Revenir à l&apos;ordre du plan</button></div>}
-            <div style={CADRE}>
-              {rangees.map((cle, i) => {
-                const g = reperes.groupes.find((x) => cleGroupe(x.id) === cle);
-                const s = g ? salles.find((x) => x.id === g.salle) : salles.find((x) => x.tables.some((t) => cleTable(t.id) === cle));
-                const t = g ? null : s?.tables.find((x) => cleTable(x.id) === cle);
-                const nomsGroupe = g ? g.tables.map((id) => s?.tables.find((x) => x.id === id)?.nom || "?").join(" + ") : "";
-                return (
-                  <div key={cle} style={{ display: "flex", flexWrap: "wrap", gap: bureau ? 10 : 6, alignItems: "center", padding: "6px 10px 6px 14px", borderBottom: i < rangees.length - 1 ? `1px solid ${BORD_LIGNE}` : "none" }}>
-                    {/* Le rang se tape : une table du bas de la liste remonte en une fois */}
-                    <Nombre nom={`Rang ${g ? `du groupe ${g.nom}` : `de la table ${t?.nom || "?"}`}`} valeur={i + 1} min={1} max={rangees.length} large={52} surChange={(n) => deplacer(cle, n - 1)} />
-                    <div style={{ flex: 1, minWidth: 0, display: "grid", gap: 2 }}>
-                      <span style={{ fontSize: 14, fontWeight: 700 }}>{g ? `Groupe ${g.nom}` : `Table ${t?.nom || "?"}`}</span>
-                      <span style={{ fontSize: 12, color: MUTED }}>
-                        {s?.nom || "Sans nom"} · {g ? `${nomsGroupe} · ${g.min === g.max ? g.max : `${g.min} à ${g.max}`} couverts` : `${t?.max ?? 0} p`}
-                        {t?.bloquee ? " · bloquée" : (g ? !g.enLigne : t && !t.enLigne) ? " · téléphone seulement" : ""}
-                      </span>
-                    </div>
-                    {/* Téléphone : les boutons passent sur une seconde ligne, le nom garde toute la largeur */}
-                    <div style={{ display: "flex", gap: bureau ? 10 : 6, justifyContent: "flex-end", ...(bureau ? {} : { flexBasis: "100%" }) }}>
-                      <button type="button" aria-label="Mettre en premier" title="Mettre en premier" style={{ ...CARRE, width: "auto", padding: "0 12px", fontSize: 13, opacity: i === 0 ? 0.35 : 1 }} disabled={i === 0} onClick={() => deplacer(cle, 0)}>En premier</button>
-                      <button type="button" aria-label="Monter" title="Monter" style={{ ...CARRE, opacity: i === 0 ? 0.35 : 1 }} disabled={i === 0} onClick={() => deplacer(cle, i - 1)}>↑</button>
-                      <button type="button" aria-label="Descendre" title="Descendre" style={{ ...CARRE, opacity: i === rangees.length - 1 ? 0.35 : 1 }} disabled={i === rangees.length - 1} onClick={() => deplacer(cle, i + 1)}>↓</button>
-                    </div>
-                  </div>
-                );
-              })}
-              {rangees.length === 0 && <div style={{ padding: 14, color: MUTED, fontSize: 13 }}>Aucune table dans les plans.</div>}
-            </div>
+            <OrdreTables salles={salles} reperes={reperes} changer={(ordre) => { setModifie(true); setReperes((r) => ({ ...r, ordre })); }} />
           </div>
         )}
 
@@ -501,6 +462,7 @@ export function AtelierPlan({ plan, version, fermer, enregistre }: { plan: Plan;
                     <Ligne titre="Places, au moins"><Nombre surSaisie={marquer} valeur={table.min} min={1} max={60} surChange={(n) => changerTable(table.id, { min: n, max: Math.max(n, table.max) })} /></Ligne>
                     <Ligne titre="Au plus"><Nombre surSaisie={marquer} valeur={table.max} min={1} max={60} surChange={(n) => changerTable(table.id, { max: n, min: Math.min(n, table.min) })} /></Ligne>
                   </div>
+                  {table.max - table.min > 2 && <span style={{ color: MUTED, fontSize: 12 }}>La bonne taille se lit entre « au moins » et « au plus » : réglée ainsi, cette table peut être proposée à {table.min === 1 ? "une personne seule" : `${table.min} personnes`}.</span>}
                   <div style={{ display: "grid", gap: 4, fontSize: 13 }}><span style={{ color: MUTED, fontSize: 12 }}>Réservation</span>
                     <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                       <button type="button" style={filtre(etatTable(table) === "en_ligne")} onClick={() => changerTable(table.id, { enLigne: true, bloquee: false })}>En ligne et téléphone</button>

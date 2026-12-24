@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ANCIENS_CADRES, CADRES_REGLAGES, CADRE_D_AVANT, ancienCadreDepasse, cadresChanges, estAncienCadre, lireModifs, lireReglages, miseAJourDuCadre, miseAJourEnClair, type CadreReglages, type Capacites, type ReglagesResa } from "@/lib/reservations";
-import { ANCRES_REGLAGES, SAISIE_VIDE, SUJETS_REGLAGES, apresEnregistrement, brouillonsDe, cleSaisieGardee, controlerCadre, corpsCadre, creneauxProposes, estAncreReglages, lienReglagesCahier, memeBrouillon, poserBrouillon, reprendreSaisie, retirerBrouillon, sujetDemande, sujetsDesCadres, sujetsVisibles, texteSaisie, type Brouillons, type ContexteReglages } from "@/lib/reservationsReglages";
+import { ANCRES_REGLAGES, SAISIE_VIDE, SUJETS_REGLAGES, apresEnregistrement, brouillonsDe, cleOrdreGarde, cleSaisieGardee, controlerCadre, corpsCadre, creneauxProposes, estAncreReglages, lienReglagesCahier, memeBrouillon, poserBrouillon, reprendreOrdre, reprendreSaisie, retirerBrouillon, sujetDemande, sujetsDesCadres, sujetsVisibles, texteOrdre, texteSaisie, type Brouillons, type ContexteReglages } from "@/lib/reservationsReglages";
 import { MODULES_PARAMETRES } from "@/lib/parametres";
 import { canAccess } from "@/lib/rbac";
 
@@ -17,6 +17,7 @@ const reglages: ReglagesResa = lireReglages({
   creneaux: { soir: { "19:30": { enLigne: false, maxResa: 6, maxCouverts: 12, durees: [null, null, null, null, null, null] } } },
   enLigne: { zones: { midi: { salle: "en_ligne", pergolas: "main", jardin: "fermee" }, soir: { salle: "en_ligne", pergolas: "en_ligne", jardin: "main" } }, confirmationAuto: 4, avanceMaxJours: 60, delaiMinutes: 45, ouvert: true, emails: true, rappel: true },
   telephoneRestaurant: "02 99 00 00 00",
+  habitues: [{ nom: "Niveau A", des: 3, couleur: "bleu" }, { nom: "Niveau B", des: 9, couleur: "violet" }],
   // Une trace d'avant les sous-menus (cadre « Horaires et jours d'ouverture ») et une d'aujourd'hui
   modifs: { horaires: { le: "2026-12-20T10:00:00.000Z", par: "Camille" }, ouverture: { le: "2026-12-22T10:00:00.000Z", par: "Paul" } },
 });
@@ -52,12 +53,13 @@ describe("page des réglages du cahier : un cadre n'envoie que ses champs", () =
     expect(cles("emails")).toEqual(["enLigne"]);
     expect(enLigne("emails")).toEqual(["emails", "rappel"]);
     expect(cles("telephone")).toEqual(["telephoneRestaurant"]);
+    expect(cles("habitues")).toEqual(["habitues"]);
     // Aucun cadre ne touche aux places d'Objectifs tant qu'elles n'ont pas changé à l'écran, pas même celui des places
     for (const c of CADRES_REGLAGES) expect(corpsCadre(c, base[c] as never, ctx).capacites, c).toBeUndefined();
   });
 
   /** Les cadres dont les champs se posent tels quels sur les réglages (ceux de `enLigne` et du jardin sont fusionnés par la route) */
-  const DIRECTS = ["heures", "ouverture", "ecart", "durees", "par-creneau", "prise", "exceptions-service", "fermetures", "telephone"] as const;
+  const DIRECTS = ["heures", "ouverture", "ecart", "durees", "par-creneau", "prise", "exceptions-service", "fermetures", "telephone", "habitues"] as const;
   it("renvoyé sans changement, un cadre ne change rien aux réglages", () => {
     for (const c of DIRECTS) {
       const apres = fusion(corpsCadre(c, base[c] as never, ctx).reglages);
@@ -77,6 +79,7 @@ describe("page des réglages du cahier : un cadre n'envoie que ses champs", () =
       "exceptions-service": { exceptions: [] },
       fermetures: { fermetures: [...base.fermetures.fermetures, { du: "2027-02-01", au: "2027-02-02", motif: "" }] },
       telephone: { tel: "" },
+      habitues: { niveaux: [{ nom: "Niveau C", des: "4", couleur: "vert" }] },
     };
     expect(Object.keys(essais).sort()).toEqual([...DIRECTS].sort());
     for (const c of Object.keys(essais) as (keyof typeof essais)[]) {
@@ -154,7 +157,7 @@ describe("page des réglages du cahier : qui a changé quoi", () => {
 
   it("aucun nom d'ancien cadre n'est celui d'un cadre d'aujourd'hui, et chaque cadre découpé sait d'où il vient", () => {
     for (const a of ANCIENS_CADRES) expect((CADRES_REGLAGES as readonly string[]).includes(a), a).toBe(false);
-    expect(Object.keys(CADRE_D_AVANT).sort()).toEqual(CADRES_REGLAGES.filter((c) => !["zones", "prise", "telephone"].includes(c)).sort());
+    expect(Object.keys(CADRE_D_AVANT).sort()).toEqual(CADRES_REGLAGES.filter((c) => !["zones", "prise", "telephone", "habitues", "ordre-zones", "deuxieme-service", "heures-tables"].includes(c)).sort());
     for (const a of Object.values(CADRE_D_AVANT)) expect(ANCIENS_CADRES).toContain(a);
   });
 
@@ -176,6 +179,17 @@ describe("page des réglages du cahier : qui a changé quoi", () => {
     expect(cadresChanges(reglages, sansRappel, capacites, capacites)).toEqual(["emails"]);
   });
 
+  it("les niveaux d'habitués : datés quand ils changent, contrôlés avant l'envoi, relus dans l'onglet seulement s'ils sont lisibles", () => {
+    expect(cadresChanges(reglages, { ...reglages, habitues: [] }, capacites, capacites)).toEqual(["habitues"]);
+    const n = (nom: string, des: string) => ({ nom, des, couleur: "bleu" as const });
+    expect(controlerCadre("habitues", { niveaux: [] }, ctx)).toBeNull();
+    expect(controlerCadre("habitues", { niveaux: [n("A", "3"), n("B", "10")] }, ctx)).toBeNull();
+    for (const niveaux of [[n("A", "")], [n("", "3")], [n("A", "3,5")], [n("A", "0")], [n("A", "3"), n("a", "4")], [n("A", "3"), n("B", "3")]]) expect(controlerCadre("habitues", { niveaux }, ctx), JSON.stringify(niveaux)).toBeTruthy();
+    const garde = (niveaux: unknown) => reprendreSaisie(JSON.stringify({ v: 1, brouillons: { habitues: { niveaux } }, vus: { habitues: null } }), base).brouillons.habitues;
+    expect(garde([n("A", "4")])).toEqual({ niveaux: [n("A", "4")] });
+    expect(garde([{ nom: "A" }])).toBeUndefined();
+  });
+
   it("ne compte pas un service rouvert à la main malgré la pluie comme un changement de cadre", () => {
     const rouvert = { ...reglages, jardin: { ...reglages.jardin, malgrePluie: [{ jour: "2026-12-24", service: "soir" as const }] } };
     expect(cadresChanges(reglages, rouvert, capacites, capacites)).toEqual([]);
@@ -190,7 +204,7 @@ describe("page des réglages du cahier : qui a changé quoi", () => {
 
 describe("page des réglages du cahier : sous-menus et adresses", () => {
   it("range les sous-menus dans l'ordre demandé", () => {
-    expect(SUJETS_REGLAGES.map((s) => s.titre)).toEqual(["Horaires", "Créneaux", "Places et jardin", "Zones par service", "Prise de réservation", "Exceptions et fermetures", "Réservation en ligne", "Téléphone", "Plans de salle", "Fichier clients"]);
+    expect(SUJETS_REGLAGES.map((s) => s.titre)).toEqual(["Horaires", "Créneaux", "Places et jardin", "Zones par service", "Prise de réservation", "Exceptions et fermetures", "Réservation en ligne", "Téléphone", "Plans de salle", "Étiquettes", "Habitués", "Fichier clients"]);
     expect(SUJETS_REGLAGES.map((s) => s.cle)).toEqual([...ANCRES_REGLAGES]);
   });
 
@@ -415,6 +429,14 @@ describe("page des réglages du cahier : la saisie gardée dans l'onglet", () =>
   it("une saisie devenue égale à ce qui est enregistré entre-temps n'est pas reprise", () => {
     const depuis = brouillonsDe({ reglages: lireReglages({ ...reglages, groupeMax: 10 }), capacites });
     expect(Object.keys(reprendreSaisie(texteSaisie(saisie), depuis).brouillons)).toEqual(["ouverture"]);
+  });
+
+  it("l'ordre des tables gardé n'est repris que sur les plans d'où il est parti", () => {
+    expect(cleOrdreGarde("a")).not.toBe(cleSaisieGardee("a"));
+    expect(reprendreOrdre(texteOrdre(["x", "y"], "v1"), "v1")).toEqual(["x", "y"]);
+    expect(reprendreOrdre(texteOrdre(["x"], null), null)).toEqual(["x"]);
+    expect(reprendreOrdre(texteOrdre(["x"], "v1"), "v2")).toBeNull();
+    for (const texte of [null, "", "{", "12", JSON.stringify({ liste: ["x"] }), JSON.stringify({ liste: [1], version: null })]) expect(reprendreOrdre(texte, null)).toBeNull();
   });
 
   it("un texte illisible, une autre version, un cadre inconnu, une forme qui a changé ou une date manquante : rien n'est repris", () => {

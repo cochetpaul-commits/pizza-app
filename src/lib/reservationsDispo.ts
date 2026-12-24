@@ -1,5 +1,5 @@
 import {
-  compte, couvertsParCreneau, creneaux, decalerJour, finPrevue, jardinDu, minutes, ouverture, reglesCreneau, reglesDu, serviceDe, trancheDe,
+  compte, couvertsParCreneau, creneaux, decalerJour, finPrevue, jardinDu, jourFerme, minutes, ouverture, reglesCreneau, reglesDu, serviceDe, trancheDe,
   type ReglagesResa, type Reservation, type ServiceResa, type ZoneResa,
 } from "@/lib/reservations";
 import { proposerTables, tablesDe, type FiltrePlan, type PlanSalle } from "@/lib/reservationsPlan";
@@ -11,7 +11,7 @@ import { proposerTables, tablesDe, type FiltrePlan, type PlanSalle } from "@/lib
  * Il ne garantit pas à lui seul que deux demandes arrivées au même instant ne prennent pas la même table :
  * cela se joue à l'enregistrement, qui doit relire et écrire d'un seul tenant.
  */
-export type Demande = { jour: string; heure: string; couverts: number };
+export type Demande = { jour: string; heure: string; couverts: number; /** La réponse du client à la question du jardin ; false : il n'en veut pas */ jardin?: boolean | null };
 export type ContexteDispo = {
   reglages: ReglagesResa;
   plan: PlanSalle;
@@ -47,7 +47,9 @@ export function avecPlacees(c: ContexteDispo): Reservation[] {
     // Notée « jardin » un service où le jardin est fermé (réglage, saison, pluie annoncée) : l'équipe la mettra à l'abri,
     // c'est donc là qu'on lui garde sa place. Sans cela le site croirait l'intérieur plus libre qu'il ne l'est.
     const zone = x.zone === "jardin" && !jardinDu(x.jour, x.service, c.reglages).ouvert ? null : x.zone;
-    const p = proposerTables(c.plan, liste, x, c.reglages, { zone, voisines: true }) ?? (zone ? proposerTables(c.plan, liste, x, c.reglages, { voisines: true }) : null);
+    // Rien d'ouvert à son heure : l'équipe la mettra quand même quelque part, sur une table fermée à cette heure-là
+    const situer = (horsHeures: boolean) => proposerTables(c.plan, liste, x, c.reglages, { zone, voisines: true, horsHeures }) ?? (zone ? proposerTables(c.plan, liste, x, c.reglages, { voisines: true, horsHeures }) : null);
+    const p = situer(false) ?? (c.reglages.heuresTables.length > 0 ? situer(true) : null);
     if (p) liste.push({ ...x, table_label: p.tables.join(" + ") });
   }
   return liste;
@@ -60,7 +62,7 @@ export function repondre(d: Demande, c: ContexteDispo): Reponse {
   if (d.jour < maintenant.jour || (d.jour === maintenant.jour && d.heure <= maintenant.heure)) return non("passe", "Cet horaire est passé.");
   if (d.jour > decalerJour(maintenant.jour, r.enLigne.avanceMaxJours)) return non("trop_tot", "Les réservations ne sont pas encore ouvertes pour cette date.");
   const service = serviceDe(d.heure), o = ouverture(d.jour, service, r);
-  if (!o.ouvert) return non("ferme", "Le restaurant est fermé à cette date.");
+  if (!o.ouvert) return non("ferme", jourFerme(d.jour, r) ? "Le restaurant est fermé à cette date." : `Le restaurant est fermé ce jour-là pour le service du ${service}.`);
   if (!creneaux(service, r, d.jour).includes(d.heure)) return non("hors_creneau", "Cet horaire n'est pas proposé.");
   const regles = reglesCreneau(d.jour, service, d.heure, r);
   if (!regles.enLigne) return non("pas_en_ligne", "Cet horaire se réserve par téléphone.");
@@ -71,7 +73,10 @@ export function repondre(d: Demande, c: ContexteDispo): Reponse {
   const deja = couvertsParCreneau(c.liste, d.jour).get(d.heure) ?? 0;
   if (regles.maxCouverts != null && deja + d.couverts > regles.maxCouverts) return non("creneau_plein", "Cet horaire est complet.");
   const pour = { jour: d.jour, service, heure: d.heure, couverts: d.couverts };
-  const place = proposerTables(c.plan, avecPlacees(c), pour, r, { filtre: filtreEnLigne(d.jour, service, r), maintenant });
+  const liste = avecPlacees(c), filtre = filtreEnLigne(d.jour, service, r);
+  // « Non » au jardin : une table à l'abri d'abord ; le jardin seulement s'il ne reste que lui, comme l'horaire affiché libre
+  const aLAbri: FiltrePlan = { ...filtre, table: (t, s) => s.zone !== "jardin" && filtre.table(t, s) };
+  const place = (d.jardin === false ? proposerTables(c.plan, liste, pour, r, { filtre: aLAbri, maintenant }) : null) ?? proposerTables(c.plan, liste, pour, r, { filtre, maintenant });
   if (!place) return non("complet", "Il ne reste plus de table à cet horaire.");
   const auto = r.enLigne.confirmationAuto;
   return {

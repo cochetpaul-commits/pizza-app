@@ -78,17 +78,24 @@ export async function lireReglagesVersion(etabId: string): Promise<{ reglages: R
  * efface l'autre en silence. « conflit » : rien n'est écrit, il faut relire et refaire.
  */
 export async function ecrireReglages(etabId: string, userId: string, valeur: ReglagesResa, version: string | null): Promise<"ok" | "conflit" | "erreur"> {
+  return ecrireParam(etabId, userId, CLE_REGLAGES, valeur, version);
+}
+/**
+ * La même garde de version pour toute clé de `etablissement_params` tenue par le cahier (réglages, catalogue des
+ * étiquettes) : l'écriture part de la version lue, et ne passe que si personne n'a écrit la clé entre-temps.
+ */
+export async function ecrireParam(etabId: string, userId: string, cle: string, valeur: unknown, version: string | null): Promise<"ok" | "conflit" | "erreur"> {
   const ligne = { valeur, updated_at: new Date().toISOString(), updated_by: userId };
   if (version == null) {
-    // Aucun réglage enregistré : une création, que la clé unique refuse si un autre poste vient de la faire
-    const { error } = await supabaseAdmin.from("etablissement_params").insert({ etablissement_id: etabId, cle: CLE_REGLAGES, ...ligne });
+    // Rien d'enregistré : une création, que la clé unique refuse si un autre poste vient de la faire
+    const { error } = await supabaseAdmin.from("etablissement_params").insert({ etablissement_id: etabId, cle, ...ligne });
     if (!error) return "ok";
     if (error.code !== "23505") return "erreur";
     // La ligne existe : soit un autre poste vient de la créer (conflit), soit elle n'a jamais porté de date (on l'écrit)
-    const { data: sansDate, error: e2 } = await supabaseAdmin.from("etablissement_params").update(ligne).eq("etablissement_id", etabId).eq("cle", CLE_REGLAGES).is("updated_at", null).select("cle");
+    const { data: sansDate, error: e2 } = await supabaseAdmin.from("etablissement_params").update(ligne).eq("etablissement_id", etabId).eq("cle", cle).is("updated_at", null).select("cle");
     return e2 ? "erreur" : (sansDate ?? []).length > 0 ? "ok" : "conflit";
   }
-  const { data, error } = await supabaseAdmin.from("etablissement_params").update(ligne).eq("etablissement_id", etabId).eq("cle", CLE_REGLAGES).eq("updated_at", version).select("cle");
+  const { data, error } = await supabaseAdmin.from("etablissement_params").update(ligne).eq("etablissement_id", etabId).eq("cle", cle).eq("updated_at", version).select("cle");
   if (error) return "erreur";
   return (data ?? []).length > 0 ? "ok" : "conflit";
 }

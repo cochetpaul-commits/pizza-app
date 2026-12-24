@@ -2,6 +2,9 @@
  * Cahier de réservations (23/12/2026) : les règles partagées par l'écran et l'API.
  * Pas d'accès à la base ici, seulement du calcul (testé dans __tests__/reservations.test.ts).
  */
+import { cleEtiquette, type TeinteEtiquette } from "@/lib/reservationsEtiquettes";
+import { NIVEAUX_DEPART, lireNiveaux, type NiveauHabitue } from "@/lib/reservationsNiveaux";
+import { lireHeuresTables, lireOrdreZones, type RegleHeures } from "@/lib/reservationsHeures";
 
 export type ServiceResa = "midi" | "soir";
 /**
@@ -21,6 +24,8 @@ export type Reservation = {
   couverts: number;
   nom: string;
   prenom: string | null;
+  /** Posé par l'écran, jamais lu ni écrit en base : le prénom de la fiche client quand la réservation n'en a pas (avecPrenomFiche) */
+  prenom_fiche?: string | null;
   /** "mme" ou "m" */
   civilite: CiviliteResa | null;
   /** Le membre du personnel qui a pris la réservation */
@@ -46,6 +51,17 @@ export type Reservation = {
   proposition_jour?: string | null;
   proposition_heure?: string | null;
   proposition_le?: string | null;
+  /**
+   * La prise enrichie (migration « reservations_etiquettes_couleur_option », voir reservationsPrise.ts). Absents tant que
+   * la base ne les porte pas. `etiquettes` : celles que cette personne a le droit de lire.
+   */
+  etiquettes?: string[];
+  /** Vrai : la réservation porte des étiquettes que cette personne ne peut pas lire */
+  etiquettes_masquees?: boolean;
+  /** Une teinte de la palette des étiquettes */
+  couleur?: TeinteEtiquette | null;
+  /** « Sous option » : la limite pour la confirmer (horodatage de la base) */
+  option_jusqu_au?: string | null;
 };
 
 /**
@@ -123,7 +139,23 @@ export type CiviliteResa = "mme" | "m";
 export const CIVILITES: CiviliteResa[] = ["mme", "m"];
 export const LIBELLE_CIVILITE: Record<CiviliteResa, string> = { mme: "Mme", m: "M." };
 /** Le nom tel qu'on le lit dans la liste du jour : prénom puis nom */
-export const nomComplet = (r: Pick<Reservation, "nom"> & { prenom?: string | null }) => [r.prenom, r.nom].filter(Boolean).join(" ");
+export const nomComplet = (r: Pick<Reservation, "nom"> & { prenom?: string | null; prenom_fiche?: string | null }) => [r.prenom || r.prenom_fiche, r.nom].filter(Boolean).join(" ");
+
+const cleFamille = (nom: string | null | undefined): string => cleEtiquette((nom ?? "").replace(/\s+/g, " "));
+/**
+ * Le prénom de la fiche client, seulement si la fiche porte le même nom de famille (casse et accents ignorés) et que les
+ * civilités, quand les deux sont notées, ne se contredisent pas (« M. » et « Mme » sur un même numéro) ; null sinon
+ */
+export function prenomDeFiche(nom: string, civilite: CiviliteResa | null | undefined, fiche: { nom: string | null; prenom?: string | null; civilite?: string | null } | null | undefined): string | null {
+  if (civilite && fiche?.civilite && civilite !== fiche.civilite) return null;
+  const prenom = fiche?.prenom?.trim();
+  return prenom && cleFamille(nom) !== "" && cleFamille(nom) === cleFamille(fiche?.nom) ? prenom : null;
+}
+/** Une réservation sans prénom reçoit, pour l'affichage seulement, celui de sa fiche client (`prenom_fiche`) ; `prenom` n'est jamais touché */
+export function avecPrenomFiche(r: Reservation, fiches: Readonly<Record<string, { nom: string | null; prenom: string | null; civilite?: string | null }>>): Reservation {
+  const prenom = r.prenom?.trim() || !r.client_id ? null : prenomDeFiche(r.nom, r.civilite, fiches[r.client_id]);
+  return prenom ? { ...r, prenom_fiche: prenom } : r;
+}
 
 /** Ce que la prise de réservation exige en plus du nom (toujours demandé) ; réglable par la direction */
 export type Obligatoires = { prenom: boolean; telephone: boolean; email: boolean; prisPar: boolean };
@@ -137,6 +169,11 @@ export const LIBELLE_STATUT: Record<StatutResa, string> = {
 };
 /** Pas encore là : c'est sur ces états que porte le signal de retard */
 export const ATTENDUS: StatutResa[] = ["en_attente", "confirmee", "a_reconfirmer", "reconfirmee"];
+/**
+ * Sous option : une limite est posée et la réservation est encore attendue. Arrivée, annulée ou terminée, l'option ne
+ * veut plus rien dire. Elle garde son état et prend sa place comme les autres ; seuls les e-mails s'en trouvent retenus.
+ */
+export const sousOption = (r: { statut: string | null | undefined; option_jusqu_au?: string | null }): boolean => !!r.option_jusqu_au && (ATTENDUS as string[]).includes(String(r.statut));
 /** Venus : arrivés, à table, à l'addition ou repartis */
 export const VENUS: StatutResa[] = ["arrivee", "assise", "addition", "terminee"];
 /** L'étape suivante proposée en un geste dans la liste du jour ; null quand il n'y en a pas */
@@ -173,7 +210,12 @@ export const LIBELLE_ORIGINE: Record<OrigineResa, string> = { telephone: "Télé
  * Réglages du cahier, par établissement (table etablissement_params, clé « reservations »).
  * Le cahier prévient quand une réservation sort de ces règles, il ne bloque pas : l'équipe décide.
  */
-export type Fermeture = { du: string; au: string; motif: string };
+/**
+ * Une fermeture exceptionnelle de tout le restaurant, au service près : du service `duService` du premier jour au service
+ * `auService` du dernier, bornes comprises. Sans eux (fermeture enregistrée avant le 24/12/2026) : du midi du premier jour
+ * au soir du dernier. `lireReglages` les remplit toujours ; tout le code passe par `fermetureCouvre`.
+ */
+export type Fermeture = { du: string; duService?: ServiceResa; au: string; auService?: ServiceResa; motif: string };
 /**
  * Exception sur un service, pour un jour ou une période (bornes comprises) : le service est fermé, ou ouvert
  * avec d'autres horaires ou une autre limite par créneau. Une exception « ouvert » ouvre aussi un jour
@@ -196,7 +238,7 @@ export type ReglagesResa = {
   maxParCreneau: number | null;
   /** Au-delà, la réservation est signalée comme un groupe ; null = pas de seuil */
   groupeMax: number | null;
-  /** Fermetures exceptionnelles (congés, privatisation), bornes comprises */
+  /** Fermetures exceptionnelles (congés, privatisation), au service près, bornes comprises */
   fermetures: Fermeture[];
   /** Exceptions par date sur un service */
   exceptions: ExceptionResa[];
@@ -226,6 +268,14 @@ export type ReglagesResa = {
    * Avec lui, la page de réservation, la page de suivi et les e-mails disent « appelez-nous au … ». Aucun numéro n'est écrit dans le code.
    */
   telephoneRestaurant: string;
+  /** Les niveaux d'habitués selon le nombre de venues, du plus petit au plus grand ; NIVEAUX_DEPART tant que rien n'est enregistré */
+  habitues: NiveauHabitue[];
+  /** Sans zone demandée, les zones se cherchent dans cet ordre (toujours les trois ; le jardin seulement s'il est ouvert) */
+  ordreZones: ZoneResa[];
+  /** À taille et zone égales, reprendre d'abord une table qui se libère juste avant (RENOUVELLEMENT_MINUTES) */
+  regrouperServices: boolean;
+  /** Les heures d'arrivée acceptées par des tables ou des zones ; sans règle, ouvertes à toute heure */
+  heuresTables: RegleHeures[];
   /**
    * Qui a changé chaque cadre de la page des réglages en dernier, et quand (voir CADRES_REGLAGES, ANCIENS_CADRES). Un cadre absent
    * n'a jamais été changé depuis que cette trace existe : la page n'écrit alors rien. Tenu par le serveur seulement.
@@ -237,7 +287,7 @@ export type ReglagesResa = {
  * trace dans `modifs`. Ils sont rangés par sous-menu dans SUJETS_REGLAGES (src/lib/reservationsReglages.ts) : c'est la
  * clé du sous-menu, pas celle du cadre, que porte `?reglage=`.
  */
-export const CADRES_REGLAGES = ["heures", "ouverture", "ecart", "durees", "par-creneau", "capacites", "jardin", "zones", "prise", "exceptions-service", "fermetures", "regles-en-ligne", "emails", "telephone"] as const;
+export const CADRES_REGLAGES = ["heures", "ouverture", "ecart", "durees", "par-creneau", "capacites", "jardin", "zones", "prise", "exceptions-service", "fermetures", "regles-en-ligne", "emails", "telephone", "habitues", "ordre-zones", "deuxieme-service", "heures-tables"] as const;
 export type CadreReglages = (typeof CADRES_REGLAGES)[number];
 /**
  * Les cadres d'avant les sous-menus (24/12/2026), découpés depuis : leurs traces restent en base sous leur ancien nom.
@@ -293,10 +343,14 @@ const contenuCadre = (r: ReglagesResa, c: Capacites): Record<CadreReglages, unkn
   zones: (["midi", "soir"] as ServiceResa[]).map((s) => ZONES.map((z) => r.enLigne.zones[s][z])),
   prise: [r.obligatoires.prenom, r.obligatoires.telephone, r.obligatoires.email, r.obligatoires.prisPar, r.maxParReservation, r.groupeMax, r.retardMinutes],
   "exceptions-service": r.exceptions.map((e) => [e.du, e.au, e.service, e.ferme, e.debut, e.fin, e.maxParCreneau, e.motif]),
-  fermetures: r.fermetures.map((f) => [f.du, f.au, f.motif]),
+  fermetures: r.fermetures.map((f) => [f.du, debutFermeture(f), f.au, finFermeture(f), f.motif]),
   "regles-en-ligne": [r.enLigne.ouvert, r.enLigne.confirmationAuto, r.enLigne.avanceMaxJours, r.enLigne.delaiMinutes],
   emails: [r.enLigne.emails, r.enLigne.rappel],
   telephone: r.telephoneRestaurant,
+  habitues: r.habitues.map((n) => [n.nom, n.des, n.couleur]),
+  "ordre-zones": r.ordreZones,
+  "deuxieme-service": r.regrouperServices,
+  "heures-tables": r.heuresTables.map((x) => [x.zone, x.tables, x.service, x.plages.map((p) => [p.debut, p.fin]), x.jours]),
 });
 /**
  * Les cadres dont le contenu n'est plus le même entre deux états des réglages (et des places). C'est le serveur
@@ -524,7 +578,7 @@ export function reglagesDefaut(joursFermeture: number[] = []): ReglagesResa {
     horaires: { midi: { ...HORAIRES.midi }, soir: { ...HORAIRES.soir } },
     ouverture: Array.from({ length: 7 }, (_, j) => ({ midi: !joursFermeture.includes(j), soir: !joursFermeture.includes(j) })),
     pas: PAS_MINUTES, maxParCreneau: null, groupeMax: null, fermetures: [], exceptions: [], placesPergolas: null,
-    obligatoires: { ...OBLIGATOIRES_DEFAUT }, jardin: jardinDefaut(), durees: [...DUREES_DEFAUT], maxParReservation: null, retardMinutes: 15, creneaux: { midi: {}, soir: {} }, enLigne: enLigneDefaut(), telephoneRestaurant: "", modifs: {},
+    obligatoires: { ...OBLIGATOIRES_DEFAUT }, jardin: jardinDefaut(), durees: [...DUREES_DEFAUT], maxParReservation: null, retardMinutes: 15, creneaux: { midi: {}, soir: {} }, enLigne: enLigneDefaut(), telephoneRestaurant: "", habitues: NIVEAUX_DEPART.map((x) => ({ ...x })), ordreZones: lireOrdreZones(null), regrouperServices: true, heuresTables: [], modifs: {},
   };
 }
 
@@ -597,9 +651,10 @@ export function lireReglages(brut: unknown, joursFermeture: number[] = []): Regl
   if (Array.isArray(b.fermetures)) {
     d.fermetures = b.fermetures
       .map((f) => (f ?? {}) as Record<string, unknown>)
-      .filter((f) => estJour(f.du) && estJour(f.au) && (f.du as string) <= (f.au as string))
-      .map((f) => ({ du: f.du as string, au: f.au as string, motif: typeof f.motif === "string" ? f.motif.trim().slice(0, 80) : "" }))
-      .sort((x, y) => x.du.localeCompare(y.du))
+      .filter((f) => estJour(f.du) && estJour(f.au))
+      .map((f) => ({ du: f.du as string, duService: serviceOu(f.duService, "midi"), au: f.au as string, auService: serviceOu(f.auService, "soir"), motif: typeof f.motif === "string" ? f.motif.trim().slice(0, 80) : "" }))
+      .filter((f) => !fermetureALEnvers(f))
+      .sort((x, y) => cleService(x.du, x.duService).localeCompare(cleService(y.du, y.duService)))
       // Au-delà de la limite, ce sont les plus anciennes qui tombent
       .slice(-60);
   }
@@ -645,6 +700,10 @@ export function lireReglages(brut: unknown, joursFermeture: number[] = []): Regl
   }
   // Un numéro illisible ne se garde pas : la page dirait « appelez-nous au » suivi de n'importe quoi
   d.telephoneRestaurant = normaliserTelephone(b.telephoneRestaurant) ?? "";
+  if (b.habitues !== undefined) d.habitues = lireNiveaux(b.habitues);
+  d.ordreZones = lireOrdreZones(b.ordreZones);
+  d.regrouperServices = b.regrouperServices !== false;
+  d.heuresTables = lireHeuresTables(b.heuresTables);
   d.modifs = lireModifs(b.modifs);
   const parService = (b.creneaux ?? {}) as Record<string, unknown>;
   for (const s of ["midi", "soir"] as ServiceResa[]) {
@@ -722,7 +781,7 @@ export type ReglesService = { ouvert: boolean; motif: string; debut: string; fin
  */
 export function reglesDu(jour: string, service: ServiceResa, r: ReglagesResa): ReglesService {
   const base = { ...r.horaires[service], maxParCreneau: r.maxParCreneau };
-  const f = fermetureDu(jour, r);
+  const f = fermetureDu(jour, service, r);
   if (f) return { ...base, ouvert: false, motif: f.motif ? `fermeture exceptionnelle (${f.motif})` : "fermeture exceptionnelle", exception: null };
   const e = exceptionDu(jour, service, r);
   const nom = service === "midi" ? "le midi" : "le soir";
@@ -733,8 +792,59 @@ export function reglesDu(jour: string, service: ServiceResa, r: ReglagesResa): R
   return { ...base, ouvert: true, motif: "", exception: null };
 }
 
-/** La fermeture exceptionnelle qui couvre ce jour, s'il y en a une */
-export const fermetureDu = (jour: string, r: ReglagesResa): Fermeture | null => r.fermetures.find((f) => f.du <= jour && jour <= f.au) ?? null;
+const serviceOu = (v: unknown, defaut: ServiceResa): ServiceResa => (v === "midi" || v === "soir" ? v : defaut);
+export const debutFermeture = (f: Pick<Fermeture, "duService">): ServiceResa => f.duService ?? "midi";
+export const finFermeture = (f: Pick<Fermeture, "auService">): ServiceResa => f.auService ?? "soir";
+/** Un service dans le calendrier, à comparer comme du texte : le midi d'un jour passe avant son soir */
+const cleService = (jour: string, s: ServiceResa): string => `${jour} ${s === "midi" ? 0 : 1}`;
+const cleDebut = (f: Fermeture) => cleService(f.du, debutFermeture(f)), cleFin = (f: Fermeture) => cleService(f.au, finFermeture(f));
+/** Elle finit avant de commencer : un jour d'avant, ou le midi d'un jour où elle commence le soir. Le même service aux deux bouts est permis. */
+export const fermetureALEnvers = (f: Fermeture): boolean => cleFin(f) < cleDebut(f);
+/** LA règle d'une fermeture exceptionnelle : ce service de ce jour est-il fermé par elle ? */
+export function fermetureCouvre(f: Fermeture, jour: string, service: ServiceResa): boolean {
+  const cle = cleService(jour, service);
+  return cleDebut(f) <= cle && cle <= cleFin(f);
+}
+/** La fermeture exceptionnelle qui couvre ce service, s'il y en a une */
+export const fermetureDu = (jour: string, service: ServiceResa, r: Pick<ReglagesResa, "fermetures">): Fermeture | null => r.fermetures.find((f) => fermetureCouvre(f, jour, service)) ?? null;
+/** « Le 24 décembre, soir », « Du 24 décembre, soir, au 4 janvier, soir » ; l'année n'y est que si les deux diffèrent d'`annee`. Vide sans ses deux dates. */
+export function fermetureEnClair(f: Fermeture, annee?: string): string {
+  if (!estJour(f.du) || !estJour(f.au) || fermetureALEnvers(f)) return "";
+  const date = (j: string) => new Date(`${j}T12:00:00Z`).toLocaleDateString("fr-FR", { timeZone: "UTC", day: "numeric", month: "long", ...(annee === j.slice(0, 4) || annee === undefined ? {} : { year: "numeric" }) });
+  const de = debutFermeture(f), a = finFermeture(f);
+  if (f.du === f.au) return `Le ${date(f.du)}, ${de === a ? `${de} seulement` : "toute la journée"}`;
+  return `Du ${date(f.du)}, ${de}, au ${date(f.au)}, ${a}`;
+}
+/** Ce qui empêche d'enregistrer des fermetures, en une phrase, à l'écran comme sur le serveur ; null si tout est en règle */
+export function verifierFermetures(brut: unknown): string | null {
+  if (!Array.isArray(brut)) return "Les fermetures exceptionnelles sont illisibles.";
+  for (const b of brut) {
+    const f = (b ?? {}) as Fermeture;
+    if (!estJour(f.du) || !estJour(f.au)) return "Une fermeture exceptionnelle n'a pas ses deux dates.";
+    for (const s of [f.duService, f.auService] as unknown[]) if (s !== undefined && s !== "midi" && s !== "soir") return "Une fermeture exceptionnelle a un service illisible : choisissez Midi ou Soir.";
+    if (fermetureALEnvers(f)) return f.au < f.du ? "Une fermeture exceptionnelle finit avant de commencer." : "Une fermeture exceptionnelle finit avant de commencer : le même jour, elle ne peut pas aller du soir au midi.";
+  }
+  return null;
+}
+/**
+ * Une page restée ouverte sur la version d'avant envoie des fermetures sans leurs services, qui vaudraient alors la journée
+ * entière. Vrai si l'une d'elles n'en porte pas alors qu'une fermeture enregistrée commence un soir ou finit un midi :
+ * l'enregistrer l'élargirait en silence. Sans fermeture au service près en base, « la journée entière » est bien ce que la page montrait.
+ */
+export function fermeturesElargies(recues: unknown, enregistrees: readonly Fermeture[]): boolean {
+  if (!Array.isArray(recues) || !enregistrees.some((f) => debutFermeture(f) === "soir" || finFermeture(f) === "midi")) return false;
+  return recues.some((f) => { const x = (f ?? {}) as Partial<Fermeture>; return x.duService === undefined || x.auService === undefined; });
+}
+/**
+ * Ce que l'en-tête du cahier dit d'un jour où une fermeture exceptionnelle ou la semaine type ferme quelque chose : toute la
+ * journée, ou le seul service que la fermeture couvre. null : rien à dire d'ici (une exception sur un service a sa propre ligne).
+ */
+export function fermetureDuJour(jour: string, r: ReglagesResa): string | null {
+  const midi = fermetureDu(jour, "midi", r), soir = fermetureDu(jour, "soir", r);
+  const motifs = [...new Set([midi?.motif, soir?.motif].filter(Boolean))].join(", "), pourquoi = motifs ? ` (${motifs})` : "";
+  if (jourFerme(jour, r)) return midi || soir ? `fermeture exceptionnelle${pourquoi}` : "jour de fermeture";
+  return midi || soir ? `fermeture exceptionnelle le ${midi ? "midi" : "soir"}${pourquoi}` : null;
+}
 
 /** Le service est-il ouvert ce jour-là ? Sinon, la raison à afficher. */
 export function ouverture(jour: string, service: ServiceResa, r: ReglagesResa): { ouvert: true } | { ouvert: false; motif: string } {
@@ -750,6 +860,47 @@ export function couvertsParCreneau(liste: Reservation[], jour: string, saufId?: 
   const m = new Map<string, number>();
   for (const r of liste) if (r.jour === jour && r.id !== saufId && compte(r)) m.set(r.heure, (m.get(r.heure) ?? 0) + r.couverts);
   return m;
+}
+
+/** À partir de cette part de la limite, un créneau est « presque plein » */
+export const SEUIL_PRESQUE_PLEIN = 0.8;
+export type Remplissage = "libre" | "presque" | "plein";
+/** Où en est un compteur face à sa limite ; sans limite connue, il n'est jamais plein */
+export function remplissage(pris: number, limite: number | null): Remplissage {
+  if (limite == null) return "libre";
+  return pris >= limite ? "plein" : pris >= limite * SEUIL_PRESQUE_PLEIN ? "presque" : "libre";
+}
+/**
+ * Les places d'un service et les zones qu'elles couvrent : l'abri, plus le jardin quand il est ouvert et que ses places
+ * sont réglées ; une zone réglée « fermée » sur ce service n'y est pas. Les couverts mis en face doivent venir des mêmes
+ * zones (`zoneComptee`), sinon une table au jardin remplirait la salle. Pergolas sans places propres : elles restent avec
+ * la salle, qui n'est écartée que si les deux sont fermées. Places à l'abri pas réglées, ou aucune zone à compter :
+ * places inconnues (null), et toutes les zones comptent.
+ */
+export function placesOuvertes(cap: Capacites, jardinOuvert: boolean, etats: Record<ZoneResa, EtatZone>): { places: number | null; zones: ZoneResa[] } {
+  const fermee = (z: ZoneResa) => etats[z] === "fermee";
+  const zones = ZONES.filter((z) => cap[z] != null && (z === "jardin" ? jardinOuvert && !fermee(z) : z === "salle" && cap.pergolas == null ? !(fermee("salle") && fermee("pergolas")) : !fermee(z)));
+  if (cap.salle == null || zones.length === 0) return { places: null, zones: [...ZONES] };
+  return { places: zones.reduce((n, z) => n + (cap[z] ?? 0), 0), zones };
+}
+/**
+ * Une réservation en une ligne, telle qu'on la relit au client : « 4 couverts, vendredi 26 décembre, 20:00, Salle ».
+ * Ce qui n'est pas encore choisi n'y figure pas ; l'année n'est écrite que si ce n'est pas celle d'`aujourdhui`.
+ */
+export function resumeReservation(r: { couverts: number | null; jour: string | null; heure: string | null; zone: ZoneResa | null; table?: string }, aujourdhui: string): string {
+  const jour = r.jour ? new Date(`${r.jour}T12:00:00`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", ...(r.jour.slice(0, 4) === aujourdhui.slice(0, 4) ? {} : { year: "numeric" }) }) : null;
+  return [
+    r.couverts ? `${r.couverts} couvert${r.couverts > 1 ? "s" : ""}` : null, jour, r.heure,
+    ouEnBref(r.zone, r.table),
+  ].filter(Boolean).join(", ");
+}
+/**
+ * « Salle · 50 + 60 » : la zone et le numéro, sans le mot « table », que l'équipe n'a pas besoin de lire (demande de Paul du
+ * 24/12/2026). Sans zone, un numéro seul ne se comprendrait pas : le mot reste. null : ni zone ni table.
+ */
+export function ouEnBref(zone: ZoneResa | null | undefined, table: string | null | undefined): string | null {
+  const t = table?.trim(), z = zone ? LIBELLE_ZONE[zone] : null;
+  return t ? (z ? `${z} · ${t}` : `table ${t}`) : z;
 }
 
 /**

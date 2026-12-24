@@ -88,8 +88,10 @@ Un essai « en local » peut donc écrire dans les vraies données.
 
 Une seule source : `src/components/ui/charte.ts`. Ne pas redéfinir de couleurs dans une page.
 
-- Fond crème `#f2ede4`, cadres blancs à bord fin et rayon 14, texte `#1a1a1a`. Pas d'ombre, pas de fond coloré :
-  un état se montre par un liseré de 6 px à gauche et une pastille.
+- Fond crème `#f2ede4`, cadres blancs à bord fin et rayon 14, texte `#1a1a1a`. Pas d'ombre.
+  Un état se montre par un surlignement (fond teinté très pâle et bord fin de la même couleur tout autour,
+  `surligne` dans `charte.ts`), comme un choix actif, et une pastille. **Plus de liseré de couleur sur le côté dans les
+  nouveaux écrans** (demande de Paul du 24/12/2026) : le module Réservations est repris, les autres restent à reprendre.
 - Terracotta `#D4775A` pour l'action principale et le filtre actif seulement. Vert `BON`, orange `ATTENTION`,
   rouge `MAUVAIS`, bleu `INFO` pour les états.
 - Couleurs vives réservées aux catégories (`src/lib/categoryColors.ts`) et aux fournisseurs.

@@ -20,8 +20,9 @@ export const maxDuration = 60;
  *   fiche créée par le cahier (sans source)→ ni nom ni note touchés ; prénom, civilité, e-mail et langue complétés s'ils
  *     sont vides ; venues importées, étiquettes réunies, accords, bloqué et absence posés (l'accord pour les e-mails
  *     seulement s'il vaut pour l'adresse que la fiche garde). Une fiche importée corrigée depuis dans le cahier a perdu
- *     sa marque (rattacherClient) et se traite ainsi. « Bloqué » et l'accord pour les e-mails ne se posent qu'au premier
- *     import qui touche la fiche (`importe_le` vide) : ensuite, le choix noté par l'équipe dans le cahier reste.
+ *     sa marque (rattacherClient) et se traite ainsi. « Bloqué » et les accords (e-mails, SMS) ne se posent qu'au premier
+ *     import qui touche la fiche (`importe_le` vide) : ensuite, le choix noté par l'équipe dans le cahier reste. Même au
+ *     premier import, un blocage ou un accord déjà posé par l'équipe n'est pas retiré.
  * Les venues sont posées, jamais additionnées : relancer l'import ne crée aucun doublon et ne compte rien deux fois.
  * Réponse 200 : { crees, mis_a_jour, completes, refuses } (refusées : fiche illisible, numéro illisible ou déjà vu dans le
  *   lot, fiche changée par le cahier pendant l'envoi). Seules les fiches réellement écrites sont comptées.

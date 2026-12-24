@@ -2,24 +2,32 @@
 
 import React, { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
-import { ACCENT, ATTENTION, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, MAUVAIS, MUTED, OSWALD, SOMBRE, TD, TH, filtre, h1 } from "@/components/ui/charte";
+import { ACCENT, ATTENTION, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, MAUVAIS, MUTED, OSWALD, SOMBRE, TD, TH, filtre, h1, messageEtat, surligne } from "@/components/ui/charte";
 import { EtatVide } from "@/components/ui/EtatVide";
 import { Bloc, CadreReglage, Ligne, Rangee, type EtatCadre } from "@/components/reservations/CadreReglage";
+import { HeuresTables } from "@/components/reservations/HeuresTables";
+import { ListeOrdre, OrdreTables } from "@/components/reservations/OrdreTables";
+import { PiluleEtiquette } from "@/components/reservations/PiluleEtiquette";
+import { ReglagesEtiquettes } from "@/components/reservations/ReglagesEtiquettes";
 import { useBureau, useLargeurMin } from "@/hooks/useBureau";
 import { choisirReglage, useReglageNomme } from "@/hooks/useReglageDemande";
+import { getParisDate } from "@/lib/dateHelpers";
 import { fetchApi } from "@/lib/fetchApi";
 import { useEtablissement } from "@/lib/EtablissementContext";
 import { useProfile } from "@/lib/ProfileContext";
 import {
   CADRES_REGLAGES, ETATS_ZONE, LIBELLE_ETAT_ZONE, LIBELLE_OBLIGATOIRE, LIBELLE_POSITION_JARDIN, LIBELLE_TYPE_PLUIE, LIBELLE_ZONE, PAS_POSSIBLES, POSITIONS_JARDIN,
-  TRANCHES, TYPES_PLUIE, ZONES, dureeTexte, estJourMois, jourMoisEnClair, miseAJourDuCadre,
-  type CadreReglages, type Capacites, type Fermeture, type Obligatoires, type ReglagesResa, type ServiceResa,
+  TRANCHES, TYPES_PLUIE, ZONES, debutFermeture, dureeTexte, estJourMois, fermetureEnClair, finFermeture, jourMoisEnClair, miseAJourDuCadre,
+  type CadreReglages, type Capacites, type Fermeture, type Obligatoires, type ReglagesResa, type ServiceResa, type ZoneResa,
 } from "@/lib/reservations";
 import {
-  CRENEAU_VIDE, EXCEPTION_VIDE, apresEnregistrement, brouillonsDe, cleSaisieGardee, controlerCadre, corpsCadre, creneauxProposes, lienReglagesCahier, listeCreneaux, memeBrouillon,
-  poserBrouillon, reprendreSaisie, retirerBrouillon, sujetDemande, sujetsDesCadres, sujetsVisibles, texteSaisie,
-  type AncreReglages, type Brouillons, type ContexteReglages, type DatesAvant, type SaisieCreneau, type SaisieException, type SaisieReglages,
+  CRENEAU_VIDE, EXCEPTION_VIDE, FERMETURE_VIDE, NIVEAU_VIDE, apresEnregistrement, brouillonsDe, changerFermeture, cleOrdreGarde, cleSaisieGardee, controlerCadre, corpsCadre, creneauxProposes, lienReglagesCahier, listeCreneaux, memeBrouillon,
+  poserBrouillon, reprendreOrdre, reprendreSaisie, retirerBrouillon, sujetDemande, sujetsDesCadres, sujetsVisibles, texteOrdre, texteSaisie,
+  type AncreReglages, type Brouillons, type ContexteReglages, type DatesAvant, type SaisieCreneau, type SaisieException, type SaisieNiveau, type SaisieReglages,
 } from "@/lib/reservationsReglages";
+import { RENOUVELLEMENT_MINUTES, lirePlan, ordreParZone, planAvec, reperesDe, type PlanSalle } from "@/lib/reservationsPlan";
+import { COULEUR_TEINTE, LIBELLE_TEINTE, TEINTES, type TeinteEtiquette } from "@/lib/reservationsEtiquettes";
+import { BORNES_NIVEAUX } from "@/lib/reservationsNiveaux";
 import { gardePosee, peutSortir, poserGarde } from "@/lib/sortieGardee";
 
 /**
@@ -63,7 +71,6 @@ const SOUS_LES_PILULES = "calc(140px + env(safe-area-inset-top, 0px))";
 const POINT = (couleur: string): CSSProperties => ({ flex: "none", width: 8, height: 8, borderRadius: 4, background: couleur });
 /** Lu par les lecteurs d'écran, pas affiché */
 const HORS_ECRAN: CSSProperties = { position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" };
-const messageDe = (couleur: string): CSSProperties => ({ borderRadius: 10, background: "#fff", border: `1px solid ${BORD}`, boxShadow: `inset 6px 0 0 ${couleur}`, padding: "10px 14px 10px 18px", fontSize: 13, lineHeight: 1.45 });
 
 /**
  * Le code à coller dans le site : le cadre, et quelques lignes qui lui donnent la hauteur que la page annonce
@@ -76,8 +83,10 @@ const codeIntegration = (adresse: string, slug: string): string => {
 <script>window.addEventListener("message",function(e){var f=document.getElementById("${id}");if(f&&e.source===f.contentWindow&&e.data&&e.data.reserverHauteur>0){f.style.height=Math.ceil(e.data.reserverHauteur)+"px";}});</script>`;
 };
 
-type Donnees = { etabId: string; reglages: ReglagesResa; capacites: Capacites; lienSuivi: boolean; plansLisibles: boolean; modifiable: boolean };
-type Reponse = { reglages?: ReglagesResa; capacites?: Capacites; dates?: DatesAvant; lienSuivi?: boolean; plansLisibles?: boolean; modifiable?: boolean; error?: string; conflit?: boolean; cadreChange?: boolean };
+type Donnees = { etabId: string; reglages: ReglagesResa; capacites: Capacites; lienSuivi: boolean; plansLisibles: boolean; modifiable: boolean; plans: Plans | null };
+/** Les plans de salle lus avec les réglages ; `version` null : jamais enregistrés, ce sont ceux de départ */
+type Plans = { plan: PlanSalle; version: string | null };
+type Reponse = { reglages?: ReglagesResa; capacites?: Capacites; dates?: DatesAvant; lienSuivi?: boolean; plansLisibles?: boolean; plan?: unknown; planVersion?: string | null; modifiable?: boolean; error?: string; conflit?: boolean; cadreChange?: boolean };
 const SANS_PLACES: Capacites = { salle: null, pergolas: null, jardin: null };
 const entetes = (etabId: string) => ({ "Content-Type": "application/json", "x-etablissement-id": etabId });
 
@@ -101,7 +110,7 @@ export function ReglagesCahier() {
       if (annule) return;
       if (!res || !res.ok || !j?.reglages) { setPanne({ etabId, message: j?.error ?? "Connexion perdue : les réglages n'ont pas pu être lus." }); return; }
       setPanne(null);
-      setDonnees({ etabId, reglages: j.reglages, capacites: { ...SANS_PLACES, ...j.capacites }, lienSuivi: j.lienSuivi !== false, plansLisibles: j.plansLisibles !== false, modifiable: !!j.modifiable });
+      setDonnees({ etabId, reglages: j.reglages, capacites: { ...SANS_PLACES, ...j.capacites }, lienSuivi: j.lienSuivi !== false, plansLisibles: j.plansLisibles !== false, modifiable: !!j.modifiable, plans: j.plan ? { plan: lirePlan(j.plan), version: j.planVersion ?? null } : null });
     })();
     return () => { annule = true; };
   }, [etabId, piccola, isGroupView, tour]);
@@ -132,21 +141,22 @@ export function ReglagesCahier() {
   return (
     <div style={page}>{tete}
       {panne && panne.etabId === etabId && (
-        <div role="alert" style={{ ...messageDe(MAUVAIS), display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, marginBottom: 16 }}>
+        <div role="alert" style={{ ...messageEtat(MAUVAIS), display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, marginBottom: 16 }}>
           <span style={{ flex: "1 1 200px", minWidth: 0 }}>Les réglages n&apos;ont pas pu être relus : la page montre ceux qu&apos;elle avait lus avant.</span>
           <button type="button" style={BTN} onClick={() => setTour((t) => t + 1)}>Réessayer</button>
         </div>
       )}
       <Cadres key={etabId} donnees={lues} slug={etab.slug ?? ""} direction={direction} sujet={sujetDemande(demande, direction)} nomme={demande != null}
         relire={() => setTour((t) => t + 1)}
-        enregistres={(reglages, capacites) => setDonnees((d) => (d && d.etabId === etabId ? { ...d, reglages, capacites } : d))} />
+        enregistres={(reglages, capacites) => setDonnees((d) => (d && d.etabId === etabId ? { ...d, reglages, capacites } : d))}
+        plansEnregistres={(plans) => setDonnees((d) => (d && d.etabId === etabId ? { ...d, plans } : d))} />
     </div>
   );
 }
 
 type PropsCadre<C extends CadreReglages> = { b: Brouillons[C]; poser: (v: Brouillons[C]) => void; ctx: ContexteReglages };
 
-function Cadres({ donnees, slug, direction, sujet, nomme, relire, enregistres }: {
+function Cadres({ donnees, slug, direction, sujet, nomme, relire, enregistres, plansEnregistres }: {
   donnees: Donnees; slug: string; direction: boolean;
   /** Le sous-menu que dit l'adresse (le premier si elle n'en dit aucun) */
   sujet: AncreReglages;
@@ -154,6 +164,7 @@ function Cadres({ donnees, slug, direction, sujet, nomme, relire, enregistres }:
   nomme: boolean;
   relire: () => void;
   enregistres: (r: ReglagesResa, c: Capacites) => void;
+  plansEnregistres: (p: Plans) => void;
 }) {
   const colonne = useLargeurMin(LARGEUR_COLONNE);
   const { reglages, capacites, etabId } = donnees;
@@ -185,13 +196,52 @@ function Cadres({ donnees, slug, direction, sujet, nomme, relire, enregistres }:
   const poser = <C extends CadreReglages>(c: C) => (v: Brouillons[C]) => { setSaisie((s) => poserBrouillon(s, c, v, base, reglages.modifs, proposes)); setEtats((p) => (p[c]?.envoi ? p : { ...p, [c]: undefined })); };
   const annuler = (c: CadreReglages) => { setSaisie((s) => retirerBrouillon(s, c)); poserEtat(c, null); };
   const modifies = CADRES_REGLAGES.filter((c) => modifie(c));
-  const enAttente = modifies.length > 0;
+  // L'ordre des tables se range dans les plans de salle : il a sa saisie et son envoi à lui (/api/reservations/plan), avec
+  // la version des plans lue quand la saisie a commencé
+  const { plans } = donnees;
+  const [ordre, setOrdre] = useState<{ liste: string[]; depuis: Plans } | null>(() => {
+    if (!plans) return null;
+    let texte: string | null = null;
+    try { texte = window.sessionStorage.getItem(cleOrdreGarde(etabId)); } catch { /* onglet sans mémoire : rien à reprendre */ }
+    const gardee = reprendreOrdre(texte, plans.version);
+    return gardee ? { liste: gardee, depuis: plans } : null;
+  });
+  // Gardé dans l'onglet comme les autres saisies. Plans illisibles : ce qui était gardé attend
+  const plansLus = plans != null;
+  useEffect(() => {
+    try {
+      if (ordre) window.sessionStorage.setItem(cleOrdreGarde(etabId), texteOrdre(ordre.liste, ordre.depuis.version));
+      else if (plansLus) window.sessionStorage.removeItem(cleOrdreGarde(etabId));
+    } catch { /* onglet sans mémoire : la saisie reste tenue par la page */ }
+  }, [ordre, etabId, plansLus]);
+  const [etatOrdre, setEtatOrdre] = useState<EtatCadre>({});
+  const planOrdre = ordre?.depuis.plan ?? plans?.plan ?? null;
+  const reperes = planOrdre ? reperesDe(planOrdre) : null, reperesVus = reperes && ordre ? { ...reperes, ordre: ordre.liste } : reperes;
+  const ordreModifie = !!planOrdre && !!reperes && !!reperesVus && !!ordre && JSON.stringify(ordreParZone(planOrdre.salles, reperesVus)) !== JSON.stringify(ordreParZone(planOrdre.salles, reperes));
+  const enregistrerOrdre = async () => {
+    if (!ordre || !reperesVus || !ordreModifie || etatOrdre.envoi) return;
+    setEtatOrdre({ envoi: true });
+    const { depuis } = ordre;
+    const res = await fetchApi("/api/reservations/plan", { method: "PUT", headers: entetes(etabId), body: JSON.stringify({ plan: planAvec(depuis.plan.salles, reperesVus), version: depuis.version }) }).catch(() => null);
+    const j = res ? ((await res.json().catch(() => null)) as { plan?: unknown; version?: string | null; error?: string } | null) : null;
+    if (!res || !res.ok || !j?.plan) {
+      const change = res?.status === 409;
+      setEtatOrdre({ erreur: change ? "Les plans de salle ont été modifiés sur un autre poste : la page les relit, refaites votre changement." : j?.error ?? (res ? "L'ordre n'a pas pu être enregistré. Réessayez." : "Connexion perdue : l'enregistrement n'est pas confirmé. La page relit les plans : vérifiez l'ordre.") });
+      // Sans réponse ou plans changés ailleurs : la saisie repart de ce qui est en base
+      if (!res || change) { setOrdre(null); relire(); }
+      return;
+    }
+    plansEnregistres({ plan: lirePlan(j.plan), version: j.version ?? null });
+    setOrdre(null); setEtatOrdre({ ok: true });
+  };
+  const enAttente = modifies.length > 0 || ordreModifie;
 
   const sujets = sujetsVisibles(direction);
   const rang = Math.max(0, sujets.findIndex((s) => s.cle === sujet));
   const courant = sujets[rang];
-  const nonEnregistres = sujetsDesCadres(modifies);
-  const enErreur = sujetsDesCadres(CADRES_REGLAGES.filter((c) => !!etats[c]?.erreur));
+  const avecPlans = (l: AncreReglages[], oui: boolean): AncreReglages[] => (oui && !l.includes("plans") ? [...l, "plans"] : l);
+  const nonEnregistres = avecPlans(sujetsDesCadres(modifies), ordreModifie);
+  const enErreur = avecPlans(sujetsDesCadres(CADRES_REGLAGES.filter((c) => !!etats[c]?.erreur)), !!etatOrdre.erreur);
   const titreSujet = (cle: AncreReglages) => sujets.find((s) => s.cle === cle)?.titre ?? "";
 
   // Changer de sous-menu : le clavier et le lecteur d'écran repartent du titre du sujet, ramené en vue s'il ne l'était
@@ -310,7 +360,7 @@ function Cadres({ donnees, slug, direction, sujet, nomme, relire, enregistres }:
           <CadreReglage titre="Exceptions sur un service"
             sous="Pour un jour ou une période : un service fermé, ou ouvert avec d'autres horaires ou une autre limite par créneau. Ce qui est laissé vide garde le réglage habituel. Une exception « ouvert » ouvre aussi un jour habituellement fermé. Si un créneau a sa propre limite de couverts, la plus stricte des deux s'applique."
             {...commun("exceptions-service")}><CadreExceptions {...passe("exceptions-service")} /></CadreReglage>
-          <CadreReglage titre="Fermetures exceptionnelles" sous="Le restaurant entier est fermé ces jours-là, midi et soir (congés, privatisation…)." {...commun("fermetures")}><CadreFermetures {...passe("fermetures")} /></CadreReglage>
+          <CadreReglage titre="Fermetures exceptionnelles" sous="Le restaurant entier est fermé, du premier service choisi au dernier compris (congés, privatisation…). Ouvert le midi et fermé le soir d'un jour : ce jour des deux côtés, « Soir » des deux côtés." {...commun("fermetures")}><CadreFermetures {...passe("fermetures")} /></CadreReglage>
         </>
       );
       case "en-ligne": return (
@@ -322,14 +372,45 @@ function Cadres({ donnees, slug, direction, sujet, nomme, relire, enregistres }:
       );
       case "telephone": return <CadreReglage titre="Téléphone du restaurant" {...commun("telephone")}><CadreTelephone {...passe("telephone")} /></CadreReglage>;
       case "plans": return (
+        <>
         <CadreReglage id="plans" titre="Plans de salle"
           sous={donnees.plansLisibles ? "Créer les salles, choisir leur taille, poser et placer les tables rondes, carrées ou rectangles." : "Les plans de salle n'ont pas pu être lus : l'atelier ne peut pas s'ouvrir pour le moment."}
           action={donnees.plansLisibles ? <Link href="/reservations?reglage=atelier" style={{ ...BTN, textDecoration: "none" }}>Ouvrir l&apos;atelier</Link> : undefined} />
+        <CadreReglage titre="Ordre des zones" sous="Quand le client n'a pas de préférence, on cherche une table dans cet ordre : d'abord une table à la bonne taille dans chaque zone, puis seulement une table plus grande. La bonne taille se lit entre « au moins » et « au plus » dans l'atelier : une table de 8 réglée à 1 au moins compte comme à la bonne taille pour 2. Le jardin ne compte que lorsqu'il est ouvert." {...commun("ordre-zones")}>
+          <Bloc><div style={{ maxWidth: 420, minWidth: 0 }}><ListeOrdre nom="Ordre des zones" elements={valeur("ordre-zones").ordreZones.map((z) => ({ cle: z, nom: LIBELLE_ZONE[z] }))} changer={(l) => poser("ordre-zones")({ ordreZones: l as ZoneResa[] })} /></div></Bloc>
+        </CadreReglage>
+        <CadreReglage titre="Deuxième service" {...commun("deuxieme-service")}>
+          <Ligne large libelle="Regrouper le deuxième service" aide={`À taille et zone égales, on reprend d'abord une table qui se libère juste avant, ${RENOUVELLEMENT_MINUTES} minutes au plus avant l'heure demandée. Éteint : seul l'ordre des tables compte.`}>
+            <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, cursor: "pointer", minHeight: 40 }}>
+              <input type="checkbox" checked={valeur("deuxieme-service").regrouper} onChange={(e) => poser("deuxieme-service")({ regrouper: e.target.checked })} />
+              Reprendre d&apos;abord les tables qui se libèrent
+            </label>
+          </Ligne>
+        </CadreReglage>
+        <CadreReglage titre="Heures d'ouverture des tables" sous="Les heures d'arrivée acceptées par une zone ou par quelques tables. En dehors, la table n'est jamais attribuée d'office et le site ne la propose pas ; l'équipe peut la choisir à la main, la fiche prévient. Une table suit à la fois ses règles et celles de sa zone." {...commun("heures-tables")}>
+          {plans ? <HeuresTables regles={valeur("heures-tables").regles} poser={(regles) => poser("heures-tables")({ regles })} plan={plans.plan} horaires={reglages.horaires} />
+            : <Bloc><div style={{ fontSize: 13, color: MUTED }}>Les plans de salle n&apos;ont pas pu être lus : les règles ne se modifient pas pour le moment.</div></Bloc>}
+        </CadreReglage>
+        {/* En dernier : ses trois listes sont longues */}
+        {planOrdre && reperesVus && (
+          <CadreReglage id="ordre-tables" titre="Ordre des tables" sous={`Dans chaque zone, la table qui laisse le moins de places vides passe en premier. À égalité, c'est la première de sa liste.${plans && plans.version === null ? " Vos plans n'ont jamais été enregistrés : enregistrer l'ordre enregistre aussi les plans de départ." : ""}`}
+            modifie={ordreModifie} etat={etatOrdre} enregistrer={() => { void enregistrerOrdre(); }} annuler={() => { setOrdre(null); setEtatOrdre({}); }}>
+            <Bloc><OrdreTables salles={planOrdre.salles} reperes={reperesVus} changer={(liste) => { if (etatOrdre.envoi || !(ordre?.depuis ?? plans)) return; setOrdre({ liste, depuis: ordre?.depuis ?? plans! }); setEtatOrdre({}); }} /></Bloc>
+          </CadreReglage>
+        )}
+        </>
       );
+      case "etiquettes": return <ReglagesEtiquettes etabId={etabId} />;
+      case "habitues": return <CadreReglage titre="Niveaux d'habitués" sous="Un niveau par nombre de venues : le cahier l'affiche tout seul à côté du client, sans rien écrire sur sa fiche." {...commun("habitues")}><CadreHabitues {...passe("habitues")} /></CadreReglage>;
       case "clients": return (
         <CadreReglage id="clients" titre="Fichier clients"
-          sous="Reprendre dans le cahier les clients enregistrés dans Zenchef : une fiche par numéro de téléphone, avec ses étiquettes, ses notes et ses venues passées."
-          action={<Link href="/reservations/import-clients" style={{ ...BTN, textDecoration: "none" }}>Importer depuis Zenchef</Link>} />
+          sous="Voir, chercher et créer les fiches des clients. L'import reprend dans le cahier les clients enregistrés dans Zenchef : une fiche par numéro de téléphone, avec ses étiquettes, ses notes et ses venues passées."
+          action={
+            <span style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <Link href="/reservations/clients" style={{ ...BTN, textDecoration: "none" }}>Fichier clients</Link>
+              <Link href="/reservations/import-clients" style={{ ...BTN, textDecoration: "none" }}>Importer depuis Zenchef</Link>
+            </span>
+          } />
       );
     }
   };
@@ -341,7 +422,7 @@ function Cadres({ donnees, slug, direction, sujet, nomme, relire, enregistres }:
     choisirReglage(cle);
   };
   const lienSujet = (actif: boolean): CSSProperties => (colonne
-    ? { display: "flex", alignItems: "center", gap: 8, padding: "11px 14px 11px 18px", fontSize: 14, color: SOMBRE, textDecoration: "none", fontWeight: actif ? 700 : 500, background: actif ? "#f5e9e2" : "transparent", boxShadow: actif ? `inset 6px 0 0 ${ACCENT}` : undefined }
+    ? { display: "flex", alignItems: "center", gap: 8, margin: 4, padding: "9px 12px", borderRadius: 10, fontSize: 14, color: SOMBRE, textDecoration: "none", fontWeight: actif ? 700 : 500, ...(actif ? surligne(ACCENT) : { background: "transparent", border: "1px solid transparent" }) }
     : { ...filtre(actif), display: "inline-flex", alignItems: "center", gap: 6, padding: "8px 14px", textDecoration: "none", whiteSpace: "nowrap" });
   const autresEnErreur = enErreur.filter((cle) => cle !== courant.cle);
   // Le sujet affiché dit déjà ses changements en attente (pastille du cadre, point dans la liste) : le bandeau ne parle
@@ -376,12 +457,12 @@ function Cadres({ donnees, slug, direction, sujet, nomme, relire, enregistres }:
       <section aria-labelledby="sujet-titre" style={{ display: "grid", gap: 16, minWidth: 0 }}>
         <h2 id="sujet-titre" ref={titre} tabIndex={-1} style={{ fontFamily: OSWALD, fontWeight: 700, fontSize: 20, textTransform: "uppercase", letterSpacing: ".03em", color: SOMBRE, margin: 0, outline: "none", scrollMarginTop: colonne ? SOUS_LA_BARRE : SOUS_LES_PILULES }}>{courant.titre}</h2>
         {autresNonEnregistres.length > 0 && (
-          <div role="status" style={messageDe(ATTENTION)}>
+          <div role="status" style={messageEtat(ATTENTION)}>
             Changements non enregistrés dans : {autresNonEnregistres.map(titreSujet).join(", ")}. Ils restent en mémoire tant que vous êtes sur cette page ; chaque cadre a son bouton « Enregistrer ».
           </div>
         )}
         {autresEnErreur.length > 0 && (
-          <div role="alert" style={messageDe(MAUVAIS)}>Un enregistrement n&apos;a pas abouti dans : {autresEnErreur.map(titreSujet).join(", ")}. Le cadre concerné dit pourquoi.</div>
+          <div role="alert" style={messageEtat(MAUVAIS)}>Un enregistrement n&apos;a pas abouti dans : {autresEnErreur.map(titreSujet).join(", ")}. Le cadre concerné dit pourquoi.</div>
         )}
         {cadresDe(courant.cle)}
         {!colonne && (precedent || suivant) && (
@@ -710,20 +791,41 @@ function CadreExceptions({ b, poser }: PropsCadre<"exceptions-service">) {
 }
 
 function CadreFermetures({ b, poser }: PropsCadre<"fermetures">) {
-  const changerFermeture = (i: number, champ: keyof Fermeture, v: string) => poser({ fermetures: b.fermetures.map((x, k) => (k === i ? { ...x, [champ]: v, ...(champ === "du" && (!x.au || x.au < v) ? { au: v } : {}) } : x)) });
+  const changer = (i: number, maj: Partial<Fermeture>) => poser({ fermetures: b.fermetures.map((x, k) => (k === i ? changerFermeture(x, maj) : x)) });
+  const annee = getParisDate().slice(0, 4);
+  const choixService = (valeur: ServiceResa, libelle: string, choisir: (s: ServiceResa) => void) => (
+    <div role="group" aria-label={libelle} style={{ display: "flex", gap: 6 }}>
+      {SERVICES.map((s) => <button key={s} type="button" aria-pressed={valeur === s} style={{ ...filtre(valeur === s), minHeight: 36 }} onClick={() => choisir(s)}>{LIBELLE[s]}</button>)}
+    </div>
+  );
   return (
     <Bloc>
       {b.fermetures.length === 0 && <span style={{ fontSize: 13, color: MUTED }}>Aucune fermeture prévue.</span>}
-      {b.fermetures.map((f, i) => (
-        <div key={i} style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", minWidth: 0 }}>
-          <input type="date" value={f.du} onChange={(e) => changerFermeture(i, "du", e.target.value)} style={DATE} aria-label="Premier jour de fermeture" />
-          <span style={{ color: MUTED, fontSize: 13 }}>au</span>
-          <input type="date" value={f.au} min={f.du || undefined} onChange={(e) => changerFermeture(i, "au", e.target.value)} style={DATE} aria-label="Dernier jour de fermeture" />
-          <input value={f.motif} onChange={(e) => changerFermeture(i, "motif", e.target.value)} placeholder="Motif (congés, privatisation…)" style={{ ...CHAMP, flex: "1 1 140px", minWidth: 0 }} aria-label="Motif de la fermeture" />
-          <button type="button" style={RETIRER} onClick={() => poser({ fermetures: b.fermetures.filter((_, k) => k !== i) })}>Retirer</button>
-        </div>
-      ))}
-      <div><button type="button" style={BTN} onClick={() => poser({ fermetures: [...b.fermetures, { du: "", au: "", motif: "" }] })}>Ajouter une fermeture</button></div>
+      {b.fermetures.map((f, i) => {
+        const phrase = fermetureEnClair(f, annee);
+        return (
+          <div key={i} style={{ display: "grid", gap: 8, background: "#f7f3ec", borderRadius: 10, padding: "10px 12px", minWidth: 0 }}>
+            <div style={{ display: "flex", gap: "8px 16px", alignItems: "center", flexWrap: "wrap" }}>
+              <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                <span style={{ color: MUTED, fontSize: 13, width: 20 }}>Du</span>
+                <input type="date" value={f.du} onChange={(e) => changer(i, { du: e.target.value })} style={DATE} aria-label="Premier jour de fermeture" />
+                {choixService(debutFermeture(f), "Premier service fermé", (duService) => changer(i, { duService }))}
+              </div>
+              <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                <span style={{ color: MUTED, fontSize: 13, width: 20 }}>au</span>
+                <input type="date" value={f.au} min={f.du || undefined} onChange={(e) => changer(i, { au: e.target.value })} style={DATE} aria-label="Dernier jour de fermeture" />
+                {choixService(finFermeture(f), "Dernier service fermé", (auService) => changer(i, { auService }))}
+              </div>
+            </div>
+            <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+              <input value={f.motif} onChange={(e) => changer(i, { motif: e.target.value })} placeholder="Motif (congés, privatisation…)" style={{ ...CHAMP, flex: "1 1 140px", minWidth: 0 }} aria-label="Motif de la fermeture" />
+              <button type="button" style={RETIRER} onClick={() => poser({ fermetures: b.fermetures.filter((_, k) => k !== i) })}>Retirer</button>
+            </div>
+            {phrase && <span style={{ fontSize: 13, fontWeight: 600 }}>Fermé : {phrase[0].toLowerCase()}{phrase.slice(1)}.</span>}
+          </div>
+        );
+      })}
+      <div><button type="button" style={BTN} onClick={() => poser({ fermetures: [...b.fermetures, { ...FERMETURE_VIDE }] })}>Ajouter une fermeture</button></div>
     </Bloc>
   );
 }
@@ -808,6 +910,42 @@ function CadreLien({ slug }: { slug: string }) {
         </div>
       </Ligne>
     </CadreReglage>
+  );
+}
+
+/** Les niveaux d'habitués : un nom, à partir de combien de venues, une couleur. NIVEAUX_DEPART tant que rien n'est enregistré. */
+function CadreHabitues({ b, poser }: PropsCadre<"habitues">) {
+  const changer = (i: number, maj: Partial<SaisieNiveau>) => poser({ niveaux: b.niveaux.map((n, k) => (k === i ? { ...n, ...maj } : n)) });
+  const libre = TEINTES.find((t) => !b.niveaux.some((n) => n.couleur === t)) ?? NIVEAU_VIDE.couleur;
+  return (
+    <Bloc>
+      <div style={{ fontSize: 13, color: MUTED, lineHeight: 1.45 }}>
+        {b.niveaux.length === 0
+          ? "Aucun niveau réglé : le cahier montre seulement le nombre de venues de chaque client."
+          : "Un client prend le niveau le plus haut qu'il a atteint. Ses venues du cahier et celles d'avant le cahier comptent ensemble. À l'enregistrement, les niveaux se rangent du plus petit nombre de venues au plus grand."}
+      </div>
+      {b.niveaux.map((n, i) => (
+        <div key={i} role="group" aria-label={`Niveau ${i + 1}`} style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "flex-end", border: `1px solid ${BORD_LIGNE}`, borderRadius: 10, padding: "10px 12px" }}>
+          <label style={{ ...PETIT_CHAMP, flex: "1 1 180px", minWidth: 0 }}>Nom
+            <input value={n.nom} maxLength={BORNES_NIVEAUX.nom} autoComplete="off" onChange={(e) => changer(i, { nom: e.target.value })} style={{ ...CHAMP, width: "100%" }} />
+          </label>
+          <label style={PETIT_CHAMP}>À partir de (venues)
+            <input inputMode="numeric" value={n.des} maxLength={4} autoComplete="off" onChange={(e) => changer(i, { des: e.target.value })} style={COURT} />
+          </label>
+          <label style={PETIT_CHAMP}>Couleur
+            <select value={n.couleur} onChange={(e) => changer(i, { couleur: e.target.value as TeinteEtiquette })} style={COURT}>
+              {TEINTES.map((t) => <option key={t} value={t}>{LIBELLE_TEINTE[t]}</option>)}
+            </select>
+          </label>
+          <span style={{ minHeight: 36, display: "inline-flex", alignItems: "center", minWidth: 0 }}>{n.nom.trim() && <PiluleEtiquette nom={n.nom.trim()} couleur={COULEUR_TEINTE[n.couleur]} />}</span>
+          <button type="button" style={{ ...RETIRER, marginLeft: "auto", minHeight: 36 }} aria-label={`Retirer le niveau ${n.nom.trim() || i + 1}`} onClick={() => poser({ niveaux: b.niveaux.filter((_, k) => k !== i) })}>Retirer</button>
+        </div>
+      ))}
+      <Rangee debut>
+        <button type="button" style={{ ...BTN, minHeight: 40, opacity: b.niveaux.length >= BORNES_NIVEAUX.niveaux ? 0.5 : 1 }} disabled={b.niveaux.length >= BORNES_NIVEAUX.niveaux} onClick={() => poser({ niveaux: [...b.niveaux, { ...NIVEAU_VIDE, couleur: libre }] })}>Ajouter un niveau</button>
+        {b.niveaux.length >= BORNES_NIVEAUX.niveaux && <span style={{ fontSize: 13, color: MUTED }}>{BORNES_NIVEAUX.niveaux} niveaux au plus.</span>}
+      </Rangee>
+    </Bloc>
   );
 }
 

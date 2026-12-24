@@ -49,7 +49,7 @@ export function alpha(hex: string, a: number): string {
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
 }
 
-export function Tuile({ libelle, valeur, sous, couleur = "#6f6a61", icone, droite, active, onClick, compacte, href }: {
+export function Tuile({ libelle, valeur, sous, couleur = "#6f6a61", icone, droite, active, onClick, compacte, href, unie = false }: {
   libelle: string;
   valeur: ReactNode;
   /** Ligne de détail sous le chiffre (masquée en mode compact) */
@@ -63,11 +63,13 @@ export function Tuile({ libelle, valeur, sous, couleur = "#6f6a61", icone, droit
   onClick?: () => void;
   compacte?: boolean;
   href?: string;
+  /** Fond blanc uni, sans dégradé ni halo (module Réservations, 24/12/2026) */
+  unie?: boolean;
 }) {
   const sombre = couleur === "#1a1a1a";
   const style: React.CSSProperties = {
-    position: "relative", background: active ? (sombre ? "#ece6db" : alpha(couleur, 0.16)) : teinte(couleur), border: `1px solid ${active ? couleur : BORD}`,
-    boxShadow: active ? `0 0 0 2px ${alpha(couleur, 0.18)}` : "none",
+    position: "relative", background: active ? (sombre ? "#ece6db" : alpha(couleur, 0.16)) : unie ? "#fff" : teinte(couleur), border: `1px solid ${active ? couleur : BORD}`,
+    boxShadow: active && !unie ? `0 0 0 2px ${alpha(couleur, 0.18)}` : "none",
     borderRadius: 14, padding: compacte ? "10px 12px" : "14px 16px", display: "grid", gap: compacte ? 2 : 4, alignContent: "start",
     textAlign: "left", cursor: onClick || href ? "pointer" : "default", fontFamily: "inherit", minWidth: 0, color: "#1a1a1a", textDecoration: "none", width: "100%", boxSizing: "border-box",
   };
