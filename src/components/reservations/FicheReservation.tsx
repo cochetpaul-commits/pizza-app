@@ -231,15 +231,25 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
   const champDate = useRef<HTMLInputElement>(null), hautDuTemps = useRef<HTMLDivElement>(null);
 
   /** Un numéro connu ramène le client : son nom si le champ est vide, ses venues, sa note */
-  const rempli = useRef({ nom: passage ? PASSAGE : "", email: "" });
+  const rempli = useRef<{ nom: string; prenom: string; civilite: CiviliteResa | null; email: string }>({ nom: passage ? PASSAGE : "", prenom: "", civilite: null, email: "" });
+  // Le nom tel que l'équipe le voit : le prénom et la civilité de la fiche n'arrivent qu'avec le nom de la fiche
+  const nomVu = useRef(nom);
   const nouvelle = !resa;
   const montrer = useCallback((c: ClientConnu | null) => {
     setClient(c);
     setNoteClient(c?.notes ?? null);
     // Ce que la fiche a rempli seule suit le client ; ce que l'équipe a tapé ne bouge pas. Sans cela, un numéro
     // corrigé garderait le nom du client précédent.
-    const avant = rempli.current, apres = { nom: c?.nom ?? (passage ? PASSAGE : ""), email: c?.email ?? "" };
-    setNom((n) => (!n.trim() || n === avant.nom ? apres.nom : n));
+    const avant = rempli.current, apres = {
+      nom: c?.nom ?? (passage ? PASSAGE : ""), prenom: c?.prenom ?? "", email: c?.email ?? "",
+      civilite: (CIVILITES as string[]).includes(c?.civilite ?? "") ? (c?.civilite as CiviliteResa) : null,
+    };
+    if (!nomVu.current.trim() || nomVu.current === avant.nom) {
+      nomVu.current = apres.nom;
+      setNom(apres.nom);
+      setPrenom((v) => (!v.trim() || v === avant.prenom ? apres.prenom : v));
+      setCivilite((v) => (v == null || v === avant.civilite ? apres.civilite : v));
+    }
     // En modification, l'adresse de la fiche client ne s'écrit pas seule : elle partirait avec le reste, et la confirmation aussi
     if (nouvelle) setEmail((m) => (!m.trim() || m === avant.email ? apres.email : m));
     setEmailFiche(apres.email);
@@ -659,7 +669,7 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
       )}
       {client && <ResumeClient client={client} catalogue={catalogue} />}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 200px), 1fr))", gap: 14 }}>
-        <label>{etiquette("Nom", !passage)}<input id={idDe("nom")} aria-required="true" value={nom} onChange={(e) => setNom(e.target.value)} autoComplete="off" style={{ ...SAISIE, ...enErreur("nom") }} /></label>
+        <label>{etiquette("Nom", !passage)}<input id={idDe("nom")} aria-required="true" value={nom} onChange={(e) => { nomVu.current = e.target.value; setNom(e.target.value); }} autoComplete="off" style={{ ...SAISIE, ...enErreur("nom") }} /></label>
         <label>{etiquette("Prénom", exige.prenom)}<input id={idDe("prenom")} aria-required={exige.prenom} value={prenom} onChange={(e) => setPrenom(e.target.value)} autoComplete="off" style={{ ...SAISIE, ...enErreur("prenom") }} /></label>
       </div>
       {exige.email && <label>{etiquette("E-mail", true)}{champEmail}</label>}
