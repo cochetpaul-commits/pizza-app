@@ -2,11 +2,12 @@
 
 import React, { useEffect, useRef, type CSSProperties } from "react";
 import { Search, X } from "lucide-react";
-import { ATTENTION, BON, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, FAIBLE, INFO, MAUVAIS, MUTED, OCRE_FONCE, OSWALD, SOMBRE, filtre, ligneSurlignee, pastille } from "@/components/ui/charte";
+import { ACCENT, ATTENTION, BON, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, FAIBLE, INFO, MAUVAIS, MUTED, OCRE_FONCE, OSWALD, SOMBRE, filtre, ligneSurlignee, pastille } from "@/components/ui/charte";
 import { useLargeur } from "@/components/reservations/PlanSalle";
 import { COULEUR_STATUT, plein } from "@/components/reservations/commun";
 import { EtiquettesResa, PastilleOption, PictoOrigine, fondCouleur, type InstantParis } from "@/components/reservations/Reperes";
 import { ETAPE_SUIVANTE, LIBELLE_STATUT, LIBELLE_ZONE, annuleeParClient, compte, nomComplet, type Reservation, type StatutResa } from "@/lib/reservations";
+import { PICTO_ONGLET } from "@/components/reservations/Pictos";
 import { ONGLETS, statutCourt, type GroupeCreneau, type Onglet } from "@/lib/reservationsCahier";
 import type { CatalogueEtiquettes } from "@/lib/reservationsEtiquettes";
 import { deplacable } from "@/lib/reservationsDeplacement";
@@ -45,10 +46,11 @@ export function OngletsListe({ compteurs, onglet, choisir, chercher }: { compteu
       <button type="button" aria-label="Chercher un nom ou un numéro" title="Chercher" onClick={chercher} style={{ ...BTN, boxSizing: "border-box", width: 40, minHeight: 48, padding: 0, flex: "none", display: "inline-flex", alignItems: "center", justifyContent: "center" }}><Search size={19} aria-hidden="true" /></button>
       <div role="group" aria-label="Filtrer la liste" style={{ flex: 1, minWidth: 0, overflowX: "auto", scrollbarWidth: "none", display: "grid", gridTemplateColumns: `repeat(${ONGLETS.length}, minmax(54px, 1fr))`, gap: 3 }}>
         {ONGLETS.map(({ cle, libelle }) => {
-          const { reservations: n, couverts: c } = compteurs[cle];
+          const { reservations: n, couverts: c } = compteurs[cle], Picto = PICTO_ONGLET[cle];
           return (
             <button key={cle} type="button" aria-pressed={onglet === cle} aria-label={`${libelle} : ${n} réservation${n > 1 ? "s" : ""}, ${c} couvert${c > 1 ? "s" : ""}`} title={`${n} réservation${n > 1 ? "s" : ""}, ${c} couvert${c > 1 ? "s" : ""}`} onClick={() => choisir(cle)}
-              style={{ ...filtre(onglet === cle), minHeight: 48, padding: "4px 0", minWidth: 0, overflow: "hidden", display: "grid", alignContent: "center", justifyItems: "center", gap: 1, color: SOMBRE }}>
+              style={{ ...filtre(onglet === cle), minHeight: 64, padding: "5px 0", minWidth: 0, overflow: "hidden", display: "grid", alignContent: "center", justifyItems: "center", gap: 1, color: SOMBRE }}>
+              <Picto size={18} aria-hidden="true" color={onglet === cle ? ACCENT : MUTED} />
               <span style={{ fontSize: 11, lineHeight: 1.2, fontWeight: onglet === cle ? 700 : 500, letterSpacing: "-.02em" }}>{libelle}</span>
               <span style={{ fontVariantNumeric: "tabular-nums", lineHeight: 1.2, color: n > 0 ? SOMBRE : FAIBLE }}><b style={{ fontFamily: OSWALD, fontSize: 16 }}>{n}</b><span style={{ fontSize: 11.5, fontWeight: 500, color: n > 0 ? MUTED : FAIBLE }}> · {c} p</span></span>
             </button>
@@ -64,7 +66,7 @@ export function RechercheListe({ texte, changer, fermer }: { texte: string; chan
   const champ = useRef<HTMLInputElement>(null);
   useEffect(() => { champ.current?.focus({ preventScroll: true }); }, []);
   return (
-    <div role="search" style={{ display: "flex", gap: 6, padding: "8px 8px", alignItems: "center" }}>
+    <div role="search" style={{ display: "flex", gap: 6, padding: "8px 8px", minHeight: 80, boxSizing: "border-box", alignItems: "center" }}>
       <input ref={champ} type="search" value={texte} onChange={(e) => changer(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); fermer(); } }} placeholder="Nom ou numéro, midi et soir" aria-label="Chercher un nom ou un numéro dans la journée" autoComplete="off"
         style={{ ...CHAMP, flex: 1, height: 48, fontSize: 16, padding: "0 14px" }} />
       <button type="button" aria-label="Fermer la recherche" title="Fermer la recherche" onClick={fermer} style={{ ...BTN, boxSizing: "border-box", width: 48, height: 48, padding: 0, flex: "none", display: "inline-flex", alignItems: "center", justifyContent: "center" }}><X size={20} aria-hidden="true" /></button>
