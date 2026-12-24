@@ -15,7 +15,7 @@ import { COULEUR_TABLE, chaisesDe, fondTable, lignesInfo, lignesNom, partsTable 
  */
 const INTERLIGNE = 1.15;
 
-export function TableDuPlan({ t, place, pxParMetre, resas, fermee, titre, allumees, choisie, glissee, destination, visee, propsResa, ouvrirListe, nouvelle }: {
+export function TableDuPlan({ t, place, pxParMetre, resas, fermee, titre, allumees, choisie, glissee, destination, visee, temps, propsResa, ouvrirListe, nouvelle }: {
   t: TablePlan;
   /** Sa position dans la salle (`boite`) */
   place: CSSProperties; pxParMetre: number;
@@ -31,6 +31,8 @@ export function TableDuPlan({ t, place, pxParMetre, resas, fermee, titre, allume
   glissee: string | null; destination: Destination | null;
   /** Cette table serait prise si on lâchait maintenant */
   visee: boolean;
+  /** Le temps passé à table (« 1h36 ») ; null tant que les clients ne sont pas assis */
+  temps: (r: Reservation) => string | null;
   /** Survol, appui, clavier et libellé d'une réservation : les mêmes que dans les listes du plan */
   propsResa: (r: Reservation) => React.ButtonHTMLAttributes<HTMLButtonElement>;
   ouvrirListe: () => void;
@@ -49,7 +51,7 @@ export function TableDuPlan({ t, place, pxParMetre, resas, fermee, titre, allume
     const large = parts.length > 1 && coteACote ? l / 2 : l, haut = parts.length > 1 && !coteACote ? p / 2 : p;
     // Dans un rond, le texte n'a pas toute la largeur ; ailleurs, juste une petite marge
     const dedans = large * (rond ? 0.82 : 1) - 6, taille = Math.max(9, Math.min(13, large / 7.5, haut / 2.5)), lignes = Math.max(1, Math.floor((haut - 2) / (taille * INTERLIGNE)));
-    const info = lignesInfo(r, dedans, lignes - 1, taille), nom = lignesNom(r, dedans, lignes - info.length, taille);
+    const info = lignesInfo(r, dedans, lignes - 1, taille, temps(r)), nom = lignesNom(r, dedans, lignes - info.length, taille);
     const ligne = (texte: string, gras: number, i: string): React.ReactNode => <span key={i} style={{ fontSize: taille, fontWeight: gras, whiteSpace: "nowrap", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis" }}>{texte}</span>;
     return <>{nom.map((x, i) => ligne(x, 700, `n${i}`))}{lignes > 1 && info.map((x, i) => ligne(x, 500, `i${i}`))}</>;
   };

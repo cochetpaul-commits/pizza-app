@@ -51,6 +51,8 @@ export type Reservation = {
   proposition_jour?: string | null;
   proposition_heure?: string | null;
   proposition_le?: string | null;
+  /** Quand les clients se sont assis (horodatage ISO), le temps du service ; absent si la réponse ne le dit pas (voir reservationsAssises.ts) */
+  assise_le?: string | null;
   /**
    * La prise enrichie (migration « reservations_etiquettes_couleur_option », voir reservationsPrise.ts). Absents tant que
    * la base ne les porte pas. `etiquettes` : celles que cette personne a le droit de lire.
