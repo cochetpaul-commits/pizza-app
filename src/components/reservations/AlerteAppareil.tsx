@@ -10,14 +10,14 @@ import { enregistrerAbonnement, getCurrentSubscription, getPushPermission, isPwa
  * appareil et ce compte seulement, et se défait ici. Réservé aux responsables. La notification montre le nom, le numéro, le
  * statut et la fréquence, écran verrouillé compris : le cadre le dit avant qu'on l'active.
  */
-type Etat = "lecture" | "installer" | "impossible" | "bloque" | "non" | "oui";
+type Etat = "lecture" | "cache" | "installer" | "impossible" | "bloque" | "non" | "oui";
 
 export function AlerteAppareil({ etabId }: { etabId: string }) {
   const [etat, setEtat] = useState<Etat>("lecture"), [occupe, setOccupe] = useState(false), [erreur, setErreur] = useState<string | null>(null);
 
-  const demander = useCallback(async (action: "etat" | "activer" | "arreter", adresse: string): Promise<{ actif?: boolean; error?: string } | null> => {
+  const demander = useCallback(async (action: "etat" | "activer" | "arreter", adresse: string | null): Promise<{ actif?: boolean; peut?: boolean; error?: string } | null> => {
     const res = await fetchApi("/api/reservations/appels/appareil", { method: "POST", headers: { "Content-Type": "application/json", "x-etablissement-id": etabId }, body: JSON.stringify({ action, adresse }) }).catch(() => null);
-    return res ? ((await res.json().catch(() => null)) as { actif?: boolean; error?: string } | null) : null;
+    return res ? ((await res.json().catch(() => null)) as { actif?: boolean; peut?: boolean; error?: string } | null) : null;
   }, [etabId]);
 
   useEffect(() => {
@@ -26,12 +26,16 @@ export function AlerteAppareil({ etabId }: { etabId: string }) {
       const ios = /iP(hone|ad)|Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
       const possible = "PushManager" in window && "serviceWorker" in navigator, permission = getPushPermission();
       let suite: Etat = ios && !isPwaInstalled() ? "installer" : !possible || permission === "unsupported" ? "impossible" : permission === "denied" ? "bloque" : "non";
+      let actif = false;
       if (suite === "non" && permission === "granted") {
         try {
           const reg = await registerServiceWorker(), sub = reg ? await getCurrentSubscription(reg) : null;
-          if (sub && (await demander("etat", sub.endpoint))?.actif) suite = "oui";
+          actif = !!sub && (await demander("etat", sub.endpoint))?.actif === true;
         } catch { /* illisible : proposé comme éteint */ }
       }
+      if (actif) suite = "oui";
+      // Activer est réservé aux responsables (leur compte, ou leur code sur la tablette) : les autres ne voient le cadre que pour arrêter
+      else if ((await demander("etat", null))?.peut !== true) suite = "cache";
       if (vivant) setEtat(suite);
     })();
     return () => { vivant = false; };
@@ -60,7 +64,7 @@ export function AlerteAppareil({ etabId }: { etabId: string }) {
     setOccupe(false);
   };
 
-  if (etat === "lecture") return null;
+  if (etat === "lecture" || etat === "cache") return null;
   return (
     <section aria-label="Prévenir cet appareil" style={{ ...CADRE, padding: "12px 14px", display: "flex", flexWrap: "wrap", gap: "10px 14px", alignItems: "center" }}>
       <div style={{ flex: "1 1 260px", minWidth: 0, display: "grid", gap: 4 }}>
