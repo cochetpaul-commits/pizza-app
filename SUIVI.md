@@ -132,17 +132,20 @@ complète en double avant.
 
 **En cours**
 - Branche `claude/eloquent-brahmagupta-913xee` (25/12/2026), pas en ligne : « Qui appelle » avec Ubefone, page d'une réservation à quatre onglets, historique. Migrations `20261228100000`, `20261228120000` et `20261228140000` préparées, aucune appliquée.
+- Branche `claude/bold-babbage-hxekuh` (25/12/2026), pas en ligne, part de la précédente : fin d'appel Ubefone rejouée de bout en bout sur une base locale, route des appels fermée (404) tant que sa table manque ; information des clients sur leurs données, durée de conservation, effacement d'un client à sa demande. Aucune migration nouvelle. Deux routes nouvelles à relire par la discussion Sécurité.
 - Mise en service : ouverture de la réservation en ligne, pose sur le site, import du fichier Zenchef. Aucun n'est confirmé.
 
 **Bugs et fragilités connus**
 - Sans l'adresse du site réglée dans Vercel : ni lien de suivi, ni rappel, ni proposition d'horaire **(réglage non vérifié)**.
-- Aucune durée de conservation ni purge des données clients ; aucune mention d'information du client sur la page publique.
+- En ligne aujourd'hui : aucune durée de conservation ni purge des données clients, aucune mention d'information sur la page publique. Écrit sur la branche `claude/bold-babbage-hxekuh`, pas fusionné ; la société et l'adresse de contact restent à saisir par Paul, et l'effacement automatique est éteint tant qu'il ne l'allume pas.
+- Les sauvegardes gardent ce qui a été effacé (clients et numéros des appels) aussi longtemps qu'elles sont gardées : durée à fixer par Paul.
 - Une adresse de contact et une adresse d'expéditeur sont écrites dans le code.
 - L'ancienne table `clients` (événementiel) est lue depuis le navigateur et lisible par tout compte connecté **(à vérifier)**.
 - Trois migrations sont datées des 24 et 25/12 alors qu'elles ont été faites le 23.
 
 **Reste à faire**
-1. Avant d'ouvrir au public : mention d'information, durée de conservation, contrôle de la suppression.
+1. Avant d'ouvrir au public : relecture Sécurité de la branche `claude/bold-babbage-hxekuh`, accord de Paul, puis dans Réglages, « Fichier clients » : société, adresse de contact, durée (3 ans proposés), effacement automatique. Le texte d'information est à faire relire par Paul. Ajouter le traitement au registre de l'entreprise (hors dépôt).
+   Un vrai appel Ubefone reste à relever avant de brancher le téléphone.
 2. Vérifier les réglages dans Vercel, puis un essai complet de bout en bout.
 3. Carte de fidélité : voir le domaine 10, projet à part.
 

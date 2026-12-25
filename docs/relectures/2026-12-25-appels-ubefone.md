@@ -427,3 +427,16 @@ les règles d'accès de `etablissement_params` pour la clé `reservations`.
    cahier, ou jamais ?
 4. Avant d'allumer les messages d'après visite : la demande d'avis part-elle à tous les clients, ou seulement à ceux
    qui ont donné leur accord pour les e-mails ?
+
+## Suite donnée par la discussion Réservations (25/12/2026)
+
+Travail fait sur la branche `claude/bold-babbage-hxekuh`, qui part de la branche relue. Rien n'est fusionné, aucune migration n'est appliquée, la vraie base n'a pas été touchée.
+
+**Point important 1, fin d'appel.** Corrigé dans le commit `ff3d35b` (un « fini » sans heure de décroché termine l'appel, sauf dans les dix secondes qui suivent le décroché ; dans ce doute, l'écran tient l'appel pour fini au bout de cinq minutes). Ajouté ici : `reservationsAppelsBase.test.ts` rejoue l'appel entier en passant par la vraie fonction SQL, sur une base PostgreSQL locale : sonnerie, décroché, fin sans heure donne « répondu » ; doute des dix secondes ; fin au bout de cinq minutes au plus ; appel manqué puis repris ; menu vocal ; plafond par minute ; effacement à quatorze jours ; droits refusés aux visiteurs et aux comptes connectés. 11 cas sur 11. La migration `20261228120000` est passée deux fois de suite sans erreur sur cette base, et son retour arrière aussi.
+La documentation d'Ubefone a pu être lue (centre d'aide) : quatre états, `ringing`, `answered`, `hold`, `completed` ; le même évènement peut arriver plusieurs fois. Elle ne dit pas si le message de fin reprend l'heure de décroché, ni si l'identifiant change d'un poste à l'autre. **Aucun vrai message n'a été relevé : cela reste à faire avant de brancher le téléphone.**
+
+**Point important 2, ordre de mise en ligne.** La route répond 404, sans ligne d'erreur au journal, tant que la table manque (`ff3d35b`). Ajouté ici : `reservationsAppelsRoute.test.ts` (6 cas : code mal formé refusé sans lecture en base ; table absente ; panne de la base sans numéro au journal ; appel noté pour l'établissement du code). L'ordre reste : relecture Sécurité, accord de Paul, sauvegarde, migration `20261228120000`, fusion. Il est écrit dans les fiches 4 et 9, `SUIVI.md` et `docs/BRANCHES.md`.
+
+**Point important 3, numéros de téléphone.** Finalité, durée, lecteurs, sort des sauvegardes et registre sont écrits dans la fiche 4 (« Données des clients ») et rappelés dans la fiche 9. La page de réservation porte désormais un texte d'information, avec un paragraphe « Quand vous nous appelez » dès que le téléphone est branché. Un client effacé à sa demande l'est aussi de la liste des appels. Restent des décisions de Paul : qui voit la liste des quatorze jours ; combien de temps les sauvegardes sont gardées ; annonce vocale ou non chez Ubefone.
+
+**Non fait** : aucun vrai appel ; les points mineurs de cette relecture n'ont pas été repris un par un au-delà de `ff3d35b` ; le bandeau et la liste des appels n'ont pas été revus dans un navigateur dans cette discussion.

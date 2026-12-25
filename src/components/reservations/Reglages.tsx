@@ -1034,7 +1034,7 @@ function CadreDonnees({ b, poser, etabId, enregistre }: PropsCadre<"donnees"> & 
         {lu && (
           <div style={messageEtat(lu.reservations + lu.fiches > 0 ? ATTENTION : INFO)}>
             Avec la durée enregistrée ({dureeLisible(enregistre.dureeMois)}), tout ce qui date d&apos;avant le {jourCourt(lu.limite)} est concerné :{" "}
-            <b>{lu.reservations} réservation{lu.reservations > 1 ? "s" : ""}</b> perdrai{lu.reservations > 1 ? "ent" : "t"} son identité et{" "}
+            <b>{lu.reservations} réservation{lu.reservations > 1 ? "s" : ""}</b> perdrai{lu.reservations > 1 ? "ent leur" : "t son"} identité et{" "}
             <b>{lu.fiches}{lu.reste ? " ou plus" : ""} fiche{lu.fiches > 1 ? "s" : ""}</b> serai{lu.fiches > 1 ? "ent" : "t"} effacée{lu.fiches > 1 ? "s" : ""}.{" "}
             {enregistre.purge ? "L'effacement automatique est allumé : c'est ce qui partira cette nuit et les suivantes." : "L'effacement automatique est éteint : rien ne s'efface."}
           </div>
