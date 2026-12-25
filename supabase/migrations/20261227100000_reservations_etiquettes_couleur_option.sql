@@ -1,13 +1,13 @@
 -- Cahier de réservations : la prise de réservation enrichie (27/12/2026, demande de Paul).
 -- Quatre colonnes sur la réservation : ses étiquettes (type d'événement…), sa couleur, la date limite d'une option, et la
 -- zone demandée par le client (24/12/2026).
--- ÉCRITE, NON APPLIQUÉE. Avant de l'appliquer : relecture par la discussion Sécurité, sauvegarde de la base, puis
--- l'accord de Paul pour cette action précise.
+-- APPLIQUÉE EN PRODUCTION le 25/12/2026, après la sauvegarde et avec l'accord de Paul pour cette action précise.
+-- Relecture par la discussion Sécurité à faire après coup (étape que Paul a accepté de passer).
 -- Retour arrière (efface aussi ce qui aura été saisi dans ces colonnes) :
 -- supabase/retour-arriere/20261227100000_reservations_etiquettes_couleur_option_RETOUR.sql.
 -- Idempotente. Ajout pur : aucune réservation existante n'est modifiée ni supprimée, et les droits de la table ne
 -- changent pas (aucune lecture depuis le navigateur, tout passe par /api/reservations avec la clé de service).
--- Tant qu'elle n'est pas appliquée, le cahier marche comme avant : les réservations se lisent sans ces colonnes, et leur
+-- Sur une base qui ne l'a pas, le cahier marche comme avant : les réservations se lisent sans ces colonnes, et leur
 -- écriture répond « mise à jour de la base non appliquée » sans rien écrire.
 
 alter table public.reservations

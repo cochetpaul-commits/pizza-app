@@ -67,14 +67,15 @@ export function lignesInfo(r: Pick<Reservation, "heure" | "couverts">, largeur: 
 export type Chaise = { x: number; y: number; angle: number };
 /** L'écart entre le bord de la table et le milieu d'une chaise, et la place qu'une chaise demande le long d'un bord (cm) */
 export const RECUL_CHAISE = 9, PAS_CHAISE = 55;
-/** Les chaises d'une table, une par place : en cercle autour d'une table ronde ; face à face sinon, les bouts pour ce qui reste. */
-export function chaisesDe(t: Pick<TablePlan, "forme" | "l" | "p" | "max">): Chaise[] {
+/** Les chaises d'une table, une par place : en cercle autour d'une table ronde ; face à face sinon, les bouts pour ce qui reste.
+ * `tournee` change leur sens quand la forme ne le donne pas : une carrée d'un quart de tour, une ronde d'un demi-écart. */
+export function chaisesDe(t: Pick<TablePlan, "forme" | "l" | "p" | "max" | "tournee">): Chaise[] {
   const n = Math.min(t.max, 24);
   if (t.forme === "rond") return Array.from({ length: n }, (_, i) => {
-    const a = (i / n) * 2 * Math.PI - Math.PI / 2;
+    const a = ((i + (t.tournee ? 0.5 : 0)) / n) * 2 * Math.PI - Math.PI / 2;
     return { x: Math.cos(a) * (t.l / 2 + RECUL_CHAISE), y: Math.sin(a) * (t.p / 2 + RECUL_CHAISE), angle: (a * 180) / Math.PI + 90 };
   });
-  const couche = t.l >= t.p, long = couche ? t.l : t.p, parBord = Math.max(1, Math.floor(long / PAS_CHAISE));
+  const couche = t.l === t.p ? !t.tournee : t.l > t.p, long = couche ? t.l : t.p, parBord = Math.max(1, Math.floor(long / PAS_CHAISE));
   // Les deux longs côtés d'abord ; au-delà de ce qu'ils portent, un bout puis l'autre ; au-delà encore, on se serre sur les longs côtés
   const bouts = Math.min(2, Math.max(0, n - 2 * parBord)), cotes = n - bouts, un = Math.ceil(cotes / 2), deux = cotes - un;
   const cote = (k: number, signe: 1 | -1): Chaise[] => Array.from({ length: k }, (_, i) => {

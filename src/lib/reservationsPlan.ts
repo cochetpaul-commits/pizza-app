@@ -26,6 +26,8 @@ export type TablePlan = {
   enLigne: boolean;
   /** Hors service de réservation : jamais proposée, ni par le cahier ni par le site. À la main, elle reste choisissable */
   bloquee?: boolean;
+  /** Chaises tournées : à gauche et à droite d'une table carrée, décalées autour d'une ronde. Un rectangle suit son grand côté. */
+  tournee?: boolean;
 };
 /** Un élément fixe, sans réservation : mur, bar, comptoir, porte */
 export type DecorPlan = { id: string; nom: string; l: number; p: number; x: number; y: number };
@@ -163,7 +165,7 @@ export function lirePlan(brut: unknown): PlanSalle {
       const min = entre(Math.round(nb(t.min, 1)), 1, 60), max = entre(Math.round(nb(t.max, min)), min, 60);
       const forme: FormeTable = t.forme === "rond" || t.forme === "rectangle" ? t.forme : "carre";
       const l = cote(t.l, 70), p = forme === "rectangle" ? cote(t.p, 70) : l;
-      salle.tables.push({ id: idDe(t.id, `${salle.id}-t${k + 1}`), nom, min, max, forme, l, p, ...dansSalle(nb(t.x, 1), nb(t.y, 1), l, p, salle), enLigne: t.enLigne !== false, ...(t.bloquee === true ? { bloquee: true } : {}) });
+      salle.tables.push({ id: idDe(t.id, `${salle.id}-t${k + 1}`), nom, min, max, forme, l, p, ...dansSalle(nb(t.x, 1), nb(t.y, 1), l, p, salle), enLigne: t.enLigne !== false, ...(t.bloquee === true ? { bloquee: true } : {}), ...(t.tournee === true ? { tournee: true } : {}) });
     }
     for (const [k, bd] of (Array.isArray(s.decors) ? s.decors : []).slice(0, BORNES.decors).entries()) {
       if (!bd || typeof bd !== "object") continue;
