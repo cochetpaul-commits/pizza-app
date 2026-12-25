@@ -31,6 +31,7 @@ import { EchangesAValider } from "@/components/planning/Echanges";
 import { EffectifsJour, type GroupeEffectifs } from "@/components/planning/EffectifsJour";
 import { FriseJour, type GroupeFrise } from "@/components/planning/FriseJour";
 import { PlanningMois } from "@/components/planning/PlanningMois";
+import { correspondRecherche } from "@/lib/planning/recherche";
 import { VueEtiquettes, type CibleEtiquette } from "@/components/planning/VueEtiquettes";
 import { vueEtiquettes } from "@/lib/planning/vueEtiquettes";
 import { bornesService, pausesApres, type ModeGlisse } from "@/lib/planning/frise";
@@ -109,6 +110,7 @@ export function Planning() {
   const [lundi, setLundi] = useState(() => lundiDe(aujourdhui()));
   const [jour, setJour] = useState(() => aujourdhui());
   const [equipe, setEquipe] = useState<string | null>(null);
+  const [recherche, setRecherche] = useState("");
   // Ordre des personnes choisi par le responsable, et personnes d'un autre établissement ajoutées en renfort
   const [ordre, setOrdre] = useState<string[]>([]);
   const [modeOrdre, setModeOrdre] = useState(false);
@@ -313,6 +315,9 @@ export function Planning() {
   }, [lignes, equipesConfig]);
   const groupes = useMemo(() => equipes.filter((n) => !equipe || n === equipe).map((nom) => ({ nom, lignes: trierSelonOrdre(lignes.filter((l) => l.equipe === nom).map((l) => ({ ...l, id: l.employe.id })), ordre) as Ligne[] })), [equipes, equipe, lignes, ordre]);
   const visibles = useMemo(() => groupes.flatMap((g) => g.lignes), [groupes]);
+  // Recherche d'une personne : elle ne filtre que l'affichage ; les totaux, les alertes et les listes des volets restent ceux de toute l'équipe
+  const groupesVus = useMemo(() => recherche.trim() ? groupes.map((g) => ({ ...g, lignes: g.lignes.filter((l) => correspondRecherche(l.nom, recherche)) })).filter((g) => g.lignes.length > 0) : groupes, [groupes, recherche]);
+  const vus = useMemo(() => groupesVus.flatMap((g) => g.lignes), [groupesVus]);
 
   const totalHeures = visibles.reduce((t, l) => t + l.heures, 0);
   const totalContrat = visibles.reduce((t, l) => t + (l.contratHeures ?? 0), 0);
@@ -705,7 +710,7 @@ export function Planning() {
         </thead>
         <tbody>
           {etabId && <tr><td colSpan={8} style={{ padding: 0, borderBottom: `1px solid ${BORD}` }}><NotesJour etablissementId={etabId} semaine={jours} jours={jours} aligne /></td></tr>}
-          {groupes.map((g) => [
+          {groupesVus.map((g) => [
             <tr key={`b-${g.nom}`}><td colSpan={8} style={{ padding: 0 }}>{barreEquipeGrille(g.nom, g.lignes)}</td></tr>,
             ...g.lignes.map((l, rang) => { const segments = segmentsAbsence(absences, l.employe.id, jours); return (
               <tr key={l.employe.id}>
@@ -842,12 +847,12 @@ export function Planning() {
 
   /* ── Effectifs par demi-heure du jour choisi (brouillons compris) ── */
   const jourEffectifs = jours.includes(jour) ? jour : jours[0];
-  const groupesEffectifs: GroupeEffectifs[] = groupes.map((g) => ({
+  const groupesEffectifs: GroupeEffectifs[] = groupesVus.map((g) => ({
     nom: g.nom, couleur: couleurEquipe(g.nom),
     personnes: g.lignes.map((l) => ({ nom: l.nom, services: l.shifts.filter((s) => s.date === jourEffectifs).map((s) => ({ heure_debut: s.heure_debut, heure_fin: s.heure_fin, pauses: normaliserPauses(s.pauses), couleur: couleurShift(s, l), brouillon: s.statut === "brouillon" })) })),
   }));
   /** Frise du jour (ordinateur) : services à déplacer ou à étirer sur l'axe des heures */
-  const groupesFrise: GroupeFrise[] = groupes.map((g) => ({
+  const groupesFrise: GroupeFrise[] = groupesVus.map((g) => ({
     nom: g.nom, couleur: couleurEquipe(g.nom),
     personnes: g.lignes.map((l) => ({ id: l.employe.id, nom: l.nom, modifiable: peutGerer(gerees, l.equipe), services: l.shifts.filter((s) => s.date === jourEffectifs).map((s) => ({ id: s.id, heure_debut: s.heure_debut, heure_fin: s.heure_fin, pauses: normaliserPauses(s.pauses), couleur: couleurShift(s, l), brouillon: s.statut === "brouillon", valide: s.statut === "validé", libelle: (s.poste_id ? posteDe.get(s.poste_id)?.nom : null) ?? "" })) })),
   }));
@@ -871,11 +876,18 @@ export function Planning() {
   );
 
   const selecteurVue = (
-    <select aria-label="Vue du planning" value={vue} onChange={(e) => { if (estVue(e.target.value)) choisirVue(e.target.value); }} style={{ ...BTN, height: 34, borderColor: ACCENT, background: "#f5e9e2", fontWeight: 700 }}>
-      {VUES.map((v) => <option key={v.cle} value={v.cle}>{v.libelle}</option>)}
-    </select>
+    <>
+      <select aria-label="Vue du planning" value={vue} onChange={(e) => { if (estVue(e.target.value)) choisirVue(e.target.value); }} style={{ ...BTN, height: 34, borderColor: ACCENT, background: "#f5e9e2", fontWeight: 700 }}>
+        {VUES.map((v) => <option key={v.cle} value={v.cle}>{v.libelle}</option>)}
+      </select>
+      <span style={{ position: "relative", display: "inline-flex", flex: bureau ? "0 0 210px" : "1 1 150px", minWidth: 0 }}>
+        <input type="text" enterKeyHint="search" autoComplete="off" aria-label="Rechercher une personne" placeholder="Rechercher une personne" value={recherche} onChange={(e) => setRecherche(e.target.value)}
+          style={{ ...CHAMP, width: "100%", borderRadius: 999, padding: "7px 30px 7px 14px", borderColor: recherche.trim() ? ACCENT : BORD }} />
+        {recherche && <button type="button" aria-label="Effacer la recherche" onClick={() => setRecherche("")} style={{ position: "absolute", right: 4, top: 4, width: 28, height: 28, border: "none", background: "none", color: MUTED, cursor: "pointer", fontSize: 16, lineHeight: 1, fontFamily: "inherit" }}>×</button>}
+      </span>
+    </>
   );
-  const ligneDe = new Map(visibles.map((l) => [l.employe.id, l]));
+  const ligneDe = new Map(vus.map((l) => [l.employe.id, l]));
   /** Vue Étiquettes : une carte glissée sur une autre ligne change d'étiquette, sur une autre colonne change de jour */
   const deplacerEtiquette = (s: ShiftPlan, c: CibleEtiquette) => {
     const l = ligneDe.get(s.employe_id);
@@ -905,7 +917,7 @@ export function Planning() {
 
   const vueJour = (
     <div style={{ display: "grid", gap: 12 }}>
-      {(options.grouper ? groupes : [{ nom: "Toute l'équipe", lignes: visibles }]).map((g) => {
+      {(options.grouper ? groupesVus : [{ nom: "Toute l'équipe", lignes: vus }]).map((g) => {
         const cartes = trierCartes(g.lignes.flatMap((l) => {
           const duJour = l.shifts.filter((s) => s.date === jour);
           return duJour.map((s, i) => ({ s, l, premier: i === 0, debut: hhmm(s.heure_debut), nom: l.nom, etiquette: etiquetteDe(s) }));
@@ -934,7 +946,7 @@ export function Planning() {
   /* ── La semaine par personne (téléphone, tablette) : contrat, planifié, absence et écart ── */
   const vueSemaine = (
     <div style={{ display: "grid", gap: 12 }}>
-      {groupes.map((g) => (
+      {groupesVus.map((g) => (
         <div key={g.nom} style={{ display: "grid", gap: 8 }}>
           {barreEquipe(g.nom, g.lignes, true)}
           <div style={{ ...CADRE, borderRadius: 18, overflow: "hidden" }}>
@@ -986,7 +998,7 @@ export function Planning() {
     </div>
   );
 
-  if (vue === "mois") return <PlanningMois selecteur={selecteurVue} moisInitial={lundi.slice(0, 7)} onOuvrirJour={(j) => { setLundi(lundiDe(j)); setJour(j); choisirVue("semaine"); }} />;
+  if (vue === "mois") return <PlanningMois selecteur={selecteurVue} recherche={recherche} moisInitial={lundi.slice(0, 7)} onOuvrirJour={(j) => { setLundi(lundiDe(j)); setJour(j); choisirVue("semaine"); }} />;
 
   return (
     <div style={{ maxWidth: 1400, margin: "0 auto", padding: bureau ? "18px 28px 40px" : "12px 14px 32px", paddingBottom: vue === "jour" || vue === "etiquettes" ? 96 : undefined, display: "grid", gap: bureau ? 16 : 12 }}>
@@ -1161,6 +1173,7 @@ export function Planning() {
 
       {chargement ? <p style={{ textAlign: "center", color: MUTED, padding: 30 }}>Chargement du planning…</p>
         : visibles.length === 0 ? <div style={CADRE}><EtatVide titre="Personne à planifier" texte="Aucun employé actif n'est rattaché à cet établissement, ou tous sont masqués du planning." /></div>
+        : vus.length === 0 ? <div style={{ ...CADRE, padding: 28, textAlign: "center", color: MUTED, fontSize: 14 }}>Personne ne correspond à « {recherche.trim()} ». <button type="button" onClick={() => setRecherche("")} style={{ border: "none", background: "none", color: ACCENT, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", fontSize: 14 }}>Effacer la recherche</button></div>
         : vue === "etiquettes" ? blocEtiquettes
         : large ? (vue === "jour" ? blocFrise : grille)
         : vue === "semaine" ? vueSemaine : vueJour}
