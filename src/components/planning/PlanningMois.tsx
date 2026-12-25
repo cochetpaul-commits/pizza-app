@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabaseClient";
@@ -28,13 +28,14 @@ const CASE: CSSProperties = { width: LARGEUR, minWidth: LARGEUR, height: 34, tex
 const aujourdhui = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Paris" }).format(new Date());
 
 /** Le planning sur un mois : une ligne par personne, une colonne par jour. Lecture seule ; un jour ouvre sa semaine. */
-export function PlanningMois() {
+/** Dans le planning (bouton de vue) : `selecteur` remplace le lien « Vue semaine », `onOuvrirJour` ouvre la semaine sans changer de page. */
+export function PlanningMois({ selecteur, moisInitial, onOuvrirJour }: { selecteur?: ReactNode; moisInitial?: string; onOuvrirJour?: (jour: string) => void } = {}) {
   const { current: etab } = useEtablissement();
   const etabId = etab?.id ?? null;
   const fermeture = etab?.jours_fermeture;
   const bureau = useBureau();
   const router = useRouter();
-  const [mois, setMois] = useState(() => moisDe(aujourdhui()));
+  const [mois, setMois] = useState(() => moisInitial ?? moisDe(aujourdhui()));
   const [charge, setCharge] = useState<string | null>(null);
   const [employes, setEmployes] = useState<Employe[]>([]);
   const [postes, setPostes] = useState<Poste[]>([]);
@@ -90,21 +91,22 @@ export function PlanningMois() {
   const jourAbsences = lignes.reduce((t, l) => t + l.absences, 0);
   const chargement = charge !== `${etabId}|${mois}`;
   const ceJour = aujourdhui();
-  const ouvrir = (j: string) => router.push(`/rh/planning?lundi=${lundiDe(j)}`);
+  const ouvrir = (j: string) => (onOuvrirJour ? onOuvrirJour(j) : router.push(`/rh/planning?lundi=${lundiDe(j)}`));
   const fond = (j: string): string | undefined => (fermes.has(jourSemaine(j)) ? "#f6f2ea" : undefined);
 
   return (
     <div style={{ maxWidth: 1400, margin: "0 auto", padding: bureau ? "18px 28px 40px" : "12px 14px 32px", display: "grid", gap: bureau ? 16 : 12 }}>
       <div>
-        <h1 style={h1(bureau)}>Planning du mois</h1>
+        <h1 style={h1(bureau)}>{selecteur ? "Planning" : "Planning du mois"}</h1>
         <p style={{ margin: "2px 0 0", fontSize: 13, color: MUTED }}>{etab.nom} · {titreMois(mois)}</p>
       </div>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
         <button type="button" style={BTN} onClick={() => setMois(ajouterMois(mois, -1))} aria-label="Mois précédent">‹</button>
         <button type="button" style={filtre(mois === moisDe(ceJour))} onClick={() => setMois(moisDe(ceJour))}>{mois === moisDe(ceJour) ? "Ce mois-ci" : titreMois(mois)}</button>
         <button type="button" style={BTN} onClick={() => setMois(ajouterMois(mois, 1))} aria-label="Mois suivant">›</button>
+        {selecteur}
         <span style={{ flex: 1 }} />
-        <Link href="/rh/planning" style={{ ...BTN, textDecoration: "none", color: SOMBRE }}>Vue semaine</Link>
+        {!selecteur && <Link href="/rh/planning" style={{ ...BTN, textDecoration: "none", color: SOMBRE }}>Vue semaine</Link>}
       </div>
       {erreur && <div role="alert" style={{ ...CADRE, boxShadow: `inset 6px 0 0 ${MAUVAIS}`, padding: "10px 14px 10px 18px", fontSize: 13 }}>{erreur}</div>}
       <div style={{ display: "grid", gridTemplateColumns: bureau ? "repeat(4, minmax(0, 1fr))" : "repeat(2, minmax(0, 1fr))", gap: bureau ? 12 : 8 }}>

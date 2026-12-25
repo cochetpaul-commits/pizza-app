@@ -24,12 +24,15 @@ import { CLE_ORDRE, deplacerDansOrdre, libelleJours, normaliserOrdre, segmentsAb
 import { CLE_POINTEUSE, normaliserPointeuse } from "@/lib/planning/controle";
 import { INDISPO_COLONNES, gene, indisposDuJour, plageIndispo, type Indisponibilite } from "@/lib/planning/indisponibilites";
 import { NotesJour } from "@/components/planning/NotesJour";
-import { ArrowUpDown, BarChart3, CalendarDays, CalendarOff, Check, ChevronDown, ChevronUp, Copy, MoreHorizontal, Move, Settings, SlidersHorizontal, Star, Trash2, UserPlus, Utensils } from "lucide-react";
+import { ArrowUpDown, BarChart3, CalendarOff, Check, ChevronDown, ChevronUp, Copy, MoreHorizontal, Move, Settings, SlidersHorizontal, Star, Trash2, UserPlus, Utensils } from "lucide-react";
 import { AffichageJour, AlertesEtPublication, FicheShift, type OptionsAffichage } from "@/components/planning/VoletsMobile";
 import { APourvoir } from "@/components/planning/APourvoir";
 import { EchangesAValider } from "@/components/planning/Echanges";
 import { EffectifsJour, type GroupeEffectifs } from "@/components/planning/EffectifsJour";
 import { FriseJour, type GroupeFrise } from "@/components/planning/FriseJour";
+import { PlanningMois } from "@/components/planning/PlanningMois";
+import { VueEtiquettes } from "@/components/planning/VueEtiquettes";
+import { vueEtiquettes } from "@/lib/planning/vueEtiquettes";
 import { bornesService, pausesApres, type ModeGlisse } from "@/lib/planning/frise";
 import { estHebdo, ALERTES_DEFAUT, CLE_ALERTES, normaliserAlertes, type ReglesAlertes } from "@/lib/planning/alertes";
 import { etiquetteProposee, etiquettesPour, nomEtiquettePropre, problemeNomEtiquette } from "@/lib/planning/etiquettes";
@@ -63,7 +66,9 @@ type Contrat = { employe_id: string; type: string; heures_semaine: number; jours
 type Absence = AbsenceLigne;
 type Edition = { shift: ShiftPlan | null; employe_id: string; date: string };
 type Ligne = { renfort?: string; employe: Employe; nom: string; poste: Poste | null; equipe: string; contratHeures: number | null; forfait: boolean; joursContrat: number | null; heures: number; alertes: AlertePlan[]; shifts: ShiftPlan[] };
-type Vue = "jour" | "semaine";
+type Vue = "jour" | "semaine" | "mois" | "etiquettes";
+const VUES: { cle: Vue; libelle: string }[] = [{ cle: "jour", libelle: "Jour" }, { cle: "semaine", libelle: "Semaine" }, { cle: "mois", libelle: "Mois" }, { cle: "etiquettes", libelle: "Étiquettes" }];
+const estVue = (v: string | null): v is Vue => VUES.some((x) => x.cle === v);
 
 const COULEUR_EQUIPE_DEFAUT = "#6667AB";
 const SHIFT_COLONNES = "id, employe_id, poste_id, date, heure_debut, heure_fin, pause_minutes, note, statut, source, heures_reelles_debut, heures_reelles_fin, pause_reelle_minutes, pauses, repas, valide_par_nom, valide_le";
@@ -150,6 +155,7 @@ export function Planning() {
   const [semaineChargee, setSemaineChargee] = useState<string | null>(null);
   const [regles, setRegles] = useState<ReglesAlertes>(ALERTES_DEFAUT);
   const [repasDefaut, setRepasDefaut] = useState(false);
+  const [debutSoir, setDebutSoir] = useState(16);
   const [indispos, setIndispos] = useState<Indisponibilite[]>([]);
   const [erreur, setErreur] = useState<string | null>(null);
   const { isGroupAdmin } = useProfile();
@@ -179,7 +185,12 @@ export function Planning() {
   const [voletPublication, setVoletPublication] = useState(false);
   const [occupe, setOccupe] = useState(false);
   const [survol, setSurvol] = useState<string | null>(null);
-  const [vue, setVue] = useState<Vue>(() => (lireLocal(CLE_VUE) === "semaine" ? "semaine" : "jour"));
+  const [vue, setVue] = useState<Vue>(() => {
+    // La dernière vue choisie sur cet appareil ; sinon la semaine sur grand écran (comme Combo), le jour ailleurs
+    const v = lireLocal(CLE_VUE);
+    if (estVue(v)) return v;
+    return typeof window !== "undefined" && window.matchMedia("(min-width: 1100px)").matches ? "semaine" : "jour";
+  });
   const [tri, setTri] = useState<Tri>(() => { const v = lireLocal(CLE_TRI); return estTri(v) ? v : "heure"; });
   const [ouvert, setOuvert] = useState<string | null>(null);
 
@@ -198,10 +209,12 @@ export function Planning() {
   const dimanche = jours[6];
   const etabId = etab?.id ?? null;
 
-  // Arrivée depuis la vue mois : ?lundi=AAAA-MM-JJ ouvre cette semaine.
+  // ?lundi=AAAA-MM-JJ ouvre cette semaine, ?vue=mois (ou jour, semaine, etiquettes) ouvre cette vue.
   useEffect(() => { (async () => {
-    const v = new URLSearchParams(window.location.search).get("lundi");
-    if (v && /^\d{4}-\d{2}-\d{2}$/.test(v)) { await Promise.resolve(); setLundi(lundiDe(v)); setJour(v); }
+    const q = new URLSearchParams(window.location.search), v = q.get("lundi"), w = q.get("vue");
+    await Promise.resolve();
+    if (v && /^\d{4}-\d{2}-\d{2}$/.test(v)) { setLundi(lundiDe(v)); setJour(v); }
+    if (estVue(w)) setVue(w);
   })(); }, []);
 
   /* ── Chargement ── */
@@ -225,7 +238,9 @@ export function Planning() {
       setShiftsTypes(normaliserShiftsTypes(t));
       setSemainesFav(normaliserSemainesFavorites(await loadEtabParam<unknown>(etabId, CLE_SEMAINES_FAVORITES)));
       setRegles(normaliserAlertes(await loadEtabParam<unknown>(etabId, CLE_ALERTES)));
-      setRepasDefaut(normaliserPointeuse(await loadEtabParam<unknown>(etabId, CLE_POINTEUSE)).repasDefaut);
+      const pointeuse = normaliserPointeuse(await loadEtabParam<unknown>(etabId, CLE_POINTEUSE));
+      setRepasDefaut(pointeuse.repasDefaut);
+      setDebutSoir(pointeuse.debutSoir);
       setOrdre(normaliserOrdre(await loadEtabParam<unknown>(etabId, CLE_ORDRE)));
       // Les personnes des autres établissements, qu'on peut ajouter en renfort sur une semaine
       const [autres, noms] = await Promise.all([
@@ -855,6 +870,23 @@ export function Planning() {
       choixJour={large ? jours.map((j) => ({ cle: j, libelle: `${JOURS_COURTS[jourSemaine(j)]} ${numeroJour(j)}`, actif: j === jourEffectifs, onChoisir: () => setJour(j) })) : undefined} />
   );
 
+  const selecteurVue = (
+    <select aria-label="Vue du planning" value={vue} onChange={(e) => { if (estVue(e.target.value)) choisirVue(e.target.value); }} style={{ ...BTN, height: 34, borderColor: ACCENT, background: "#f5e9e2", fontWeight: 700 }}>
+      {VUES.map((v) => <option key={v.cle} value={v.cle}>{v.libelle}</option>)}
+    </select>
+  );
+  const ligneDe = new Map(visibles.map((l) => [l.employe.id, l]));
+  const blocEtiquettes = (
+    <VueEtiquettes
+      blocs={vueEtiquettes(shiftsSemaine.filter((s) => ligneDe.has(s.employe_id)), (s) => {
+        const p = s.poste_id ? posteDe.get(s.poste_id) : null, l = ligneDe.get(s.employe_id)!;
+        return { equipe: l.equipe, etiquette: p && p.type === "etiquette" ? { id: p.id, nom: sansEmoji(p.nom), couleur: p.couleur } : null };
+      }, debutSoir, equipes)}
+      jours={jours} aujourdhui={aujourdhui()} fermes={fermes} debutSoir={debutSoir} etroit={!large}
+      nomDe={(s) => ligneDe.get(s.employe_id)?.nom ?? ""} couleurEquipe={couleurEquipe}
+      onOuvrir={(s) => setEdition({ shift: s, employe_id: s.employe_id, date: s.date })} />
+  );
+
   const vueJour = (
     <div style={{ display: "grid", gap: 12 }}>
       {(options.grouper ? groupes : [{ nom: "Toute l'équipe", lignes: visibles }]).map((g) => {
@@ -938,8 +970,10 @@ export function Planning() {
     </div>
   );
 
+  if (vue === "mois") return <PlanningMois selecteur={selecteurVue} moisInitial={lundi.slice(0, 7)} onOuvrirJour={(j) => { setLundi(lundiDe(j)); setJour(j); choisirVue("semaine"); }} />;
+
   return (
-    <div style={{ maxWidth: 1400, margin: "0 auto", padding: bureau ? "18px 28px 40px" : "12px 14px 32px", paddingBottom: !large && vue === "jour" ? 96 : undefined, display: "grid", gap: bureau ? 16 : 12 }}>
+    <div style={{ maxWidth: 1400, margin: "0 auto", padding: bureau ? "18px 28px 40px" : "12px 14px 32px", paddingBottom: vue === "jour" || vue === "etiquettes" ? 96 : undefined, display: "grid", gap: bureau ? 16 : 12 }}>
       <div>
         <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <h1 style={h1(bureau)}>Planning</h1>
@@ -952,6 +986,7 @@ export function Planning() {
         <button type="button" style={BTN} onClick={() => allerA(ajouterJours(lundi, -7))} aria-label="Semaine précédente">‹</button>
         <button type="button" style={filtre(lundi === lundiDe(aujourdhui()))} onClick={() => { setLundi(lundiDe(aujourdhui())); setJour(aujourdhui()); }}>{lundi === lundiDe(aujourdhui()) ? "Cette semaine" : `Semaine ${numeroSemaine(lundi)}`}</button>
         <button type="button" style={BTN} onClick={() => allerA(ajouterJours(lundi, 7))} aria-label="Semaine suivante">›</button>
+        {selecteurVue}
         {equipes.length > 1 && (
           <span role="group" aria-label="Filtrer par équipe" style={{ display: "flex", gap: 6, flexWrap: "wrap", marginLeft: bureau ? 8 : 0 }}>
             <button type="button" style={filtre(equipe === null)} onClick={() => setEquipe(null)}>Toutes</button>
@@ -959,12 +994,11 @@ export function Planning() {
           </span>
         )}
         <span style={{ flex: 1 }} />
-        <Link href="/rh/planning/mois" aria-label="Vue mois" title="Vue mois" style={{ ...ICONE_BARRE, textDecoration: "none" }}><CalendarDays size={17} /></Link>
         <button type="button" aria-label="Ajouter une absence" title="Ajouter une absence" style={ICONE_BARRE} onClick={() => setEditionAbsence({ absence: null, employe_id: "", date: large ? lundi : jour })}><CalendarOff size={17} /></button>
         {ailleurs.length > 0 && <button type="button" aria-label="Ajouter une personne d'un autre établissement" title="Ajouter une personne d'un autre établissement" aria-pressed={ajoutRenfort !== null} style={{ ...ICONE_BARRE, ...(ajoutRenfort !== null ? ICONE_ACTIVE : null) }} onClick={() => setAjoutRenfort(ajoutRenfort ? null : { id: "", equipe: equipe ?? equipes[0] ?? "" })}><UserPlus size={17} /></button>}
-        {large && <button type="button" aria-label={modeOrdre ? "Terminer l'ordre" : "Changer l'ordre des personnes"} title={modeOrdre ? "Terminer l'ordre" : "Changer l'ordre des personnes"} aria-pressed={modeOrdre} style={{ ...ICONE_BARRE, ...(modeOrdre ? ICONE_ACTIVE : null) }} onClick={() => setModeOrdre(!modeOrdre)}><ArrowUpDown size={17} /></button>}
+        {large && vue === "semaine" && <button type="button" aria-label={modeOrdre ? "Terminer l'ordre" : "Changer l'ordre des personnes"} title={modeOrdre ? "Terminer l'ordre" : "Changer l'ordre des personnes"} aria-pressed={modeOrdre} style={{ ...ICONE_BARRE, ...(modeOrdre ? ICONE_ACTIVE : null) }} onClick={() => setModeOrdre(!modeOrdre)}><ArrowUpDown size={17} /></button>}
         {large && <button type="button" aria-label="Budget de la semaine" title="Budget de la semaine : ventes, heures, productivité, coût, effectif conseillé" aria-pressed={bandeBudget} style={{ ...ICONE_BARRE, ...(bandeBudget ? ICONE_ACTIVE : null) }} onClick={() => setBandeBudget(!bandeBudget)}><BarChart3 size={17} /></button>}
-        {large && <button type="button" aria-label="Shifts favoris à glisser dans le planning" title="Shifts favoris à glisser dans le planning" aria-pressed={bandeFavoris} style={{ ...ICONE_BARRE, ...(bandeFavoris ? ICONE_ACTIVE : null) }} onClick={() => setBandeFavoris(!bandeFavoris)}><Star size={17} /></button>}
+        {large && vue === "semaine" && <button type="button" aria-label="Shifts favoris à glisser dans le planning" title="Shifts favoris à glisser dans le planning" aria-pressed={bandeFavoris} style={{ ...ICONE_BARRE, ...(bandeFavoris ? ICONE_ACTIVE : null) }} onClick={() => setBandeFavoris(!bandeFavoris)}><Star size={17} /></button>}
         {isGroupAdmin && <Link href="/rh/planning/configuration" aria-label="Configurer le planning" title="Configurer le planning" style={{ ...ICONE_BARRE, textDecoration: "none" }}><Settings size={17} /></Link>}
         <span style={{ position: "relative" }} onClick={(e) => e.stopPropagation()}>
           <button type="button" aria-label="Autres actions" title="Autres actions" aria-expanded={menuBarre} style={{ ...ICONE_BARRE, ...(menuBarre ? ICONE_ACTIVE : null) }} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setPosMenu({ top: r.bottom + 6, left: Math.max(8, Math.min(r.right - 250, window.innerWidth - 258)) }); setMenuBarre(!menuBarre); }}><MoreHorizontal size={17} /></button>
@@ -1031,8 +1065,6 @@ export function Planning() {
       {!large && (
         <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
           <span role="group" aria-label="Affichage" style={{ display: "flex", gap: 6 }}>
-            <button type="button" style={filtre(vue === "jour")} aria-pressed={vue === "jour"} onClick={() => choisirVue("jour")}>Jour</button>
-            <button type="button" style={filtre(vue === "semaine")} aria-pressed={vue === "semaine"} onClick={() => choisirVue("semaine")}>Semaine</button>
             <Link href="/mon-planning" style={{ ...filtre(false), textDecoration: "none" }}>Mes shifts</Link>
           </span>
           <span style={{ flex: 1 }} />
@@ -1048,7 +1080,7 @@ export function Planning() {
 
       {etabId && <EchangesAValider etablissementId={etabId} onValide={chargerSemaine} />}
 
-      {large && bandeFavoris && (
+      {large && vue === "semaine" && bandeFavoris && (
         <div style={{ ...CADRE, padding: "10px 12px", display: "flex", gap: 8, alignItems: "center", overflowX: "auto" }}>
           <span style={{ ...INTERTITRE, flexShrink: 0 }}>Favoris</span>
           {shiftsTypes.length === 0
@@ -1113,17 +1145,19 @@ export function Planning() {
 
       {chargement ? <p style={{ textAlign: "center", color: MUTED, padding: 30 }}>Chargement du planning…</p>
         : visibles.length === 0 ? <div style={CADRE}><EtatVide titre="Personne à planifier" texte="Aucun employé actif n'est rattaché à cet établissement, ou tous sont masqués du planning." /></div>
-        : large ? grille : vue === "semaine" ? vueSemaine : vueJour}
+        : vue === "etiquettes" ? blocEtiquettes
+        : large ? (vue === "jour" ? blocFrise : grille)
+        : vue === "semaine" ? vueSemaine : vueJour}
 
-      {!chargement && visibles.length > 0 && (large ? blocFrise : vue === "jour" && blocEffectifs)}
+      {!chargement && visibles.length > 0 && !large && vue === "jour" && blocEffectifs}
 
       {!chargement && visibles.length > 0 && (
         <p style={{ margin: 0, fontSize: 12, color: MUTED, lineHeight: 1.6 }}>
-          Contour en pointillé : shift en brouillon, pas encore publié. La pastille à côté du nom donne l’écart au contrat (planifié + absence − contrat).{large ? " Glisser un shift pour le déplacer, avec la touche Alt pour le copier." : ""}
+          Contour en pointillé : shift en brouillon, pas encore publié. La pastille à côté du nom donne l’écart au contrat (planifié + absence − contrat).{large && vue === "semaine" ? " Glisser un shift pour le déplacer, avec la touche Alt pour le copier." : ""}{large && vue === "jour" ? " Dans la frise, tirer un bord pour changer les horaires." : ""}{vue === "etiquettes" ? " Un service est rangé au midi ou au soir d'après son heure de début ; les absences ne figurent pas dans cette vue." : ""}
         </p>
       )}
 
-      {!large && vue === "jour" && !chargement && visibles.length > 0 && (
+      {(vue === "jour" || vue === "etiquettes") && !chargement && visibles.length > 0 && (
         <div style={{ position: "fixed", right: 18, bottom: 18, zIndex: 30, display: "grid", gap: 8, justifyItems: "end" }}>
           {menuPlus && (
             <div role="menu" style={{ display: "grid", gap: 6, justifyItems: "end" }}>
