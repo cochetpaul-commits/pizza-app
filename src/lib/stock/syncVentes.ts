@@ -27,6 +27,24 @@ export const joursEntre = (du: string, au: string): string[] => {
   return out;
 };
 
+export type Touche = { id: string; name: string | null; ingredient_id: string | null; kitchen_recipe_id: string | null; active: boolean | null };
+
+/**
+ * Une touche par nom : la touche active d'abord ; une touche retirée de la caisse ne sert que si aucune touche
+ * active ne porte ce nom. À égalité, celle qui est reliée à un produit ou à une fiche.
+ */
+export function choisirTouches(touches: Touche[]): Touche[] {
+  const rang = (t: Touche) => (t.active ? 2 : 0) + (t.ingredient_id || t.kitchen_recipe_id ? 1 : 0);
+  const parNom = new Map<string, Touche>();
+  for (const t of touches) {
+    const k = String(t.name ?? "").trim().toLowerCase();
+    if (!k) continue;
+    const deja = parNom.get(k);
+    if (!deja || rang(t) > rang(deja)) parNom.set(k, t);
+  }
+  return [...parNom.values()];
+}
+
 export type ResultatSync = { jours: number; lignes_ventes: number; touches_reconnues: number; touches_inconnues: number; fiches_decomposees: number; mouvements: number };
 
 export async function syncVentesEtab(etabId: string, du: string, au: string): Promise<ResultatSync> {
@@ -42,11 +60,13 @@ export async function syncVentesEtab(etabId: string, du: string, au: string): Pr
   res.lignes_ventes = ventes?.length ?? 0;
 
   const [{ data: products }, { data: doseMaps }] = await Promise.all([
-    supabaseAdmin.from("popina_products").select("id, name, ingredient_id, kitchen_recipe_id").eq("active", true),
+    // Touches retirées de la caisse comprises (25/12/2026) : au changement de carte, les anciennes touches passent
+    // inactives, et recalculer des jours passés perdait alors les sorties de stock des plats de l'ancienne carte.
+    supabaseAdmin.from("popina_products").select("id, name, ingredient_id, kitchen_recipe_id, active").order("id"),
     supabaseAdmin.from("popina_dose_map").select("popina_product_id, ingredient_id, dose, dose_unit"),
   ]);
   const toucheParNom = new Map<string, { id: string; ingredient_id: string | null; kitchen_recipe_id: string | null }>();
-  for (const p of products ?? []) { const k = String(p.name ?? "").trim().toLowerCase(); if (k) toucheParNom.set(k, p as { id: string; ingredient_id: string | null; kitchen_recipe_id: string | null }); }
+  for (const p of choisirTouches((products ?? []) as Touche[])) toucheParNom.set(String(p.name ?? "").trim().toLowerCase(), p);
   const dosesParTouche = new Map<string, { ingredient_id: string; dose: number; unite: string }[]>();
   for (const d of doseMaps ?? []) {
     const arr = dosesParTouche.get(d.popina_product_id as string) ?? [];
