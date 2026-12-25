@@ -11,6 +11,7 @@ Le cahier de réservations de Bello Mio (prises au téléphone, sur place ou en 
 | `/reservations` | Le cahier : un service à l'écran (midi ou soir), lu par créneau, onglets qui filtrent, recherche dans la journée, prise de réservation, onze états, plan de salle à côté de la liste (plein écran sur iPad debout et téléphone), fiche client, message et proposition d'horaire, feuille de service à imprimer (bouton au bas de la liste). Se relit seul toutes les 15 secondes et dès que la connexion revient. | Autorisation « Cahier de réservations » (`salle.reservations`). Accordée par défaut à toute l'équipe, retirable sur la fiche employé. Le menu ne montre pas l'entrée pour Piccola Mia. |
 | `/reservations?reglage=atelier` | Atelier de dessin des plans de salle, ouvert dans le cahier. | Managers et direction. |
 | `/reservations/reglages` | Réglages du cahier en sous-menus par sujet (horaires, créneaux, places et jardin, zones, prise, exceptions, en ligne, téléphone, plans, étiquettes, habitués, fichier clients) : liste à gauche dès 1000 px, pilules en dessous ; à droite les cadres du sujet choisi, chacun avec son bouton « Enregistrer ». `?reglage=<clé>` ouvre le sous-menu (la clé d'un cadre mène à son sous-menu). Les saisies en attente sont gardées d'un sous-menu à l'autre. | Autorisation du cahier ET rôle manager ou direction (page et serveur). |
+| `/reservations/statistiques` | Statistiques du cahier (25/12/2026), voir la section du même nom. | Managers et direction qui ont le cahier. |
 | `/reservations/clients` | Fichier clients (23/12/2026) : nombre de fiches, recherche (nom, prénom, numéro, e-mail), filtres Tous, Les plus fidèles, Bloqués, Accord e-mails, liste par pages de 50, ouverture de la fiche, bouton « Nouveau client ». Tableau sur grand écran, cartes sur tablette et téléphone. Lien depuis le cahier, Paramètres et le sous-menu « Fichier clients » des réglages. | Autorisation du cahier ET rôle manager ou direction (page et serveur). Un équipier garde seulement la fiche ouverte depuis une réservation. |
 | `/reservations/import-clients` | Reprise du fichier clients de Zenchef (CSV lu dans le navigateur, envoyé par lots). Ouvert depuis Paramètres. | Direction seulement (`group_admin`), page et serveur. |
 | `/reserver?etab=<slug>` | Page publique de réservation, sans menu ni connexion, prévue pour une iframe du site. Non indexée par les moteurs de recherche. | Tout le monde, mais fermée tant que le réglage « ouvert » n'est pas activé. |
@@ -143,9 +144,20 @@ Demande de Paul : en tapant un numéro, un nom ou un prénom, voir le client pro
 - La route ne sert pas à parcourir le fichier : 6 fiches, pas de page, pas de total, ni nom ni numéro dans les journaux. Il n'y a pas de limite au nombre de demandes.
 - Le bandeau du client reconnu (`ResumeClient`, allégé le 24/12/2026 : « ça fait trop gros ») : ni titre ni accord pour les e-mails. Nom, étiquettes à la suite (VIP, niveau, allergies, puis les autres), numéro et e-mail, puis « 3 venues · dernière le 24 décembre » et les absences. L'accord se lit sur la fiche client et dans les cases de la prise.
 
+## Statistiques (25/12/2026)
+
+Page `/reservations/statistiques` (lien au bas de la liste du jour), route GET `/api/reservations/statistiques?du&au`, managers et direction. Règles pures : `reservationsStatistiques.ts`. Écrit le 25/12/2026, pas encore en ligne.
+
+- La route ne rend que des nombres : aucun nom, numéro ni identifiant de client. Elle ne fait que lire. Une lecture en échec est dite, jamais un total partiel. À faire relire par la discussion Sécurité (nouvelle route).
+- La journée en cours n'est jamais comptée. Un an au plus. Comparaison avec la période d'avant de même longueur, seulement si le cahier était déjà tenu à son premier jour.
+- Un couvert compte comme dans le cahier (`compte`). Une réservation passée restée « attendue » est comptée comme venue, et un message le dit.
+- **Remplissage** : couverts à l'abri face aux places à l'abri des zones ouvertes (même règle que le cahier, `placesOuvertes`), par service ouvert depuis la première réservation du cahier. Le jardin est à part : la météo passée n'est pas gardée. **Piège** : ce sont les places et les horaires réglés aujourd'hui, même pour les mois passés.
+- **No-show** : parmi les réservations venues ou pas venues, sans les annulées. **Annulations** : parmi toutes celles qui ont été prises. La liste d'attente est hors de tout.
+- **Nouveau client** : aucune visite avant la période, ni dans le cahier ni dans l'ancien outil. Compté une fois. Une réservation sans fiche est dite à part.
+
 ## Les deux tags automatiques d'un client (25/12/2026)
 
-Demande de Paul, d'après son document sur les tags de Zenchef. Deux calculs à l'affichage, jamais écrits sur la fiche. Dessins : `TagsClient.tsx`. Écrit le 25/12/2026, pas encore en ligne.
+Demande de Paul, d'après son document sur les tags de Zenchef. Deux calculs à l'affichage, jamais écrits sur la fiche. Dessins : `TagsClient.tsx`.
 
 **1. Le statut, selon le nombre de visites** (`reservationsNiveaux.ts`)
 - Un visage dans un rond teinté : Client normal (0, gris), Bon client (1 à 2, jaune), Très bon client (3 à 8, orange), Excellent client (9 et plus, rouge, des étoiles dans les yeux). Le visage suit le rang du statut, pas son nom.
