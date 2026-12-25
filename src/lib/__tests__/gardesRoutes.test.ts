@@ -14,6 +14,7 @@ const GARDE = /roleDenied|etabAccessDenied|adminAppelant|callerProfile|[cC]ronUn
 /** Routes ouvertes exprès, sans compte : la même liste que src/middleware.ts. En ajouter une se décide avec Paul. */
 const OUVERTES = [
   "client-error/route.ts", // plantages du navigateur, taille bornée, aucune lecture
+  "public/appels/route.ts", // appels envoyés par Ubefone : code secret de 256 bits dans l'adresse, écriture seule, 404 tant que la table manque
   "public/reservations/route.ts", // réservation en ligne, fermée tant que le réglage n'est pas activé
   "public/reservations/suivi/route.ts", // suivi par le client, jeton secret
   "version/route.ts", // numéro de version, aucune donnée
