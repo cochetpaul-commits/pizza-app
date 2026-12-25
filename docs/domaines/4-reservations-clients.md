@@ -145,7 +145,7 @@ Demande de Paul : en tapant un numéro, un nom ou un prénom, voir le client pro
 
 ## Les deux tags automatiques d'un client (25/12/2026)
 
-Demande de Paul, d'après son document sur les tags de Zenchef. Deux calculs à l'affichage, jamais écrits sur la fiche. Dessins : `TagsClient.tsx`. Écrit le 25/12/2026, pas encore en ligne.
+Demande de Paul, d'après son document sur les tags de Zenchef. Deux calculs à l'affichage, jamais écrits sur la fiche. Dessins : `TagsClient.tsx`.
 
 **1. Le statut, selon le nombre de visites** (`reservationsNiveaux.ts`)
 - Un visage dans un rond teinté : Client normal (0, gris), Bon client (1 à 2, jaune), Très bon client (3 à 8, orange), Excellent client (9 et plus, rouge, des étoiles dans les yeux). Le visage suit le rang du statut, pas son nom.
