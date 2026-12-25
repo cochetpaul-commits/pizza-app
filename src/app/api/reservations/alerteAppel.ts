@@ -4,6 +4,10 @@ import { notifyUsers } from "@/lib/pushNotify";
 import { hasPermission } from "@/lib/permissions";
 import { permissionsEmploye } from "@/lib/commandeEnvoi";
 import { PREFIXE_ESSAI, type EvenementAppel } from "@/lib/reservationsAppels";
+import { LIBELLE_FREQUENCE } from "@/lib/reservationsFrequence";
+import { niveauClient } from "@/lib/reservationsNiveaux";
+import { lireReglagesEtab } from "./acces";
+import { reconnaitre } from "./telephone";
 import { CLE_APPAREILS, MEME_APPEL_SECONDES, lireAppareils, premierQuiSonne, texteAlerte, type AppareilAppel } from "@/lib/reservationsAppelsAlerte";
 
 /**
@@ -47,11 +51,17 @@ export async function prevenirAppel(etabId: string, e: EvenementAppel): Promise<
     const autorises = await comptesAutorises(etabId, [...new Set(appareils.map((a) => a.compte))]);
     const cibles = new Set(appareils.filter((a) => autorises.has(a.compte)).map((a) => `${a.compte}/${a.empreinte}`));
     if (cibles.size === 0) return;
-    const { data: fiche, error: e2 } = await supabaseAdmin.from("reservation_clients").select("nom, prenom").eq("etablissement_id", etabId).eq("telephone", e.telephone).limit(1).maybeSingle();
-    if (e2) throw new Error(e2.code ?? "erreur");
-    const message = texteAlerte(fiche ? { nom: String(fiche.nom ?? ""), prenom: (fiche.prenom as string | null) ?? null } : null, e.telephone, e.appel.startsWith(PREFIXE_ESSAI));
+    // Comme le bandeau : la fiche du client, sinon le nom de sa prochaine réservation. Lu sans les étiquettes réservées.
+    const [connu, reglages] = await Promise.all([reconnaitre(etabId, [e.telephone], false), lireReglagesEtab(etabId)]);
+    const { client = null, prochaine = null } = connu.get(e.telephone) ?? {};
+    const qui = client
+      ? { nom: client.nom, prenom: client.prenom, statut: niveauClient(reglages.habitues, client.visites)?.nom ?? null, frequence: client.frequence ? LIBELLE_FREQUENCE[client.frequence] : null }
+      : prochaine ? { nom: prochaine.nom, prenom: prochaine.prenom } : null;
+    const message = texteAlerte(qui, e.telephone, e.appel.startsWith(PREFIXE_ESSAI));
     await notifyUsers([...autorises], { ...message, url: "/reservations/appels" }, (compte, adresse) => cibles.has(`${compte}/${empreinteAppareil(adresse)}`));
   } catch (x) {
-    console.error("[appels] notification non partie :", x instanceof Error ? x.message : "erreur");
+    // Seulement un code d'erreur de la base : tout autre message pourrait porter un nom ou un numéro
+    const code = x instanceof Error && /^[A-Z0-9]{1,10}$/.test(x.message) ? x.message : "erreur";
+    console.error("[appels] notification non partie :", code);
   }
 }

@@ -10,8 +10,8 @@ export const dynamic = "force-dynamic";
 /**
  * Cet appareil veut-il être prévenu des appels quand l'application est fermée ? (25/12/2026)
  * POST { action: "etat" | "activer" | "arreter", adresse } où `adresse` est l'adresse d'envoi des notifications de cet
- * appareil, déjà enregistrée pour ce compte (/api/push/subscribe). Toute personne qui a le cahier, pour son appareil et
- * son compte seulement. Rend { actif }. La base ne garde que l'empreinte de l'adresse.
+ * appareil, déjà enregistrée pour ce compte (/api/push/subscribe). Activer : managers et direction seulement (décision de
+ * Paul du 25/12/2026). Lire et arrêter : toute personne qui a le cahier, pour son appareil et son compte. Rend { actif, peut }. La base ne garde que l'empreinte de l'adresse.
  */
 const json = (corps: unknown, status = 200) => NextResponse.json(corps, { status, headers: { "Cache-Control": "no-store" } });
 const PANNE = "Le choix n'a pas pu être enregistré. Réessayez.";
@@ -27,7 +27,8 @@ export async function POST(req: NextRequest) {
     let lu;
     try { lu = await lireAppareilsEtab(a.etabId); } catch { return json({ error: PANNE }, 500); }
     const actif = lu.appareils.some((x) => x.compte === a.userId && x.empreinte === empreinte);
-    if (c.action === "etat" || (c.action === "arreter") === !actif) return json({ actif });
+    if (c.action === "etat" || (c.action === "arreter") === !actif) return json({ actif, peut: a.manager });
+    if (c.action === "activer" && !a.manager) return json({ error: "Réservé aux managers et à la direction." }, 403);
     let suite = sansAppareil(lu.appareils, a.userId, empreinte);
     if (c.action === "activer") {
       // Seul un appareil déjà abonné sous ce compte peut être ajouté : pas d'adresse d'un autre
@@ -39,7 +40,7 @@ export async function POST(req: NextRequest) {
       suite = ajoute;
     }
     const ecrit = await ecrireParam(a.etabId, a.userId, CLE_APPAREILS, { appareils: suite }, lu.version);
-    if (ecrit === "ok") return json({ actif: c.action === "activer" });
+    if (ecrit === "ok") return json({ actif: c.action === "activer", peut: a.manager });
     if (ecrit === "erreur") return json({ error: PANNE }, 500);
   }
   return json({ error: PANNE }, 409);

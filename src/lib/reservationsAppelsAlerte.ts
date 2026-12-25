@@ -3,9 +3,10 @@ import { afficherTelephone } from "@/lib/reservations";
 /**
  * La notification d'un appel quand l'application est fermée (25/12/2026, décision de Paul relue par la Sécurité).
  * Elle s'affiche sur l'écran verrouillé, avant le code de l'appareil : elle porte le nom et le numéro de qui appelle,
- * et rien d'autre (ni allergie, ni « client bloqué », ni étiquette, ni nombre de venues).
- * Elle ne part que vers les appareils où quelqu'un qui a le cahier l'a demandée, un par un : jamais vers tous les
- * téléphones de l'équipe d'office.
+ * son statut et sa fréquence (ajoutés à la demande de Paul le 25/12/2026), et rien d'autre : ni allergie, ni
+ * « client bloqué », ni « déjà pas venu », ni étiquette, ni nombre de venues.
+ * Elle ne part que vers les appareils où un responsable l'a demandée, un par un : jamais vers tous les téléphones
+ * de l'équipe d'office.
  */
 export const CLE_APPAREILS = "reservations_appels_appareils";
 export const APPAREILS_MAX = 30;
@@ -46,8 +47,8 @@ export function premierQuiSonne(lignes: readonly { appel_id: string; sonne_le: s
   return premiere.appel_id === appel;
 }
 
-/** Le nom et le numéro, rien d'autre */
-export function texteAlerte(qui: { nom: string; prenom: string | null } | null, telephone: string, essai = false): { title: string; body: string } {
+/** Le nom, le numéro, le statut et la fréquence, rien d'autre */
+export function texteAlerte(qui: { nom: string; prenom: string | null; statut?: string | null; frequence?: string | null } | null, telephone: string, essai = false): { title: string; body: string } {
   const nom = qui ? [qui.prenom, qui.nom].map((x) => (x ?? "").trim()).filter(Boolean).join(" ").slice(0, 80) : "";
-  return { title: `${essai ? "Essai : " : ""}${nom ? `${nom} appelle` : "Appel entrant"}`, body: afficherTelephone(telephone) };
+  return { title: `${essai ? "Essai : " : ""}${nom ? `${nom} appelle` : "Appel entrant"}`, body: [afficherTelephone(telephone), qui?.statut, qui?.frequence].map((x) => (x ?? "").trim().slice(0, 40)).filter(Boolean).join(" · ") };
 }

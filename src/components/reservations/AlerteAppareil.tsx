@@ -7,8 +7,8 @@ import { enregistrerAbonnement, getCurrentSubscription, getPushPermission, isPwa
 
 /**
  * « Prévenir cet appareil quand l'application est fermée » (25/12/2026, demande de Paul). Le choix vaut pour cet
- * appareil et ce compte seulement, et se défait ici. La notification montre le nom et le numéro, écran verrouillé compris :
- * le cadre le dit avant qu'on l'active.
+ * appareil et ce compte seulement, et se défait ici. Réservé aux responsables. La notification montre le nom, le numéro, le
+ * statut et la fréquence, écran verrouillé compris : le cadre le dit avant qu'on l'active.
  */
 type Etat = "lecture" | "installer" | "impossible" | "bloque" | "non" | "oui";
 
@@ -72,7 +72,7 @@ export function AlerteAppareil({ etabId }: { etabId: string }) {
           {etat === "installer" ? "Sur iPad et iPhone, ajoutez d'abord l'application à l'écran d'accueil (bouton Partager de Safari, puis « Sur l'écran d'accueil »), et ouvrez-la depuis son icône."
             : etat === "impossible" ? "Ce navigateur ne sait pas recevoir de notifications."
             : etat === "bloque" ? "Les notifications sont bloquées pour cette application. Autorisez-les dans les réglages de l'appareil, puis revenez ici."
-            : "Une notification montre le nom et le numéro de qui appelle, même écran verrouillé. À activer sur la tablette du restaurant, pas sur un téléphone personnel."}
+            : "Une notification montre le nom, le numéro, le statut et la fréquence de qui appelle, même écran verrouillé. À activer sur la tablette du restaurant, pas sur un téléphone personnel."}
         </div>
         {erreur && <div role="alert" style={{ ...messageEtat(MAUVAIS), marginTop: 4 }}>{erreur}</div>}
       </div>
