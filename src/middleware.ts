@@ -17,6 +17,8 @@ import { NextRequest, NextResponse } from "next/server";
  *    sans connexion. La route se garde seule : elle ne répond qu'à qui tient le jeton secret reçu par e-mail,
  *    ne rend que sa réservation (prénom, date, heure, personnes, état) et ne permet que de l'annuler ou de la
  *    reconfirmer ; les essais sont comptés par adresse de connexion.
+ *  - POST /api/public/appels (ce chemin exact) : les appels du restaurant envoyés par Ubefone, sans connexion. La
+ *    route se garde seule : code secret dans l'adresse (la base n'en a que l'empreinte), écriture seule, aucune donnée rendue.
  */
 const PUBLIC_EXACT = new Set(["/api/version", "/api/client-error"]);
 
@@ -30,6 +32,8 @@ function isPublic(req: NextRequest): boolean {
   if ((req.method === "GET" || req.method === "POST") && pathname === "/api/public/reservations") return true;
   // Suivi d'une réservation par le client : jeton secret vérifié dans la route
   if ((req.method === "GET" || req.method === "POST") && pathname === "/api/public/reservations/suivi") return true;
+  // Appels du restaurant envoyés par Ubefone : code secret vérifié dans la route
+  if (req.method === "POST" && pathname === "/api/public/appels") return true;
   if (req.method === "GET" && pathname === "/api/pennylane/sync") return true;
   if (req.method === "GET" && pathname === "/api/meteo" && searchParams.get("action") === "fetch") return true;
   return false;

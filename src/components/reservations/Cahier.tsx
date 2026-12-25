@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ACCENT, ATTENTION, BON, BORD, BTN, CADRE, INTERTITRE, MAUVAIS, MUTED, SOMBRE, foncee, pastille } from "@/components/ui/charte";
-import { ChartColumn, Bolt, BookOpen, ChevronLeft, LayoutGrid, Printer, UserPlus } from "lucide-react";
+import { ChartColumn, Bolt, BookOpen, ChevronLeft, LayoutGrid, Printer, UserPlus, PhoneIncoming } from "lucide-react";
 import { EtatVide } from "@/components/ui/EtatVide";
 import { MenuFlottant, ancreDe, type LigneMenu } from "@/components/ui/MenuFlottant";
 import type { AncreMenu } from "@/lib/menuFlottant";
@@ -36,6 +36,8 @@ import { TagAbsence, TagFrequence, TagStatut } from "@/components/reservations/T
 import type { CleFrequence } from "@/lib/reservationsFrequence";
 import { venuesHorsVisite } from "@/lib/reservationsNiveaux";
 import { compteursService } from "@/lib/reservationsPrise";
+import { fermerAppel, useAppels } from "@/lib/appelsEcran";
+import type { ReponseAppels } from "@/lib/reservationsAppels";
 import { chercherResas, choixTient, dansOnglet, groupesCreneaux, horsTotal, libelleOnglet, serviceDuJour, servicesVus, sortieOnglet, statutCourt, type GroupeCreneau, type Onglet, type Vue } from "@/lib/reservationsCahier";
 import { COULEUR_TEINTE, type CatalogueEtiquettes, type EtiquetteTeintee } from "@/lib/reservationsEtiquettes";
 import { FicheReservation, modeleClient, type Courriel, type Ecrite, type Modele } from "@/components/reservations/FicheReservation";
@@ -153,6 +155,7 @@ export function Cahier() {
   // Les deux fenêtres d'échange avec le client d'une réservation : le message libre et le nouvel horaire proposé
   const [echange, setEchange] = useState<{ id: string; quoi: "message" | "horaire" } | null>(null);
   const [atelier, setAtelier] = useState(false);
+  const appels = useAppels();
   // La réservation survolée, dans la liste ou sur le plan : l'autre côté l'allume
   const [survol, setSurvol] = useState<string | null>(null);
   // Écran laissé ouvert la nuit : s'il était sur « aujourd'hui », il passe au nouveau jour (sauf fiche en cours de saisie)
@@ -267,7 +270,7 @@ export function Cahier() {
   const deplacement = useDeplacement({ plan: donnees.plan, liste: duJour, reglages, instant, appliquer, relire: charger, dire });
   // `/reservations?client=<identifiant>` : le fichier clients demande une réservation pour ce client. La fiche est relue
   // par son identifiant, la prise de réservation s'ouvre préremplie, et l'adresse redevient celle du cahier.
-  const clientDemande = useSearchParams().get("client");
+  const parametres = useSearchParams(), clientDemande = parametres.get("client");
   useEffect(() => {
     if (!clientDemande || !etabId || piccola) return;
     let annule = false;
@@ -283,6 +286,46 @@ export function Cahier() {
     })();
     return () => { annule = true; };
   }, [clientDemande, etabId, piccola, dire]);
+  // `/reservations?appel=<identifiant>[&voir=client|reservation]` : le bandeau d'appel ou la liste des appels. L'appel est relu par
+  // son identifiant ; une saisie en cours n'est jamais remplacée, et le bandeau reste alors en place.
+  const appelDemande = parametres.get("appel"), voirAppel = parametres.get("voir"), saisieOuverte = useRef(false);
+  const [aOuvrir, setAOuvrir] = useState<{ id: string; jour: string } | null>(null);
+  useEffect(() => { saisieOuverte.current = !!fiche || !!clientVu || !!echange || atelier; }, [fiche, clientVu, echange, atelier]);
+  useEffect(() => {
+    if (!appelDemande || !etabId || piccola) return;
+    let annule = false;
+    const nettoyer = () => { const u = new URL(window.location.href); u.searchParams.delete("appel"); u.searchParams.delete("voir"); window.history.replaceState(null, "", u); };
+    (async () => {
+      const occupee = () => { if (!saisieOuverte.current) return false; dire("Une fenêtre est déjà ouverte : terminez-la ou fermez-la, puis touchez de nouveau le bandeau de l'appel.", ATTENTION); nettoyer(); return true; };
+      if (occupee()) return;
+      const res = await fetchApi(`/api/reservations/appels?id=${encodeURIComponent(appelDemande)}`, { headers: { "x-etablissement-id": etabId } }).catch(() => null);
+      const a = res && res.ok ? ((await res.json().catch(() => null)) as ReponseAppels | null)?.appels?.[0] : null;
+      const fiche = a?.client && !voirAppel ? await fetchApi(`/api/reservations/clients?id=${a.client.id}`, { headers: { "x-etablissement-id": etabId } }).then((x) => (x.ok ? x.json() : null)).then((x: { client?: ClientConnu | null } | null) => x?.client ?? null).catch(() => null) : null;
+      if (annule || occupee()) return;
+      if (!a || !a.telephone) dire("Cet appel n'a pas pu être relu : prenez la réservation avec le numéro.", ATTENTION);
+      else {
+        if (voirAppel === "client" && a.client) setClientVu({ id: a.client.id, tel: a.telephone, nom: nomComplet(a.client) });
+        else if (voirAppel === "reservation" && a.prochaine) { setJour(a.prochaine.jour); setAOuvrir({ id: a.prochaine.id, jour: a.prochaine.jour }); }
+        else setFiche({ resa: null, modele: fiche ? modeleClient(fiche) : { id: null, couverts: null, nom: a.client?.nom ?? a.prochaine?.nom ?? "", prenom: a.client?.prenom ?? a.prochaine?.prenom ?? null, civilite: null, telephone: a.telephone, email: null, notes: null } });
+        fermerAppel(a.ids);
+      }
+      nettoyer();
+    })();
+    return () => { annule = true; };
+  }, [appelDemande, voirAppel, etabId, piccola, dire]);
+  // Sa réservation s'ouvre quand son jour est lu ; une fenêtre ouverte entre-temps n'est jamais remplacée
+  useEffect(() => {
+    if (!aOuvrir || (jour === aOuvrir.jour && chargement)) return;
+    const t = window.setTimeout(() => {
+      setAOuvrir(null);
+      if (jour !== aOuvrir.jour) return;
+      const r = liste.find((x) => x.id === aOuvrir.id);
+      if (saisieOuverte.current) dire("Sa réservation n'a pas été ouverte : une fenêtre est déjà ouverte.", ATTENTION);
+      else if (r) setFiche({ resa: r });
+      else { dire("Sa réservation n'est pas encore dans la liste : touchez-la dans un instant.", ATTENTION); charger(); }
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, [aOuvrir, jour, chargement, liste, dire, charger]);
   const retirerProposition = useCallback(async (r: Reservation) => {
     if (!window.confirm(`Retirer le nouvel horaire proposé à ${nomComplet(r)} ? Les boutons de son e-mail ne changeront plus rien.`)) return;
     const res = await fetchApi(`/api/reservations/proposition?id=${r.id}`, { method: "DELETE" }).catch(() => null);
@@ -507,6 +550,7 @@ export function Cahier() {
       dire={(j) => { const n = parJour.get(j) ?? 0; return chargement ? { texte: "…", fort: false } : n > 0 ? { texte: `${n} couv.`, fort: true } : { texte: ferme(j) ? "Fermé" : "0", fort: false }; }} />
   );
   const versAujourdhui = jour !== aujourdhui && <button type="button" style={{ ...BTN, minHeight: 44, padding: bureau ? "0 14px" : "0 10px" }} onClick={() => setJour(aujourdhui)}>Aujourd&apos;hui</button>;
+  const titreAppels = appels.reponse?.aRappeler ? `Appels, ${appels.reponse.aRappeler} à rappeler` : "Appels";
   const couvertsLus = chargement ? null : { midi: totaux.midi.couverts, soir: totaux.soir.couverts };
   const choixService = <ChoixService vue={vue} vues={VUES} choisir={choisirService} compact={!bureau} couverts={couvertsLus} />;
   const choixPlan = <ChoixService nom="Service du plan" vue={svc} vues={SERVICES} choisir={choisirPlan} compact={!bureau} couverts={couvertsLus} />;
@@ -522,6 +566,7 @@ export function Cahier() {
       {donnees.modifiable && !chargement && <Link href={lienReglagesCahier()} title="Réglages" aria-label="Réglages" style={PICTO}><Bolt size={22} aria-hidden="true" /></Link>}
       {donnees.modifiable && !chargement && <Link href="/reservations/clients" title="Fichier clients" aria-label="Fichier clients" style={PICTO}><BookOpen size={22} aria-hidden="true" /></Link>}
       {/* Au téléphone la rangée est pleine : le lien reste au bas de la liste */}
+      {bureau && appels.reponse?.configure && <Link href="/reservations/appels" title={titreAppels} aria-label={titreAppels} style={{ ...PICTO, position: "relative" }}><PhoneIncoming size={22} aria-hidden="true" />{appels.reponse.aRappeler > 0 && <span aria-hidden="true" style={{ position: "absolute", top: -5, right: -5, minWidth: 19, height: 19, boxSizing: "border-box", padding: "0 5px", borderRadius: 10, background: MAUVAIS, color: "#fff", fontSize: 11.5, fontWeight: 700, lineHeight: "19px", textAlign: "center" }}>{appels.reponse.aRappeler}</span>}</Link>}
       {bureau && donnees.modifiable && !chargement && <Link href="/reservations/statistiques" title="Statistiques" aria-label="Statistiques" style={PICTO}><ChartColumn size={22} aria-hidden="true" /></Link>}
       <button type="button" title="Client de passage" aria-label="Client de passage" style={PICTO} onClick={() => { setJour(aujourdhui); setFiche({ resa: null, passage: true }); }}><Marcheur /></button>
       <button type="button" title="Nouvelle réservation" aria-label="Nouvelle réservation" style={{ ...PICTO, background: ACCENT, border: `1px solid ${ACCENT}`, color: "#fff" }} onClick={nouvelle}><UserPlus size={22} aria-hidden="true" /></button>
@@ -606,9 +651,10 @@ export function Cahier() {
                   </React.Fragment>
                 ))}
                 {/* Au bas de la liste, à toutes les tailles : la barre du haut est pleine sur iPad et sur téléphone */}
-                {!chargement && !trouvees && (lignesService.length > 0 || (!bureau && donnees.modifiable)) && (
+                {!chargement && !trouvees && (lignesService.length > 0 || (!bureau && (donnees.modifiable || appels.reponse?.configure))) && (
                   <div style={{ padding: 12, display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "center" }}>
                     {lignesService.length > 0 && <button type="button" style={{ ...BTN, minHeight: 44, padding: "0 16px", display: "inline-flex", alignItems: "center", gap: 8 }} onClick={imprimer}><Printer size={18} aria-hidden="true" />{entier ? "Imprimer la journée" : "Imprimer la feuille de service"}</button>}
+                    {!bureau && appels.reponse?.configure && <Link href="/reservations/appels" style={{ ...BTN, minHeight: 44, boxSizing: "border-box", padding: "0 16px", display: "inline-flex", alignItems: "center", gap: 8, textDecoration: "none" }}><PhoneIncoming size={18} aria-hidden="true" />{titreAppels}</Link>}
                     {!bureau && donnees.modifiable && <Link href="/reservations/statistiques" style={{ ...BTN, minHeight: 44, boxSizing: "border-box", padding: "0 16px", display: "inline-flex", alignItems: "center", gap: 8, textDecoration: "none" }}><ChartColumn size={18} aria-hidden="true" />Statistiques</Link>}
                   </div>
                 )}

@@ -72,7 +72,7 @@ const ouvrir = (page: string, cle: string) => `${page}${page.includes("?") ? "&"
 /** Un réglage de la fiche d'un établissement : on passe par la liste, qui garde la clé jusqu'à la fiche */
 const ficheEtablissement = (cle: string) => ouvrir("/settings/etablissements", cle);
 /** Un sous-menu de la page des réglages du cahier de réservations (clés de SUJETS_REGLAGES, même forme que lienReglagesCahier, src/lib/reservationsReglages.ts) */
-const reglageCahier = (sujet: string) => ouvrir("/reservations/reglages", sujet);
+export const reglageCahier = (sujet: string) => ouvrir("/reservations/reglages", sujet);
 /** Un bloc de la configuration du planning */
 const configPlanning = (cle: string) => ouvrir("/rh/planning/configuration", cle);
 
@@ -806,7 +806,7 @@ const CATALOGUE: ModuleParametres[] = [
         detail: "Le numéro donné aux clients sur la page de réservation, la page de suivi et dans les e-mails.",
         href: reglageCahier("telephone"),
         roles: ["group_admin", "manager"],
-        motsCles: ["téléphone", "numéro", "appelez-nous"],
+        motsCles: ["téléphone", "numéro", "appelez-nous", "ubefone", "appels", "qui appelle", "bandeau"],
         parEtablissement: true,
       },
       {

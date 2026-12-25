@@ -11,6 +11,7 @@ Le cahier de réservations de Bello Mio (prises au téléphone, sur place ou en 
 | `/reservations` | Le cahier : un service à l'écran (midi ou soir), lu par créneau, onglets qui filtrent, recherche dans la journée, prise de réservation, onze états, plan de salle à côté de la liste (plein écran sur iPad debout et téléphone), fiche client, message et proposition d'horaire, feuille de service à imprimer (bouton au bas de la liste). Se relit seul toutes les 15 secondes et dès que la connexion revient. | Autorisation « Cahier de réservations » (`salle.reservations`). Accordée par défaut à toute l'équipe, retirable sur la fiche employé. Le menu ne montre pas l'entrée pour Piccola Mia. |
 | `/reservations?reglage=atelier` | Atelier de dessin des plans de salle, ouvert dans le cahier. | Managers et direction. |
 | `/reservations/reglages` | Réglages du cahier en sous-menus par sujet (horaires, créneaux, places et jardin, zones, prise, exceptions, en ligne, téléphone, plans, étiquettes, habitués, fichier clients) : liste à gauche dès 1000 px, pilules en dessous ; à droite les cadres du sujet choisi, chacun avec son bouton « Enregistrer ». `?reglage=<clé>` ouvre le sous-menu (la clé d'un cadre mène à son sous-menu). Les saisies en attente sont gardées d'un sous-menu à l'autre. | Autorisation du cahier ET rôle manager ou direction (page et serveur). |
+| `/reservations/appels` | Les appels reçus depuis quatorze jours et ceux à rappeler (25/12/2026), voir « Qui appelle ». | Toute personne qui a le cahier. |
 | `/reservations/statistiques` | Statistiques du cahier (25/12/2026), voir la section du même nom. | Managers et direction qui ont le cahier. |
 | `/reservations/clients` | Fichier clients (23/12/2026) : nombre de fiches, recherche (nom, prénom, numéro, e-mail), filtres Tous, Les plus fidèles, Bloqués, Accord e-mails, liste par pages de 50, ouverture de la fiche, bouton « Nouveau client ». Tableau sur grand écran, cartes sur tablette et téléphone. Lien depuis le cahier, Paramètres et le sous-menu « Fichier clients » des réglages. | Autorisation du cahier ET rôle manager ou direction (page et serveur). Un équipier garde seulement la fiche ouverte depuis une réservation. |
 | `/reservations/import-clients` | Reprise du fichier clients de Zenchef (CSV lu dans le navigateur, envoyé par lots). Ouvert depuis Paramètres. | Direction seulement (`group_admin`), page et serveur. |
@@ -41,6 +42,7 @@ Toutes les routes `/api/reservations/**` exigent une connexion et l'autorisation
 | `/api/reservations/message` (POST) | Message libre de l'équipe au client, par e-mail (500 caractères). |
 | `/api/reservations/proposition` (POST, DELETE) | Proposer un nouvel horaire par e-mail, ou retirer la proposition. |
 | `/api/public/reservations` (GET, POST) | **Sans connexion.** Horaires libres et dépôt d'une demande en ligne. |
+| `/api/public/appels` (POST) | **Sans connexion.** Les appels envoyés par Ubefone, sur présentation du code secret de l'adresse. Ne rend rien. |
 | `/api/public/reservations/suivi` (GET, POST) | **Sans connexion.** Suivi par le client, sur présentation du jeton. |
 | `/api/cron/reservations-rappel` (GET) | Rappel de la veille (voir « Tâches automatiques »). |
 
@@ -173,6 +175,20 @@ Demande de Paul. Mise en ligne acceptée le 25/12/2026, **envois éteints** ; **
 - **Refus** : un client bloqué, ou l'étiquette « Pas d'e-mail après visite » sur sa fiche (`refuseSuites`). Passé, demandes et refus se cherchent par fiche, par adresse et par numéro.
 - Envoi par la tâche du rappel (`cron/reservations-rappel/suites.ts`), une seule fois par réservation grâce au journal. Sans la migration, l'activation est refusée et rien ne part.
 
+## Qui appelle (25/12/2026)
+
+Demande de Paul, sur le modèle du « popcall » de Zenchef. **Écrit, pas encore en ligne ; migration `20261228120000_reservation_appels.sql` préparée, pas appliquée ; à relire par la discussion Sécurité** (route ouverte sans connexion, deux tables, une fonction).
+
+- **Le trajet** : Ubefone appelle `POST /api/public/appels?cle=…` à chaque étape (sonne, décroché, en attente, fini) ; la fonction SQL `noter_appel_reservation` range l'étape ; un signal vide part sur un canal Supabase Realtime au nom imprévisible ; les écrans relisent `GET /api/reservations/appels`, qui contrôle qui demande. Sans signal, ils relisent toutes les 4 s (15 s quand la liaison est établie).
+- **Le bandeau** (`BandeauAppel`, posé dans `AppShell`) : en haut de toutes les pages, pour qui a le cahier et dont l'écran est ouvert. Nom, statut, fréquence, VIP et allergies, dernière venue, prochaine réservation. « Nouvelle réservation », « Sa réservation », « Voir la fiche » ouvrent `/reservations?appel=<identifiant>` : ni nom ni numéro dans l'adresse. Une fenêtre déjà ouverte n'est jamais remplacée. Il reste une minute après la fin.
+- **Le code secret** : créé par la direction dans Réglages, « Téléphone », « Qui appelle » ; montré une seule fois, la base n'en garde que l'empreinte. Ubefone ne signe pas ses envois : ce code est la seule protection. Le refaire coupe l'ancien.
+- **Pourquoi deux tables** : `etablissement_params` se lit depuis le navigateur par toute l'équipe ; les numéros et l'empreinte n'y ont pas leur place. `reservation_appels` s'efface au bout de quatorze jours (à chaque nouvel appel et par la tâche quotidienne).
+- **Règles** (`src/lib/reservationsAppels.ts`) : appels passés par l'équipe et appels entre postes laissés de côté ; « décroché » ne compte que si c'est un poste (`called_object_type` = `user`), pas le menu vocal ni le répondeur ; plusieurs postes qui sonnent font un seul appel ; un numéro masqué est dans la liste, sans bandeau.
+- **Essai** : le bouton « Essayer » du réglage montre un faux appel sur les écrans, sans Ubefone.
+- **Toute l'entreprise Ubefone passe par la même adresse** : la ligne appelée n'est pas contrôlée. Si le compte porte d'autres lignes que le restaurant, les écarter dans `lireEvenement` d'après `original_called_number` avant de brancher.
+- **La liste des quatorze jours est visible de toute personne qui a le cahier** : rappeler est le travail de l'équipe. À confirmer par la discussion Sécurité.
+- **À confirmer avec un vrai appel** : le comportement du menu vocal et des groupes de postes, l'identifiant d'un appel transféré, et si les webhooks sont compris dans l'abonnement. Zenchef passe par deux comptes SIP « PopCall » chez Ubefone : ne pas y toucher.
+
 ## Statistiques (25/12/2026)
 
 Page `/reservations/statistiques` (picto en haut du cahier ; au téléphone, lien au bas de la liste), route GET `/api/reservations/statistiques?du&au`, managers et direction. Règles pures : `reservationsStatistiques.ts`.
@@ -294,7 +310,7 @@ Demande de Paul, sur le modèle de Zenchef : la liste à gauche, le plan à droi
 - **Deux volets** dès 1100 px, ou 1000 px en paysage (`useDeuxVolets`) : la page prend la hauteur sous le bandeau et ne
   défile pas, chaque volet défile seul. En dessous (iPad debout, téléphone), la liste seule, la page défile, la barre reste
   en vue ; « Plan de salle » l'ouvre en plein écran, « Liste » ou Échap ramène où l'on était.
-- **« Total »** (25/12/2026, demande de Paul ; écrit, pas encore en ligne) : à côté de Midi et Soir, la journée entière. La liste montre les deux services sous leurs titres, les compteurs et les couverts s'additionnent, sans places en face (elles servent aux deux). Le plan reste sur un service, avec son propre choix. L'impression sort une feuille par service.
+- **« Total »** (25/12/2026, demande de Paul, en ligne) : à côté de Midi et Soir, la journée entière. La liste montre les deux services sous leurs titres, les compteurs et les couverts s'additionnent, sans places en face (elles servent aux deux). Le plan reste sur un service, avec son propre choix. L'impression sort une feuille par service.
 - **Une seule barre** : jour, « Aujourd'hui » si on est ailleurs, Midi ou Soir, couverts face aux places, pictos. Toucher la
   date ouvre le calendrier, avec les couverts de chaque jour de la semaine affichée (le mois, lui, ne les donne pas).
 - **Service** : le même pour la liste et le plan. Au départ, celui de l'heure qu'il est, ou l'autre s'il est fermé et vide

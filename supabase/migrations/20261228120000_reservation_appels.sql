@@ -1,0 +1,83 @@
+-- Appels du restaurant (25/12/2026, demande de Paul) : Ubefone prévient l'application à chaque étape d'un appel, le cahier
+-- montre qui appelle. Idempotente. Deux tables neuves et une fonction : rien d'existant n'est modifié.
+-- Deux tables à part, et non `etablissement_params` : celle-ci se lit depuis le navigateur par toute l'équipe de
+-- l'établissement. Ici, règles d'accès actives sans aucune règle : seul le serveur lit et écrit.
+
+-- L'adresse que l'on colle dans Ubefone porte un code secret ; la base n'en garde que l'empreinte.
+create table if not exists public.reservation_telephonie (
+  etablissement_id uuid primary key references public.etablissements(id) on delete cascade,
+  empreinte text not null unique,
+  canal text not null,
+  cree_le timestamptz not null default now(),
+  cree_par uuid
+);
+comment on table public.reservation_telephonie is 'Le branchement de la téléphonie sur le cahier : empreinte du code secret de l''adresse, et canal qui réveille les écrans (il ne porte ni numéro ni nom).';
+
+-- Une ligne par appel reçu, gardée quatorze jours.
+create table if not exists public.reservation_appels (
+  id uuid primary key default gen_random_uuid(),
+  etablissement_id uuid not null references public.etablissements(id) on delete cascade,
+  appel_id text not null,
+  telephone text,
+  etat text not null check (etat in ('sonne', 'decroche', 'attente', 'fini')),
+  sonne_le timestamptz not null,
+  decroche_le timestamptz,
+  fini_le timestamptz,
+  maj_le timestamptz not null default now(),
+  rappele_le timestamptz,
+  rappele_par uuid,
+  unique (etablissement_id, appel_id)
+);
+comment on table public.reservation_appels is 'Appels reçus par le restaurant, effacés au bout de quatorze jours. telephone vide : numéro masqué.';
+create index if not exists reservation_appels_recents_idx on public.reservation_appels (etablissement_id, sonne_le desc);
+
+alter table public.reservation_telephonie enable row level security;
+alter table public.reservation_appels enable row level security;
+revoke all on public.reservation_telephonie, public.reservation_appels from public, anon, authenticated;
+grant select, insert, update, delete on public.reservation_telephonie, public.reservation_appels to service_role;
+
+-- Note une étape d'un appel. Les étapes peuvent arriver en double, en désordre, ou une fois par poste qui sonne :
+--   « sonne » ne fait jamais revenir en arrière ;
+--   un poste qui cesse de sonner (fini, sans décroché) ne termine pas un appel décroché ailleurs ;
+--   un appel décroché puis fini reste fini.
+-- Rend vrai si quelque chose a changé pour les écrans.
+create or replace function public.noter_appel_reservation(p_etab uuid, p_appel text, p_telephone text, p_etat text, p_sonne timestamptz, p_decroche timestamptz)
+returns boolean
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  a public.reservation_appels;
+  v_etat text;
+begin
+  delete from public.reservation_appels where etablissement_id = p_etab and sonne_le < now() - interval '14 days';
+  insert into public.reservation_appels (etablissement_id, appel_id, telephone, etat, sonne_le, decroche_le, fini_le)
+  values (p_etab, p_appel, p_telephone, p_etat, p_sonne, p_decroche, case when p_etat = 'fini' then now() end)
+  on conflict (etablissement_id, appel_id) do nothing;
+  if found then return true; end if;
+
+  select * into a from public.reservation_appels where etablissement_id = p_etab and appel_id = p_appel for update;
+  if not found then return false; end if;
+  v_etat := case
+    when p_etat = 'sonne' then a.etat
+    when a.etat = 'fini' and a.decroche_le is not null then a.etat
+    when p_etat = 'fini' and p_decroche is null and a.decroche_le is not null then a.etat
+    else p_etat end;
+  if v_etat = a.etat and (p_telephone is null or a.telephone is not null) and (p_decroche is null or a.decroche_le is not null) then
+    -- Rien de neuf à montrer, mais l'appel vit encore : une longue attente au menu vocal ne passe pas pour un appel manqué
+    if a.etat <> 'fini' then update public.reservation_appels set maj_le = now() where id = a.id; end if;
+    return false;
+  end if;
+  update public.reservation_appels set
+    etat = v_etat,
+    telephone = coalesce(a.telephone, p_telephone),
+    decroche_le = coalesce(a.decroche_le, p_decroche),
+    fini_le = case when v_etat = 'fini' then coalesce(a.fini_le, now()) end,
+    maj_le = now()
+  where id = a.id;
+  return true;
+end;
+$$;
+revoke all on function public.noter_appel_reservation(uuid, text, text, text, timestamptz, timestamptz) from public, anon, authenticated;
+grant execute on function public.noter_appel_reservation(uuid, text, text, text, timestamptz, timestamptz) to service_role;

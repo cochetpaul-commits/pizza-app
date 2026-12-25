@@ -8,6 +8,7 @@ import { Bloc, CadreReglage, Ligne, Rangee, type EtatCadre } from "@/components/
 import { HeuresTables } from "@/components/reservations/HeuresTables";
 import { ListeOrdre, OrdreTables } from "@/components/reservations/OrdreTables";
 import { TagFrequence, VisageClient } from "@/components/reservations/TagsClient";
+import { ReglagesAppels } from "@/components/reservations/ReglagesAppels";
 import { ReglagesEtiquettes } from "@/components/reservations/ReglagesEtiquettes";
 import { useBureau, useLargeurMin } from "@/hooks/useBureau";
 import { choisirReglage, useReglageNomme } from "@/hooks/useReglageDemande";
@@ -377,7 +378,7 @@ function Cadres({ donnees, slug, direction, sujet, nomme, relire, enregistres, p
           <CadreLien slug={slug} />
         </>
       );
-      case "telephone": return <CadreReglage titre="Téléphone du restaurant" {...commun("telephone")}><CadreTelephone {...passe("telephone")} /></CadreReglage>;
+      case "telephone": return <><CadreReglage titre="Téléphone du restaurant" {...commun("telephone")}><CadreTelephone {...passe("telephone")} /></CadreReglage><ReglagesAppels key={etabId} etabId={etabId} /></>;
       case "plans": return (
         <>
         <CadreReglage id="plans" titre="Plans de salle"

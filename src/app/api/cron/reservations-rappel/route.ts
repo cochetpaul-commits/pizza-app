@@ -104,5 +104,7 @@ export async function GET(req: NextRequest) {
     for (const k of ["envoyes", "ignores", "echecs", "restants"] as const) compte.suites[k] += fait[k];
   }
   if (surFermeture) compte.motif ??= "Des réservations de demain tombent sur une fermeture exceptionnelle : aucun rappel pour elles, voyez le cahier.";
+  // Les appels ne se gardent que quatorze jours, même si plus aucun n'arrive. Table absente ou base muette : la fois suivante.
+  await supabaseAdmin.from("reservation_appels").delete().lt("sonne_le", new Date(Date.now() - 14 * 86_400_000).toISOString()).then(({ error: e }) => { if (e && !absentEnBase(e)) console.error("[appels] ménage :", e.code); });
   return NextResponse.json(compte, { headers: { "Cache-Control": "no-store" } });
 }

@@ -10,6 +10,7 @@ import { MobileHeader } from "./MobileHeader";
 import { TopBarDesktop } from "./TopBarDesktop";
 import { useTablette } from "@/lib/tablette/store";
 import { useMenuReplie } from "@/lib/menuReplie";
+import { BandeauAppel } from "@/components/reservations/BandeauAppel";
 import { TabletteVerrou } from "@/components/tablette/TabletteVerrou";
 
 // /reserver : la page publique de réservation du site, sans menu ni connexion
@@ -72,6 +73,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <>
       <Sidebar />
+      <BandeauAppel />
 
       <div className="app-main">
         <TopBarDesktop />
