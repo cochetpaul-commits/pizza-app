@@ -5,6 +5,7 @@ import React from "react";
 import { renderToBuffer, type DocumentProps } from "@react-pdf/renderer";
 import { Document, Page, View, Text, StyleSheet, Font } from "@react-pdf/renderer";
 import path from "path";
+import { permissionRefusee } from "@/lib/permissionServeur";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -130,7 +131,10 @@ function CataloguePdf({ fiches }: { fiches: FichePdf[] }) {
 }
 
 // ── GET handler ─────────────────────────────────────────────
-export async function GET() {
+export async function GET(req: Request) {
+  // Même droit que l'écran du catalogue (25/12/2026)
+  const refus = await permissionRefusee(req, "operations.recettes");
+  if (refus) return refus;
   try {
     const supabase = sb();
 

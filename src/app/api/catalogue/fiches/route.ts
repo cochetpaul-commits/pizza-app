@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { toutesLesPages } from "@/lib/supabaseChunks";
 import { createClient } from "@supabase/supabase-js";
+import { permissionRefusee } from "@/lib/permissionServeur";
 
 const sb = () =>
   createClient(
@@ -30,6 +31,9 @@ type FicheCatalogue = {
 
 /** GET — fiches catalogue pour l'équipe. ?etab=slug pour filtrer par établissement */
 export async function GET(req: NextRequest) {
+  // Même droit que l'écran du catalogue (25/12/2026)
+  const refus = await permissionRefusee(req, "operations.recettes");
+  if (refus) return refus;
   const supabase = sb();
   const etabSlug = req.nextUrl.searchParams.get("etab");
 

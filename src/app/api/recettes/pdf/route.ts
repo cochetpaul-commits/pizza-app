@@ -8,6 +8,7 @@ import { chargerSousFiches } from "@/lib/sousFichesServeur";
 import { facteurSousFiche, type SousFiche } from "@/lib/sousFiches";
 import { FicheTechniquePdf, type FicheTechniquePdfData } from "@/lib/ficheTechniquePdf";
 import { clairFiche, couleurFiche, LIBELLES_CATEGORIE, paletteDepuis, moisAnnee, nomLisible, titreFiche } from "@/lib/ficheTechnique";
+import { permissionRefusee } from "@/lib/permissionServeur";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -31,6 +32,9 @@ function listeEtapes(v: unknown): string[] {
 const CATEGORIES_AU_POIDS = new Set(["preparation", "sauce"]);
 
 export async function GET(req: NextRequest) {
+  // Même droit que les écrans qui impriment la fiche (25/12/2026)
+  const refus = await permissionRefusee(req, "operations.recettes");
+  if (refus) return refus;
   const id = req.nextUrl.searchParams.get("id");
   if (!id) return NextResponse.json({ error: "id requis" }, { status: 400 });
   const portions = parseInt(req.nextUrl.searchParams.get("portions") ?? "") || null;

@@ -39,7 +39,6 @@ import {
   parseNum,
 } from "@/lib/offers";
 import { extractVolumeFromName, extractWeightGFromName, detectUnitFromName } from "@/lib/invoices/utils";
-import { detectAllergensFromName } from "@/lib/invoices/allergenDetector";
 import { detectCategoryFromName } from "@/lib/invoices/categoryDetector";
 import { PriceAlertsPanel } from "@/components/PriceAlertsPanel";
 import { parseAllergens } from "@/lib/allergens";
@@ -584,7 +583,8 @@ export function PageProduits({ volet }: { volet?: VoletProduit }) {
     const supplier_id = newCategory === "preparation" ? null : (normalizeSupplierId(newSupplierId) || null);
     const baseIngredient: IngredientUpsert = {
       name, category: newCategory,
-      allergens: detectAllergensFromName(name).length ? detectAllergensFromName(name) : null,
+      // Allergènes : jamais devinés à l'enregistrement (seul Paul les enregistre). Les fiches techniques proposent déjà les devinés « à vérifier ».
+      allergens: null,
       is_active: true, default_unit: "g", purchase_price: null, purchase_unit: null,
       purchase_unit_label: null, purchase_unit_name: newUnit, density_g_per_ml: 1.0,
       piece_weight_g: null,

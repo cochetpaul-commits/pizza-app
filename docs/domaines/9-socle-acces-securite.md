@@ -43,7 +43,7 @@ Il n'existe plus d'autre page sous `/admin`. La règle générale des pages est 
 | `/api/push/subscribe` (POST, DELETE) | Enregistrer ou retirer l'abonnement aux notifications d'un appareil. N'exige pas d'établissement (correction du 23/12/2026) |
 | `/api/version` (GET) | Numéro de la version en ligne, pour recharger une appli installée périmée ; dit aussi si chaque réglage serveur est présent, jamais sa valeur. Ouverte sans connexion |
 | `/api/client-error` (POST) | Reçoit les plantages du navigateur (table `client_errors`). Ouverte sans connexion, taille bornée |
-| `/api/claude` (POST), `/api/claude/insights` (GET) | Assistant et analyses rédigées par l'IA (carte `AiInsightCard`). Voir « Pièges » et « À vérifier » : pas de contrôle de rôle |
+| `/api/claude` (POST), `/api/claude/insights` (GET) | Assistant et analyses rédigées par l'IA. Depuis le 25/12/2026 (branche, pas encore en ligne) : la première aux administrateurs, la seconde aux responsables de l'établissement qui voient les montants. Aucun écran ne les appelle |
 
 Routes ouvertes sans connexion (liste complète, lue dans `src/middleware.ts`) : `/api/version`, `/api/client-error`, `/api/cron/*` (gardées par le secret des tâches), `GET /api/pennylane/sync` et `GET /api/meteo?action=fetch` (idem), `GET /api/widget/ca` (jeton propre au widget, vérifié dans la route), `/api/public/reservations` et `/api/public/reservations/suivi` (réservation en ligne et suivi par le client). Il y a donc plus d'une route ouverte, mais chacune porte sa propre garde ; les deux seules qui servent le public sont celles de la réservation. Écrit, pas encore en ligne : `/api/public/appels` (POST, les appels envoyés par Ubefone ; code secret de 256 bits dans l'adresse, empreinte seule en base, écriture seule ; domaine 4, « Qui appelle »).
 
@@ -84,7 +84,8 @@ Aucune tâche automatique n'appartient à ce domaine. Il fournit en revanche leu
 - Identité visuelle : `src/components/ui/charte.ts`, `src/components/ui/` (`Tuile`, `EtatVide`, `TableauMobile`, `MenuFlottant`), `src/hooks/useBureau.ts` (`useBureau` à partir de 768 px, `useLarge` à partir de 1100 px).
 - Base : `supabase/migrations/20260929100000` à `20260929100003` (sécurité des accès, partie 1), `20261219000000_journal_activite.sql`, `20261222000000_securite_acces_anonymes.sql`, `20261222150000_catalogue_fiches_prive.sql`, `20261223220000_rangement_droits.sql`, et les scripts de `supabase/retour-arriere/`.
 - Configuration : `vercel.json`, `.githooks/pre-push`, `package.json`, `vitest.config.ts`, `.claude/launch.json` (serveur de test local sur le port 3005).
-- Tests (`src/lib/__tests__/`) : `accesEquipe.test.ts`, `jetonTablette.test.ts`, `parametres.test.ts`, `sortieGardee.test.ts`, `envoiGardeFou.test.ts`. Pas de test pour `rbac.ts`, `permissions.ts` ni `cronAuth.ts`.
+- Gardes par permission : `src/lib/permissionServeur.ts` (`permissionRefusee`, `appelantActif`, `etabOuvert`), le même droit que l'écran, exceptions de la fiche employé comprises.
+- Tests (`src/lib/__tests__/`) : `gardesRoutes.test.ts` (toute route porte un contrôle, sauf les cinq ouvertes exprès), `accesEquipe.test.ts`, `jetonTablette.test.ts`, `parametres.test.ts`, `sortieGardee.test.ts`, `envoiGardeFou.test.ts`. Pas de test pour `rbac.ts`, `permissions.ts` ni `cronAuth.ts`.
 
 ## Décisions prises et pourquoi (liste datée quand la date est connue)
 
@@ -109,6 +110,8 @@ Aucune tâche automatique n'appartient à ce domaine. Il fournit en revanche leu
 - Identité visuelle : `charte.ts` est la seule source de couleurs et de styles ; chaque écran se vérifie en trois tailles (téléphone, tablette, ordinateur).
 
 ## Pièges à éviter
+
+- Toute nouvelle route appelle une garde (`roleDenied`, `etabAccessDenied`, `adminAppelant`, `permissionRefusee`, `montantsAutorises`…), sinon `gardesRoutes.test.ts` échoue. Une route ouverte sans compte s'ajoute à la fois au filtre et à la liste du test, avec l'accord de Paul.
 
 - Sauvegarde avant tout changement de la vraie base : elle se lance sur le Mac de Paul (`bash ~/sauvegarde-supabase/2-sauvegarder.sh`). Les sauvegardes existent et la restauration a été testée le 23/12/2026.
 
@@ -157,6 +160,29 @@ Aucune tâche automatique n'appartient à ce domaine. Il fournit en revanche leu
 - Pilotage et ventes : permissions `performances.*` ; widget du chiffre d'affaires ; analyses de `/api/claude/insights`.
 - Tâches automatiques de tous les domaines : garde `cronAuth.ts` et déclaration dans `vercel.json`.
 
+## Routes fermées le 25/12/2026 (branche `claude/affectionate-fermi-1lsc0x`, pas encore en ligne)
+
+Avant, tout compte connecté pouvait les appeler. Aucun changement de base.
+
+| Route | Désormais |
+|---|---|
+| `/api/claude` | Administrateurs |
+| `/api/claude/insights` | Responsables de l'établissement demandé, qui voient les montants ; jamais la tablette |
+| `/api/devis/pdf`, `/api/factures/pdf` | Responsables, et seulement pour un document de leur établissement |
+| `/api/recettes/[id]/sell-price` | Droit de modifier les fiches et de voir les montants ; prix contrôlé |
+| `/api/catalogue/fiches` (GET), `/pdf`, `/pairings` (GET), `/api/recettes/pdf` | Permission du catalogue (`operations.recettes`), comme l'écran |
+| `/api/catalogue/fiches/update`, `/pairings` (POST, DELETE), `/api/popina-catalogue` (POST, PATCH), `/api/popina-catalogue/doses` | Permission de modifier les fiches (`operations.edit_recettes`), comme les boutons de l'écran |
+| `/api/popina-catalogue` (GET), `/api/popina-catalogue/recipes` | Qui voit les montants ; jamais la tablette |
+| `/api/stock/auto-doses`, `/api/ingredients/bulk-pack`, `/api/ventes/pdf` | Responsables |
+| `/api/ventes/articles/import` | Responsables de l'établissement visé |
+| `/api/invoices/detect`, `/api/parsers/analyze` | Administrateurs, comme la page Factures |
+| `/api/commandes/session-lignes` | Commande d'un établissement de l'appelant ; prix rendus seulement à qui voit les montants |
+| `/api/tablette/code` | Un manager seulement pour une personne de ses établissements |
+
+Choix à connaître : le catalogue de salle rend toujours le prix de vente des plats à toute l'équipe (c'est le prix de la carte, l'écran le montre). Les fiches et le catalogue ne sont pas bornés à un établissement : les recettes sont partagées par le groupe. Sans écran qui les appelle : `/api/claude`, `/api/claude/insights`, `sell-price`, `popina-catalogue` (GET), `popina-catalogue/recipes`, `bulk-pack`, `articles/import`, `parsers/analyze`, `ventes/pdf` ; à supprimer un jour, avec l'accord de Paul.
+
+Non relu : le contrôle propre des routes de congés, planning, clôture et réservations (elles en ont un).
+
 ## À vérifier (ce dont tu n'es pas sûr)
 
 - `20261223220000_rangement_droits.sql` (58 fonctions et deux tables de secours fermées aux visiteurs) : le message de commit et l'en-tête disent « préparée, non appliquée », à n'appliquer qu'avec l'accord du gérant. Je n'ai pas regardé la base : son état réel en production est à confirmer.
@@ -164,8 +190,6 @@ Aucune tâche automatique n'appartient à ce domaine. Il fournit en revanche leu
 - Les deux comptes « tablette » (un par restaurant, rôle équipier) ne se voient pas dans le code : ce sont des données. Le code confirme seulement que la tablette garde les droits de son compte.
 - Dossiers `pizzas` et `pizza-photos` : aucun envoi de fichier ne les utilise dans le code actuel (seule mention : la lecture de photos pour les PDF de pizzas). Le dossier `pizzas` est noté « vide » dans la migration du 22/12. À confirmer avant toute fermeture ; `ingredients` et `recipe-images` servent, eux, par lien public.
 - Le dossier `public` utilisé par `/settings/etablissements/new` pour le logo : existence et droits non vérifiés.
-- `/api/claude` et `/api/claude/insights` ne vérifient ni rôle ni établissement : tout compte connecté peut les appeler, et la seconde lit des ventes de l'établissement passé dans l'adresse. `/api/claude` ne semble appelée par aucun écran. Faille probable à traiter ou route à supprimer.
-- `/api/tablette/code` vérifie le rôle (administrateur ou manager) mais pas que l'employé visé est de l'établissement du manager.
 - `AUDIT.md` (29/09 et 23/11/2026) signale des points de sécurité dont je n'ai pas trouvé la clôture : protection « mots de passe compromis » désactivée, mise à jour majeure de Next en attente avec des failles connues.
 - `CLAUDE.md` annonce Next.js 16 ; `package.json` est en Next 15. Il donne aussi #999 pour le gris alors que `charte.ts` utilise #6f6a61.
 - La branche distante `origin/claude/outils-supabase-playwright` (un commit du 21/12/2026, non fusionné) contient 44 fichiers : deux guides d'usage de Supabase pour l'assistant (`.agents/skills/`, liens dans `.claude/skills/`), un fichier `.mcp.json` qui déclare un navigateur de test Playwright, et `skills-lock.json`. Aucun code de l'appli, aucune clé. Décision de fusion à prendre.

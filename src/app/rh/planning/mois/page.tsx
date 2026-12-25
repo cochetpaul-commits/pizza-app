@@ -1,12 +1,6 @@
-"use client";
+import { redirect } from "next/navigation";
 
-import { RequireRole } from "@/components/RequireRole";
-import { PlanningMois } from "@/components/planning/PlanningMois";
-
-export default function PlanningMoisPage() {
-  return (
-    <RequireRole allowedRoles={["group_admin", "manager"]}>
-      <PlanningMois />
-    </RequireRole>
-  );
+/** La vue Mois est une des quatre vues du planning depuis le 25/12/2026 (bouton Jour, Semaine, Mois, Étiquettes). */
+export default function Page() {
+  redirect("/rh/planning?vue=mois");
 }
