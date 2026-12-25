@@ -29,7 +29,9 @@ import { messagePossible, propositionEnAttente, propositionPossible } from "@/li
 import { COULEUR_STATUT, LIBELLE_SERVICE, PRINCIPAL, SERVICES, lireClient, lireErreur, maintenant, message, type ClientConnu, type ClientLu } from "@/components/reservations/commun";
 import { PICTO_ACTION, PICTO_STATUT } from "@/components/reservations/Pictos";
 import { BulleReservation, useBulle } from "@/components/reservations/BulleReservation";
-import { PiluleEtiquette, PiluleNiveau } from "@/components/reservations/PiluleEtiquette";
+import { PiluleEtiquette } from "@/components/reservations/PiluleEtiquette";
+import { TagFrequence, TagStatut } from "@/components/reservations/TagsClient";
+import type { CleFrequence } from "@/lib/reservationsFrequence";
 import { venuesHorsVisite } from "@/lib/reservationsNiveaux";
 import { compteursService } from "@/lib/reservationsPrise";
 import { chercherResas, choixTient, dansOnglet, groupesCreneaux, horsTotal, libelleOnglet, serviceDuJour, sortieOnglet, statutCourt, type GroupeCreneau, type Onglet } from "@/lib/reservationsCahier";
@@ -50,7 +52,7 @@ import {
  * connu ramène le nom du client, ses venues et sa note. L'écran se rafraîchit seul toutes les 15 secondes
  * pour que l'iPad de l'accueil et le bureau voient la même chose.
  */
-type Donnees = { cle: string; /** Quand le serveur a répondu pour la dernière fois */ lu: { jour: string; heure: string } | null; liste: Reservation[]; /** Venues par client, pour son niveau d'habitué */ venues: Record<string, number>; /** Ses venues d'avant la semaine, pour reconnaître un nouveau client ; null : pas lues */ avant: Record<string, number> | null; vip: Record<string, EtiquetteTeintee[]>; /** Nom et prénom des fiches, pour une réservation sans prénom */ fiches: Record<string, { nom: string | null; prenom: string; civilite?: string | null }>; /** La base porte étiquettes, couleur et option */ enrichie: boolean; /** Les étiquettes « pour les réservations » que cette personne voit ; null : pas lues */ catalogueResa: CatalogueEtiquettes | null; lienSuivi: boolean; capacites: Capacites; reglages: ReglagesResa | null; equipe: string[]; plan: Plan; planDispose: boolean; planVersion: string | null; planIllisible: boolean; modifiable: boolean };
+type Donnees = { cle: string; /** Quand le serveur a répondu pour la dernière fois */ lu: { jour: string; heure: string } | null; liste: Reservation[]; /** Venues par client, pour son statut */ venues: Record<string, number>; /** Son tag de fréquence, quand il est calculable */ frequences: Record<string, CleFrequence>; /** Ses venues d'avant la semaine, pour reconnaître un nouveau client ; null : pas lues */ avant: Record<string, number> | null; vip: Record<string, EtiquetteTeintee[]>; /** Nom et prénom des fiches, pour une réservation sans prénom */ fiches: Record<string, { nom: string | null; prenom: string; civilite?: string | null }>; /** La base porte étiquettes, couleur et option */ enrichie: boolean; /** Les étiquettes « pour les réservations » que cette personne voit ; null : pas lues */ catalogueResa: CatalogueEtiquettes | null; lienSuivi: boolean; capacites: Capacites; reglages: ReglagesResa | null; equipe: string[]; plan: Plan; planDispose: boolean; planVersion: string | null; planIllisible: boolean; modifiable: boolean };
 
 /** Une fiche client relue par le pop-up sert encore ce temps-là : la souris qui revient sur la ligne ne la redemande pas */
 const FICHE_FRAICHE_MS = 60000;
@@ -89,7 +91,7 @@ export function Cahier() {
   const [feuille, setFeuille] = useState(false);
   const boutonPlan = useRef<HTMLButtonElement | null>(null);
   const [salleId, setSalleId] = useState<string | null>(null);
-  const [donnees, setDonnees] = useState<Donnees>({ cle: "", lu: null, liste: [], venues: {}, avant: null, vip: {}, fiches: {}, enrichie: false, catalogueResa: null, lienSuivi: true, capacites: SANS_PLACES, reglages: null, equipe: [], plan: PLAN_BELLO_MIO, planDispose: false, planVersion: null, planIllisible: true, modifiable: false });
+  const [donnees, setDonnees] = useState<Donnees>({ cle: "", lu: null, liste: [], venues: {}, frequences: {}, avant: null, vip: {}, fiches: {}, enrichie: false, catalogueResa: null, lienSuivi: true, capacites: SANS_PLACES, reglages: null, equipe: [], plan: PLAN_BELLO_MIO, planDispose: false, planVersion: null, planIllisible: true, modifiable: false });
   const [erreur, setErreur] = useState<string | null>(null);
   const [jardinEnvoi, setJardinEnvoi] = useState(false);
   // Ce qu'il est advenu de l'e-mail de confirmation, dit en bas de l'écran après l'enregistrement : « envoyé » s'efface
@@ -173,12 +175,12 @@ export function Cahier() {
         if (!annule) setErreur(message);
         return;
       }
-      const j = (await res.json()) as { reservations: Reservation[]; venues?: Record<string, number>; avant?: Record<string, number> | null; vip?: Record<string, EtiquetteTeintee[]>; fiches?: Donnees["fiches"]; enrichie?: boolean; catalogueReservations?: CatalogueEtiquettes | null; capacites: Capacites; reglages?: ReglagesResa; equipe?: string[]; plan?: unknown; planDispose?: boolean; planVersion?: string | null; planIllisible?: boolean; modifiable?: boolean; lienSuivi?: boolean };
+      const j = (await res.json()) as { reservations: Reservation[]; venues?: Record<string, number>; frequences?: Record<string, CleFrequence>; avant?: Record<string, number> | null; vip?: Record<string, EtiquetteTeintee[]>; fiches?: Donnees["fiches"]; enrichie?: boolean; catalogueReservations?: CatalogueEtiquettes | null; capacites: Capacites; reglages?: ReglagesResa; equipe?: string[]; plan?: unknown; planDispose?: boolean; planVersion?: string | null; planIllisible?: boolean; modifiable?: boolean; lienSuivi?: boolean };
       if (annule) return;
       setErreur(null);
       // Un plan illisible ne casse pas le cahier : les tables de départ s'affichent, sans pouvoir être réenregistrées
       const lu = j.plan ? lirePlan(j.plan) : null, planLu = lu && lu.salles.length > 0 ? lu : null;
-      setDonnees({ cle: `${etabId}|${lundi}`, lu: { jour: getParisDate(), heure: maintenant() }, liste: j.reservations ?? [], venues: j.venues ?? {}, avant: j.avant ?? null, vip: j.vip ?? {}, fiches: j.fiches ?? {}, enrichie: j.enrichie === true, catalogueResa: j.catalogueReservations ?? null, lienSuivi: j.lienSuivi !== false, capacites: { ...SANS_PLACES, ...j.capacites }, reglages: j.reglages ?? null, equipe: Array.isArray(j.equipe) ? j.equipe : [], plan: planLu ?? PLAN_BELLO_MIO, planDispose: !!planLu && !!j.planDispose, planVersion: j.planVersion ?? null, planIllisible: !!j.planIllisible || (j.plan != null && !planLu), modifiable: !!j.modifiable });
+      setDonnees({ cle: `${etabId}|${lundi}`, lu: { jour: getParisDate(), heure: maintenant() }, liste: j.reservations ?? [], venues: j.venues ?? {}, frequences: j.frequences ?? {}, avant: j.avant ?? null, vip: j.vip ?? {}, fiches: j.fiches ?? {}, enrichie: j.enrichie === true, catalogueResa: j.catalogueReservations ?? null, lienSuivi: j.lienSuivi !== false, capacites: { ...SANS_PLACES, ...j.capacites }, reglages: j.reglages ?? null, equipe: Array.isArray(j.equipe) ? j.equipe : [], plan: planLu ?? PLAN_BELLO_MIO, planDispose: !!planLu && !!j.planDispose, planVersion: j.planVersion ?? null, planIllisible: !!j.planIllisible || (j.plan != null && !planLu), modifiable: !!j.modifiable });
     })();
     return () => { annule = true; };
   }, [etabId, lundi, piccola, tic]);
@@ -475,7 +477,7 @@ export function Cahier() {
   const ligne = (r: Reservation, forme: FormeLigne) => (
     <LigneResa key={r.id} r={r} forme={forme} retard={enRetard(r, aujourdhui, heureActuelle, reglages)} gestes={gestes(r)} ouvrirMenu={ouvrirMenu} menuOuvert={menu?.id === r.id} annuler={annulerPour(r)} allumee={allumee === r.id} echange={noteEchange(r, instant)}
       instant={instant} catalogue={donnees.catalogueResa} leverOption={leverOption}
-      niveau={<>{(r.client_id ? donnees.vip[r.client_id] ?? [] : []).map((e) => <PiluleEtiquette key={e.nom} nom={e.nom} couleur={COULEUR_TEINTE[e.couleur]} choisie />)}<PiluleNiveau niveaux={reglages.habitues} venues={r.client_id ? venuesHorsVisite(donnees.venues[r.client_id], VENUS.includes(r.statut)) : null} /></>} />
+      niveau={<>{(r.client_id ? donnees.vip[r.client_id] ?? [] : []).map((e) => <PiluleEtiquette key={e.nom} nom={e.nom} couleur={COULEUR_TEINTE[e.couleur]} choisie />)}<TagStatut court niveaux={reglages.habitues} venues={r.client_id ? venuesHorsVisite(donnees.venues[r.client_id], VENUS.includes(r.statut)) : null} /><TagFrequence court={forme === "serree"} frequence={r.client_id ? donnees.frequences[r.client_id] : null} /></>} />
   );
 
   const choixJour = (
@@ -627,7 +629,7 @@ export function Cahier() {
       if (!bulle || !r) return null;
       const venues = r.client_id ? venuesHorsVisite(donnees.venues[r.client_id], VENUS.includes(r.statut)) : null;
       const partir = (action: () => void) => { dernierRetour.current = bulle.retour; setSurvol(null); refermerBulle(); bulle.retour?.focus({ preventScroll: true }); action(); };
-      return <BulleReservation key={r.id} bulle={bulle} r={r} ou={place(r)} retard={enRetard(r, aujourdhui, heureActuelle, reglages)} instant={instant} vip={r.client_id ? donnees.vip[r.client_id] ?? [] : []} venues={venues} niveaux={reglages.habitues} catalogueResa={donnees.catalogueResa} note={noteEchange(r, instant)}
+      return <BulleReservation key={r.id} bulle={bulle} r={r} ou={place(r)} retard={enRetard(r, aujourdhui, heureActuelle, reglages)} instant={instant} vip={r.client_id ? donnees.vip[r.client_id] ?? [] : []} venues={venues} frequence={r.client_id ? donnees.frequences[r.client_id] ?? null : null} niveaux={reglages.habitues} catalogueResa={donnees.catalogueResa} note={noteEchange(r, instant)}
         lire={lireFiche} retenir={retenirBulle} quitter={quitterBulle} fermer={fermerBulle} lignes={lignesMenu(r, bulle.retour)} partir={partir} />;
     })()}
     {deplacement.fenetres}

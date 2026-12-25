@@ -2,8 +2,7 @@
 
 import React, { type CSSProperties } from "react";
 import { MUTED, alpha } from "@/components/ui/charte";
-import { COULEUR_TEINTE, couleurEtiquette, rangerEtiquettes, type CatalogueEtiquettes } from "@/lib/reservationsEtiquettes";
-import { niveauClient, type NiveauHabitue } from "@/lib/reservationsNiveaux";
+import { couleurEtiquette, rangerEtiquettes, type CatalogueEtiquettes } from "@/lib/reservationsEtiquettes";
 
 /**
  * L'étiquette d'un client, la même partout (26/12/2026) : fiche client, liste du fichier clients, fiche d'une
@@ -27,12 +26,6 @@ export function PiluleEtiquette({ nom, couleur, choisie = false, onClick, libell
   };
   if (!onClick) return <span style={style}>{nom}</span>;
   return <button type="button" className="bouton-rond" aria-label={libelle} aria-pressed={libelle ? undefined : choisie} style={style} onClick={onClick}>{nom}</button>;
-}
-
-/** Le niveau d'habitué d'un client, calculé sur ses venues ; rien tant qu'aucun niveau n'est réglé ou atteint */
-export function PiluleNiveau({ niveaux, venues }: { niveaux: readonly NiveauHabitue[] | null | undefined; venues: number | null | undefined }) {
-  const n = venues == null ? null : niveauClient(niveaux, venues);
-  return n && <PiluleEtiquette nom={n.nom} couleur={COULEUR_TEINTE[n.couleur]} />;
 }
 
 /**

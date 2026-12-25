@@ -722,11 +722,11 @@ const CATALOGUE: ModuleParametres[] = [
         parEtablissement: true,
       },
       {
-        intitule: "Habitués",
-        detail: "Les niveaux d'habitués selon le nombre de venues : un nom, à partir de combien de venues, une couleur. Le niveau d'un client se montre pendant la prise d'une réservation et sur sa fiche.",
+        intitule: "Statut des clients",
+        detail: "Le statut d'un client selon son nombre de visites (Bon client, Très bon client, Excellent client) : nom, à partir de combien de visites, couleur du visage. Et ce que veulent dire les tags de fréquence.",
         href: reglageCahier("habitues"),
         roles: ["group_admin", "manager"],
-        motsCles: ["habitué", "habitués", "fidèle", "niveau", "venues", "nombre de visites", "fiche client"],
+        motsCles: ["habitué", "habitués", "statut", "visage", "fréquence", "régulier", "excellent client", "fidèle", "niveau", "venues", "nombre de visites", "fiche client"],
         parEtablissement: true,
       },
       {

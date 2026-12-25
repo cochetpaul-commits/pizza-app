@@ -11,7 +11,7 @@ Le cahier de réservations de Bello Mio (prises au téléphone, sur place ou en 
 | `/reservations` | Le cahier : un service à l'écran (midi ou soir), lu par créneau, onglets qui filtrent, recherche dans la journée, prise de réservation, onze états, plan de salle à côté de la liste (plein écran sur iPad debout et téléphone), fiche client, message et proposition d'horaire, feuille de service à imprimer (bouton au bas de la liste). Se relit seul toutes les 15 secondes et dès que la connexion revient. | Autorisation « Cahier de réservations » (`salle.reservations`). Accordée par défaut à toute l'équipe, retirable sur la fiche employé. Le menu ne montre pas l'entrée pour Piccola Mia. |
 | `/reservations?reglage=atelier` | Atelier de dessin des plans de salle, ouvert dans le cahier. | Managers et direction. |
 | `/reservations/reglages` | Réglages du cahier en sous-menus par sujet (horaires, créneaux, places et jardin, zones, prise, exceptions, en ligne, téléphone, plans, étiquettes, habitués, fichier clients) : liste à gauche dès 1000 px, pilules en dessous ; à droite les cadres du sujet choisi, chacun avec son bouton « Enregistrer ». `?reglage=<clé>` ouvre le sous-menu (la clé d'un cadre mène à son sous-menu). Les saisies en attente sont gardées d'un sous-menu à l'autre. | Autorisation du cahier ET rôle manager ou direction (page et serveur). |
-| `/reservations/clients` | Fichier clients (23/12/2026) : nombre de fiches, recherche (nom, prénom, numéro, e-mail), filtres Tous, Habitués, Bloqués, Accord e-mails, liste par pages de 50, ouverture de la fiche, bouton « Nouveau client ». Tableau sur grand écran, cartes sur tablette et téléphone. Lien depuis le cahier, Paramètres et le sous-menu « Fichier clients » des réglages. | Autorisation du cahier ET rôle manager ou direction (page et serveur). Un équipier garde seulement la fiche ouverte depuis une réservation. |
+| `/reservations/clients` | Fichier clients (23/12/2026) : nombre de fiches, recherche (nom, prénom, numéro, e-mail), filtres Tous, Les plus fidèles, Bloqués, Accord e-mails, liste par pages de 50, ouverture de la fiche, bouton « Nouveau client ». Tableau sur grand écran, cartes sur tablette et téléphone. Lien depuis le cahier, Paramètres et le sous-menu « Fichier clients » des réglages. | Autorisation du cahier ET rôle manager ou direction (page et serveur). Un équipier garde seulement la fiche ouverte depuis une réservation. |
 | `/reservations/import-clients` | Reprise du fichier clients de Zenchef (CSV lu dans le navigateur, envoyé par lots). Ouvert depuis Paramètres. | Direction seulement (`group_admin`), page et serveur. |
 | `/reserver?etab=<slug>` | Page publique de réservation, sans menu ni connexion, prévue pour une iframe du site. Non indexée par les moteurs de recherche. | Tout le monde, mais fermée tant que le réglage « ouvert » n'est pas activé. |
 | `/reserver/suivi?r=<jeton>` | Le client voit sa réservation, l'annule, la reconfirme, accepte ou refuse un nouvel horaire. | Qui tient le lien secret reçu par e-mail. |
@@ -143,13 +143,25 @@ Demande de Paul : en tapant un numéro, un nom ou un prénom, voir le client pro
 - La route ne sert pas à parcourir le fichier : 6 fiches, pas de page, pas de total, ni nom ni numéro dans les journaux. Il n'y a pas de limite au nombre de demandes.
 - Le bandeau du client reconnu (`ResumeClient`, allégé le 24/12/2026 : « ça fait trop gros ») : ni titre ni accord pour les e-mails. Nom, étiquettes à la suite (VIP, niveau, allergies, puis les autres), numéro et e-mail, puis « 3 venues · dernière le 24 décembre » et les absences. L'accord se lit sur la fiche client et dans les cases de la prise.
 
-## Niveaux d'habitués (24/12/2026)
+## Les deux tags automatiques d'un client (25/12/2026)
 
-- Réglage `habitues` de la clé `reservations` (cadre « Habitués », managers et direction, garde de version) : une liste `{ nom, des, couleur }`, 8 au plus, noms et nombres de venues tous différents, couleur prise dans la palette des étiquettes.
-- **Au départ (`NIVEAUX_DEPART`) : Déjà venu 1 à 2 venues, Régulier 3 à 8, Habitué 9 et plus**, d'après les seuils de l'aide de Zenchef (bon, très bon, excellent client). Une liste vidée exprès reste vide : les écrans montrent alors seulement le nombre de venues. La fréquence selon les dates de venue (récent, à reconquérir, perdu) n'est pas faite : l'export repris ne donnait pas les dates, elle se calculera avec les réservations du cahier.
+Demande de Paul, d'après son document sur les tags de Zenchef. Deux calculs à l'affichage, jamais écrits sur la fiche. Dessins : `TagsClient.tsx`. Écrit le 25/12/2026, pas encore en ligne.
+
+**1. Le statut, selon le nombre de visites** (`reservationsNiveaux.ts`)
+- Un visage dans un rond teinté : Client normal (0, gris), Bon client (1 à 2, jaune), Très bon client (3 à 8, orange), Excellent client (9 et plus, rouge, des étoiles dans les yeux). Le visage suit le rang du statut, pas son nom.
+- Réglage `habitues` de la clé `reservations` (cadre « Statut des clients », managers et direction, garde de version) : une liste `{ nom, des, couleur }`, 8 au plus, noms et nombres tous différents. Jaune et orange n'existent que pour ces visages (`TEINTES_NIVEAU`) : `TEINTES` sert aussi à la couleur d'une réservation, contrôlée en base.
+- Les anciens noms de départ (Déjà venu, Régulier, Habitué), enregistrés tels quels en production, s'affichent comme les nouveaux (`niveauxActuels`, à l'écran et jamais sur le serveur : une page restée ouverte sur la version d'avant planterait en recevant du jaune ou de l'orange). La base ne change que si l'on enregistre ce cadre-là. Une liste vidée exprès reste vide.
+
+**2. La fréquence, selon les dates de visite** (`reservationsFrequence.ts`)
+- Nouveau, Récent, Régulier, Très régulier, Habitué, À reconquérir, Perdu. Un trimestre est une tranche de trois mois comptée à rebours depuis aujourd'hui (jour de Paris). La venue du jour ne compte pas encore. Les règles ne se règlent pas ; elles sont rappelées sous le statut dans les réglages.
+- **Piège : les visites importées n'ont pas de date.** Pour ces clients, le tag n'apparaît que si toutes les répartitions possibles donnent le même (ou au moins « Très régulier »). Il manque donc souvent au début, et c'est voulu.
+- Un client revenu une seule fois après plus d'un an n'entre dans aucune règle du document : pas de tag.
+- Le nombre importé compte les réservations de l'ancien outil, peut-être aussi des annulées : dans un an, « Perdu » pourrait donc désigner quelqu'un jamais venu.
+- Dans la liste du jour serrée (téléphone, iPad), les deux dessins seuls ; le nom se lit en touchant la réservation.
+
 - `niveauClient(niveaux, venues)` donne le plus haut niveau atteint. Venues = venues du cahier plus venues d'avant le cahier. C'est un calcul à l'affichage, jamais une étiquette écrite sur la fiche.
 - Affiché dans la proposition, le bandeau du client reconnu, le pop-up d'une réservation, la fiche client, le fichier clients et la liste du jour. Pour la liste du jour, une seule lecture de plus (`lireClientsPeriode`, 1 000 clients au plus), qui rend aussi les VIP, le nom et le prénom des fiches et les venues d'avant la semaine ; si elle échoue, la liste s'affiche sans niveau, sans VIP, sans prénom repris et sans nouveaux clients.
-- Le filtre « Habitués » du fichier clients suit le plus haut niveau, ou 5 venues si la liste est vidée (`seuilHabitues`).
+- Le filtre « Les plus fidèles » du fichier clients (« Habitués » avant le 25/12/2026) suit le plus haut niveau, ou 5 venues si la liste est vidée (`seuilHabitues`).
 
 ## Prise enrichie et liste du jour (27/12/2026)
 

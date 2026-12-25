@@ -6,13 +6,15 @@ import { lirePlatsHabituels, lireTablesPreferees, marquerPlats, tablesHorsPlan, 
 import { ecritureFicheClient, type FicheClientEnBase } from "@/lib/reservationsEchanges";
 import type { AccordsPrise } from "@/lib/reservationsPrise";
 import { venuesDuClient } from "@/lib/reservationsNiveaux";
+import { frequenceClient, moisAvant, type CleFrequence } from "@/lib/reservationsFrequence";
+import { maintenantParis } from "@/lib/reservationsPublic";
 import { absentEnBase } from "./courriel";
 import { lirePlanEtab } from "./acces";
 import { lireCarteEtab } from "./carte";
 
 /** Ce que l'import du fichier clients a ajouté à la fiche, lu pour le cahier seulement (jamais pour la page publique) */
 export const COLONNES_FICHE = "id, nom, telephone, email, notes";
-export const COLONNES_IMPORT = "prenom, civilite, visites_importees, absence_importee, bloque, etiquettes, langue, optin_email, optin_email_le, optin_sms, optin_sms_le";
+export const COLONNES_IMPORT = "prenom, civilite, visites_importees, importe_le, absence_importee, bloque, etiquettes, langue, optin_email, optin_email_le, optin_sms, optin_sms_le";
 /** Les préférences du client (migration « reservation_clients_preferences ») : lues en plus quand la base les porte */
 export const COLONNES_PREFERENCES = "tables_preferees, plats_habituels";
 export const MIGRATION_PREFERENCES_ABSENTE = "Les tables préférées et les plats habituels ne peuvent pas encore être enregistrés : une mise à jour de la base de données (« reservation_clients_preferences ») n'est pas appliquée. Le reste de la fiche s'enregistre normalement.";
@@ -23,7 +25,7 @@ export const DERNIERES_RESERVATIONS = 50;
 type Passee = { jour: string; heure: string; couverts: number; statut: string; zone: string | null; table_label: string | null; pris_par: string | null; origine: string | null; created_at: string | null };
 type Brute = {
   id: string; nom: string; telephone: string; email: string | null; notes: string | null;
-  prenom?: string | null; civilite?: string | null; visites_importees?: number | null; absence_importee?: boolean | null; bloque?: boolean | null;
+  prenom?: string | null; civilite?: string | null; visites_importees?: number | null; importe_le?: string | null; absence_importee?: boolean | null; bloque?: boolean | null;
   etiquettes?: string[] | null; langue?: string | null; optin_email?: boolean | null; optin_email_le?: string | null; optin_sms?: boolean | null; optin_sms_le?: string | null;
   tables_preferees?: unknown; plats_habituels?: unknown;
 };
@@ -31,6 +33,8 @@ export type FicheClientLue = {
   id: string; nom: string; telephone: string; email: string | null; notes: string | null;
   /** Venues du cahier et réservations comptées par l'ancien outil, ensemble */
   visites: number; visites_importees: number; derniere: string | null; absences: number;
+  /** Son tag de fréquence (reservationsFrequence.ts) ; null : pas encore calculable */
+  frequence: CleFrequence | null;
   /** Réservations annulées, comptées dans le cahier seulement (l'ancien outil n'en a rien transmis) */
   annulations: number;
   prenom: string | null; civilite: string | null; absence_importee: boolean; bloque: boolean; etiquettes: string[]; langue: string | null;
@@ -92,6 +96,7 @@ export async function lireFicheClient(etabId: string, par: { telephone: string }
   return {
     id: client.id, nom: client.nom, telephone: client.telephone, email: client.email, notes: client.notes,
     visites: venues.length + importees, visites_importees: importees, derniere: venues[0]?.jour ?? null,
+    frequence: frequenceClient({ jours: venues.map((r) => r.jour), importees, importeLe: client.importe_le, aujourdhui: maintenantParis(new Date()).jour }),
     absences: toutes.filter((r) => r.statut === "no_show").length, annulations: toutes.filter((r) => r.statut === "annulee").length,
     prenom: client.prenom ?? null, civilite: client.civilite ?? null, absence_importee: client.absence_importee === true, bloque: client.bloque === true,
     etiquettes: etiquettesVisibles(vue.catalogue, client.etiquettes, vue.manager), etiquettes_masquees: etiquettesMasquees(vue.catalogue, client.etiquettes, vue.manager), langue: client.langue ?? null,
@@ -112,6 +117,8 @@ export type ClientsPeriode = {
   venues: Record<string, number>;
   /** Ses venues d'avant la période (cahier et avant le cahier), pour reconnaître un nouveau client ; null : pas lues */
   avant: Record<string, number> | null;
+  /** Son tag de fréquence, à la date d'aujourd'hui ; absent quand il n'est pas encore calculable */
+  frequences: Record<string, CleFrequence>;
   /** Ses étiquettes VIP, celles que cette personne a le droit de voir */
   vip: Record<string, EtiquetteTeintee[]>;
   /** Nom, prénom et civilité de chaque fiche qui porte un prénom, pour le montrer sur une réservation qui n'en a pas */
@@ -124,15 +131,21 @@ export type ClientsPeriode = {
  * aucune étiquette ne part alors.
  */
 export async function lireClientsPeriode(etabId: string, du: string, au: string, vue: VueFiche | null): Promise<ClientsPeriode> {
+  const aujourdhui = maintenantParis(new Date()).jour, unAn = moisAvant(aujourdhui, 12);
   const { data, error } = await supabaseAdmin.from("reservation_clients")
-    .select("id, nom, prenom, civilite, visites_importees, etiquettes, periode:reservations!inner(id), venues:reservations(count), avant:reservations(count)").eq("etablissement_id", etabId)
-    .gte("periode.jour", du).lte("periode.jour", au).in("venues.statut", VENUS).in("avant.statut", VENUS).lt("avant.jour", du).limit(1000);
-  if (error) { console.error("[reservations] clients de la période :", error.code ?? "erreur"); return { venues: {}, avant: null, vip: {}, fiches: {} }; }
-  const clients = (data ?? []) as unknown as { id: string; nom: string | null; prenom: string | null; civilite: string | null; visites_importees: number | null; etiquettes: unknown[] | null; venues: { count: number }[]; avant: { count: number }[] }[];
+    .select("id, nom, prenom, civilite, visites_importees, importe_le, etiquettes, periode:reservations!inner(id), venues:reservations(count), avant:reservations(count), annee:reservations(jour), anciennes:reservations(count)").eq("etablissement_id", etabId)
+    .gte("periode.jour", du).lte("periode.jour", au).in("venues.statut", VENUS).in("avant.statut", VENUS).lt("avant.jour", du)
+    .in("annee.statut", VENUS).gt("annee.jour", unAn).lt("annee.jour", aujourdhui).in("anciennes.statut", VENUS).lte("anciennes.jour", unAn).limit(1000);
+  if (error) { console.error("[reservations] clients de la période :", error.code ?? "erreur"); return { venues: {}, avant: null, frequences: {}, vip: {}, fiches: {} }; }
+  const clients = (data ?? []) as unknown as { id: string; nom: string | null; prenom: string | null; civilite: string | null; visites_importees: number | null; importe_le: string | null; etiquettes: unknown[] | null; venues: { count: number }[]; avant: { count: number }[]; annee: { jour: string }[] | null; anciennes: { count: number }[] | null }[];
   const vip = (e: unknown[] | null) => (vue ? etiquettesDe(vue.catalogue, etiquettesVisibles(vue.catalogue, e, vue.manager), [ID_VIP]) : []);
   return {
     venues: Object.fromEntries(clients.map((c) => [c.id, venuesDuClient(c.venues[0]?.count ?? 0, c.visites_importees)])),
     avant: Object.fromEntries(clients.map((c) => [c.id, venuesDuClient(c.avant[0]?.count ?? 0, c.visites_importees)])),
+    frequences: Object.fromEntries(clients.flatMap((c) => {
+      const f = frequenceClient({ jours: (c.annee ?? []).map((r) => r.jour), avant: (c.anciennes?.[0]?.count ?? 0) > 0, importees: c.visites_importees, importeLe: c.importe_le, aujourdhui });
+      return f ? [[c.id, f] as const] : [];
+    })),
     vip: Object.fromEntries(clients.map((c) => [c.id, vip(c.etiquettes)] as const).filter(([, v]) => v.length > 0)),
     fiches: Object.fromEntries(clients.flatMap((c) => (c.prenom?.trim() ? [[c.id, { nom: c.nom, prenom: c.prenom.trim(), civilite: c.civilite ?? null }]] : []))),
   };

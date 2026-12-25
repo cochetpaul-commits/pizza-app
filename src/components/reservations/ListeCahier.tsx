@@ -123,7 +123,7 @@ const GRILLES: Record<FormeLigne, CSSProperties> = {
 
 export function LigneResa({ r, forme, retard, niveau, instant, catalogue, leverOption, gestes, ouvrirMenu, menuOuvert, annuler, allumee, echange }: {
   r: Reservation; forme: FormeLigne; retard: boolean;
-  /** Sa pastille VIP et son niveau d'habitué, s'il en a */
+  /** Sa pastille VIP, son statut et sa fréquence, s'il en a */
   niveau: React.ReactNode; instant: InstantParis; catalogue: CatalogueEtiquettes | null; leverOption: (r: Reservation) => void;
   gestes: GestesLigne; ouvrirMenu: (r: Reservation, el: HTMLElement) => void; menuOuvert: boolean; annuler?: () => void; allumee: boolean;
   /** Un nouvel horaire qui attend la réponse du client, ou une table à replacer après son accord */

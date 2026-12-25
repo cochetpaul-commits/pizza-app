@@ -1,23 +1,42 @@
-import { TEINTES, cleEtiquette, type TeinteEtiquette } from "@/lib/reservationsEtiquettes";
+import { COULEUR_TEINTE, LIBELLE_TEINTE, TEINTES, cleEtiquette, type TeinteEtiquette } from "@/lib/reservationsEtiquettes";
 
 /**
- * Les niveaux d'habitués (24/12/2026) : un nom, un nombre de venues à partir duquel il s'applique, une teinte de la
- * palette des étiquettes. Réglés par le restaurant (cadre « Habitués » des réglages du cahier, champ `habitues`).
+ * Le statut d'un client selon son nombre de visites (24/12/2026) : un nom, un nombre de venues à partir duquel il
+ * s'applique, une teinte. Montré par un visage (25/12/2026). Réglé par le restaurant (cadre « Statut des clients » des
+ * réglages du cahier, champ `habitues`). La fréquence, elle, est un autre tag : voir reservationsFrequence.ts.
  * Tant qu'il n'a rien enregistré, NIVEAUX_DEPART s'applique ; une liste vidée exprès reste vide, et les écrans ne
  * montrent alors que le nombre de venues.
  * Le niveau est un calcul fait à l'affichage, jamais une étiquette écrite sur la fiche du client.
  * Du calcul seulement, ni écran ni base (testé dans __tests__/reservationsNiveaux.test.ts).
  */
-export type NiveauHabitue = { nom: string; /** À partir de tant de venues (cahier et avant le cahier, ensemble) */ des: number; couleur: TeinteEtiquette };
+export type NiveauHabitue = { nom: string; /** À partir de tant de venues (cahier et avant le cahier, ensemble) */ des: number; couleur: TeinteNiveau };
+/** La palette des étiquettes, plus deux teintes propres aux visages. `TEINTES` ne s'allonge pas : c'est aussi la couleur d'une réservation, contrôlée en base. */
+export type TeinteNiveau = TeinteEtiquette | "jaune" | "orange";
+export const TEINTES_NIVEAU: readonly TeinteNiveau[] = ["jaune", "orange", ...TEINTES];
+export const LIBELLE_TEINTE_NIVEAU: Record<TeinteNiveau, string> = { jaune: "Jaune", orange: "Orange", ...LIBELLE_TEINTE };
+export const COULEUR_NIVEAU: Record<TeinteNiveau, string> = { ...COULEUR_TEINTE, jaune: "#8f6400", orange: "#b8480a" };
+/** Le fond du visage, quand la teinte pâle de sa couleur ne suffirait pas à la reconnaître */
+export const FOND_NIVEAU: Partial<Record<TeinteNiveau, string>> = { jaune: "#fbe596", orange: "#fdd3ad", rouge: "#f8c9c4", gris: "#e4e0d8" };
 /**
  * Les seuils de l'ancien outil sur le nombre de venues (bon client 1 à 2, très bon client 3 à 8, excellent client plus
- * de 8, d'après son aide en ligne), avec des noms plus parlants pour l'équipe, annoncés à Paul le 24/12/2026.
+ * de 8), ses noms, et les couleurs choisies par Paul le 25/12/2026 : gris (pas encore venu), jaune, orange, rouge.
  */
 export const NIVEAUX_DEPART: readonly NiveauHabitue[] = [
-  { nom: "Déjà venu", des: 1, couleur: "gris" },
-  { nom: "Régulier", des: 3, couleur: "bleu" },
-  { nom: "Habitué", des: 9, couleur: "violet" },
+  { nom: "Bon client", des: 1, couleur: "jaune" },
+  { nom: "Très bon client", des: 3, couleur: "orange" },
+  { nom: "Excellent client", des: 9, couleur: "rouge" },
 ];
+/** Les noms de départ du 24/12/2026, enregistrés tels quels par des restaurants : ils se lisent comme ceux d'aujourd'hui (« Régulier » et « Habitué » sont devenus des fréquences) */
+const ANCIEN_DEPART = JSON.stringify([["Déjà venu", 1, "gris"], ["Régulier", 3, "bleu"], ["Habitué", 9, "violet"]]);
+/**
+ * Les statuts à montrer. La traduction des anciens noms se fait à l'écran, jamais sur le serveur : un iPad resté ouvert
+ * sur une version d'avant ne connaît pas le jaune ni l'orange, et la page y tomberait en panne ; et enregistrer un autre
+ * cadre des réglages garde la liste telle qu'elle est en base.
+ */
+export const niveauxActuels = (niveaux: readonly NiveauHabitue[]): readonly NiveauHabitue[] =>
+  (JSON.stringify(niveaux.map((n) => [n.nom, n.des, n.couleur])) === ANCIEN_DEPART ? NIVEAUX_DEPART : niveaux);
+/** Un client qui n'est pas encore venu */
+export const CLIENT_NORMAL = "Client normal";
 export const BORNES_NIVEAUX = { niveaux: 8, nom: 40, venues: 1000 };
 
 const lireNom = (v: unknown): string => (typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim() : "");
@@ -27,20 +46,20 @@ const lireNom = (v: unknown): string => (typeof v === "string" ? v.replace(/[\u0
  * montrer telle quelle. Rendus du plus petit nombre de venues au plus grand.
  */
 export function validerNiveaux(brut: unknown): { niveaux: NiveauHabitue[] } | { erreur: string } {
-  if (!Array.isArray(brut)) return { erreur: "Les niveaux d'habitués sont illisibles." };
-  if (brut.length > BORNES_NIVEAUX.niveaux) return { erreur: `${BORNES_NIVEAUX.niveaux} niveaux au plus.` };
+  if (!Array.isArray(brut)) return { erreur: "Les statuts des clients sont illisibles." };
+  if (brut.length > BORNES_NIVEAUX.niveaux) return { erreur: `${BORNES_NIVEAUX.niveaux} statuts au plus.` };
   const niveaux: NiveauHabitue[] = [];
   for (const x of brut) {
     const n = (x && typeof x === "object" ? x : {}) as Record<string, unknown>;
     const nom = lireNom(n.nom);
-    if (!nom) return { erreur: "Un niveau n'a pas de nom." };
-    if (nom.length > BORNES_NIVEAUX.nom) return { erreur: `Le nom d'un niveau tient en ${BORNES_NIVEAUX.nom} caractères au plus.` };
-    if (typeof n.des !== "number" || !Number.isInteger(n.des) || n.des < 1 || n.des > BORNES_NIVEAUX.venues) return { erreur: `« ${nom} » : indiquez à partir de combien de venues, entre 1 et ${BORNES_NIVEAUX.venues}.` };
-    if (!TEINTES.includes(n.couleur as TeinteEtiquette)) return { erreur: `« ${nom} » : choisissez une couleur.` };
-    if (niveaux.some((v) => cleEtiquette(v.nom) === cleEtiquette(nom))) return { erreur: `Deux niveaux s'appellent « ${nom} ».` };
+    if (!nom) return { erreur: "Un statut n'a pas de nom." };
+    if (nom.length > BORNES_NIVEAUX.nom) return { erreur: `Le nom d'un statut tient en ${BORNES_NIVEAUX.nom} caractères au plus.` };
+    if (typeof n.des !== "number" || !Number.isInteger(n.des) || n.des < 1 || n.des > BORNES_NIVEAUX.venues) return { erreur: `« ${nom} » : indiquez à partir de combien de visites, entre 1 et ${BORNES_NIVEAUX.venues}.` };
+    if (!TEINTES_NIVEAU.includes(n.couleur as TeinteNiveau)) return { erreur: `« ${nom} » : choisissez une couleur.` };
+    if (niveaux.some((v) => cleEtiquette(v.nom) === cleEtiquette(nom))) return { erreur: `Deux statuts s'appellent « ${nom} ».` };
     const meme = niveaux.find((v) => v.des === n.des);
-    if (meme) return { erreur: `« ${meme.nom} » et « ${nom} » commencent au même nombre de venues.` };
-    niveaux.push({ nom, des: n.des, couleur: n.couleur as TeinteEtiquette });
+    if (meme) return { erreur: `« ${meme.nom} » et « ${nom} » commencent au même nombre de visites.` };
+    niveaux.push({ nom, des: n.des, couleur: n.couleur as TeinteNiveau });
   }
   return { niveaux: niveaux.sort((a, b) => a.des - b.des) };
 }
@@ -67,6 +86,14 @@ export function niveauClient(niveaux: readonly NiveauHabitue[] | null | undefine
   let atteint: NiveauHabitue | null = null;
   for (const n of niveaux ?? []) if (venues >= n.des && (!atteint || n.des > atteint.des)) atteint = n;
   return atteint;
+}
+
+export type Visage = "neutre" | "sourire" | "heureux" | "etoiles";
+/** Le visage d'un statut, selon son rang : le premier sourit, le dernier a des étoiles dans les yeux, ceux du milieu sont heureux ; neutre avant le premier */
+export function visageDuNiveau(niveaux: readonly NiveauHabitue[], niveau: NiveauHabitue | null): Visage {
+  if (!niveau) return "neutre";
+  const rang = niveaux.filter((n) => n.des < niveau.des).length;
+  return rang === 0 ? "sourire" : rang === niveaux.length - 1 ? "etoiles" : "heureux";
 }
 
 /** Le nombre de venues du plus haut niveau, qui sert de seuil au filtre « Habitués » ; null tant qu'aucun niveau n'est réglé */

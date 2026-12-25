@@ -7,7 +7,7 @@ import { EtatVide } from "@/components/ui/EtatVide";
 import { Bloc, CadreReglage, Ligne, Rangee, type EtatCadre } from "@/components/reservations/CadreReglage";
 import { HeuresTables } from "@/components/reservations/HeuresTables";
 import { ListeOrdre, OrdreTables } from "@/components/reservations/OrdreTables";
-import { PiluleEtiquette } from "@/components/reservations/PiluleEtiquette";
+import { TagFrequence, VisageClient } from "@/components/reservations/TagsClient";
 import { ReglagesEtiquettes } from "@/components/reservations/ReglagesEtiquettes";
 import { useBureau, useLargeurMin } from "@/hooks/useBureau";
 import { choisirReglage, useReglageNomme } from "@/hooks/useReglageDemande";
@@ -26,8 +26,8 @@ import {
   type AncreReglages, type Brouillons, type ContexteReglages, type DatesAvant, type SaisieCreneau, type SaisieException, type SaisieNiveau, type SaisieReglages,
 } from "@/lib/reservationsReglages";
 import { RENOUVELLEMENT_MINUTES, lirePlan, ordreParZone, planAvec, reperesDe, type PlanSalle } from "@/lib/reservationsPlan";
-import { COULEUR_TEINTE, LIBELLE_TEINTE, TEINTES, type TeinteEtiquette } from "@/lib/reservationsEtiquettes";
-import { BORNES_NIVEAUX } from "@/lib/reservationsNiveaux";
+import { FREQUENCES, REGLE_FREQUENCE } from "@/lib/reservationsFrequence";
+import { BORNES_NIVEAUX, LIBELLE_TEINTE_NIVEAU, TEINTES_NIVEAU, visageDuNiveau, type TeinteNiveau } from "@/lib/reservationsNiveaux";
 import { gardePosee, peutSortir, poserGarde } from "@/lib/sortieGardee";
 
 /**
@@ -401,7 +401,7 @@ function Cadres({ donnees, slug, direction, sujet, nomme, relire, enregistres, p
         </>
       );
       case "etiquettes": return <ReglagesEtiquettes etabId={etabId} />;
-      case "habitues": return <CadreReglage titre="Niveaux d'habitués" sous="Un niveau par nombre de venues : le cahier l'affiche tout seul à côté du client, sans rien écrire sur sa fiche." {...commun("habitues")}><CadreHabitues {...passe("habitues")} /></CadreReglage>;
+      case "habitues": return <CadreReglage titre="Statut selon le nombre de visites" sous="Un visage à côté du nom du client, posé tout seul par le cahier, sans rien écrire sur sa fiche." {...commun("habitues")}><CadreHabitues {...passe("habitues")} /></CadreReglage>;
       case "clients": return (
         <CadreReglage id="clients" titre="Fichier clients"
           sous="Voir, chercher et créer les fiches des clients. L'import reprend dans le cahier les clients enregistrés dans Zenchef : une fiche par numéro de téléphone, avec ses étiquettes, ses notes et ses venues passées."
@@ -913,38 +913,45 @@ function CadreLien({ slug }: { slug: string }) {
   );
 }
 
-/** Les niveaux d'habitués : un nom, à partir de combien de venues, une couleur. NIVEAUX_DEPART tant que rien n'est enregistré. */
+/** Le statut des clients : un nom, à partir de combien de visites, une couleur ; puis ce que veulent dire les tags de fréquence, qui ne se règlent pas. NIVEAUX_DEPART tant que rien n'est enregistré. */
 function CadreHabitues({ b, poser }: PropsCadre<"habitues">) {
   const changer = (i: number, maj: Partial<SaisieNiveau>) => poser({ niveaux: b.niveaux.map((n, k) => (k === i ? { ...n, ...maj } : n)) });
-  const libre = TEINTES.find((t) => !b.niveaux.some((n) => n.couleur === t)) ?? NIVEAU_VIDE.couleur;
+  // Le visage suit le rang du nombre de visites, pendant la saisie comme après l'enregistrement
+  const ranges = b.niveaux.map((n) => ({ nom: n.nom, des: Number(n.des) || 0, couleur: n.couleur }));
+  const libre = TEINTES_NIVEAU.find((t) => !b.niveaux.some((n) => n.couleur === t)) ?? NIVEAU_VIDE.couleur;
   return (
     <Bloc>
       <div style={{ fontSize: 13, color: MUTED, lineHeight: 1.45 }}>
         {b.niveaux.length === 0
-          ? "Aucun niveau réglé : le cahier montre seulement le nombre de venues de chaque client."
-          : "Un client prend le niveau le plus haut qu'il a atteint. Ses venues du cahier et celles d'avant le cahier comptent ensemble. À l'enregistrement, les niveaux se rangent du plus petit nombre de venues au plus grand."}
+          ? "Aucun statut réglé : le cahier montre seulement le nombre de visites de chaque client."
+          : "Un client prend le statut le plus haut qu'il a atteint. Ses visites du cahier et celles d'avant le cahier comptent ensemble. Avant sa première visite, il est « Client normal », en gris. À l'enregistrement, les statuts se rangent du plus petit nombre de visites au plus grand."}
       </div>
       {b.niveaux.map((n, i) => (
-        <div key={i} role="group" aria-label={`Niveau ${i + 1}`} style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "flex-end", border: `1px solid ${BORD_LIGNE}`, borderRadius: 10, padding: "10px 12px" }}>
+        <div key={i} role="group" aria-label={`Statut ${i + 1}`} style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "flex-end", border: `1px solid ${BORD_LIGNE}`, borderRadius: 10, padding: "10px 12px" }}>
           <label style={{ ...PETIT_CHAMP, flex: "1 1 180px", minWidth: 0 }}>Nom
             <input value={n.nom} maxLength={BORNES_NIVEAUX.nom} autoComplete="off" onChange={(e) => changer(i, { nom: e.target.value })} style={{ ...CHAMP, width: "100%" }} />
           </label>
-          <label style={PETIT_CHAMP}>À partir de (venues)
+          <label style={PETIT_CHAMP}>À partir de (visites)
             <input inputMode="numeric" value={n.des} maxLength={4} autoComplete="off" onChange={(e) => changer(i, { des: e.target.value })} style={COURT} />
           </label>
           <label style={PETIT_CHAMP}>Couleur
-            <select value={n.couleur} onChange={(e) => changer(i, { couleur: e.target.value as TeinteEtiquette })} style={COURT}>
-              {TEINTES.map((t) => <option key={t} value={t}>{LIBELLE_TEINTE[t]}</option>)}
+            <select value={n.couleur} onChange={(e) => changer(i, { couleur: e.target.value as TeinteNiveau })} style={COURT}>
+              {TEINTES_NIVEAU.map((t) => <option key={t} value={t}>{LIBELLE_TEINTE_NIVEAU[t]}</option>)}
             </select>
           </label>
-          <span style={{ minHeight: 36, display: "inline-flex", alignItems: "center", minWidth: 0 }}>{n.nom.trim() && <PiluleEtiquette nom={n.nom.trim()} couleur={COULEUR_TEINTE[n.couleur]} />}</span>
-          <button type="button" style={{ ...RETIRER, marginLeft: "auto", minHeight: 36 }} aria-label={`Retirer le niveau ${n.nom.trim() || i + 1}`} onClick={() => poser({ niveaux: b.niveaux.filter((_, k) => k !== i) })}>Retirer</button>
+          <span style={{ minHeight: 36, display: "inline-flex", alignItems: "center", minWidth: 0 }}><VisageClient taille={30} couleur={n.couleur} visage={visageDuNiveau(ranges, { nom: n.nom, des: Number(n.des) || 0, couleur: n.couleur })} /></span>
+          <button type="button" style={{ ...RETIRER, marginLeft: "auto", minHeight: 36 }} aria-label={`Retirer le statut ${n.nom.trim() || i + 1}`} onClick={() => poser({ niveaux: b.niveaux.filter((_, k) => k !== i) })}>Retirer</button>
         </div>
       ))}
       <Rangee debut>
-        <button type="button" style={{ ...BTN, minHeight: 40, opacity: b.niveaux.length >= BORNES_NIVEAUX.niveaux ? 0.5 : 1 }} disabled={b.niveaux.length >= BORNES_NIVEAUX.niveaux} onClick={() => poser({ niveaux: [...b.niveaux, { ...NIVEAU_VIDE, couleur: libre }] })}>Ajouter un niveau</button>
-        {b.niveaux.length >= BORNES_NIVEAUX.niveaux && <span style={{ fontSize: 13, color: MUTED }}>{BORNES_NIVEAUX.niveaux} niveaux au plus.</span>}
+        <button type="button" style={{ ...BTN, minHeight: 40, opacity: b.niveaux.length >= BORNES_NIVEAUX.niveaux ? 0.5 : 1 }} disabled={b.niveaux.length >= BORNES_NIVEAUX.niveaux} onClick={() => poser({ niveaux: [...b.niveaux, { ...NIVEAU_VIDE, couleur: libre }] })}>Ajouter un statut</button>
+        {b.niveaux.length >= BORNES_NIVEAUX.niveaux && <span style={{ fontSize: 13, color: MUTED }}>{BORNES_NIVEAUX.niveaux} statuts au plus.</span>}
       </Rangee>
+      <div style={{ borderTop: `1px solid ${BORD_LIGNE}`, paddingTop: 12, display: "grid", gap: 8 }}>
+        <b style={{ fontSize: 14 }}>La fréquence, à côté du statut</b>
+        <div style={{ fontSize: 13, color: MUTED, lineHeight: 1.45 }}>Ce second tag se calcule tout seul, d&apos;après les dates de visite. Il ne se règle pas. Les visites importées n&apos;ont pas de date : pour ces clients, il n&apos;apparaît que lorsque le cahier a assez de dates pour être sûr.</div>
+        {FREQUENCES.map((f) => <div key={f} style={{ display: "flex", flexWrap: "wrap", gap: "4px 10px", alignItems: "center", fontSize: 13 }}><span style={{ minWidth: 124, display: "inline-flex" }}><TagFrequence frequence={f} /></span><span style={{ flex: "1 1 200px", minWidth: 0 }}>{REGLE_FREQUENCE[f]}</span></div>)}
+      </div>
     </Bloc>
   );
 }

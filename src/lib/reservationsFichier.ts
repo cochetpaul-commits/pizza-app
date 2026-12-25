@@ -2,6 +2,7 @@ import { normaliserTelephone, type CiviliteResa } from "@/lib/reservations";
 import { lireLangue } from "@/lib/reservationsImport";
 import { validerFicheClient } from "@/lib/reservationsEchanges";
 import type { EtiquetteTeintee } from "@/lib/reservationsEtiquettes";
+import type { CleFrequence } from "@/lib/reservationsFrequence";
 import { dernierNiveau, venuesDuClient, type NiveauHabitue } from "@/lib/reservationsNiveaux";
 
 /**
@@ -25,7 +26,7 @@ const MOTS_MAX = 5;
 
 export const FILTRES_FICHIER = ["tous", "habitues", "bloques", "accord"] as const;
 export type FiltreFichier = (typeof FILTRES_FICHIER)[number];
-export const LIBELLE_FILTRE: Record<FiltreFichier, string> = { tous: "Tous", habitues: "Habitués", bloques: "Bloqués", accord: "Accord e-mails" };
+export const LIBELLE_FILTRE: Record<FiltreFichier, string> = { tous: "Tous", habitues: "Les plus fidèles", bloques: "Bloqués", accord: "Accord e-mails" };
 export const lireFiltre = (v: unknown): FiltreFichier => (FILTRES_FICHIER.includes(v as FiltreFichier) ? (v as FiltreFichier) : "tous");
 
 /** Le numéro de page reçu, ramené à un entier entre 1 et `max` */
@@ -198,6 +199,8 @@ export type ClientPropose = {
   id: string; nom: string; prenom: string | null; civilite: CiviliteResa | null; telephone: string; email: string | null;
   /** Venues du cahier et d'avant le cahier, ensemble */
   visites: number;
+  /** Son tag de fréquence ; null : pas encore calculable */
+  frequence: CleFrequence | null;
   /** Ses étiquettes « VIP » et « Allergies », parmi celles que la personne connectée a le droit de voir */
   etiquettes: EtiquetteTeintee[];
   bloque: boolean;
@@ -232,6 +235,8 @@ export type LigneFichier = {
   visites: number; visites_importees: number;
   /** Dernière venue notée dans le cahier (AAAA-MM-JJ) ; l'ancien outil n'a pas transmis cette date */
   derniere: string | null;
+  /** Son tag de fréquence ; null : pas encore calculable */
+  frequence: CleFrequence | null;
   etiquettes: string[]; bloque: boolean; deja_absent: boolean; optin_email: boolean;
   /** Dernière mise à jour de la fiche */
   maj: string | null;

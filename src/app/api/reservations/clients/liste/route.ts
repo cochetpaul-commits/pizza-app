@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { VENUS, type StatutResa } from "@/lib/reservations";
 import { TAILLE_PAGE, analyserRecherche, filtresRecherche, habituesParLeCahier, lireFiltre, lirePage, seuilHabitues, type LigneFichier } from "@/lib/reservationsFichier";
+import { frequenceClient } from "@/lib/reservationsFrequence";
+import { maintenantParis } from "@/lib/reservationsPublic";
 import { accesReservations, lireReglagesEtab } from "../../acces";
 import { absentEnBase } from "../../courriel";
 import { lireCatalogueEtab } from "../../etiquettes";
@@ -34,7 +36,7 @@ export const runtime = "nodejs";
  * non appliquée) ; 500 base muette.
  * Aucune donnée de fiche ni aucun mot cherché dans les journaux : seulement le code de l'erreur de la base.
  */
-const COLONNES = "id, nom, prenom, telephone, email, visites_importees, absence_importee, bloque, etiquettes, optin_email, updated_at";
+const COLONNES = "id, nom, prenom, telephone, email, visites_importees, importe_le, absence_importee, bloque, etiquettes, optin_email, updated_at";
 const PAS_PRETE = "Le fichier clients ne peut pas encore être montré : une mise à jour de la base de données (« reservation_clients_import ») n'est pas appliquée.";
 const ECHEC = "Le fichier clients n'a pas pu être lu. Réessayez.";
 /** Bornes du filtre « Habitués » : venues du cahier relues (les plus récentes d'abord), clients à vérifier, identifiants posés dans le filtre */
@@ -46,7 +48,7 @@ const non = (error: string, status: number) => NextResponse.json({ error }, { st
 const journal = (etape: string, e: { code?: string } | null) => console.error(`[reservations] fichier clients, ${etape} :`, e?.code ?? "erreur");
 
 type Brute = {
-  id: string; nom: string | null; prenom: string | null; telephone: string; email: string | null; visites_importees: number | null;
+  id: string; nom: string | null; prenom: string | null; telephone: string; email: string | null; visites_importees: number | null; importe_le: string | null;
   absence_importee: boolean | null; bloque: boolean | null; etiquettes: string[] | null; optin_email: boolean | null; updated_at: string | null;
 };
 
@@ -121,7 +123,7 @@ export async function POST(req: NextRequest) {
   const brutes = ((lue.data ?? []) as unknown as Brute[]).slice(0, TAILLE_PAGE);
 
   // Venues et dernière visite notées dans le cahier, pour les seules fiches de la page
-  const cahier = new Map<string, { venues: number; derniere: string | null; absences: number }>();
+  const cahier = new Map<string, { venues: number; derniere: string | null; absences: number; jours: string[] }>();
   let venuesIncompletes = false;
   if (brutes.length > 0) {
     // La base ne rend jamais plus de 1 000 lignes par lecture, quelle que soit la limite demandée : on lit par
@@ -132,8 +134,8 @@ export async function POST(req: NextRequest) {
         .in("statut", [...VENUS, "no_show"]).order("jour", { ascending: false }).order("id").range(debut, debut + TRANCHE - 1);
       if (error) { journal("réservations", error); return non(ECHEC, 500); }
       for (const r of (data ?? []) as { client_id: string; jour: string; statut: string }[]) {
-        const c = cahier.get(r.client_id) ?? { venues: 0, derniere: null, absences: 0 };
-        if (VENUS.includes(r.statut as StatutResa)) { c.venues++; c.derniere ??= r.jour; }
+        const c = cahier.get(r.client_id) ?? { venues: 0, derniere: null, absences: 0, jours: [] };
+        if (VENUS.includes(r.statut as StatutResa)) { c.venues++; c.derniere ??= r.jour; c.jours.push(r.jour); }
         if (r.statut === "no_show") c.absences++;
         cahier.set(r.client_id, c);
       }
@@ -141,11 +143,14 @@ export async function POST(req: NextRequest) {
       if (debut + TRANCHE >= RESERVATIONS_PAGE_MAX) venuesIncompletes = true;
     }
   }
+  const aujourdhui = maintenantParis(new Date()).jour;
   const clients: LigneFichier[] = brutes.map((b) => {
     const c = cahier.get(b.id), importees = Math.max(0, Number(b.visites_importees) || 0);
     return {
       id: b.id, nom: b.nom ?? "", prenom: b.prenom ?? null, telephone: b.telephone, email: b.email ?? null,
       visites: importees + (c?.venues ?? 0), visites_importees: importees, derniere: c?.derniere ?? null,
+      // Venues lues en partie seulement : pas de tag plutôt qu'un tag faux
+      frequence: venuesIncompletes ? null : frequenceClient({ jours: c?.jours ?? [], importees, importeLe: b.importe_le, aujourdhui }),
       etiquettes: Array.isArray(b.etiquettes) ? b.etiquettes : [], bloque: b.bloque === true, deja_absent: b.absence_importee === true || (c?.absences ?? 0) > 0,
       optin_email: b.optin_email === true, maj: b.updated_at ?? null,
     };

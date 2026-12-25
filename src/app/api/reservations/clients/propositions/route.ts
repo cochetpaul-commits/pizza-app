@@ -3,6 +3,8 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { VENUS, type CiviliteResa } from "@/lib/reservations";
 import { ID_ALLERGIES, ID_VIP, etiquettesDe, etiquettesVisibles } from "@/lib/reservationsEtiquettes";
 import { RESERVE_PROPOSITIONS, filtresProposition, plusVenus, type ClientPropose } from "@/lib/reservationsFichier";
+import { frequenceClient } from "@/lib/reservationsFrequence";
+import { maintenantParis } from "@/lib/reservationsPublic";
 import { accesReservations } from "../../acces";
 import { absentEnBase } from "../../courriel";
 import { lireCatalogueEtab } from "../../etiquettes";
@@ -26,10 +28,10 @@ export const runtime = "nodejs";
  * 400 envoi illisible ; 403 sans le cahier ; 500 base muette (l'écran se tait et la saisie continue).
  * Aucun nom ni numéro dans les journaux : seulement le code de l'erreur de la base.
  */
-const COLONNES = "id, nom, prenom, civilite, telephone, email, visites_importees, bloque, etiquettes";
+const COLONNES = "id, nom, prenom, civilite, telephone, email, visites_importees, importe_le, bloque, etiquettes";
 /** Une lecture de la base rend 1 000 lignes au plus : les venues se lisent par tranches, 10 000 au plus */
 const TRANCHE = 1000, VENUES_MAX = 10_000;
-type Brute = { id: string; nom: string | null; prenom: string | null; civilite: string | null; telephone: string; email: string | null; visites_importees: number | null; bloque: boolean | null; etiquettes: string[] | null };
+type Brute = { id: string; nom: string | null; prenom: string | null; civilite: string | null; telephone: string; email: string | null; visites_importees: number | null; importe_le: string | null; bloque: boolean | null; etiquettes: string[] | null };
 
 const echec = (etape: string, e?: { code?: string } | null) => {
   console.error(`[reservations] propositions de clients, ${etape} :`, e?.code ?? "erreur");
@@ -57,18 +59,19 @@ export async function POST(req: NextRequest) {
   if (brutes.length === 0) return NextResponse.json({ clients: [] });
 
   // Un nombre de venues faux ferait dire « Pas encore venu » d'un habitué : illisible ou incomplet, plutôt rien
-  const parClient = new Map<string, number>(), ids = brutes.map((b) => b.id);
+  const jours = new Map<string, string[]>(), ids = brutes.map((b) => b.id);
   for (let debut = 0; ; debut += TRANCHE) {
     if (debut >= VENUES_MAX) return echec("trop de venues");
-    const { data: venues, error: e2 } = await supabaseAdmin.from("reservations").select("client_id").eq("etablissement_id", a.etabId).in("client_id", ids).in("statut", VENUS).order("id").range(debut, debut + TRANCHE - 1);
+    const { data: venues, error: e2 } = await supabaseAdmin.from("reservations").select("client_id, jour").eq("etablissement_id", a.etabId).in("client_id", ids).in("statut", VENUS).order("id").range(debut, debut + TRANCHE - 1);
     if (e2) return echec("venues", e2);
-    for (const v of venues ?? []) parClient.set(v.client_id as string, (parClient.get(v.client_id as string) ?? 0) + 1);
+    for (const v of venues ?? []) jours.set(v.client_id as string, [...(jours.get(v.client_id as string) ?? []), v.jour as string]);
     if ((venues ?? []).length < TRANCHE) break;
   }
 
-  const clients: ClientPropose[] = plusVenus(brutes, parClient).map((b) => ({
+  const aujourdhui = maintenantParis(new Date()).jour;
+  const clients: ClientPropose[] = plusVenus(brutes, new Map([...jours].map(([id, l]) => [id, l.length]))).map((b) => ({
     id: b.id, nom: b.nom ?? "", prenom: b.prenom, civilite: b.civilite as CiviliteResa | null, telephone: b.telephone, email: b.email,
-    visites: b.visites,
+    visites: b.visites, frequence: frequenceClient({ jours: jours.get(b.id) ?? [], importees: b.visites_importees, importeLe: b.importe_le, aujourdhui }),
     etiquettes: etiquettesDe(catalogue, etiquettesVisibles(catalogue, b.etiquettes, a.manager), [ID_VIP, ID_ALLERGIES]), bloque: b.bloque === true,
   }));
   return NextResponse.json({ clients });

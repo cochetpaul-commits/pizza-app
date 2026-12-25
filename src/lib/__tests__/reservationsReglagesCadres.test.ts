@@ -204,7 +204,7 @@ describe("page des réglages du cahier : qui a changé quoi", () => {
 
 describe("page des réglages du cahier : sous-menus et adresses", () => {
   it("range les sous-menus dans l'ordre demandé", () => {
-    expect(SUJETS_REGLAGES.map((s) => s.titre)).toEqual(["Horaires", "Créneaux", "Places et jardin", "Zones par service", "Prise de réservation", "Exceptions et fermetures", "Réservation en ligne", "Téléphone", "Plans de salle", "Étiquettes", "Habitués", "Fichier clients"]);
+    expect(SUJETS_REGLAGES.map((s) => s.titre)).toEqual(["Horaires", "Créneaux", "Places et jardin", "Zones par service", "Prise de réservation", "Exceptions et fermetures", "Réservation en ligne", "Téléphone", "Plans de salle", "Étiquettes", "Statut des clients", "Fichier clients"]);
     expect(SUJETS_REGLAGES.map((s) => s.cle)).toEqual([...ANCRES_REGLAGES]);
   });
 
