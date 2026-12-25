@@ -1,13 +1,14 @@
 "use client";
 
 import React, { useEffect, useRef, useState, type CSSProperties } from "react";
-import { ATTENTION, BORD, BTN, CADRE, CHAMP, FAIBLE, INTERTITRE, MAUVAIS, MUTED, OSWALD, SOMBRE, filtre, h1, messageEtat } from "@/components/ui/charte";
+import { ACCENT, ATTENTION, BORD, BTN, CADRE, CHAMP, FAIBLE, INTERTITRE, MAUVAIS, MUTED, OSWALD, SOMBRE, alpha, filtre, h1, messageEtat, teinte } from "@/components/ui/charte";
 import { fetchApi } from "@/lib/fetchApi";
 import { useBureau } from "@/hooks/useBureau";
 import { LIBELLE_ZONE, ZONES, type ZoneResa } from "@/lib/reservations";
 import { BORNES, PLAN_BELLO_MIO, bornerGroupe, cleGroupe, cleNom, cleTable, dansSalle, lirePlan, nomPropre, planAvec, reperesDe, reperesVivants, reprendreReleve, tailleHabituelle, type DecorPlan, type FormeTable, type GroupePlan, type PlanSalle as Plan, type Reperes, type SallePlan, type TablePlan } from "@/lib/reservationsPlan";
 import { OrdreTables } from "@/components/reservations/OrdreTables";
 import { DECOR, FOND_SALLE, boite, useLargeur } from "@/components/reservations/PlanSalle";
+import { Chaises } from "@/components/reservations/TableDuPlan";
 
 /**
  * Atelier des plans de salle (23/12/2026), ouvert depuis les réglages du cahier : créer des salles, choisir leur
@@ -116,7 +117,7 @@ export function AtelierPlan({ plan, version, fermer, enregistre }: { plan: Plan;
     const max = modele?.max ?? (forme === "rectangle" ? 4 : 2), taille = modele ? { l: modele.l, p: modele.p } : tailleHabituelle(max, forme);
     // Une copie se pose à côté de son modèle, vers l'intérieur quand le mur est trop près
     const pas = (v: number, demi: number, total: number) => (v + 0.4 + demi <= total ? 0.4 : -0.4);
-    const t: TablePlan = { id: nouvelId("t"), nom: nomLibre(modele?.nom), min: modele?.min ?? 1, max, forme: modele?.forme ?? forme, ...taille, enLigne: modele?.enLigne ?? salle.zone !== "jardin",
+    const t: TablePlan = { id: nouvelId("t"), nom: nomLibre(modele?.nom), min: modele?.min ?? 1, max, forme: modele?.forme ?? forme, ...taille, enLigne: modele?.enLigne ?? salle.zone !== "jardin", ...(modele?.tournee ? { tournee: true } : {}),
       ...dansSalle(modele ? modele.x + pas(modele.x, modele.l / 200, salle.largeur) : salle.largeur / 2, modele ? modele.y + pas(modele.y, modele.p / 200, salle.profondeur) : salle.profondeur / 2, taille.l, taille.p, salle) };
     setModifie(true);
     setSalles((l) => l.map((s) => (s.id === salle.id ? { ...s, tables: [...s.tables, t] } : s)));
@@ -357,11 +358,14 @@ export function AtelierPlan({ plan, version, fermer, enregistre }: { plan: Plan;
                 {salle.tables.map((t) => {
                   // Dans la vue des groupes, une table ne se déplace pas : la toucher l'ajoute au groupe ou l'en enlève
                   const cote = (Math.min(t.l, t.p) / 100) * pxParMetre, choisie = vue === "tables" ? table?.id === t.id : allumees.has(t.id);
+                  // Les tables d'un groupe brillent (fond teinté, contour et halo) ; tant qu'il y en a, les autres s'effacent
+                  const brille = vue === "groupes" && choisie, efface = vue === "groupes" && allumees.size > 0 && !choisie;
                   return (
                     <div key={t.id} role={vue === "groupes" ? "button" : undefined} aria-pressed={vue === "groupes" ? choisie : undefined}
                       onPointerDown={vue === "tables" ? (e) => prendre("table", t.id, "glisser", e, t) : (e) => e.stopPropagation()} onClick={vue === "groupes" ? () => toucherTable(t.id) : undefined}
-                      style={{ ...boite(t, salle), borderRadius: t.forme === "rond" ? "50%" : Math.max(3, cote * 0.12), border: `1px ${t.bloquee ? "dashed" : "solid"} ${choisie ? SOMBRE : t.bloquee ? FAIBLE : BORD}`, background: "#fff", color: t.bloquee ? FAIBLE : SOMBRE,
-                        display: "grid", placeContent: "center", justifyItems: "center", cursor: vue === "tables" ? "grab" : "pointer", lineHeight: 1.1, boxShadow: choisie ? `0 0 0 ${vue === "groupes" ? 3 : 2}px ${SOMBRE}` : "none", zIndex: choisie ? 4 : 1 }}>
+                      style={{ ...boite(t, salle), borderRadius: t.forme === "rond" ? "50%" : Math.max(3, cote * 0.12), border: `1px ${t.bloquee ? "dashed" : "solid"} ${brille ? ACCENT : choisie ? SOMBRE : t.bloquee ? FAIBLE : BORD}`, background: brille ? teinte(ACCENT, 0.22) : "#fff", color: t.bloquee ? FAIBLE : SOMBRE,
+                        display: "grid", placeContent: "center", justifyItems: "center", cursor: vue === "tables" ? "grab" : "pointer", lineHeight: 1.1, boxShadow: brille ? `0 0 0 2px ${ACCENT}, 0 0 ${Math.max(12, 0.3 * pxParMetre)}px ${Math.max(4, 0.1 * pxParMetre)}px ${alpha(ACCENT, 0.55)}` : choisie ? `0 0 0 2px ${SOMBRE}` : "none", opacity: efface ? 0.75 : 1, zIndex: choisie ? 4 : 1 }}>
+                      <Chaises t={t} pxParMetre={pxParMetre} couleur={brille ? ACCENT : "#cfc5b1"} />
                       <span style={{ fontFamily: OSWALD, fontWeight: 700, fontSize: Math.max(9, Math.min(16, cote * 0.3)) }}>{t.nom || "?"}</span>
                       {cote >= 34 && <span style={{ fontSize: Math.max(8, Math.min(11, cote * 0.19)), color: t.bloquee ? FAIBLE : MUTED }}>{t.bloquee ? "bloquée" : `${t.max} p`}</span>}
                       {choisie && vue === "tables" && <span style={poignee} onPointerDown={(e) => prendre("table", t.id, "taille", e, t)}><span style={point} /></span>}
@@ -369,7 +373,7 @@ export function AtelierPlan({ plan, version, fermer, enregistre }: { plan: Plan;
                   );
                 })}
               </div>
-              <div style={{ fontSize: 12, color: FAIBLE }}>Un carreau = 1 mètre · {salle.tables.length} tables · {salle.tables.reduce((n, t) => n + t.max, 0)} places{vue === "tables" ? " · la poignée noire d'un élément choisi change sa taille" : " · cerclées de noir : les tables du groupe"}{salle.tables.some((t) => t.bloquee) ? " · en pointillé : table bloquée" : ""}</div>
+              <div style={{ fontSize: 12, color: FAIBLE }}>Un carreau = 1 mètre · {salle.tables.length} tables · {salle.tables.reduce((n, t) => n + t.max, 0)} places{vue === "tables" ? " · la poignée noire d'un élément choisi change sa taille" : " · en brillance : les tables du groupe"}{salle.tables.some((t) => t.bloquee) ? " · en pointillé : table bloquée" : ""}</div>
             </div>
 
             {vue === "groupes" && (
@@ -475,7 +479,7 @@ export function AtelierPlan({ plan, version, fermer, enregistre }: { plan: Plan;
                     {reperes.groupes.some((g) => g.tables.includes(table.id)) && <span style={{ color: MUTED, fontSize: 12 }}>Sert dans : {reperes.groupes.filter((g) => g.tables.includes(table.id)).map((g) => g.nom || "sans nom").join(", ")}.</span>}
                   </div>
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                    {table.forme === "rectangle" && <button type="button" style={BTN} onClick={() => changerTable(table.id, { l: table.p, p: table.l })}>Tourner</button>}
+                    <button type="button" style={BTN} onClick={() => changerTable(table.id, table.l !== table.p ? { l: table.p, p: table.l } : { tournee: !table.tournee })}>Tourner</button>
                     <button type="button" style={BTN} onClick={() => ajouterTable(table.forme, table)}>Dupliquer</button>
                     <button type="button" style={{ ...BTN, color: MAUVAIS, border: "none", background: "none" }} onClick={retirer}>Retirer</button>
                   </div>

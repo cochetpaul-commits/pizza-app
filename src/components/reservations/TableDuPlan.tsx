@@ -15,6 +15,15 @@ import { COULEUR_ETAT, chaisesDe, fondTable, lignesInfo, lignesNom, partsTable }
  */
 const INTERLIGNE = 1.15;
 
+/** Les chaises autour d'une table, à poser dans son cadre. Les mêmes sur le plan du service et dans l'atelier : le sens de la table s'y lit pareil. */
+export function Chaises({ t, pxParMetre, couleur = BORD }: { t: TablePlan; pxParMetre: number; couleur?: string }) {
+  return (
+    <div aria-hidden="true" data-chaises="" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+      {chaisesDe(t).map((c, i) => <span key={i} style={{ position: "absolute", left: `calc(50% + ${(c.x / 100) * pxParMetre}px)`, top: `calc(50% + ${(c.y / 100) * pxParMetre}px)`, width: 0.36 * pxParMetre, height: Math.max(3, 0.08 * pxParMetre), borderRadius: 4, background: couleur, transform: `translate(-50%, -50%) rotate(${c.angle}deg)` }} />)}
+    </div>
+  );
+}
+
 export function TableDuPlan({ t, place, pxParMetre, resas, fermee, titre, allumees, choisie, glissee, destination, visee, temps, propsResa, ouvrirListe, nouvelle }: {
   t: TablePlan;
   /** Sa position dans la salle (`boite`) */
@@ -58,9 +67,7 @@ export function TableDuPlan({ t, place, pxParMetre, resas, fermee, titre, allume
 
   return (
     <div data-table={t.nom} style={{ ...place, zIndex: allumee || visee ? 3 : 1, opacity: eteinte && !visee ? 0.45 : 1 }}>
-      <div aria-hidden="true" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
-        {chaisesDe(t).map((c, i) => <span key={i} style={{ position: "absolute", left: `calc(50% + ${(c.x / 100) * pxParMetre}px)`, top: `calc(50% + ${(c.y / 100) * pxParMetre}px)`, width: 0.36 * pxParMetre, height: Math.max(3, 0.08 * pxParMetre), borderRadius: 4, background: BORD, transform: `translate(-50%, -50%) rotate(${c.angle}deg)` }} />)}
-      </div>
+      <Chaises t={t} pxParMetre={pxParMetre} />
       <div style={{ position: "absolute", inset: 0, boxSizing: "border-box", border: bord, borderRadius: rayon, overflow: "hidden", background: parts.length > 1 ? COULEUR_ETAT[parts[1].statut] : fermee && parts.length === 0 ? BORD_LIGNE : "#fff",
         display: "grid", gap: parts.length > 1 ? 1 : 0, gridTemplate: parts.length > 1 ? (coteACote ? "minmax(0, 1fr) / repeat(2, minmax(0, 1fr))" : "repeat(2, minmax(0, 1fr)) / minmax(0, 1fr)") : "minmax(0, 1fr) / minmax(0, 1fr)",
         boxShadow: visee ? `0 0 0 3px ${SOMBRE}` : choisie || (allumee && parts.length === 1) ? `0 0 0 3px ${SOMBRE}` : "none" }}>

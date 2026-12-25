@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { STATUTS, type Reservation } from "@/lib/reservations";
 import { COULEUR_ETAT, COULEUR_RETARD, chaisesDe, fondTable, largeurTexte, lignesInfo, lignesNom, partsTable } from "@/lib/reservationsSurTable";
+import { lirePlan } from "@/lib/reservationsPlan";
 import { SOMBRE } from "@/components/ui/charte";
 
 const resa = (id: string, heure: string, statut: Reservation["statut"] = "confirmee") => ({ id, heure, statut, couverts: 2, nom: "Essai", prenom: "Camille" }) as Reservation;
@@ -40,6 +41,22 @@ it("une chaise par place, toutes hors de la table", () => {
     expect(c).toHaveLength(max);
     for (const x of c) expect(forme === "rond" ? Math.hypot(x.x, x.y) > l / 2 : Math.abs(x.x) > l / 2 || Math.abs(x.y) > p / 2).toBe(true);
   }
+});
+
+it("tourner une table carrée met ses chaises à gauche et à droite, une ronde les décale, un rectangle suit son grand côté", () => {
+  const carre = { forme: "carre" as const, l: 70, p: 70, max: 2 };
+  expect(chaisesDe(carre).every((c) => c.x === 0 && c.angle === 0)).toBe(true);
+  expect(chaisesDe({ ...carre, tournee: true }).every((c) => c.y === 0 && c.angle === 90)).toBe(true);
+  const ronde = chaisesDe({ forme: "rond", l: 90, p: 90, max: 2, tournee: true });
+  expect(ronde.every((c) => Math.abs(c.y) < 0.001 && Math.abs(c.x) > 45)).toBe(true);
+  const rect = { forme: "rectangle" as const, l: 120, p: 80, max: 4 };
+  expect(chaisesDe({ ...rect, tournee: true })).toEqual(chaisesDe(rect));
+});
+
+it("le sens d'une table s'enregistre avec le plan ; un plan d'avant se lit comme avant", () => {
+  const table = { id: "t1", nom: "1", min: 1, max: 2, forme: "carre", l: 70, p: 70, x: 2, y: 2, enLigne: true };
+  const lu = lirePlan({ salles: [{ id: "s", nom: "Salle", zone: "salle", largeur: 8, profondeur: 6, decors: [], tables: [{ ...table, tournee: true }, { ...table, id: "t2", nom: "2" }] }] });
+  expect(lirePlan(JSON.parse(JSON.stringify(lu))).salles[0].tables.map((t) => t.tournee)).toEqual([true, undefined]);
 });
 
 it("le texte reste lisible sur chaque couleur d'état (contraste 4,5 au moins)", () => {
