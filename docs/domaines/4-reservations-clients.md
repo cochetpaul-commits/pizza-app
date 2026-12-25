@@ -175,7 +175,7 @@ Demande de Paul. Mise en ligne acceptée le 25/12/2026, **envois éteints** ; **
 
 ## Statistiques (25/12/2026)
 
-Page `/reservations/statistiques` (lien au bas de la liste du jour), route GET `/api/reservations/statistiques?du&au`, managers et direction. Règles pures : `reservationsStatistiques.ts`.
+Page `/reservations/statistiques` (picto en haut du cahier ; au téléphone, lien au bas de la liste), route GET `/api/reservations/statistiques?du&au`, managers et direction. Règles pures : `reservationsStatistiques.ts`.
 
 - La route ne rend que des nombres : aucun nom, numéro ni identifiant de client. Elle ne fait que lire. Une lecture en échec est dite, jamais un total partiel. À faire relire par la discussion Sécurité (nouvelle route).
 - La journée en cours n'est jamais comptée. Un an au plus. Comparaison avec la période d'avant de même longueur, seulement si le cahier était déjà tenu à son premier jour.
@@ -184,7 +184,7 @@ Page `/reservations/statistiques` (lien au bas de la liste du jour), route GET `
 - **No-show** : parmi les réservations venues ou pas venues, sans les annulées. **Annulations** : parmi toutes celles qui ont été prises. La liste d'attente est hors de tout.
 - **Nouveau client** : aucune visite avant la période, ni dans le cahier ni dans l'ancien outil. Compté une fois. Une réservation sans fiche est dite à part.
 
-**Vos clients** (25/12/2026, demande de Paul ; écrit, pas encore en ligne), sous les statistiques : 30 meilleurs clients par nombre de visites (une ligne ouvre la fiche, les bloqués n'y sont pas), clients par statut et par fréquence, étiquettes posées par l'équipe. Tout le fichier, sans la période : les visites reprises de l'ancien outil n'ont pas de date. Route GET `/api/reservations/statistiques/clients` (managers et direction ; noms et numéros des 30 premiers, comme le fichier clients), règles pures `reservationsStatsClients.ts`. Accès à faire relire par la discussion Sécurité.
+**Vos clients** (25/12/2026, demande de Paul, en ligne), sous les statistiques : 30 meilleurs clients par nombre de visites (une ligne ouvre la fiche, les bloqués n'y sont pas), clients par statut et par fréquence, étiquettes posées par l'équipe. Tout le fichier, sans la période : les visites reprises de l'ancien outil n'ont pas de date. Route GET `/api/reservations/statistiques/clients` (managers et direction ; noms et numéros des 30 premiers, comme le fichier clients), règles pures `reservationsStatsClients.ts`. Accès à faire relire par la discussion Sécurité.
 
 ## Les deux tags automatiques d'un client (25/12/2026)
 
@@ -294,6 +294,7 @@ Demande de Paul, sur le modèle de Zenchef : la liste à gauche, le plan à droi
 - **Deux volets** dès 1100 px, ou 1000 px en paysage (`useDeuxVolets`) : la page prend la hauteur sous le bandeau et ne
   défile pas, chaque volet défile seul. En dessous (iPad debout, téléphone), la liste seule, la page défile, la barre reste
   en vue ; « Plan de salle » l'ouvre en plein écran, « Liste » ou Échap ramène où l'on était.
+- **« Total »** (25/12/2026, demande de Paul ; écrit, pas encore en ligne) : à côté de Midi et Soir, la journée entière. La liste montre les deux services sous leurs titres, les compteurs et les couverts s'additionnent, sans places en face (elles servent aux deux). Le plan reste sur un service, avec son propre choix. L'impression sort une feuille par service.
 - **Une seule barre** : jour, « Aujourd'hui » si on est ailleurs, Midi ou Soir, couverts face aux places, pictos. Toucher la
   date ouvre le calendrier, avec les couverts de chaque jour de la semaine affichée (le mois, lui, ne les donne pas).
 - **Service** : le même pour la liste et le plan. Au départ, celui de l'heure qu'il est, ou l'autre s'il est fermé et vide
