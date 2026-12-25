@@ -550,7 +550,8 @@ describe("migration « reservations_messages » : ajout pur", () => {
     expect(instructions).not.toMatch(/proposition_\w+ \w+ (not null|default)/);
   });
   it("la contrainte accepte tous les types du journal, les anciens compris", () => {
-    for (const type of TYPES_JOURNAL) expect(instructions).toContain(`'${type}'`);
+    // « absence » et « avis » viennent avec la migration suivante (reservations_suites_visite)
+    for (const type of TYPES_JOURNAL.filter((t) => t !== "absence" && t !== "avis")) expect(instructions).toContain(`'${type}'`);
   });
   it("ne touche ni aux lignes ni à l'index unique des envois", () => {
     expect(instructions).not.toMatch(/\b(delete|truncate|drop table|drop column|drop index|create index|create unique index)\b/);
