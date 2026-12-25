@@ -72,7 +72,7 @@ Aucune de ces tables n'est lisible depuis le navigateur : sécurité par ligne a
 | `reservation_clients` | Fichier clients du cahier, une fiche par numéro et par établissement. | `/api/reservations`, `/clients`, `/clients/liste`, `/clients/import` ; la route publique ne fait qu'y retrouver un identifiant |
 | `reservation_journal` | Trace des e-mails partis et des gestes du client. Son index unique empêche un double envoi (demande, confirmation, rappel). | `courriel.ts`, `journal.ts`, suivi public, rappel |
 | `reservation_historique` | Les changements d’une réservation, remplie par le déclencheur `reservations_historique`. Migration pas encore appliquée. | `/api/reservations/historique` |
-| `reservation_telephonie`, `reservation_appels` | Branchement Ubefone (empreinte du code) ; appels reçus, quatorze jours. Migration pas encore appliquée. | `telephone.ts`, `/api/public/appels`, `/api/reservations/appels`, `/telephonie`, tâche de la nuit |
+| `reservation_telephonie`, `reservation_appels` | Branchement Ubefone (empreinte du code) ; appels reçus, quatorze jours. Migration appliquée le 25/12/2026. | `telephone.ts`, `/api/public/appels`, `/api/reservations/appels`, `/telephonie`, tâche de la nuit |
 | `reservation_verrous` | Bail court de la réservation en ligne. | `verrou.ts` |
 | `reservation_essais` | Empreintes des essais des visiteurs. | `essais.ts` |
 | `etablissement_params` | Clé `reservations` : tous les réglages du cahier (dont `ordreZones`, `regrouperServices`, `heuresTables` depuis le 24/12/2026). Clé `reservations_plan` : les plans de salle (salles, tables, décor, groupes, ordre d'attribution, tables bloquées). Clé `reservations_etiquettes` (26/12/2026) : le catalogue des étiquettes (catégories ordonnées, couleur, « réservée », étiquettes). | `acces.ts`, `etiquettes.ts`, `/reglages`, `/plan`, `/jardin`, `/etiquettes` |
@@ -185,7 +185,7 @@ Demande de Paul. Mise en ligne acceptée le 25/12/2026, **envois éteints** ; **
 
 ## Qui appelle (25/12/2026)
 
-Demande de Paul, sur le modèle du « popcall » de Zenchef. **Écrit, pas encore en ligne ; migration `20261228120000_reservation_appels.sql` préparée, pas appliquée ; à relire par la discussion Sécurité** (route ouverte sans connexion, deux tables, une fonction).
+Demande de Paul, sur le modèle du « popcall » de Zenchef. Migration `20261228120000_reservation_appels.sql`. **Appliquée dans la vraie base le 25/12/2026 et branche fusionnée dans `main` le même jour, sur demande expresse de Paul, sans sauvegarde préalable ni relecture de la Sécurité (« pour cette fois ») : sauvegarde à faire par Paul à son retour, relecture Sécurité à faire après coup.** Contrôlé après coup : accès activés sans aucune règle, aucun droit pour les visiteurs ni les comptes connectés, fonction réservée au serveur, rien d'existant modifié. Reste à faire : essai sur l'iPad, puis un vrai appel Ubefone avant de coller l'adresse chez eux.
 
 - **Le trajet** : Ubefone appelle `POST /api/public/appels?cle=…` à chaque étape (sonne, décroché, en attente, fini) ; la fonction SQL `noter_appel_reservation` range l'étape ; un signal vide part sur un canal Supabase Realtime au nom imprévisible ; les écrans relisent `GET /api/reservations/appels`, qui contrôle qui demande. Sans signal, ils relisent toutes les 4 s (15 s quand la liaison est établie).
 - **Le bandeau** (`BandeauAppel`, posé dans `AppShell`) : en haut de toutes les pages, pour qui a le cahier et dont l'écran est ouvert. Nom, statut, fréquence, VIP et allergies, dernière venue, prochaine réservation. « Nouvelle réservation », « Sa réservation », « Voir la fiche » ouvrent `/reservations?appel=<identifiant>` : ni nom ni numéro dans l'adresse. Une fenêtre déjà ouverte n'est jamais remplacée. Il reste une minute après la fin.
@@ -206,7 +206,7 @@ Demande de Paul, sur le modèle du « popcall » de Zenchef. **Écrit, pas encor
 
 ## Données des clients : information, durée, effacement (25/12/2026)
 
-Demande de Paul avant l'ouverture au public. **Écrit sur la branche `claude/bold-babbage-hxekuh`, pas en ligne, à relire par la discussion Sécurité. Aucune migration** : tout tient dans la clé `reservations` de `etablissement_params` (cadre `donnees`) et dans les tables existantes.
+Demande de Paul avant l'ouverture au public. **Fusionné dans `main` le 25/12/2026 sur demande de Paul, avant la relecture de la Sécurité, qui reste à faire. Aucune migration** : tout tient dans la clé `reservations` de `etablissement_params` (cadre `donnees`) et dans les tables existantes.
 
 - **Le réglage** : Réglages, « Fichier clients », cadre « Données des clients », direction seulement. Société responsable, adresse où les clients écrivent, durée en années (1 à 10, 3 au départ), effacement automatique (éteint au départ). Le cadre compte ce qui serait effacé avant qu'on l'allume (`GET /api/reservations/conservation`).
 - **L'information** (`texteInformation` dans `src/lib/reservationsDonnees.ts`, bloc `InformationDonnees`) : une phrase sous le bouton de la page `/reserver` et un bloc à déplier, repris sur la page de suivi. Qui garde les données, lesquelles et pourquoi, qui les voit, combien de temps, les droits et la CNIL ; un paragraphe « Quand vous nous appelez » (numéro gardé quatorze jours) dès que le téléphone est branché. **Texte à faire relire par Paul, et par son conseil s'il en a un.**

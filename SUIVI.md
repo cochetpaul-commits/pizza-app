@@ -138,7 +138,7 @@ complète en double avant.
 
 **En cours**
 - Branche `claude/eloquent-brahmagupta-913xee` (25/12/2026), pas en ligne : « Qui appelle » avec Ubefone, page d'une réservation à quatre onglets, historique. Migrations `20261228100000`, `20261228120000` et `20261228140000` préparées, aucune appliquée.
-- Branche `claude/bold-babbage-hxekuh` (25/12/2026), pas en ligne, part de la précédente : fin d'appel Ubefone rejouée de bout en bout sur une base locale, route des appels fermée (404) tant que sa table manque ; information des clients sur leurs données, durée de conservation, effacement d'un client à sa demande. Notification d'un appel quand l'application est fermée, à activer appareil par appareil par un responsable (nom, numéro, statut et fréquence), jamais essayée sur un vrai iPad. Aucune migration nouvelle. Trois routes nouvelles à relire par la discussion Sécurité.
+- Fusionné dans `main` le 25/12/2026 sur demande de Paul (branche `claude/bold-babbage-hxekuh`) : « Qui appelle » avec Ubefone, page d'une réservation, historique, information des clients, durée de conservation, effacement d'un client, notification d'un appel application fermée. Migration des appels `20261228120000` appliquée le même jour, **sans sauvegarde préalable ni relecture de la Sécurité, à la demande de Paul** : sauvegarde et relecture restent à faire. Migrations `20261228100000` et `20261228140000` toujours pas appliquées (le code tolère leur absence). Jamais essayé sur un vrai iPad ni avec un vrai appel.
 - Mise en service : ouverture de la réservation en ligne, pose sur le site, import du fichier Zenchef. Aucun n'est confirmé.
 
 **Bugs et fragilités connus**

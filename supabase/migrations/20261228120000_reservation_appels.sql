@@ -2,8 +2,8 @@
 -- montre qui appelle. Idempotente. Deux tables neuves et une fonction : rien d'existant n'est modifié.
 -- Deux tables à part, et non `etablissement_params` : celle-ci se lit depuis le navigateur par toute l'équipe de
 -- l'établissement. Ici, règles d'accès actives sans aucune règle : seul le serveur lit et écrit.
--- Écrite le 25/12/2026, PAS ENCORE APPLIQUÉE. Indépendante de 20261228100000 et de 20261228140000. À appliquer AVANT de fusionner
--- la branche. Retour : supabase/retour-arriere/20261228120000_reservation_appels_RETOUR.sql.
+-- Écrite le 25/12/2026, APPLIQUÉE dans la vraie base le 25/12/2026 sur demande de Paul (sans sauvegarde préalable, à sa demande).
+-- Indépendante de 20261228100000 et de 20261228140000. Retour : supabase/retour-arriere/20261228120000_reservation_appels_RETOUR.sql.
 begin;
 
 -- L'adresse que l'on colle dans Ubefone porte un code secret ; la base n'en garde que l'empreinte.
