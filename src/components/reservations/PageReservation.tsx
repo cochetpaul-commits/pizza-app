@@ -2,8 +2,8 @@
 
 import React, { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { AlertTriangle, AtSign, CalendarDays, CalendarPlus, ChevronDown, ChevronRight, Clock, History, LayoutGrid, Mail, MapPin, MessageSquare, NotebookPen, Phone, Sun, Timer, Undo2, User, Users, type LucideIcon } from "lucide-react";
-import { ACCENT, BON, BORD, BORD_LIGNE, BTN, CADRE, FAIBLE, FOND_SURVOL, INFO, INTERTITRE, MAUVAIS, MUTED, OCRE_FONCE, OSWALD, SOMBRE, alpha, foncee, pastille } from "@/components/ui/charte";
-import { CasePicto, GRILLE_TUILES, STYLE_TUILES, TuileEtat, type LigneMenu } from "@/components/ui/MenuFlottant";
+import { ACCENT, BON, BORD, BORD_LIGNE, BTN, CADRE, FAIBLE, FOND_SURVOL, INFO, INTERTITRE, MAUVAIS, MUTED, OCRE_FONCE, OSWALD, SOMBRE, alpha, foncee, pastille, teinte } from "@/components/ui/charte";
+import { CasePicto, DELAI_ARME_MS, GRILLE_TUILES, STYLE_TUILES, TuileEtat, type LigneMenu } from "@/components/ui/MenuFlottant";
 import { fetchApi } from "@/lib/fetchApi";
 import { LIBELLE_ORIGINE, LIBELLE_STATUT, LIBELLE_ZONE, VENUS, afficherTelephone, dureeTexte, journalEnClair, nomComplet, reglesCreneau, trancheDe, type ReglagesResa, type Reservation } from "@/lib/reservations";
 import { accordEnClair, venuesEnBref } from "@/lib/reservationsImport";
@@ -49,7 +49,7 @@ function Info({ picto: Picto, nom, valeur, texte, geste, fin = false }: { picto:
 }
 const ROND: CSSProperties = { ...BTN, boxSizing: "border-box", width: 44, height: 44, padding: 0, borderRadius: 12, display: "inline-flex", alignItems: "center", justifyContent: "center", flex: "none", textDecoration: "none", color: SOMBRE };
 
-export function PageReservation({ r, retard, instant, duJour, reglages, niveaux, venues, frequence, absence, catalogueResa, enrichie, manager, note, lire, etats, actions, modifier, choisirTable, voirClient, ecrire, voirService, reprendre, appliquer, onglet: depart = "reservation", fermer }: {
+export function PageReservation({ r, retard, instant, duJour, reglages, niveaux, venues, frequence, absence, catalogueResa, enrichie, manager, note, lire, etats, actions, modifier, choisirTable, voirClient, ecrire, voirService, reprendre, appliquer, tables, version, onglet: depart = "reservation", fermer }: {
   r: Reservation; retard: boolean; instant: InstantParis; duJour: Reservation[]; reglages: ReglagesResa;
   niveaux: readonly NiveauHabitue[]; venues: number | null; frequence: CleFrequence | null; absence: Absence | null;
   catalogueResa: CatalogueEtiquettes | null; /** La base porte les étiquettes d'une réservation */ enrichie: boolean; manager: boolean;
@@ -65,6 +65,10 @@ export function PageReservation({ r, retard, instant, duJour, reglages, niveaux,
   reprendre: (x: Reprise) => Promise<void> | void;
   /** La réservation relue après un enregistrement fait ici (ses étiquettes) */
   appliquer: (r: Reservation) => void;
+  /** Les noms des tables du plan : une table disparue ne se reprend pas depuis l'historique */
+  tables: ReadonlySet<string>;
+  /** Change quand une fiche ou un client vient d'être enregistré : la fiche du client se relit */
+  version: number;
   onglet?: OngletPage;
   fermer: () => void;
 }) {
@@ -77,7 +81,10 @@ export function PageReservation({ r, retard, instant, duJour, reglages, niveaux,
     void lire(clientId).then((x) => { if (!perimee) setLu({ id: clientId, ...x }); });
     return () => { perimee = true; };
     // L'état change ses venues : la fiche se relit
-  }, [clientId, lire, r.statut]);
+  }, [clientId, lire, r.statut, version]);
+  // Le second appui d'un double toucher sur la ligne ne tombe pas sur un bouton de la page qui s'ouvre
+  const arme = useRef(false);
+  useEffect(() => { const t = window.setTimeout(() => { arme.current = true; }, DELAI_ARME_MS); return () => window.clearTimeout(t); }, []);
   const fiche = lu && lu.id === clientId ? lu : null, client = fiche?.client ?? null;
   const allergies = client && fiche?.catalogue ? etiquettesDe(fiche.catalogue, client.etiquettes ?? [], [ID_ALLERGIES]).map((e) => e.nom) : [];
   const nVenues = venues ?? (client ? venuesHorsVisite(client.visites, VENUS.includes(r.statut)) : null);
@@ -97,8 +104,8 @@ export function PageReservation({ r, retard, instant, duJour, reglages, niveaux,
   };
 
   const tuile = (Dessin: LucideIcon, texte: string, dit: string, action?: () => void) => {
-    const style: CSSProperties = { ...BTN, borderRadius: 10, minHeight: 44, padding: "0 12px", display: "flex", alignItems: "center", gap: 8, fontSize: 14.5, fontWeight: 600, background: FOND_SURVOL, minWidth: 0, textAlign: "left" };
-    const dedans = <><Dessin size={17} aria-hidden="true" style={{ flex: "none", color: MUTED }} /><span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{texte}</span></>;
+    const style: CSSProperties = { ...BTN, borderRadius: 10, minHeight: 44, padding: "4px 12px", display: "flex", alignItems: "center", gap: 8, fontSize: 14.5, fontWeight: 600, background: FOND_SURVOL, minWidth: 0, textAlign: "left" };
+    const dedans = <><Dessin size={17} aria-hidden="true" style={{ flex: "none", color: MUTED }} /><span style={{ minWidth: 0, overflowWrap: "anywhere", lineHeight: 1.25 }}>{texte}</span></>;
     return action ? <button type="button" aria-label={dit} style={style} onClick={action}>{dedans}</button> : <div aria-label={dit} style={{ ...style, cursor: "default" }}>{dedans}</div>;
   };
   const aller = (n: number) => { const i = ONGLETS.findIndex((o) => o.cle === onglet), suivant = ONGLETS[(i + n + ONGLETS.length) % ONGLETS.length].cle; setOnglet(suivant); document.getElementById(`${idOnglets}-${suivant}`)?.focus(); };
@@ -106,7 +113,7 @@ export function PageReservation({ r, retard, instant, duJour, reglages, niveaux,
     <div style={{ background: "#fff", borderBottom: `1px solid ${BORD}`, padding: "10px 14px 0", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 10 }}>
       <style>{STYLE_TUILES}</style>
       <button type="button" aria-expanded={etatsOuverts} disabled={etats.length === 0} onClick={() => setEtatsOuverts(!etatsOuverts)}
-        style={{ minHeight: 44, border: "none", borderRadius: 12, background: couleur, color: "#fff", font: "inherit", fontSize: 15, fontWeight: 700, display: "flex", alignItems: "center", gap: 10, padding: "0 14px", cursor: etats.length > 0 ? "pointer" : "default" }}>
+        style={{ minHeight: 44, border: `1.5px solid ${foncee(couleur)}`, borderRadius: 12, background: teinte(couleur, 0.14), color: foncee(couleur), font: "inherit", fontSize: 15, fontWeight: 700, display: "flex", alignItems: "center", gap: 10, padding: "0 14px", cursor: etats.length > 0 ? "pointer" : "default" }}>
         <Picto size={19} aria-hidden="true" /><span style={{ flex: 1, textAlign: "left" }}>{retard ? "En retard" : LIBELLE_STATUT[r.statut]}{temps ? ` · à table depuis ${temps}` : ""}</span>{etats.length > 0 && <ChevronDown size={19} aria-hidden="true" style={{ transform: etatsOuverts ? "rotate(180deg)" : "none" }} />}
       </button>
       {etatsOuverts && <div role="group" aria-label="Changer l'état" style={GRILLE_TUILES}>{etats.map((l) => <TuileEtat key={l.cle} ligne={l} choisir={() => { setEtatsOuverts(false); l.action?.(); }} />)}</div>}
@@ -130,7 +137,7 @@ export function PageReservation({ r, retard, instant, duJour, reglages, niveaux,
         : { texte: "Modifier la réservation", action: modifier };
 
   return (
-    <>
+    <div style={{ display: "contents" }} onClickCapture={(e) => { if (!arme.current && e.detail > 0) { e.preventDefault(); e.stopPropagation(); } }}>
       <Fenetre nom={`Réservation de ${nomComplet(r)}`} grande largeur={620} fermer={fermer} bandeau={bandeau}
         titre={<span style={{ textTransform: "none", letterSpacing: 0, fontFamily: "inherit", fontSize: 19 }}>{nomComplet(r)}</span>}
         sousTitre={
@@ -162,8 +169,9 @@ export function PageReservation({ r, retard, instant, duJour, reglages, niveaux,
                   <ChevronRight size={19} aria-hidden="true" style={{ color: MUTED, flex: "none" }} />
                 </button>
               )}
+              {r.etiquettes_masquees && <div style={{ fontSize: 13, fontWeight: 600 }}>Sur la réservation : {ETIQUETTES_MASQUEES.charAt(0).toLowerCase() + ETIQUETTES_MASQUEES.slice(1)}</div>}
               <div style={GROUPE}>
-                <Info picto={AlertTriangle} nom="Allergies" valeur={allergies.length > 0 ? <span style={{ display: "flex", flexWrap: "wrap", gap: 5, justifyContent: "flex-end" }}><ListeEtiquettes catalogue={fiche?.catalogue} noms={allergies} /></span> : clientId && !fiche ? "Lecture…" : !clientId || !client ? "Non connues" : "Aucune notée"} />
+                <Info picto={AlertTriangle} nom="Allergies" valeur={allergies.length > 0 ? <span style={{ display: "flex", flexWrap: "wrap", gap: 5, justifyContent: "flex-end" }}><ListeEtiquettes catalogue={fiche?.catalogue} noms={allergies} /></span> : clientId && !fiche ? "Lecture…" : !clientId || !client ? "Non connues, à demander" : client.etiquettes_masquees ? "À vérifier avec un responsable" : "Rien de noté, à demander"} />
                 {client?.etiquettes_masquees && <div style={{ fontSize: 13, fontWeight: 600, padding: "8px 0", borderBottom: `1px solid ${BORD_LIGNE}` }}>{ETIQUETTES_MASQUEES}</div>}
                 <Info picto={NotebookPen} nom="Note de la réservation" texte={r.notes} />
                 <Info picto={User} nom="Note sur le client" texte={client?.notes} fin />
@@ -217,11 +225,11 @@ export function PageReservation({ r, retard, instant, duJour, reglages, niveaux,
                     </div>
                   </>
                 ))}
-          {onglet === "historique" && <Historique r={r} reprendre={reprendre} />}
+          {onglet === "historique" && <Historique r={r} tables={tables} reprendre={reprendre} />}
         </div>
       </Fenetre>
       {choix && <SelecteurEtiquettes pourResa max={MAX_ETIQUETTES_RESA} qui={nomComplet(r)} catalogue={catalogueResa ?? { categories: [] }} depart={r.etiquettes ?? []} libre={manager} bouton="Enregistrer" envoi={envoi} erreur={refus} valider={(noms) => void poserEtiquettes(noms)} fermer={() => setChoix(false)} />}
-    </>
+    </div>
   );
 }
 
@@ -266,7 +274,7 @@ function Contexte({ r, duJour, reglages }: { r: Reservation; duJour: Reservation
 }
 
 /** Tout ce qui est arrivé à la réservation, le plus récent en haut : les changements de l'équipe et du client, et les e-mails */
-function Historique({ r, reprendre }: { r: Reservation; reprendre: (x: Reprise) => Promise<void> | void }) {
+function Historique({ r, tables, reprendre }: { r: Reservation; tables: ReadonlySet<string>; reprendre: (x: Reprise) => Promise<void> | void }) {
   const [lu, setLu] = useState<ReponseHistorique | null>(null), [erreur, setErreur] = useState<string | null>(null), [envoi, setEnvoi] = useState(false), [essai, setEssai] = useState(0);
   const vivant = useRef(true);
   useEffect(() => { vivant.current = true; return () => { vivant.current = false; }; }, []);
@@ -286,7 +294,7 @@ function Historique({ r, reprendre }: { r: Reservation; reprendre: (x: Reprise) 
   if (!lu) return erreur
     ? <div role="alert" style={{ ...message(MAUVAIS), display: "grid", gap: 10, justifyItems: "start" }}>{erreur}<button type="button" style={{ ...BTN, minHeight: 44 }} onClick={() => setEssai(essai + 1)}>Réessayer</button></div>
     : <div role="status" style={{ textAlign: "center", color: MUTED, padding: 30 }}>Lecture de l&apos;historique…</div>;
-  const evenements = fil(lu), reprise = reprisePossible(lu.changements, r);
+  const evenements = fil(lu), reprise = reprisePossible(lu.changements, r, tables);
   const defaire = async () => { if (!reprise || envoi) return; setEnvoi(true); await reprendre(reprise); if (vivant.current) { setEnvoi(false); setEssai((n) => n + 1); } };
   return (
     <>

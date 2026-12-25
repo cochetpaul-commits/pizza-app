@@ -67,7 +67,7 @@ export async function POST(req: NextRequest) {
   for (let i = 0; i < aRenommer.length; i += ENSEMBLE) {
     const issues = await Promise.all(aRenommer.slice(i, i + ENSEMBLE).map(async (f) => {
       // La fiche ne s'écrit que si personne ne l'a changée depuis la lecture : ses autres étiquettes ne sont pas écrasées
-      const q = supabaseAdmin.from(table).update({ etiquettes: f.etiquettes }).eq("id", f.id).eq("etablissement_id", a.etabId);
+      const q = supabaseAdmin.from(table).update({ etiquettes: f.etiquettes, ...(table === "reservations" ? { updated_by: a.userId } : {}) }).eq("id", f.id).eq("etablissement_id", a.etabId);
       const { data, error } = await (f.updated_at ? q.eq("updated_at", f.updated_at) : q.is("updated_at", null)).select("id");
       if (error) return "erreur" as const;
       return (data ?? []).length > 0 ? ("ok" as const) : ("sautee" as const);

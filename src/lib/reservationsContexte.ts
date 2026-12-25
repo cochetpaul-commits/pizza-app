@@ -18,5 +18,6 @@ export function contexteService(liste: readonly Reservation[], jour: string, ser
 /** Le haut du graphique, sur un compte rond : au moins le plus chargé, et la limite de l'heure regardée */
 export function hautContexte(creneaux: readonly CreneauContexte[], heure: string): number {
   const max = Math.max(4, ...creneaux.map((c) => c.couverts), creneaux.find((c) => c.heure === heure)?.limite ?? 0), pas = max <= 10 ? 2 : max <= 25 ? 5 : max <= 60 ? 10 : 20;
-  return Math.ceil(max / pas) * pas;
+  // Un multiple de deux pas : le milieu de l'axe est rond lui aussi
+  return Math.ceil(max / (2 * pas)) * 2 * pas;
 }

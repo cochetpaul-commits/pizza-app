@@ -159,7 +159,7 @@ export function PlanSalle({ plan, dispose, modifiable, liste, jour, reglages, in
 
   if (!salle) return null;
   const entiere = largeurPx / salle.largeur, pxParMetre = entiere >= PX_PAR_METRE_ENTIERE ? entiere : PX_PAR_METRE_MIN;
-  const tableDetail = detail ? salle.tables.find((t) => t.id === detail) ?? null : null;
+  const tableDetail = detail && !choix ? salle.tables.find((t) => t.id === detail) ?? null : null;
   const resasDetail = tableDetail ? occupees.get(cleNom(tableDetail.nom)) ?? [] : [];
 
   // Les règles d'heures de ce jour et de ce service, sans celles dont les tables ne sont plus au plan
@@ -225,7 +225,7 @@ export function PlanSalle({ plan, dispose, modifiable, liste, jour, reglages, in
             const resas = occupees.get(cleNom(t.nom)) ?? [], situee: TableSituee = { ...t, salle: salle.nom, zone: salle.zone };
             const fermee = heureVue !== "" && !tableOuverte(situee, { jour, service, heure: heureVue }, reglages), heures = plagesOuvertes(situee, jour, service, reglages);
             const liberee = resas.length > 0 && partsTable(resas).parts.length === 0;
-            return <TableDuPlan key={t.id} t={t} place={boite(t, salle)} pxParMetre={pxParMetre} resas={resas} fermee={fermee} allumees={montree && allumees.has(cleNom(t.nom)) ? montree : null} choisie={detail === t.id || (!!choix && allumees.has(cleNom(t.nom)))}
+            return <TableDuPlan key={t.id} t={t} place={boite(t, salle)} pxParMetre={pxParMetre} resas={resas} fermee={fermee} allumees={montree && allumees.has(cleNom(t.nom)) ? montree : null} choisie={(!choix && detail === t.id) || (!!choix && allumees.has(cleNom(t.nom)))}
               titre={`Table ${t.nom} · ${places(t)}${liberee ? " · libérée" : ""}${t.bloquee ? " · bloquée" : ""}${heures ? ` · ${heures.length > 0 ? `arrivées ${plagesEnClair(heures)}` : "fermée sur ce service"}` : ""}`}
               glissee={glisse?.id ?? null} destination={vers.get(cleNom(t.nom)) ?? null} visee={visees.has(cleNom(t.nom))}
               temps={(r) => tempsATable(r, instant)}

@@ -10,15 +10,16 @@ import { normaliserTelephone } from "@/lib/reservations";
  * Forme des messages : https://support.ubefone.com/hc/fr/articles/51976577602580
  */
 export type EtatAppel = "sonne" | "decroche" | "attente" | "fini";
-const ETATS: Record<string, EtatAppel> = { ringing: "sonne", answered: "decroche", hold: "attente", completed: "fini" };
+const ETATS = new Map<string, EtatAppel>([["ringing", "sonne"], ["answered", "decroche"], ["hold", "attente"], ["completed", "fini"]]);
 
 export type EvenementAppel = { appel: string; telephone: string | null; etat: EtatAppel; sonneLe: string; decrocheLe: string | null };
 
-const JOUR_MS = 86_400_000;
+const JOUR_MS = 86_400_000, AVANCE_MAX_MS = 5 * 60_000;
+/** Une heure lisible, avec son fuseau, ni future (une horloge un peu en avance passe) ni vieille d'un jour */
 const instant = (v: unknown, maintenant: Date): string | null => {
-  if (typeof v !== "string") return null;
-  const t = Date.parse(v);
-  return Number.isFinite(t) && Math.abs(t - maintenant.getTime()) < JOUR_MS ? new Date(t).toISOString() : null;
+  if (typeof v !== "string" || !/(Z|[+-]\d{2}:?\d{2})$/i.test(v)) return null;
+  const t = Date.parse(v), ecart = t - maintenant.getTime();
+  return Number.isFinite(t) && ecart > -JOUR_MS && ecart < AVANCE_MAX_MS ? new Date(t).toISOString() : null;
 };
 
 /**
@@ -29,13 +30,20 @@ const instant = (v: unknown, maintenant: Date): string | null => {
 export function lireEvenement(corps: unknown, maintenant: Date): EvenementAppel | null {
   const c = corps as { type?: unknown; data?: Record<string, unknown> } | null;
   if (!c || typeof c !== "object" || c.type !== "call_event" || !c.data || typeof c.data !== "object") return null;
-  const d = c.data, etat = typeof d.state === "string" ? ETATS[d.state] : undefined, appel = String(d.id ?? "");
+  const d = c.data, etat = typeof d.state === "string" ? ETATS.get(d.state) : undefined, appel = String(d.id ?? "");
   if (!etat || !/^[A-Za-z0-9_-]{1,64}$/.test(appel)) return null;
   const brut = typeof d.caller_number === "string" ? d.caller_number.trim() : "";
   if (d.caller_user_id != null || /^\d{1,6}$/.test(brut)) return null;
   const personne = d.called_user_id != null || d.called_object_type === "user" || (d.called_object_type == null && d.user_id != null);
   const decrocheLe = personne ? instant(d.answer_at, maintenant) ?? (etat === "decroche" || etat === "attente" ? maintenant.toISOString() : null) : null;
-  return { appel, telephone: normaliserTelephone(brut), etat: !personne && (etat === "decroche" || etat === "attente") ? "sonne" : etat, sonneLe: instant(d.call_at, maintenant) ?? maintenant.toISOString(), decrocheLe };
+  return { appel, // Un numéro étranger peut arriver sans son « + »
+    telephone: normaliserTelephone(brut) ?? (/^[1-9]\d{10,14}$/.test(brut) ? normaliserTelephone(`+${brut}`) : null), etat: !personne && (etat === "decroche" || etat === "attente") ? "sonne" : etat, sonneLe: instant(d.call_at, maintenant) ?? maintenant.toISOString(), decrocheLe };
+}
+
+/** L'étape d'un message que l'on ne connaît pas (le mot seul, pour les journaux) : Ubefone a pu en ajouter une */
+export function etapeInconnue(corps: unknown): string | null {
+  const c = corps as { type?: unknown; data?: { state?: unknown } } | null, e = c && typeof c === "object" && c.type === "call_event" ? c.data?.state : null;
+  return typeof e === "string" && !ETATS.has(e) ? e.replace(/[^a-z_-]/gi, "").slice(0, 30) || "illisible" : null;
 }
 
 /** Une ligne de la table `reservation_appels` */
@@ -61,13 +69,18 @@ export const PREFIXE_ESSAI = "essai-";
 const ECART_MS = 60_000;
 /** Sans nouvelle depuis : la fin de l'appel ne nous est pas parvenue */
 const SONNERIE_MAX_MS = 5 * 60_000, CONVERSATION_MAX_MS = 60 * 60_000;
+/** Un « fini » reçu juste après le décroché (voir la fonction SQL) : sans autre nouvelle, la conversation était très courte */
+const DOUTE_MAX_MS = 5 * 60_000;
+/** Un essai ne sonne que le temps de le voir */
+const ESSAI_MAX_MS = 30_000;
+const estEssai = (l: Pick<LigneAppel, "appel_id">) => l.appel_id.startsWith(PREFIXE_ESSAI);
 
 /** Les appels, du plus récent au plus ancien, à partir des lignes notées */
 export function regrouperAppels(lignes: readonly LigneAppel[], maintenant: Date): Appel[] {
   const groupes: LigneAppel[][] = [], t = (x: string) => Date.parse(x);
   for (const l of [...lignes].sort((a, b) => t(a.sonne_le) - t(b.sonne_le) || a.id.localeCompare(b.id))) {
-    // Deux numéros masqués ne se reconnaissent pas : jamais réunis
-    const g = l.telephone ? groupes.findLast((x) => x[0].telephone === l.telephone) : undefined;
+    // Deux numéros masqués ne se reconnaissent pas : jamais réunis. Un essai ne se mêle pas au vrai appel du même numéro.
+    const g = l.telephone ? groupes.findLast((x) => x[0].telephone === l.telephone && estEssai(x[0]) === estEssai(l)) : undefined;
     // Rappeler juste après avoir raccroché est un nouvel appel. Tant qu'il n'est pas fini, la suite lui appartient ; une fois
     // décroché, c'est la fin de la conversation qui compte, pas celle d'un poste resté à sonner.
     const pris = g?.filter((x) => x.decroche_le) ?? [], fin = Math.max(0, ...(pris.length > 0 ? pris : g ?? []).map((x) => (x.fini_le ? t(x.fini_le) : Infinity)));
@@ -75,10 +88,10 @@ export function regrouperAppels(lignes: readonly LigneAppel[], maintenant: Date)
   }
   return groupes.map((g): Appel => {
     const age = (l: LigneAppel) => maintenant.getTime() - t(l.maj_le);
-    const parle = g.some((l) => (l.etat === "decroche" || l.etat === "attente") && age(l) < CONVERSATION_MAX_MS), sonne = g.some((l) => l.etat === "sonne" && age(l) < SONNERIE_MAX_MS), repondu = g.some((l) => l.decroche_le);
+    const parle = g.some((l) => (l.etat === "decroche" || l.etat === "attente") && age(l) < (l.fini_le ? DOUTE_MAX_MS : CONVERSATION_MAX_MS)), sonne = g.some((l) => l.etat === "sonne" && age(l) < (estEssai(l) ? ESSAI_MAX_MS : SONNERIE_MAX_MS)), repondu = g.some((l) => l.decroche_le);
     const situation: Situation = parle ? "en_ligne" : repondu ? "repondu" : sonne ? "sonne" : "manque";
     const fins = g.map((l) => l.fini_le ?? l.maj_le).sort();
-    return { id: g[0].id, ids: g.map((l) => l.id), telephone: g[0].telephone, sonneLe: g[0].sonne_le, situation, finiLe: situation === "repondu" || situation === "manque" ? fins[fins.length - 1] : null, regle: g.some((l) => l.rappele_le), essai: g[0].appel_id.startsWith(PREFIXE_ESSAI) };
+    return { id: g[0].id, ids: g.map((l) => l.id), telephone: g[0].telephone, sonneLe: g[0].sonne_le, situation, finiLe: situation === "repondu" || situation === "manque" ? fins[fins.length - 1] : null, regle: g.some((l) => l.rappele_le), essai: estEssai(g[0]) };
   }).sort((a, b) => b.sonneLe.localeCompare(a.sonneLe));
 }
 
@@ -88,10 +101,10 @@ const RESTE_MS = 60_000;
 export const appelsAuBandeau = (appels: readonly Appel[], maintenant: Date): Appel[] =>
   appels.filter((a) => a.telephone && (!a.finiLe || maintenant.getTime() - Date.parse(a.finiLe) < RESTE_MS));
 
-/** Manqué, avec un numéro, pas réglé, et le dernier appel de ce numéro : un appel plus récent, répondu ou non, le remplace */
+/** Manqué, avec un numéro, pas réglé, et le dernier appel de ce numéro : un appel plus récent, répondu ou non, le remplace (pas un essai) */
 export const aRappeler = (a: Appel, tous: readonly Appel[]): boolean =>
   a.situation === "manque" && !a.regle && !a.essai && !!a.telephone
-  && !tous.some((x) => x.telephone === a.telephone && x.sonneLe > a.sonneLe);
+  && !tous.some((x) => !x.essai && x.telephone === a.telephone && x.sonneLe > a.sonneLe);
 
 /** Ce que le cahier sait de qui appelle */
 export type ClientAppel = {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aRappeler, appelsAuBandeau, lireEvenement, regrouperAppels, type LigneAppel } from "@/lib/reservationsAppels";
+import { aRappeler, appelsAuBandeau, etapeInconnue, lireEvenement, regrouperAppels, type LigneAppel } from "@/lib/reservationsAppels";
 
 const T = new Date("2027-01-05T18:00:00.000Z"), a = (s: number) => new Date(T.getTime() + s * 1000).toISOString();
 // L'exemple de la documentation d'Ubefone, avec un numéro inventé
@@ -29,6 +29,23 @@ describe("un message d'Ubefone", () => {
   });
   it("une heure illisible ou lointaine devient l'heure de réception", () => {
     expect(lireEvenement(message({ call_at: "2022-04-21T10:04:27.000Z" }), T)?.sonneLe).toBe(T.toISOString());
+    // Une heure à venir passerait devant tous les vrais appels ; sans fuseau, elle serait lue de travers
+    for (const h of [a(3600), a(-60).replace("Z", "")]) expect(lireEvenement(message({ call_at: h }), T)?.sonneLe).toBe(T.toISOString());
+    expect(lireEvenement(message({ call_at: a(60) }), T)?.sonneLe).toBe(a(60));
+  });
+  it("la mise en attente, et la fin qui redit l'heure du décroché", () => {
+    expect(lireEvenement(message({ state: "hold", answer_at: a(-20) }), T)).toMatchObject({ etat: "attente", decrocheLe: a(-20) });
+    expect(lireEvenement(message({ state: "completed", answer_at: a(-20) }), T)).toMatchObject({ etat: "fini", decrocheLe: a(-20) });
+  });
+  it("une étape inconnue se dit dans les journaux, un mot piégé ne casse rien", () => {
+    for (const x of ["constructor", "__proto__", "toString"]) expect(lireEvenement(message({ state: x }), T)).toBeNull();
+    expect(etapeInconnue(message({ state: "voicemail" }))).toBe("voicemail");
+    expect(etapeInconnue(message({ state: "06 39 98 00 01" }))).toBe("illisible");
+    expect(etapeInconnue(message())).toBeNull();
+    expect(etapeInconnue(null)).toBeNull();
+  });
+  it("un numéro étranger sans son « + »", () => {
+    expect(lireEvenement(message({ caller_number: "447700900123" }), T)?.telephone).toBe("+447700900123");
   });
 });
 
@@ -72,6 +89,17 @@ describe("les appels à l'écran", () => {
     expect(g).toHaveLength(2);
     expect(appelsAuBandeau(g, T)).toHaveLength(0);
     expect(g.some((x) => aRappeler(x, g))).toBe(false);
+  });
+  it("un « fini » juste après le décroché : en ligne, puis terminé bien avant une heure", () => {
+    const l = [ligne({ etat: "decroche", sonne_le: a(-20), decroche_le: a(-10), fini_le: a(-8) })];
+    expect(regrouperAppels(l, T)[0].situation).toBe("en_ligne");
+    expect(regrouperAppels(l, new Date(T.getTime() + 6 * 60_000))[0].situation).toBe("repondu");
+  });
+  it("un essai ne touche pas au vrai appel du même numéro, et s'arrête vite", () => {
+    const l = [ligne({ ...fini, sonne_le: a(-50), fini_le: a(-40) }), ligne({ appel_id: "essai-9", sonne_le: a(-10) })], g = regrouperAppels(l, T);
+    expect(g.map((x) => [x.essai, x.situation])).toEqual([[true, "sonne"], [false, "manque"]]);
+    expect(aRappeler(g[1], g)).toBe(true);
+    expect(regrouperAppels(l, new Date(T.getTime() + 25_000))[0].situation).toBe("manque");
   });
   it("noté rappelé, ou un essai : plus à rappeler", () => {
     const g = regrouperAppels([ligne({ ...fini, fini_le: a(-5), rappele_le: a(-1) }), ligne({ ...fini, fini_le: a(-5), telephone: "+33639980002", appel_id: "essai-1" })], T);

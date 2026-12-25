@@ -16,7 +16,8 @@ create table if not exists public.reservation_historique (
   reservation_id uuid not null references public.reservations(id) on delete cascade,
   etablissement_id uuid not null,
   fait_le timestamptz not null default now(),
-  par uuid references auth.users(id) on delete set null,
+  -- Sans lien vers les comptes : un compte supprimé laisse son identifiant, et le geste reste celui de l'équipe, pas du client
+  par uuid,
   genre text not null check (genre in ('creation', 'modification')),
   champs text[] not null default '{}',
   avant jsonb not null default '{}'::jsonb,
@@ -41,9 +42,9 @@ declare
   v_apres jsonb := '{}'::jsonb;
 begin
   -- Gardés avec leur valeur
-  foreach c in array array['statut', 'jour', 'heure', 'couverts', 'zone', 'table_label', 'zone_souhaitee', 'couleur', 'option_jusqu_au'] loop
+  foreach c in array array['statut', 'jour', 'heure', 'couverts', 'zone', 'table_label', 'zone_souhaitee', 'couleur', 'option_jusqu_au', 'origine'] loop
     if tg_op = 'INSERT' then
-      if c in ('statut', 'jour', 'heure', 'couverts', 'zone', 'table_label') then v_apres := v_apres || jsonb_build_object(c, n -> c); end if;
+      if c in ('statut', 'jour', 'heure', 'couverts', 'zone', 'table_label', 'origine') then v_apres := v_apres || jsonb_build_object(c, n -> c); end if;
     elsif (a -> c) is distinct from (n -> c) then
       touches := touches || c;
       v_avant := v_avant || jsonb_build_object(c, a -> c);
@@ -52,7 +53,7 @@ begin
   end loop;
   -- Notés sans leur contenu
   if tg_op = 'UPDATE' then
-    foreach c in array array['nom', 'prenom', 'civilite', 'telephone', 'email', 'notes', 'etiquettes', 'pris_par', 'jardin_souhaite', 'origine'] loop
+    foreach c in array array['nom', 'prenom', 'civilite', 'telephone', 'email', 'notes', 'etiquettes', 'pris_par', 'jardin_souhaite'] loop
       if (a -> c) is distinct from (n -> c) then touches := touches || c; end if;
     end loop;
     if cardinality(touches) = 0 then return null; end if;

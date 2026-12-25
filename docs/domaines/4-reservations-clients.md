@@ -43,6 +43,8 @@ Toutes les routes `/api/reservations/**` exigent une connexion et l'autorisation
 | `/api/reservations/proposition` (POST, DELETE) | Proposer un nouvel horaire par e-mail, ou retirer la proposition. |
 | `/api/public/reservations` (GET, POST) | **Sans connexion.** Horaires libres et dépôt d'une demande en ligne. |
 | `/api/reservations/historique` (GET, `?id=`) | L’historique d’une réservation et ses e-mails. Toute personne qui a le cahier, son établissement seulement. |
+| `/api/reservations/appels` (GET, POST) | Les appels du bandeau, la liste des quatorze jours, « noté rappelé ». Toute personne qui a le cahier. |
+| `/api/reservations/telephonie` (GET, POST, DELETE) | Le branchement Ubefone : état (managers, direction), adresse, essai et débranchement (direction). |
 | `/api/public/appels` (POST) | **Sans connexion.** Les appels envoyés par Ubefone, sur présentation du code secret de l'adresse. Ne rend rien. |
 | `/api/public/reservations/suivi` (GET, POST) | **Sans connexion.** Suivi par le client, sur présentation du jeton. |
 | `/api/cron/reservations-rappel` (GET) | Rappel de la veille (voir « Tâches automatiques »). |
@@ -66,6 +68,8 @@ Aucune de ces tables n'est lisible depuis le navigateur : sécurité par ligne a
 | `reservations` | Une ligne par réservation : jour, heure, service, couverts, zone, table, état, origine, notes, jeton de suivi, nouvel horaire proposé. | `/api/reservations/**`, routes publiques, tâche du rappel |
 | `reservation_clients` | Fichier clients du cahier, une fiche par numéro et par établissement. | `/api/reservations`, `/clients`, `/clients/liste`, `/clients/import` ; la route publique ne fait qu'y retrouver un identifiant |
 | `reservation_journal` | Trace des e-mails partis et des gestes du client. Son index unique empêche un double envoi (demande, confirmation, rappel). | `courriel.ts`, `journal.ts`, suivi public, rappel |
+| `reservation_historique` | Les changements d’une réservation, remplie par le déclencheur `reservations_historique`. Migration pas encore appliquée. | `/api/reservations/historique` |
+| `reservation_telephonie`, `reservation_appels` | Branchement Ubefone (empreinte du code) ; appels reçus, quatorze jours. Migration pas encore appliquée. | `telephone.ts`, `/api/public/appels`, `/api/reservations/appels`, `/telephonie`, tâche de la nuit |
 | `reservation_verrous` | Bail court de la réservation en ligne. | `verrou.ts` |
 | `reservation_essais` | Empreintes des essais des visiteurs. | `essais.ts` |
 | `etablissement_params` | Clé `reservations` : tous les réglages du cahier (dont `ordreZones`, `regrouperServices`, `heuresTables` depuis le 24/12/2026). Clé `reservations_plan` : les plans de salle (salles, tables, décor, groupes, ordre d'attribution, tables bloquées). Clé `reservations_etiquettes` (26/12/2026) : le catalogue des étiquettes (catégories ordonnées, couleur, « réservée », étiquettes). | `acces.ts`, `etiquettes.ts`, `/reglages`, `/plan`, `/jardin`, `/etiquettes` |
@@ -188,6 +192,10 @@ Demande de Paul, sur le modèle du « popcall » de Zenchef. **Écrit, pas encor
 - **Essai** : le bouton « Essayer » du réglage montre un faux appel sur les écrans, sans Ubefone.
 - **Toute l'entreprise Ubefone passe par la même adresse**, et la ligne appelée n'est pas contrôlée : le compte ne sert qu'à Bello Mio (Paul, 25/12/2026). Si une autre ligne y est ajoutée un jour, l'écarter dans `lireEvenement` d'après `original_called_number`.
 - **La liste des quatorze jours est visible de toute personne qui a le cahier** : rappeler est le travail de l'équipe. À confirmer par la discussion Sécurité.
+- **La fin d’un appel** (relecture du 25/12/2026, `docs/relectures/2026-12-25-appels-ubefone.md`) : un « fini » sans heure de décroché termine la conversation, sauf dans les dix secondes qui suivent le décroché, où c’est un autre poste qui cesse de sonner. Dans ce cas, sans autre nouvelle, l’écran la tient pour finie au bout de cinq minutes, pas d’une heure.
+- **Ordre de mise en ligne** : relecture Sécurité et accord de Paul, sauvegarde, migration, puis seulement la fusion.
+- **Copies d’essai** : elles écrivent dans la vraie base. Dès que de vrais appels arrivent, l’adresse, l’essai et le débranchement y sont refusés.
+- **Risques à accepter par Paul et la discussion Sécurité** : le code secret voyage dans l’adresse et peut rester dans les journaux de l’hébergeur (refaire l’adresse au départ de qui y avait accès) ; le canal de réveil est public mais vide, et change de nom chaque nuit ; les sauvegardes gardent les numéros au-delà de quatorze jours ; les personnes qui appellent ne sont pas encore informées ; sur une tablette partagée, le bandeau suit le droit du compte tablette.
 - **À confirmer avec un vrai appel** : le comportement du menu vocal et des groupes de postes, l'identifiant d'un appel transféré, et si les webhooks sont compris dans l'abonnement. Zenchef passe par deux comptes SIP « PopCall » chez Ubefone : ne pas y toucher.
 
 ## Page d’une réservation, historique et gestes (25/12/2026)

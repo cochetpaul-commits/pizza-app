@@ -10,7 +10,8 @@ import { PiluleEtiquette } from "@/components/reservations/PiluleEtiquette";
 import { TagAbsence, TagFrequence, TagStatut } from "@/components/reservations/TagsClient";
 
 /** Ce qu'on sait de qui appelle, dit pareil dans le bandeau et dans la liste des appels */
-export const LIBELLE_SITUATION: Record<Situation, string> = { sonne: "Appel entrant", en_ligne: "En ligne", repondu: "Appel terminé", manque: "Appel manqué" };
+const LIBELLE_SITUATION: Record<Situation, string> = { sonne: "Appel entrant", en_ligne: "En ligne", repondu: "Appel terminé", manque: "Appel manqué" };
+export const libelleAppel = (a: Pick<AppelVu, "situation" | "essai" | "finiLe">): string => (a.essai && a.finiLe ? "Essai terminé" : LIBELLE_SITUATION[a.situation]);
 const jourEnClair = (jour: string) => new Date(`${jour}T12:00:00`).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short", ...(jour.slice(0, 4) === String(new Date().getFullYear()) ? {} : { year: "numeric" }) });
 export const nomAppel = (a: AppelVu): string | null => (a.client ? nomComplet(a.client) : a.prochaine ? nomComplet(a.prochaine) : null);
 

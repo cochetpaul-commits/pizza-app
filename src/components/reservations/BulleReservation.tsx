@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { BORD, BORD_LIGNE, BTN, FAIBLE, MAUVAIS, MUTED, OCRE_FONCE, OSWALD, SOMBRE, pastille } from "@/components/ui/charte";
-import { CasePicto, GRILLE_TUILES, STYLE_TUILES, TuileEtat, type LigneMenu } from "@/components/ui/MenuFlottant";
+import { CasePicto, DELAI_ARME_MS, GRILLE_TUILES, STYLE_TUILES, TuileEtat, type LigneMenu } from "@/components/ui/MenuFlottant";
 import { memePoint, placerBulle, type AncreBulle, type PointSouris } from "@/lib/menuFlottant";
 import { tempsATable } from "@/lib/reservationsAssises";
 import { LIBELLE_STATUT, VENUS, nomComplet, type Reservation } from "@/lib/reservations";
@@ -28,7 +28,6 @@ const DELAI_OUVRIR_MS = 350;
 /** Le temps d'aller de la ligne au pop-up */
 const DELAI_FERMER_MS = 250;
 /** Un double appui ne touche ni un bouton du pop-up ni le voile qui vient d'apparaître */
-const DELAI_ARME_MS = 350;
 
 export type Bulle = { id: string; ancre: AncreBulle; retour: HTMLElement | null; fixe: boolean; /** Ancrée en bas de l'écran (téléphone) */ feuille: boolean };
 

@@ -20,6 +20,8 @@ describe("l'historique d'une réservation", () => {
     expect(auteurDe(etat("confirmee", "annulee", { qui: null }), "en_ligne")).toBe("Le client, depuis son lien");
     expect(auteurDe(etat("confirmee", "a_reconfirmer", { qui: null }), "telephone")).toBe("Rappel automatique");
     expect(auteurDe(c({ genre: "creation", qui: null }), "en_ligne")).toBe("Le client, en ligne");
+    // Changer l'origine ensuite ne réécrit pas qui l'a créée
+    expect(auteurDe(c({ genre: "creation", qui: null, apres: { origine: "telephone" } }), "en_ligne")).toBe("Équipe");
   });
   it("range les changements et les e-mails du plus récent au plus ancien", () => {
     const e = { type: "message" as const, issue: "envoye" as const, contenu: "Bonjour", qui: "Léa" };
@@ -35,6 +37,10 @@ describe("l'historique d'une réservation", () => {
     expect(reprisePossible([c({ champs: ["zone", "table_label"], avant: { zone: "pergolas", table_label: "110" }, apres: { zone: "salle", table_label: "12" } })], r)).toEqual({ id: 1, quoi: "table", table_label: "110", zone: "pergolas" });
     expect(reprisePossible([c({ champs: ["table_label"], avant: { table_label: null }, apres: { table_label: "12" } })], r)).toEqual({ id: 1, quoi: "table", table_label: null, zone: "salle" });
     expect(reprisePossible([c({ champs: ["heure"], avant: { heure: "19:00" }, apres: { heure: "20:00" } })], r)).toBeNull();
+    // La table a changé de nom ou quitté le plan depuis
+    const deplacee = c({ champs: ["table_label"], avant: { table_label: "11 + 13" }, apres: { table_label: "12" } });
+    expect(reprisePossible([deplacee], r, new Set(["11", "12"]))).toBeNull();
+    expect(reprisePossible([deplacee], r, new Set(["11", "12", "13"]))).toMatchObject({ table_label: "11 + 13" });
     expect(reprisePossible([], r)).toBeNull();
   });
 });
@@ -51,8 +57,8 @@ describe("le contexte d'un créneau", () => {
   });
   it("arrondit le haut du graphique et y fait tenir la limite", () => {
     const x = (heure: string, couverts: number, limite: number | null = null) => ({ heure, couverts, reservations: 1, limite });
-    expect(hautContexte([x("19:00", 21)], "19:00")).toBe(25);
-    expect(hautContexte([x("19:00", 3, 23)], "19:00")).toBe(25);
+    expect(hautContexte([x("19:00", 21)], "19:00")).toBe(30);
+    expect(hautContexte([x("19:00", 3, 23)], "19:00")).toBe(30);
     expect(hautContexte([x("19:00", 3, 23), x("19:15", 3)], "19:15")).toBe(4);
   });
 });

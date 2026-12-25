@@ -4,6 +4,7 @@ import { cronUnauthorized } from "@/lib/cronAuth";
 import { decalerJour, fermetureDu, serviceDe, type Fermeture } from "@/lib/reservations";
 import { doitRappeler, lienSuivi, maintenantParis, prenomPourCourriel, texteRappel } from "@/lib/reservationsPublic";
 import { lireReglagesEtab } from "../../reservations/acces";
+import { menageAppels } from "../../reservations/telephone";
 import { envoyerSuites } from "./suites";
 import { absentEnBase, envoyerSuivi, jetonDe, origineSuivi, rappelParti } from "../../reservations/courriel";
 
@@ -45,6 +46,8 @@ export async function GET(req: NextRequest) {
   const depart = Date.now();
   const maintenant = maintenantParis(new Date(depart));
   const demain = decalerJour(maintenant.jour, 1);
+  // En premier : les numéros s'effacent à la date dite, même si la suite s'arrête en route
+  await menageAppels(new Date(depart));
   const origine = origineSuivi();
   const compte = { jour: demain, etablissements: 0, envoyes: 0, ignores: 0, echecs: 0, restants: 0, motif: null as string | null, suites: { envoyes: 0, ignores: 0, echecs: 0, restants: 0 } };
   // Dit en dernier, si rien d'autre n'est à dire : une fermeture ne cache pas une panne
@@ -104,7 +107,5 @@ export async function GET(req: NextRequest) {
     for (const k of ["envoyes", "ignores", "echecs", "restants"] as const) compte.suites[k] += fait[k];
   }
   if (surFermeture) compte.motif ??= "Des réservations de demain tombent sur une fermeture exceptionnelle : aucun rappel pour elles, voyez le cahier.";
-  // Les appels ne se gardent que quatorze jours, même si plus aucun n'arrive. Table absente ou base muette : la fois suivante.
-  await supabaseAdmin.from("reservation_appels").delete().lt("sonne_le", new Date(Date.now() - 14 * 86_400_000).toISOString()).then(({ error: e }) => { if (e && !absentEnBase(e)) console.error("[appels] ménage :", e.code); });
   return NextResponse.json(compte, { headers: { "Cache-Control": "no-store" } });
 }

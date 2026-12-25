@@ -10,7 +10,7 @@ import { NextRequest, NextResponse } from "next/server";
  *  - /api/widget/ca : jeton WIDGET_TOKEN vérifié dans la route
  *  - /api/cron/*, GET /api/pennylane/sync, GET /api/meteo?action=fetch :
  *    tâches planifiées, protégées par CRON_SECRET (lib/cronAuth.ts)
- *  - GET et POST /api/public/reservations (ce chemin exact, rien d'autre sous /api/public) : la réservation en
+ *  - GET et POST /api/public/reservations (ce chemin exact) : la réservation en
  *    ligne du site, sans connexion. La route se garde seule : fermée tant que le réglage « ouvert » du cahier
  *    n'est pas activé, elle ne rend que des horaires libres et n'accepte qu'une demande contrôlée.
  *  - GET et POST /api/public/reservations/suivi (ce chemin exact) : le suivi d'une réservation par le client,

@@ -34,7 +34,8 @@ export async function GET(req: NextRequest) {
     const choisis: Appel[] = id ? tous.filter((x) => x.ids.includes(id)) : recents ? tous.slice(0, RECENTS_MAX) : appelsAuBandeau(tous, maintenant).slice(0, 5);
     const [connus, niveaux] = choisis.length === 0 ? [new Map() as Awaited<ReturnType<typeof reconnaitre>>, []] as const : await Promise.all([
       reconnaitre(a.etabId, choisis.flatMap((x) => x.telephone ?? []), a.manager),
-      lireReglagesEtab(a.etabId).then((r) => r.habitues),
+      // Ils ne servent qu'à une pastille : illisibles, les appels s'affichent quand même
+      lireReglagesEtab(a.etabId).then((r) => r.habitues, () => []),
     ]);
     const appels = choisis.map((x): AppelVu => ({ ...x, aRappeler: aRappeler(x, tous), client: null, prochaine: null, ...(x.telephone ? connus.get(x.telephone) : undefined) }));
     return json({ configure: true, canal: branchement.canal as string, appels, aRappeler: tous.filter((x) => Date.parse(x.sonneLe) > maintenant.getTime() - 2 * JOUR_MS && aRappeler(x, tous)).length, niveaux: [...niveaux] } satisfies ReponseAppels);

@@ -13,7 +13,7 @@ import { fetchApi } from "@/lib/fetchApi";
 import { relireAppels, useAppels } from "@/lib/appelsEcran";
 import { maintenantParis } from "@/lib/reservationsPublic";
 import type { AppelVu, ReponseAppels, Situation } from "@/lib/reservationsAppels";
-import { LIBELLE_SITUATION, QuiAppelle, nomAppel } from "@/components/reservations/QuiAppelle";
+import { QuiAppelle, libelleAppel, nomAppel } from "@/components/reservations/QuiAppelle";
 import { reglageCahier } from "@/lib/parametres";
 
 /** Les appels reçus depuis quatorze jours, et ceux qu'il reste à rappeler (25/12/2026) */
@@ -25,8 +25,8 @@ export function ListeAppels() {
   const { current: etab, isGroupView } = useEtablissement(), { role } = useProfile(), bureau = useBureau(), router = useRouter(), etabId = isGroupView ? null : etab?.id ?? null;
   const [lu, setLu] = useState<{ etabId: string; r: ReponseAppels | null } | null>(null);
   const [seuls, setSeuls] = useState(false), [erreur, setErreur] = useState<string | null>(null), [occupe, setOccupe] = useState<string | null>(null);
-  // Un nouvel appel vu par le bandeau fait relire la liste
-  const { reponse } = useAppels(), signe = (reponse?.appels ?? []).map((a) => `${a.id}${a.situation}`).join();
+  // Un nouvel appel vu par le bandeau, ou un appel réglé sur un autre poste, fait relire la liste
+  const { reponse } = useAppels(), signe = `${reponse?.aRappeler ?? ""}/${(reponse?.appels ?? []).map((a) => `${a.id}${a.situation}`).join()}`;
 
   const demande = useRef(0);
   const lire = useCallback(async () => {
@@ -72,12 +72,12 @@ export function ListeAppels() {
               <h2 style={{ ...INTERTITRE, margin: "0 0 6px 4px", fontFamily: "inherit" }}>{jourTitre(jour)}</h2>
               <ul style={{ ...CADRE, listStyle: "none", margin: 0, padding: 0 }}>
                 {l.map(({ a, heure }, i) => {
-                  const c = COULEUR[a.situation], P = a.situation === "manque" ? PhoneMissed : a.situation === "sonne" ? PhoneIncoming : Phone, qui = nomAppel(a) ?? "ce numéro";
+                  const c = a.essai && a.finiLe ? MUTED : COULEUR[a.situation], P = a.situation === "manque" && !a.essai ? PhoneMissed : a.situation === "sonne" ? PhoneIncoming : Phone, qui = nomAppel(a) ?? "ce numéro";
                   return (
                     <li key={a.id} style={{ display: "flex", flexWrap: "wrap", gap: "8px 12px", alignItems: "center", padding: "10px 12px", borderTop: i ? `1px solid ${BORD_LIGNE}` : undefined, background: a.aRappeler ? alpha(MAUVAIS, 0.05) : undefined }}>
                       <span aria-hidden="true" style={{ width: 36, height: 36, borderRadius: 12, flex: "none", display: "grid", placeItems: "center", background: alpha(c, 0.13), color: c }}><P size={18} /></span>
                       <div style={{ flex: "1 1 220px", minWidth: 0, display: "grid", gap: 4 }}>
-                        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", fontSize: 13, color: MUTED }}><b style={{ color: SOMBRE, fontVariantNumeric: "tabular-nums" }}>{heure}</b><span style={{ color: c, fontWeight: 600 }}>{LIBELLE_SITUATION[a.situation]}</span>{a.regle && <span style={pastille(INFO)}>Rappelé</span>}</div>
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", fontSize: 13, color: MUTED }}><b style={{ color: SOMBRE, fontVariantNumeric: "tabular-nums" }}>{heure}</b><span style={{ color: c, fontWeight: 600 }}>{libelleAppel(a)}</span>{a.regle && <span style={pastille(INFO)}>Rappelé</span>}</div>
                         <QuiAppelle appel={a} niveaux={r.niveaux} />
                       </div>
                       {a.telephone && (

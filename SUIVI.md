@@ -131,11 +131,11 @@ complète en double avant.
 - En base : tables présentes, 2 réservations et 1 fiche client. Le cahier n'est donc pas encore en service réel.
 
 **En cours**
+- Branche `claude/eloquent-brahmagupta-913xee` (25/12/2026), pas en ligne : « Qui appelle » avec Ubefone, page d'une réservation à quatre onglets, historique. Migrations `20261228100000`, `20261228120000` et `20261228140000` préparées, aucune appliquée.
 - Mise en service : ouverture de la réservation en ligne, pose sur le site, import du fichier Zenchef. Aucun n'est confirmé.
 
 **Bugs et fragilités connus**
 - Sans l'adresse du site réglée dans Vercel : ni lien de suivi, ni rappel, ni proposition d'horaire **(réglage non vérifié)**.
-- Suppression d'une réservation sans contrôle de responsable (priorité 7).
 - Aucune durée de conservation ni purge des données clients ; aucune mention d'information du client sur la page publique.
 - Une adresse de contact et une adresse d'expéditeur sont écrites dans le code.
 - L'ancienne table `clients` (événementiel) est lue depuis le navigateur et lisible par tout compte connecté **(à vérifier)**.

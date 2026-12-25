@@ -23,6 +23,9 @@ export function ReglagesAppels({ etabId }: { etabId: string }) {
   }, [etabId]);
   useEffect(() => { const t = window.setTimeout(() => { void lire(); }, 0); return () => window.clearTimeout(t); }, [lire]);
 
+  // L'adresse vaut un mot de passe : elle ne reste pas à l'écran si on l'oublie
+  useEffect(() => { if (!adresse) return; const t = window.setTimeout(() => setAdresse(null), 10 * 60_000); return () => window.clearTimeout(t); }, [adresse]);
+
   const envoyer = async (method: "POST" | "DELETE", corps?: unknown): Promise<{ adresse?: string } | null> => {
     setEnvoi(true); setDit(null);
     const res = await fetchApi("/api/reservations/telephonie", { method, headers: { "Content-Type": "application/json", "x-etablissement-id": etabId }, body: corps ? JSON.stringify(corps) : undefined }).catch(() => null);
@@ -38,7 +41,7 @@ export function ReglagesAppels({ etabId }: { etabId: string }) {
     if (j?.adresse) { setAdresse(j.adresse); await lire(); relireAppels(); }
   };
   const couper = async () => {
-    if (!window.confirm("Débrancher le téléphone ? Les appels ne s'afficheront plus.")) return;
+    if (!window.confirm("Débrancher le téléphone ? Les appels ne s'afficheront plus, et la liste des derniers appels sera effacée.")) return;
     if (await envoyer("DELETE")) { setAdresse(null); setDit({ texte: "Téléphone débranché. Videz aussi le champ dans Ubefone.", couleur: BON }); await lire(); relireAppels(); }
   };
   const essayer = async () => { if (await envoyer("POST", { action: "essai", telephone: numero })) { setDit({ texte: "Essai parti : le bandeau s'affiche en haut des écrans ouverts sur ce restaurant.", couleur: BON }); relireAppels(); } };
@@ -55,7 +58,7 @@ export function ReglagesAppels({ etabId }: { etabId: string }) {
           {adresse && (
             <div style={{ display: "grid", gap: 8, marginBottom: 10 }}>
               <input readOnly value={adresse} aria-label="Adresse à coller dans Ubefone" onFocus={(e) => e.target.select()} style={{ ...CHAMP, width: "100%", boxSizing: "border-box" }} />
-              <div style={{ fontSize: 12.5, color: MUTED, lineHeight: 1.45 }}>Collez-la dans Ubefone maintenant : elle ne s&apos;affichera plus. Gardez-la pour vous, elle permet d&apos;afficher des appels.</div>
+              <div style={{ fontSize: 12.5, color: MUTED, lineHeight: 1.45 }}>Copiez-la et collez-la dans Ubefone avant de quitter cette page : elle ne s&apos;affichera plus. Perdue, il faudra la refaire. Gardez-la pour vous, elle permet d&apos;afficher des appels.</div>
               <div><button type="button" style={principal} onClick={() => void copier()}>Copier l&apos;adresse</button></div>
             </div>
           )}

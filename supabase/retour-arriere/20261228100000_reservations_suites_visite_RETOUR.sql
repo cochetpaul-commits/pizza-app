@@ -4,7 +4,7 @@
 -- éteint donc d'abord les deux envois dans les réglages ; ils ne reprennent que si un responsable les rallume. Sauvegarde avant.
 begin;
 update public.etablissement_params
-  set valeur = jsonb_set(valeur::jsonb, '{suites}', (valeur::jsonb -> 'suites') || '{"absence": false, "avis": false}'::jsonb)
+  set valeur = jsonb_set(valeur::jsonb, '{suites}', (valeur::jsonb -> 'suites') || '{"absence": false, "avis": false}'::jsonb), updated_at = now()
   where cle = 'reservations' and jsonb_typeof(valeur::jsonb -> 'suites') = 'object';
 delete from public.reservation_journal where type in ('absence', 'avis');
 alter table public.reservation_journal drop constraint if exists reservation_journal_type_check;

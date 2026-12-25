@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { compte, type Reservation } from "@/lib/reservations";
 import { absenceDe } from "@/lib/reservationsAbsence";
@@ -7,12 +7,14 @@ import { ID_ALLERGIES, ID_VIP, etiquettesDe, etiquettesVisibles } from "@/lib/re
 import { frequenceClient } from "@/lib/reservationsFrequence";
 import { maintenantParis } from "@/lib/reservationsPublic";
 import type { ClientAppel, EvenementAppel, LigneAppel, ProchaineResa } from "@/lib/reservationsAppels";
+import { absentEnBase } from "./courriel";
 import { lireCatalogueEtab } from "./etiquettes";
 
 /** Côté serveur des appels du restaurant : le code secret de l'adresse, les lignes notées, et ce qu'on sait de qui appelle. */
 
 export const empreinteDe = (code: string): string => createHash("sha256").update(code).digest("hex");
 export const nouveauCode = (): string => randomBytes(32).toString("base64url");
+export const nouveauCanal = (): string => `appels-${randomUUID()}`;
 export const estCode = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_-]{43}$/.test(v);
 
 /** Note l'étape et réveille les écrans si elle change quelque chose. Lève une erreur si la base ne répond pas. */
@@ -36,6 +38,19 @@ async function reveiller(canal: string): Promise<void> {
     });
     if (!res.ok) console.error("[appels] signal refusé :", res.status);
   } catch { console.error("[appels] signal non parti"); }
+}
+
+/**
+ * Le ménage de la nuit : les appels de plus de quatorze jours s'effacent, même si plus aucun n'arrive, et le canal qui réveille
+ * les écrans change de nom (qui n'a plus accès au cahier ne peut plus l'écouter). Base pas à jour ou muette : la nuit suivante.
+ */
+export async function menageAppels(maintenant: Date): Promise<void> {
+  try {
+    const { error } = await supabaseAdmin.from("reservation_appels").delete().lt("sonne_le", new Date(maintenant.getTime() - 14 * 86_400_000).toISOString());
+    if (error) { if (!absentEnBase(error)) console.error("[appels] ménage :", error.code); return; }
+    const { data } = await supabaseAdmin.from("reservation_telephonie").select("etablissement_id, canal");
+    for (const t of data ?? []) await supabaseAdmin.from("reservation_telephonie").update({ canal: nouveauCanal() }).eq("etablissement_id", t.etablissement_id).eq("canal", t.canal);
+  } catch { console.error("[appels] ménage impossible"); }
 }
 
 const COLONNES = "id, appel_id, telephone, etat, sonne_le, decroche_le, fini_le, maj_le, rappele_le";

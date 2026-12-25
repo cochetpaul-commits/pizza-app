@@ -11,6 +11,7 @@ et nombre de commits dont le contenu n'a pas été repris autrement (`git cherry
 
 | Branche | Date | Contenu |
 |---|---|---|
+| `claude/eloquent-brahmagupta-913xee` | 25/12/2026 | Module Réservations. Ouvre la route `POST /api/public/appels` (Ubefone) et attend trois migrations : relecture Sécurité, sauvegarde et migrations avant la fusion. |
 | `claude/passation` | 23/12/2026 | Cette passation : `CLAUDE.md`, `SUIVI.md`, `docs/`. Aucun code. |
 
 ## Pas fusionnées : une décision à prendre

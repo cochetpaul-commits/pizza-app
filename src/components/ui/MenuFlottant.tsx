@@ -15,7 +15,7 @@ import { ECART_TUILES, GLISSE_FERME, LIGNE_MENU, MARGE_MENU, MARGE_PHRASE, TETE_
  * au-dessus ou en le descendant du doigt. Les lignes `tuile` se rangent par trois, en pastilles à la couleur de l'état.
  */
 /** Le temps, après l'ouverture, pendant lequel un appui sur une ligne est ignoré (double appui sur la pastille) */
-const DELAI_ARME_MS = 350;
+export const DELAI_ARME_MS = 350;
 export type LigneMenu = {
   cle: string;
   libelle: string;

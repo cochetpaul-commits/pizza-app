@@ -20,7 +20,7 @@ import { deplacable } from "@/lib/reservationsDeplacement";
 import { AtelierPlan } from "@/components/reservations/AtelierPlan";
 import { useReglageDemande, useReglageNomme } from "@/hooks/useReglageDemande";
 import { estAncreReglages, lienReglagesCahier } from "@/lib/reservationsReglages";
-import { PLAN_BELLO_MIO, cleNom, lirePlan, tablesDe, type PlanSalle as Plan, type TableSituee } from "@/lib/reservationsPlan";
+import { PLAN_BELLO_MIO, cleNom, lirePlan, tablesDe, tablesPrises, type PlanSalle as Plan, type TableSituee } from "@/lib/reservationsPlan";
 import { useBureau, useDeuxVolets, useLargeurMin } from "@/hooks/useBureau";
 import { useEtablissement } from "@/lib/EtablissementContext";
 import { fetchApi } from "@/lib/fetchApi";
@@ -159,7 +159,13 @@ export function Cahier() {
   const fermerMenu = useCallback((rendreFocus: boolean) => { if (rendreFocus) retourMenu?.focus(); setMenu(null); }, [retourMenu]);
   // La fiche du client d'une réservation, ouverte depuis le menu ou le pop-up : elle se lit et se modifie dans sa fenêtre (FicheClientCahier)
   const [clientVu, setClientVu] = useState<{ id?: string; tel: string; nom: string } | null>(null);
-  const fermerClient = useCallback(() => { fichesLues.current.clear(); setClientVu(null); dernierRetour.current?.focus(); }, []);
+  /** Change quand une fiche ou un client vient d'être enregistré : la page ouverte relit la fiche du client */
+  const [versionFiche, setVersionFiche] = useState(0);
+  // La page d'une réservation cache le cahier : ce qui s'y passe se dit par-dessus, et le clavier y revient
+  const surPage = useRef(false);
+  useEffect(() => { surPage.current = !!page; }, [page]);
+  const rendreFocus = useCallback(() => (surPage.current ? document.querySelector<HTMLElement>('[role="dialog"][aria-label^="Réservation de"] button') : dernierRetour.current)?.focus({ preventScroll: true }), []);
+  const fermerClient = useCallback(() => { fichesLues.current.clear(); setVersionFiche((n) => n + 1); setClientVu(null); rendreFocus(); }, [rendreFocus]);
   const voirClient = (r: Reservation) => { if (r.client_id || r.telephone) setClientVu({ id: r.client_id ?? undefined, tel: r.telephone ?? "", nom: nomComplet(r) }); };
   // Les deux fenêtres d'échange avec le client d'une réservation : le message libre et le nouvel horaire proposé
   const [echange, setEchange] = useState<{ id: string; quoi: "message" | "horaire" } | null>(null);
@@ -244,11 +250,6 @@ export function Cahier() {
   if (bulle && !duJour.some((x) => x.id === bulle.id)) oublierBulle();
   // Supprimée ailleurs, ou partie sur une autre semaine : sa page se ferme
   if (page && !chargement && !liste.some((x) => x.id === page.id)) setPage(null);
-  // Elle a changé de table (ici ou sur un autre poste), ou n'est plus du jour : le choix est fait, la liste revient
-  if (aPlacer && !chargement) {
-    const r = duJour.find((x) => x.id === aPlacer.id);
-    if (!r || (r.table_label ?? null) !== aPlacer.table || (r.zone ?? null) !== aPlacer.zone) { setAPlacer(null); if (!deuxVolets) setPlanOuvert(false); }
-  }
   const totaux = useMemo(() => ({ midi: totalService(duJour, "midi"), soir: totalService(duJour, "soir") }), [duJour]);
   const parJour = useMemo(() => {
     const m = new Map<string, number>();
@@ -259,7 +260,7 @@ export function Cahier() {
   /** Après un enregistrement : la ligne est remplacée tout de suite, puis le cahier est relu */
   const appliquer = useCallback((r: Reservation | null, retiree?: string) => {
     // Une arrivée ou un no-show change le compte de ses venues ou de ses absences : la fiche se relit au prochain pop-up
-    fichesLues.current.clear();
+    fichesLues.current.clear(); setVersionFiche((n) => n + 1);
     // Une réponse qui ne dit pas l'heure d'installation (un changement de table) ne fait pas disparaître le temps à table
     setDonnees((d) => ({ ...d, liste: [...d.liste.filter((x) => x.id !== (r?.id ?? retiree)), ...(r ? [{ ...r, assise_le: r.assise_le !== undefined ? r.assise_le : d.liste.find((x) => x.id === r.id)?.assise_le }] : [])] }));
     // La fiche restée ouverte sur cette réservation suit pour ce qu'elle montre (son journal, le nouvel horaire proposé)
@@ -275,6 +276,13 @@ export function Cahier() {
   const choix = serviceChoisi && choixTient(serviceChoisi.moment, moment, jour, aujourdhui) ? serviceChoisi : null, entier = choix?.s === "jour";
   // `svc` : le service du plan et d'une nouvelle réservation. En « Total », la liste montre les deux et le plan garde le sien : une table y sert deux fois.
   const svc: ServiceResa = choix && choix.s !== "jour" ? choix.s : choix?.plan ?? serviceDuJour(jour, instant, duJour, reglages), vue: Vue = entier ? "jour" : svc;
+  // La table à choisir sur le plan : l'autre service affiché, le choix s'arrête (ses tables ne disent rien d'elle) et le plan reste ;
+  // sa table changée, ici ou sur un autre poste, ou la réservation partie, le choix est fait et la liste revient
+  if (aPlacer && !chargement) {
+    const r = duJour.find((x) => x.id === aPlacer.id);
+    if (r && r.service !== svc) setAPlacer(null);
+    else if (!r || (r.table_label ?? null) !== aPlacer.table || (r.zone ?? null) !== aPlacer.zone) { setAPlacer(null); if (!deuxVolets) setPlanOuvert(false); }
+  }
   // En passant à « Total », le plan et la prochaine réservation gardent le service qu'on regardait
   const choisirService = (s: Vue) => setServiceChoisi(s === "jour" ? { s, plan: choix ? svc : undefined, moment } : { s, moment });
   const choisirPlan = (s: ServiceResa) => setServiceChoisi(entier ? { s: "jour", plan: s, moment } : { s, moment });
@@ -371,6 +379,7 @@ export function Cahier() {
    * Lever l'option : la réservation est confirmée (une demande en attente passe « Confirmé »). Le client n'en est averti
    * que si l'équipe le choisit, par une seconde question, et seulement si l'e-mail peut partir.
    */
+  const direErreur = useCallback((texte: string) => { setErreur(texte); if (surPage.current) dire(texte, MAUVAIS); }, [dire]);
   const leverOption = useCallback(async (r: Reservation) => {
     if (enCours.current.has(r.id)) return;
     if (!window.confirm(`Confirmer la réservation de ${nomComplet(r)} ? Elle ne sera plus sous option.`)) return;
@@ -382,12 +391,12 @@ export function Cahier() {
       const res = await fetchApi("/api/reservations", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: r.id, option_jusqu_au: null, statut, statut_avant: r.statut, ...(ecrire ? { avec_courriel: true } : { sans_courriel: true }) }) }).catch(() => null);
       const j = res ? ((await res.json().catch(() => null)) as (Partial<Ecrite> & { error?: string }) | null) : null;
       if (j?.reservation) appliquer(j.reservation);
-      if (!res || !res.ok) { setErreur(j?.error ?? "Connexion perdue : l'option n'est pas levée."); if (!j?.reservation) charger(); return; }
+      if (!res || !res.ok) { direErreur(j?.error ?? "Connexion perdue : l'option n'est pas levée."); if (!j?.reservation) charger(); return; }
       setErreur(null); setDernier(null);
       if (j?.courriel === "envoye" || j?.courriel === "non_envoye") direCourriel(j.courriel, j.reservation);
       else dire(`Option levée : la réservation de ${nomComplet(r)} est confirmée${r.email ? ", aucun e-mail n'est parti" : ""}.`);
     } finally { enCours.current.delete(r.id); }
-  }, [appliquer, charger, dire, direCourriel, emailsActifs]);
+  }, [appliquer, charger, dire, direErreur, direCourriel, emailsActifs]);
   const changerStatut = useCallback(async (r: Reservation, statut: StatutResa, reprise = false) => {
     // Confirmer une demande sous option, c'est lever l'option
     if (!reprise && statut === "confirmee" && r.statut === "en_attente" && sousOption(r)) { void leverOption(r); return; }
@@ -402,16 +411,17 @@ export function Cahier() {
       // n'est écrasé, la ligne prend l'état que le serveur rend et l'équipe le voit
       if (res?.status === 409) {
         const j = (await res.json().catch(() => null)) as { error?: string; reservation?: Reservation } | null;
-        setErreur(j?.error ?? "Cette réservation vient de changer.");
+        direErreur(j?.error ?? "Cette réservation vient de changer.");
         if (j?.reservation) appliquer(j.reservation); else charger();
         return;
       }
-      if (!res || !res.ok) { setErreur(res ? await lireErreur(res) : "Connexion perdue : le changement n'est pas enregistré."); return; }
+      if (!res || !res.ok) { direErreur(res ? await lireErreur(res) : "Connexion perdue : le changement n'est pas enregistré."); return; }
       const j = (await res.json()) as Ecrite;
       // Pas de reprise en un appui quand le geste a écrit au client : revenir en attente puis reconfirmer lui écrirait deux fois
       setDernier(reprise || j.courriel === "envoye" ? null : { id: r.id, avant: r.statut });
       // La ligne sort de l'onglet affiché : on dit où elle est passée, et de quoi revenir en arrière puisque son bouton part avec elle
-      const sortie = sortieOnglet(avecPrenomFiche(j.reservation, fiches), ongletVu.current);
+      // Depuis la page d'une réservation, le bouton « Annuler » de la ligne est caché : le message le porte
+      const sortie = sortieOnglet(avecPrenomFiche(j.reservation, fiches), ongletVu.current) ?? (surPage.current ? `${nomComplet(j.reservation)} : ${LIBELLE_STATUT[j.reservation.statut]}.` : null);
       if (sortie) {
         const manque = j.courriel === "non_envoye";
         setAvisCourriel({
@@ -421,7 +431,7 @@ export function Cahier() {
       } else direCourriel(j.courriel, j.reservation);
       appliquer(j.reservation);
     } finally { enCours.current.delete(r.id); }
-  }, [appliquer, charger, direCourriel, emailsActifs, leverOption, fiches]);
+  }, [appliquer, charger, direCourriel, direErreur, emailsActifs, leverOption, fiches]);
   const annulerPour = (r: Reservation) => (dernier?.id === r.id ? () => void changerStatut(r, dernier.avant, true) : undefined);
   /**
    * Les lignes du menu de la pastille d'état : les changements d'état qui ont un sens (etatsProposes ; ils passent par
@@ -459,7 +469,15 @@ export function Cahier() {
     setAPlacer({ id: r.id, table: r.table_label ?? null, zone: r.zone ?? null });
     if (!deuxVolets) setPlanOuvert(true);
   };
-  const reprendre = async (r: Reservation, x: Reprise) => { if (x.quoi === "statut") await changerStatut(r, x.vers, true); else await deplacement.remettre(r, x); };
+  const reprendre = async (r: Reservation, x: Reprise) => {
+    if (x.quoi === "table") { await deplacement.remettre(r, x); return; }
+    // Annulée ou no-show depuis un moment, sa table a pu être donnée : la rétablir mettrait deux réservations dessus
+    if (!deplacable(r) && deplacable({ statut: x.vers })) {
+      const prises = tablesPrises(duJourDe(r.jour), { ...r, statut: x.vers }, reglages, r.id, instant), prise = tablesDe(r.table_label).find((n) => prises.has(cleNom(n)));
+      if (prise) { dire(`La table ${prise} a été donnée entre-temps. Ouvrez « Modifier la réservation » pour en choisir une autre.`, ATTENTION); return; }
+    }
+    await changerStatut(r, x.vers, true);
+  };
   /** Les mêmes lignes dans le menu de la pastille d'état et dans le pop-up d'une réservation touchée ; `retour` : le bouton d'où l'on vient */
   const lignesMenu = (r: Reservation, retour: HTMLElement | null): LigneMenu[] => {
     const etats: LigneMenu[] = etatsProposes(r, aujourdhui).map((e) => ({ cle: e.vers, libelle: e.libelle, icone: PICTO_STATUT[e.vers], couleur: COULEUR_STATUT[e.vers], tuile: true, action: () => void changerStatut(r, e.vers) }));
@@ -727,12 +745,16 @@ export function Cahier() {
           venues={r.client_id ? venuesHorsVisite(donnees.venues[r.client_id], VENUS.includes(r.statut)) : null} frequence={r.client_id ? donnees.frequences[r.client_id] ?? null : null} absence={absencePour(r)} note={noteEchange(r, instant)} lire={lireFiche}
           etats={lignes.filter((l) => l.tuile)} actions={lignes.filter((l) => !l.tuile && !faites.includes(l.cle))} ecrire={lignes.find((l) => l.cle === "message") ?? null}
           modifier={() => setFiche({ resa: r })} choisirTable={deplacable(r) && r.jour === jour ? () => choisirTable(r) : undefined} voirClient={() => voirClient(r)}
-          voirService={() => { setPage(null); setJour(r.jour); choisirPlan(r.service); choisirOnglet("total"); }} reprendre={(x) => reprendre(r, x)} appliquer={appliquer} fermer={fermerPage} />;
+          tables={new Set(donnees.plan.salles.flatMap((s) => s.tables.map((t) => cleNom(t.nom))))} version={versionFiche}
+          voirService={() => { setPage(null); setRecherche(null); setPlanOuvert(false); setJour(r.jour); choisirPlan(r.service); choisirOnglet("total"); }} reprendre={(x) => reprendre(r, x)} appliquer={appliquer} fermer={fermerPage} />;
       })()}
       {fiche && (
         <FicheReservation key={fiche.resa?.id ?? (fiche.modele ? `copie-${fiche.modele.id ?? fiche.modele.telephone}` : fiche.passage ? "passage" : `nouvelle-${fiche.table?.nom ?? ""}`)} resa={resaFiche} modele={fiche.modele} plan={donnees.plan} tableDepart={fiche.table} jour={fiche.passage ? aujourdhui : jour} semaine={semaine} service={fiche.service} passage={!!fiche.passage} duJour={donnees.liste} capacites={donnees.capacites} reglages={reglages} equipe={donnees.equipe} charge={!chargement}
           fermer={() => setFiche(null)} enrichie={donnees.enrichie} catalogueResa={donnees.catalogueResa} manager={donnees.modifiable} heureActuelle={heureActuelle} relire={charger} lienSuivi={donnees.lienSuivi}
-          echanger={(quoi) => { const r = fiche.resa; if (!r) return; if (quoi === "retirer") void retirerProposition(r); else setEchange({ id: r.id, quoi }); }} enregistree={(r, retiree, courriel, accords, place) => { fichesLues.current.clear(); setFiche(null); direCourriel(courriel, r); if (accords || place) dire([place?.texte ?? "Réservation enregistrée.", courriel === "non_envoye" ? "E-mail de confirmation non envoyé." : courriel === "envoye" ? `E-mail de confirmation envoyé à ${r?.email ?? "l'adresse du client"}.` : null, accords].filter(Boolean).join(" "), accords || place?.alerte || courriel === "non_envoye" ? ATTENTION : BON); appliquer(r, retiree);
+          echanger={(quoi) => { const r = fiche.resa; if (!r) return; if (quoi === "retirer") void retirerProposition(r); else setEchange({ id: r.id, quoi }); }} enregistree={(r, retiree, courriel, accords, place) => { fichesLues.current.clear(); setVersionFiche((n) => n + 1); setFiche(null);
+            // Une copie ou une autre réservation vient d'être prise : la page de l'ancienne ne reste pas devant
+            if (page && r?.id !== page.id) setPage(null);
+            direCourriel(courriel, r); if (accords || place) dire([place?.texte ?? "Réservation enregistrée.", courriel === "non_envoye" ? "E-mail de confirmation non envoyé." : courriel === "envoye" ? `E-mail de confirmation envoyé à ${r?.email ?? "l'adresse du client"}.` : null, accords].filter(Boolean).join(" "), accords || place?.alerte || courriel === "non_envoye" ? ATTENTION : BON); appliquer(r, retiree);
             // La réservation enregistrée reste sous les yeux : son jour, son service, et tout le service si l'onglet la cachait
             if (r) { if (r.jour !== jour) setJour(r.jour); if (r.jour !== jour || r.service !== svc) choisirPlan(r.service); if ((entier || (r.jour === jour && r.service === svc)) && !dansOnglet(r.statut, onglet)) choisirOnglet("total");
               // Une recherche en cours la cacherait : elle se ferme, sauf si elle trouve justement cette réservation
@@ -784,7 +806,7 @@ export function Cahier() {
       // La réservation est relue dans le cahier : si elle n'y est plus (supprimée ailleurs, autre semaine), la fenêtre ne s'affiche pas
       const r = echange ? liste.find((x) => x.id === echange.id) : undefined;
       if (!echange || !r) return null;
-      const fermer = () => { setEchange(null); dernierRetour.current?.focus(); };
+      const fermer = () => { setEchange(null); rendreFocus(); };
       return echange.quoi === "message"
         ? <FenetreMessage key={`message-${r.id}`} resa={r} etabNom={etab.nom ?? ""} reglages={reglages} lienSuivi={donnees.lienSuivi} fermer={fermer} relue={appliquer}
             envoye={(x) => { setEchange(null); appliquer(x); dire(`Message envoyé à ${x.email ?? "l'adresse du client"}`); }} />

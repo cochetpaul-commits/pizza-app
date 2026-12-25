@@ -1,5 +1,6 @@
-import { LIBELLE_STATUT, LIBELLE_ZONE, type LigneJournalResa, type Reservation, type StatutResa, type ZoneResa } from "@/lib/reservations";
+import { LIBELLE_ORIGINE, LIBELLE_STATUT, LIBELLE_ZONE, type LigneJournalResa, type Reservation, type StatutResa, type ZoneResa } from "@/lib/reservations";
 import { LIBELLE_TEINTE, type TeinteEtiquette } from "@/lib/reservationsEtiquettes";
+import { cleNom, tablesDe } from "@/lib/reservationsPlan";
 
 /**
  * L'historique d'une réservation (25/12/2026, demande de Paul d'après Zenchef) : les changements notés par la base
@@ -21,7 +22,7 @@ export type ReponseHistorique = {
 
 const NOMS: Record<string, string> = {
   nom: "Nom modifié", prenom: "Prénom modifié", civilite: "Civilité modifiée", telephone: "Téléphone modifié", email: "Adresse e-mail modifiée", notes: "Note modifiée", etiquettes: "Étiquettes modifiées",
-  pris_par: "« Prise par » modifié", jardin_souhaite: "Souhait du jardin modifié", origine: "Origine modifiée",
+  pris_par: "« Prise par » modifié", jardin_souhaite: "Souhait du jardin modifié",
 };
 const jourCourt = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v) ? `${v.slice(8, 10)}/${v.slice(5, 7)}/${v.slice(0, 4)}` : "?");
 const QUAND = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
@@ -42,11 +43,12 @@ function valeur(champ: string, v: unknown): string {
     case "couverts": return `${String(v)} couvert${Number(v) > 1 ? "s" : ""}`;
     case "zone": case "zone_souhaitee": return LIBELLE_ZONE[v as ZoneResa] ?? String(v);
     case "couleur": return LIBELLE_TEINTE[v as TeinteEtiquette]?.toLowerCase() ?? String(v);
+    case "origine": return LIBELLE_ORIGINE[v as Reservation["origine"]] ?? String(v);
     case "option_jusqu_au": return quandEnClair(String(v)) || "?";
     default: return String(v);
   }
 }
-const TITRES: Record<string, string> = { statut: "État", jour: "Date", heure: "Heure", couverts: "Couverts", zone: "Zone", table_label: "Table", zone_souhaitee: "Zone demandée", couleur: "Couleur", option_jusqu_au: "Option jusqu'au" };
+const TITRES: Record<string, string> = { statut: "État", jour: "Date", heure: "Heure", couverts: "Couverts", zone: "Zone", table_label: "Table", zone_souhaitee: "Zone demandée", couleur: "Couleur", option_jusqu_au: "Option jusqu'au", origine: "Origine" };
 
 export type LigneChangement = { titre: string; /** Absents : le contenu n'est pas gardé, on sait seulement qu'il a changé */ de?: string; vers?: string };
 /** Un changement en clair, une ligne par champ : « État : Confirmé, Assis » ; le contenu personnel n'y est jamais */
@@ -59,7 +61,8 @@ export function lignesChangement(c: Changement): LigneChangement[] {
 /** Qui a fait ce changement. Sans nom : le client depuis son lien, sauf la demande de reconfirmation, qui part toute seule. */
 export function auteurDe(c: Changement, origine: Reservation["origine"]): string {
   if (c.qui) return c.qui;
-  if (c.genre === "creation") return origine === "en_ligne" ? "Le client, en ligne" : "Équipe";
+  // L'origine du moment de la prise : la changer ensuite dans la fiche ne réécrit pas qui l'a créée
+  if (c.genre === "creation") return (c.apres.origine ?? origine) === "en_ligne" ? "Le client, en ligne" : "Équipe";
   return c.apres.statut === "a_reconfirmer" ? "Rappel automatique" : "Le client, depuis son lien";
 }
 
@@ -78,8 +81,9 @@ export type Reprise = { id: number } & ({ quoi: "statut"; vers: StatutResa } | {
  * Le seul changement qu'on peut défaire d'un appui : le dernier, fait par l'équipe, qui ne touche que l'état ou que la
  * table, et si la réservation porte toujours ce qu'il a écrit. Le reste (date, heure, couverts) se corrige dans la fiche,
  * qui vérifie les places. Une demande confirmée a écrit au client : elle ne se défait pas ici.
+ * `tables` : les noms des tables du plan d'aujourd'hui. Une table renommée ou retirée depuis ne se propose pas.
  */
-export function reprisePossible(changements: readonly Changement[], r: Pick<Reservation, "statut" | "table_label" | "zone">): Reprise | null {
+export function reprisePossible(changements: readonly Changement[], r: Pick<Reservation, "statut" | "table_label" | "zone">, tables?: ReadonlySet<string>): Reprise | null {
   const c = changements[changements.length - 1];
   if (!c || c.genre !== "modification" || !c.qui || c.champs.length === 0) return null;
   if (c.champs.length === 1 && c.champs[0] === "statut") {
@@ -87,6 +91,7 @@ export function reprisePossible(changements: readonly Changement[], r: Pick<Rese
     return LIBELLE_STATUT[vers] && vers !== "en_attente" && c.apres.statut === r.statut ? { id: c.id, quoi: "statut", vers } : null;
   }
   if (c.champs.includes("table_label") && c.champs.every((x) => x === "table_label" || x === "zone")) {
+    if (tables && tablesDe(c.avant.table_label as string | null).some((n) => !tables.has(cleNom(n)))) return null;
     const zoneTouchee = c.champs.includes("zone");
     if ((c.apres.table_label ?? null) !== (r.table_label ?? null) || (zoneTouchee && (c.apres.zone ?? null) !== (r.zone ?? null))) return null;
     return { id: c.id, quoi: "table", table_label: (c.avant.table_label as string | null) ?? null, zone: zoneTouchee ? ((c.avant.zone as ZoneResa | null) ?? null) : r.zone ?? null };

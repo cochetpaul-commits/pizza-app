@@ -55,6 +55,8 @@ const journalBase: Journal = {
     const { supabaseAdmin } = await import("@/lib/supabaseAdmin");
     const ligne = { reservation_id: s.reservationId, etablissement_id: s.etabId, type, issue: "en_cours" };
     let { error } = await supabaseAdmin.from("reservation_journal").insert(ligne);
+    // Après la visite, mieux vaut un message perdu qu'un message en double : un envoi interrompu ne se rejoue pas
+    if (error?.code === "23505" && (type === "absence" || type === "avis")) return "deja";
     if (error?.code === "23505") {
       // Un envoi interrompu (serveur coupé entre la réservation et l'envoi) ne bloque pas pour toujours
       const { data: perimees } = await supabaseAdmin.from("reservation_journal").delete().eq("reservation_id", s.reservationId).eq("type", type).eq("issue", "en_cours")

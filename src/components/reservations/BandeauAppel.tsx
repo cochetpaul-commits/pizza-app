@@ -10,7 +10,8 @@ import { fetchApi } from "@/lib/fetchApi";
 import { supabase } from "@/lib/supabaseClient";
 import { fermerAppel, poserAppels, surRelecture, useAppels } from "@/lib/appelsEcran";
 import type { AppelVu, ReponseAppels } from "@/lib/reservationsAppels";
-import { LIBELLE_SITUATION, QuiAppelle } from "@/components/reservations/QuiAppelle";
+import { peutSortir } from "@/lib/sortieGardee";
+import { QuiAppelle, libelleAppel } from "@/components/reservations/QuiAppelle";
 
 /**
  * Qui appelle le restaurant (25/12/2026, demande de Paul) : un bandeau en haut de toutes les pages, pour qui a le cahier.
@@ -21,6 +22,8 @@ import { LIBELLE_SITUATION, QuiAppelle } from "@/components/reservations/QuiAppe
 const RELIE_MS = 15_000, SANS_LIEN_MS = 4_000, PAS_BRANCHE_MS = 10 * 60_000, MAX = 2;
 /** Deux lectures dues au signal sont espacées d'une seconde au moins */
 const ECART_SIGNAL_MS = 1_000;
+/** Sans lecture réussie depuis : ce qui est à l'écran n'est plus sûr, le bandeau se vide */
+const PERIME_MS = 90_000;
 
 export function BandeauAppel() {
   const { current: etab, isGroupView } = useEtablissement(), { can } = useProfile();
@@ -28,11 +31,18 @@ export function BandeauAppel() {
   const { reponse, fermes, etabId: lu } = useAppels();
   const relie = useRef(false), demande = useRef(0), applique = useRef(0), router = useRouter(), page = usePathname(), surCahier = page === "/reservations", surListe = page === "/reservations/appels";
 
-  const lire = useCallback(async () => {
-    if (!etabId || document.visibilityState !== "visible") return;
+  // Lectures ratées d'affilée : la suivante attend de plus en plus, cinq minutes au plus. Un signal, lui, fait toujours relire.
+  const rates = useRef(0), pasAvant = useRef(0), reussie = useRef(0);
+  const lire = useCallback(async (minuterie = false) => {
+    if (!etabId || document.visibilityState !== "visible" || (minuterie && Date.now() < pasAvant.current)) return;
     const n = ++demande.current;
     const res = await fetchApi("/api/reservations/appels", { headers: { "x-etablissement-id": etabId }, signal: AbortSignal.timeout(15_000) }).catch(() => null);
     const j = res && res.ok ? ((await res.json().catch(() => null)) as ReponseAppels | null) : null;
+    if (j) { rates.current = 0; pasAvant.current = 0; reussie.current = Date.now(); }
+    else {
+      rates.current++; pasAvant.current = Date.now() + (res?.status === 403 ? 300_000 : Math.min(300_000, 4_000 * 2 ** Math.min(rates.current, 7)));
+      if (n > applique.current && Date.now() - reussie.current > PERIME_MS) poserAppels(etabId, null);
+    }
     // Plus ancienne que celle à l'écran, ou ratée : ce qui est montré reste. Une réponse lente compte, même si la suivante est partie.
     if (n > applique.current && j && Array.isArray(j.appels)) { applique.current = n; poserAppels(etabId, j); }
   }, [etabId]);
@@ -49,14 +59,14 @@ export function BandeauAppel() {
   // Pas de canal : la première lecture a échoué, ou la téléphonie n'est pas encore branchée
   useEffect(() => {
     if (!etabId || canal) return;
-    const minuteur = window.setInterval(() => { void lire(); }, pasBranche ? PAS_BRANCHE_MS : RELIE_MS);
+    const minuteur = window.setInterval(() => { void lire(true); }, pasBranche ? PAS_BRANCHE_MS : RELIE_MS);
     return () => window.clearInterval(minuteur);
   }, [etabId, canal, pasBranche, lire]);
   useEffect(() => {
     if (!canal) return;
     // Fermer le canal rappelle son abonnement une dernière fois : sans `fini`, la relecture repartirait pour toujours
     let fini = false, minuteur: number, signal: number | undefined, derniere = 0;
-    const attendre = () => { if (fini) return; window.clearTimeout(minuteur); minuteur = window.setTimeout(() => { void lire(); attendre(); }, relie.current ? RELIE_MS : SANS_LIEN_MS); };
+    const attendre = () => { if (fini) return; window.clearTimeout(minuteur); minuteur = window.setTimeout(() => { void lire(true); attendre(); }, relie.current ? RELIE_MS : SANS_LIEN_MS); };
     attendre();
     const c = supabase.channel(canal).on("broadcast", { event: "appel" }, () => {
         if (fini || signal !== undefined) return;
@@ -71,8 +81,8 @@ export function BandeauAppel() {
   // Toujours là, même vide : un lecteur d'écran n'annonce que ce qui change dans une zone déjà présente
   return (
     <div data-print-hide role="region" aria-label="Appels en cours" aria-live="polite" style={CADRE_HAUT}>
-      {appels.slice(0, MAX).map((a) => <Carte key={a.id} appel={a} reponse={reponse!} aller={(suite) => router.push(`/reservations?${suite}`, { scroll: !surCahier })} />)}
-      {appels.length > MAX && <button type="button" onClick={() => router.push("/reservations/appels")} style={{ ...BTN, minHeight: 44, pointerEvents: "auto" }}>Voir tous les appels</button>}
+      {appels.slice(0, MAX).map((a) => <Carte key={a.id} appel={a} reponse={reponse!} aller={(suite) => { if (peutSortir()) router.push(`/reservations?${suite}`, { scroll: !surCahier }); }} />)}
+      {appels.length > MAX && <button type="button" onClick={() => { if (peutSortir()) router.push("/reservations/appels"); }} style={{ ...BTN, minHeight: 44, pointerEvents: "auto" }}>Voir tous les appels</button>}
     </div>
   );
 }
@@ -82,13 +92,13 @@ const GESTE: CSSProperties = { ...BTN, minHeight: 44, padding: "0 14px", display
 const PICTO = { sonne: PhoneIncoming, en_ligne: Phone, repondu: Phone, manque: PhoneMissed } as const;
 
 function Carte({ appel: a, reponse, aller }: { appel: AppelVu; reponse: ReponseAppels; aller: (suite: string) => void }) {
-  const Picto = PICTO[a.situation], couleur = a.situation === "manque" ? MAUVAIS : a.situation === "repondu" ? MUTED : BON, p = a.prochaine;
+  const Picto = PICTO[a.situation], couleur = a.essai && a.finiLe ? MUTED : a.situation === "manque" ? MAUVAIS : a.situation === "repondu" ? MUTED : BON, p = a.prochaine;
   return (
-    <section aria-label={LIBELLE_SITUATION[a.situation]} style={{ width: "100%", maxWidth: 520, boxSizing: "border-box", background: "#fff", border: `1px solid ${BORD}`, borderRadius: 18, boxShadow: "0 8px 28px rgba(26,26,26,.16)", padding: 12, display: "grid", gap: 10, pointerEvents: "auto" }}>
+    <section aria-label={libelleAppel(a)} style={{ width: "100%", maxWidth: 520, boxSizing: "border-box", background: "#fff", border: `1px solid ${BORD}`, borderRadius: 16, boxShadow: "0 6px 20px rgba(26,26,26,.10)", padding: 12, display: "grid", gap: 10, pointerEvents: "auto" }}>
       <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
         <span aria-hidden="true" style={{ width: 44, height: 44, borderRadius: 14, flex: "none", display: "grid", placeItems: "center", background: alpha(couleur, 0.15), color: couleur }}><Picto size={22} /></span>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ ...INTERTITRE, color: couleur, marginBottom: 2 }}>{LIBELLE_SITUATION[a.situation]}</div>
+          <div style={{ ...INTERTITRE, color: couleur, marginBottom: 2 }}>{libelleAppel(a)}</div>
           <QuiAppelle appel={a} niveaux={reponse.niveaux} grand />
         </div>
         <button type="button" aria-label="Fermer" title="Fermer" onClick={() => fermerAppel(a.ids)} style={{ ...BTN, width: 44, height: 44, padding: 0, flex: "none", display: "grid", placeItems: "center" }}><X size={20} aria-hidden="true" /></button>
