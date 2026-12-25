@@ -63,16 +63,25 @@ Règles de `etablissement_params` lues le 25/12/2026 :
 
 - **Code secret dans l'adresse** : acceptable. Refaire l'adresse quand une personne qui a accès à Vercel ou au compte
   Ubefone s'en va. Décision de Paul.
-- **Bandeau en mode tablette** : **décidé par Paul le 25/12/2026 : le cahier seulement.** En mode tablette, le bandeau
-  ne s'affiche que sur la page du cahier (`/reservations`), sur aucune autre page. À faire par la discussion
-  Réservations dans `src/components/reservations/BandeauAppel.tsx` avant la fusion, et à écrire dans la fiche du domaine 4.
+- **Bandeau en mode tablette** : Paul avait d'abord choisi « le cahier seulement », puis a tranché autrement le même
+  jour (25/12/2026) : **le bandeau s'affiche partout dans l'application, tablette comprise, et l'iPad doit aussi
+  prévenir quand l'application est fermée.** La branche relue affiche déjà le bandeau sur toutes les pages : rien à
+  retirer. Risque accepté par Paul : sur une tablette partagée, le nom et le numéro de qui appelle sont vus de qui passe devant.
+  - Application fermée : cela ne peut être qu'une notification de l'iPad (l'application doit être installée sur l'écran
+    d'accueil et les notifications acceptées sur cet appareil). Ce n'est pas le bandeau : elle arrive avec quelques
+    secondes de retard et ne disparaît pas seule à la fin de l'appel. Travail nouveau pour la discussion Réservations,
+    à relire par la Sécurité avant mise en ligne.
+  - Conditions de la Sécurité pour cette notification : elle s'affiche sur l'écran verrouillé, avant le code de la
+    tablette. Elle ne doit donc porter ni allergie, ni « client bloqué », ni étiquette ; au plus le nom et le numéro
+    (à confirmer par Paul). Envoyée seulement aux appareils d'un compte qui a le cahier, de l'établissement appelé.
+    Aucun nom ni numéro dans les journaux.
 - **Sauvegardes** : le texte public promet que les copies « suivent avec quelques semaines de retard »
   (`src/lib/reservationsDonnees.ts:118`). Aujourd'hui rien n'efface les anciennes sauvegardes. Soit Paul fixe une durée
   de garde et le script la respecte, soit la phrase est retirée. Décision de Paul, à trancher avant l'ouverture au public.
 
 ### Ordre de mise en ligne confirmé
 
-1. Décisions de Paul ci-dessus (sauvegardes, code dans l'adresse ; la tablette est tranchée : le cahier seulement, à coder).
+1. Décisions de Paul ci-dessus (sauvegardes, code dans l'adresse ; la tablette est tranchée : bandeau partout, notification à préparer à part).
 2. Refusionner `main` dans la branche, relancer les contrôles.
 3. Accord de Paul, sauvegarde lancée par Paul.
 4. Migration `20261228120000` (appels). La `20261228140000` (historique) peut suivre ou attendre : le code tolère son absence.
