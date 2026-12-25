@@ -13,7 +13,8 @@ import { COULEUR_TEINTE, type CatalogueEtiquettes, type EtiquetteTeintee } from 
 import { COULEUR_RETARD } from "@/lib/reservationsSurTable";
 import { COULEUR_STATUT, ETIQUETTES_MASQUEES, PilulesClient, absencesEnBref, useClavier, type ClientLu } from "@/components/reservations/commun";
 import { PiluleEtiquette } from "@/components/reservations/PiluleEtiquette";
-import { TagFrequence, TagStatut } from "@/components/reservations/TagsClient";
+import type { Absence } from "@/lib/reservationsAbsence";
+import { TagAbsence, TagFrequence, TagStatut } from "@/components/reservations/TagsClient";
 import { EtiquettesResa, PastilleOption, PastilleOrigine, type InstantParis } from "@/components/reservations/Reperes";
 
 /**
@@ -111,12 +112,12 @@ const court = (lignes: number): CSSProperties => ({ display: "-webkit-box", Webk
 const LIGNE: CSSProperties = { display: "flex", alignItems: "center", gap: 10, width: "100%", minHeight: 44, boxSizing: "border-box", padding: "4px 8px", border: "none", borderRadius: 10, background: "transparent", font: "inherit", fontSize: 14.5, fontWeight: 600, color: SOMBRE, textAlign: "left", textDecoration: "none", cursor: "pointer" };
 const AU_SURVOL = ["modifier", "client", "appeler"];
 
-export function BulleReservation({ bulle, r, ou, retard, instant, vip, venues, frequence, niveaux, catalogueResa, note, lire, retenir, quitter, fermer, lignes, partir }: {
+export function BulleReservation({ bulle, r, ou, retard, instant, vip, venues, frequence, absence, niveaux, catalogueResa, note, lire, retenir, quitter, fermer, lignes, partir }: {
   bulle: Bulle; r: Reservation;
   /** Zone et table, en clair */
   ou: string; retard: boolean; instant: InstantParis;
   /** Ce que la liste sait déjà de son client, montré sans attendre la fiche */
-  vip: EtiquetteTeintee[]; venues: number | null; frequence: CleFrequence | null;
+  vip: EtiquetteTeintee[]; venues: number | null; frequence: CleFrequence | null; /** Un no-show avant cette réservation, sans retour depuis */ absence: Absence | null;
   niveaux: readonly NiveauHabitue[]; catalogueResa: CatalogueEtiquettes | null;
   /** Un nouvel horaire en attente de réponse, ou une table à replacer */
   note: string | null;
@@ -191,8 +192,8 @@ export function BulleReservation({ bulle, r, ou, retard, instant, vip, venues, f
               <b style={{ fontSize: 18, lineHeight: 1.2, overflowWrap: "anywhere" }}>{nomComplet(r)}</b>
               <div style={RANGEE}>
                 {client?.bloque && <span style={pastille(MAUVAIS)}>Bloqué</span>}
-                {client ? <PilulesClient noms={client.etiquettes ?? []} catalogue={fiche?.catalogue ?? null} niveaux={niveaux} venues={nVenues} frequence={frequence ?? client.frequence} />
-                  : <>{vip.map((e) => <PiluleEtiquette key={e.nom} nom={e.nom} couleur={COULEUR_TEINTE[e.couleur]} choisie />)}<TagStatut niveaux={niveaux} venues={venues} /><TagFrequence frequence={frequence} /></>}
+                {client ? <PilulesClient noms={client.etiquettes ?? []} catalogue={fiche?.catalogue ?? null} niveaux={niveaux} venues={nVenues} frequence={frequence ?? client.frequence} absence={absence} />
+                  : <>{vip.map((e) => <PiluleEtiquette key={e.nom} nom={e.nom} couleur={COULEUR_TEINTE[e.couleur]} choisie />)}<TagStatut niveaux={niveaux} venues={venues} /><TagFrequence frequence={frequence} /><TagAbsence absence={absence} /></>}
               </div>
               {clientId && nVenues != null && <span style={{ color: MUTED, fontSize: 13 }}>{venuesEnBref(nVenues, derniere, instant.jour)}{absences && <b style={{ color: OCRE_FONCE }}> · {absences}</b>}</span>}
             </div>

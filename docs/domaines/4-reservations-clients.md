@@ -146,7 +146,7 @@ Demande de Paul : en tapant un numéro, un nom ou un prénom, voir le client pro
 
 ## E-mails à la charte et gestes du doigt (25/12/2026)
 
-Demande de Paul. Écrit, pas encore en ligne.
+Demande de Paul, mise en ligne acceptée le 25/12/2026.
 
 - **E-mails** (`composer`, `reservationsPublic.ts`) : fond crème, cadre blanc, nom du restaurant en terracotta, réservation dans un cadre, gros boutons. En tableaux, sans image. Le texte brut reste envoyé avec.
 - **Boutons** : confirmation « Voir ma réservation » et « Annuler ma réservation » ; rappel de la veille « Je confirme ma venue » et « J'annule ma réservation ». Ils mènent à `/reserver/suivi` avec `&geste=confirmer` ou `&geste=annuler`. **Ouvrir le lien ne change rien** : des messageries ouvrent les liens toutes seules. Le client approuve d'un appui sur la page.
@@ -154,6 +154,15 @@ Demande de Paul. Écrit, pas encore en ligne.
 - **Boutons rapides** (`RaccourcisLigne.tsx`) : glisser une ligne vers la gauche découvre trois états au plus (réglage `raccourcis`, au départ Assis, Terminé, Annulé). Seuls ceux de `etatsProposes` s'affichent. Glisser ne change rien, c'est l'appui qui agit.
 - **Balayage** (`useBalayage.ts`) : salle suivante sur le plan, mois et semaine dans le calendrier. Une salle plus large que l'écran défile d'abord ; le balayage compte une fois au bout. L'appui long reste le glisser d'une réservation.
 - **Calendrier partagé** (`CalendrierMois.tsx`) : le cahier et « Autres » dans la prise de réservation, à la place du champ date du navigateur.
+
+## Alerte après un no-show (25/12/2026)
+
+Demande de Paul : garder le no-show sur le client jusqu'à ce qu'il revienne, avec une alerte à sa prochaine réservation. Écrit, pas encore en ligne.
+
+- `src/lib/reservationsAbsence.ts` : le dernier no-show du cahier, tant qu'aucune venue ne le suit. Calculé à chaque lecture, **rien n'est écrit sur la fiche** : corriger l'erreur ou asseoir le client suffit à l'effacer. Réserver à nouveau n'est pas revenir.
+- Pastille « No-show le 12/12 » (`TagAbsence`), seulement sur une réservation d'après, ni annulée ni manquée elle-même (`absenceAvant`) : liste, pop-up, fiche client, propositions. Phrase d'alerte dans le bandeau du client pendant la prise.
+- Les absences de l'ancien outil n'ont pas de date : elles gardent « Déjà pas venu », sans cette alerte.
+- À faire, avec un changement de base (types de `reservation_journal`) : message bienveillant après un no-show, demande d'avis Google après la première visite puis cinq visites plus tard.
 
 ## Statistiques (25/12/2026)
 

@@ -1,3 +1,4 @@
+import type { Absence } from "@/lib/reservationsAbsence";
 import { normaliserTelephone, type CiviliteResa } from "@/lib/reservations";
 import { lireLangue } from "@/lib/reservationsImport";
 import { validerFicheClient } from "@/lib/reservationsEchanges";
@@ -204,6 +205,8 @@ export type ClientPropose = {
   /** Ses étiquettes « VIP » et « Allergies », parmi celles que la personne connectée a le droit de voir */
   etiquettes: EtiquetteTeintee[];
   bloque: boolean;
+  /** Son dernier no-show, tant qu'il n'est pas revenu */
+  absence?: Absence | null;
 };
 
 /* ── Habitués ──────────────────────────────────────────── */

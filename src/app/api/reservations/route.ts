@@ -174,9 +174,9 @@ export async function GET(req: NextRequest) {
   // Les étiquettes, celles des clients (VIP) et celles des réservations : catalogue illisible, un équipier n'en reçoit aucune
   const catalogue = await lireCatalogueEtab(a.etabId).then((c) => c.catalogue, () => null);
   const vue: VueResa = { manager: a.manager, catalogue: catalogue && familleReservations(catalogue) };
-  const { venues, avant, frequences, vip, fiches } = await lireClientsPeriode(a.etabId, du, au, catalogue && { manager: a.manager, catalogue: familleClients(catalogue) });
+  const { venues, avant, frequences, absences, vip, fiches } = await lireClientsPeriode(a.etabId, du, au, catalogue && { manager: a.manager, catalogue: familleClients(catalogue) });
   return NextResponse.json({
-    venues, avant, frequences, vip, fiches, enrichie, catalogueReservations: vue.catalogue && catalogueVisible(vue.catalogue, a.manager),
+    venues, avant, frequences, absences, vip, fiches, enrichie, catalogueReservations: vue.catalogue && catalogueVisible(vue.catalogue, a.manager),
     reservations: ((data ?? []) as unknown as Record<string, unknown>[]).map((r) => ({ ...heureCourte(r, vue), journal: journal.get(r.id as string) ?? [], assise_le: assises[r.id as string] ?? null })),
     // Vrai si les e-mails peuvent porter le lien de suivi (adresse publique de l'appli réglée) ; le rappel en a besoin
     lienSuivi: origineSuivi() != null,

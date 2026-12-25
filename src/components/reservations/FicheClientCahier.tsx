@@ -11,7 +11,7 @@ import { lireNiveaux, type NiveauHabitue } from "@/lib/reservationsNiveaux";
 import type { PlatHabituelLu } from "@/lib/reservationsPreferences";
 import { COULEUR_STATUT, ETIQUETTE, ETIQUETTES_MASQUEES, Fenetre, PRINCIPAL, jourCourt, lireErreur, message, plein, type ClientConnu } from "@/components/reservations/commun";
 import { ListeEtiquettes } from "@/components/reservations/PiluleEtiquette";
-import { TagFrequence, TagStatut } from "@/components/reservations/TagsClient";
+import { TagAbsence, TagFrequence, TagStatut } from "@/components/reservations/TagsClient";
 import { SelecteurEtiquettes } from "@/components/reservations/SelecteurEtiquettes";
 import { ChoixPlats, ChoixTables, ListePlats, type SalleChoix } from "@/components/reservations/PreferencesClient";
 
@@ -137,10 +137,11 @@ export function FicheClientCahier({ nom, telephone, id, fermer, surEnregistremen
         {lecture && client && (
           <div>
             <div style={{ display: "grid", gap: 10 }}>
-              {(client.bloque || client.absence_importee || client.frequence || lecture.niveaux.length > 0) && (
+              {(client.bloque || client.absence || client.absence_importee || client.frequence || lecture.niveaux.length > 0) && (
                 <div style={RANGEE}>
                   <TagStatut niveaux={lecture.niveaux} venues={client.visites} />
                   <TagFrequence frequence={client.frequence} />
+                  <TagAbsence absence={client.absence} />
                   {client.bloque && <span style={{ ...pastille(MAUVAIS), fontSize: 12.5 }}>Client bloqué</span>}
                   {client.absence_importee && <span style={{ ...pastille(ATTENTION), fontSize: 12.5 }}>Déjà pas venu (ancien outil)</span>}
                 </div>
