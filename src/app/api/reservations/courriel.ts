@@ -180,9 +180,11 @@ export function envoyerConfirmation(m: Confirmation & { email: string; suivi?: S
  * sa propre ligne comprise). Deux postes au même instant ne dépassent donc pas la limite à eux deux.
  * Un second compte borne tout l'établissement (messageDeTropEtab) : le texte libre ne sert pas à un envoi en nombre.
  */
+/** Ce que l'historique garde d'un message : son texte, sans le lien de suivi, et qui l'a écrit */
+export type TraceMessage = { contenu: string; par: string };
 export type JournalMessages = {
   /** Ouvre la ligne de cet envoi. « absent » : le journal n'accepte pas encore les messages (migration non appliquée). « panne » : base muette. */
-  ouvrir: (s: Suivi) => Promise<{ id: number } | "absent" | "panne">;
+  ouvrir: (s: Suivi, trace?: TraceMessage) => Promise<{ id: number } | "absent" | "panne">;
   /** Les lignes « message » récentes de la réservation (issue, cree_le), celle qu'on vient d'ouvrir comprise ; null si illisible */
   recents: (s: Suivi, depuis: string) => Promise<{ issue: string; cree_le: string }[] | null>;
   /** Les lignes « message » récentes de tout l'établissement, toutes réservations confondues ; null si illisible */
@@ -193,9 +195,12 @@ export type JournalMessages = {
   retirer: (id: number) => Promise<void>;
 };
 const journalMessages: JournalMessages = {
-  async ouvrir(s) {
+  async ouvrir(s, trace) {
     const { supabaseAdmin } = await import("@/lib/supabaseAdmin");
-    const { data, error } = await supabaseAdmin.from("reservation_journal").insert({ reservation_id: s.reservationId, etablissement_id: s.etabId, type: "message", issue: "en_cours" }).select("id").single();
+    const ecrire = (plus: Partial<TraceMessage>) => supabaseAdmin.from("reservation_journal").insert({ reservation_id: s.reservationId, etablissement_id: s.etabId, type: "message", issue: "en_cours", ...plus }).select("id").single();
+    let { data, error } = await ecrire(trace ?? {});
+    // Colonnes du texte pas encore en base (migration « reservations_historique ») : le message part, sans que son texte soit gardé
+    if (error && trace && absentEnBase(error)) ({ data, error } = await ecrire({}));
     if (!error && data) return { id: Number((data as { id: number }).id) };
     // 23514 : la contrainte de type refuse encore « message » ; table absente : même cause, la migration manque
     if (error && (error.code === "23514" || absentEnBase(error))) return "absent";
@@ -233,9 +238,9 @@ export type MoyensMessage = { journal: JournalMessages; expedier: (m: Envoi) => 
  * Message parti : sa trace « envoyé » est écrite, et retentée si la base est muette un instant (comme envoyerSuivi) ;
  * sinon la ligne resterait « en cours », absente de la fiche et bientôt hors du compte de la limite.
  */
-export async function envoyerMessage(p: Envoi & { suivi: Suivi }, moyens: MoyensMessage = { journal: journalMessages, expedier: expedierResend }): Promise<IssueCourriel | "absent" | "limite" | "limite_etab" | "panne"> {
+export async function envoyerMessage(p: Envoi & { suivi: Suivi; trace?: TraceMessage }, moyens: MoyensMessage = { journal: journalMessages, expedier: expedierResend }): Promise<IssueCourriel | "absent" | "limite" | "limite_etab" | "panne"> {
   const { journal, expedier } = moyens, maintenant = (moyens.maintenant ?? (() => new Date()))();
-  const ligne = await journal.ouvrir(p.suivi).catch(() => "panne" as const);
+  const ligne = await journal.ouvrir(p.suivi, p.trace).catch(() => "panne" as const);
   if (ligne === "absent" || ligne === "panne") return ligne;
   // Trente-six heures couvrent toujours le jour en cours à Paris ; le tri par jour se fait dans messageDeTrop
   const depuis = new Date(maintenant.getTime() - 36 * 3600 * 1000).toISOString();

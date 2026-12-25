@@ -58,12 +58,12 @@ export async function PUT(req: NextRequest) {
     if (bloquees.length > 0) {
       return NextResponse.json({ error: `Des réservations à venir sont encore placées sur ${bloquees.length > 1 ? "les tables" : "la table"} ${bloquees.join(", ")}. Déplacez-les avant de ${bloquees.length > 1 ? "les" : "la"} retirer ou de donner ${bloquees.length > 1 ? "leurs noms" : "son nom"} à une autre.` }, { status: 409 });
     }
-    const defaire = async () => { for (const r of faits) await supabaseAdmin.from("reservations").update({ table_label: r.table_label, zone: r.zone }).eq("id", r.id).eq("etablissement_id", a.etabId); };
+    const defaire = async () => { for (const r of faits) await supabaseAdmin.from("reservations").update({ table_label: r.table_label, zone: r.zone, updated_by: a.userId }).eq("id", r.id).eq("etablissement_id", a.etabId); };
     for (const r of avenir) {
       // La zone se juge sur le libellé d'avant ; chaque réservation est réécrite une seule fois, depuis son libellé d'origine
       const label = relibeller(r.table_label, noms), zone = rezoner(r.table_label, r.zone, zones);
       if (label === null && zone === null) continue;
-      const { error } = await supabaseAdmin.from("reservations").update({ ...(label !== null ? { table_label: label } : {}), ...(zone !== null ? { zone } : {}) }).eq("id", r.id).eq("etablissement_id", a.etabId);
+      const { error } = await supabaseAdmin.from("reservations").update({ ...(label !== null ? { table_label: label } : {}), ...(zone !== null ? { zone } : {}), updated_by: a.userId }).eq("id", r.id).eq("etablissement_id", a.etabId);
       if (error) {
         await defaire();
         return NextResponse.json({ error: "Le changement n'a pas pu être reporté sur les réservations. Rien n'est enregistré, réessayez." }, { status: 500 });
@@ -76,7 +76,7 @@ export async function PUT(req: NextRequest) {
     { onConflict: "etablissement_id,cle" },
   ).select("updated_at").maybeSingle();
   if (error) {
-    for (const r of faits) await supabaseAdmin.from("reservations").update({ table_label: r.table_label, zone: r.zone }).eq("id", r.id).eq("etablissement_id", a.etabId);
+    for (const r of faits) await supabaseAdmin.from("reservations").update({ table_label: r.table_label, zone: r.zone, updated_by: a.userId }).eq("id", r.id).eq("etablissement_id", a.etabId);
     return NextResponse.json({ error: "Le plan n'a pas pu être enregistré. Réessayez." }, { status: 500 });
   }
   return NextResponse.json({ plan, version: (ecrit?.updated_at as string | undefined) ?? null });

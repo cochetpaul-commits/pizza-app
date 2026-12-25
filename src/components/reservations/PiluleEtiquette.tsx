@@ -2,6 +2,7 @@
 
 import React, { type CSSProperties } from "react";
 import { MUTED, alpha } from "@/components/ui/charte";
+import { iconeEtiquette } from "@/components/reservations/IconesEtiquettes";
 import { couleurEtiquette, rangerEtiquettes, type CatalogueEtiquettes } from "@/lib/reservationsEtiquettes";
 
 /**
@@ -20,12 +21,14 @@ export function PiluleEtiquette({ nom, couleur, choisie = false, onClick, libell
   libelle?: string;
 }) {
   const style: CSSProperties = {
-    display: "inline-flex", alignItems: "center", maxWidth: "100%", boxSizing: "border-box", borderRadius: 999, textAlign: "left", overflowWrap: "anywhere", whiteSpace: "normal",
+    display: "inline-flex", alignItems: "center", gap: onClick ? 7 : 4, maxWidth: "100%", boxSizing: "border-box", borderRadius: 999, textAlign: "left", overflowWrap: "anywhere", whiteSpace: "normal",
     border: `1px solid ${choisie ? couleur : alpha(couleur, 0.4)}`, background: choisie ? couleur : alpha(couleur, 0.12), color: choisie ? "#fff" : couleur, fontWeight: 700, fontFamily: "inherit",
     ...(onClick ? { minHeight: 40, padding: "6px 14px", fontSize: 14, lineHeight: 1.25, cursor: "pointer" } : { padding: "2px 9px", fontSize: 12, lineHeight: 1.4 }),
   };
-  if (!onClick) return <span style={style}>{nom}</span>;
-  return <button type="button" className="bouton-rond" aria-label={libelle} aria-pressed={libelle ? undefined : choisie} style={style} onClick={onClick}>{nom}</button>;
+  // Le dessin est tiré du nom : un composant déjà fait, pas un nouveau à chaque affichage
+  const dessin = React.createElement(iconeEtiquette(nom), { size: onClick ? 17 : 13, "aria-hidden": true, style: { flex: "none" } });
+  if (!onClick) return <span style={style}>{dessin}{nom}</span>;
+  return <button type="button" className="bouton-rond" aria-label={libelle} aria-pressed={libelle ? undefined : choisie} style={style} onClick={onClick}>{dessin}<span style={{ minWidth: 0 }}>{nom}</span></button>;
 }
 
 /**

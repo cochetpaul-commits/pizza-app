@@ -64,7 +64,7 @@ function phraseVisee(d: Destination | null): string {
   return d.raison;
 }
 
-export function PlanSalle({ plan, dispose, modifiable, liste, jour, reglages, instant, catalogue, service, salleId, changerSalle, survol, surSurvol, survoler, bouger, quitter, ouvrirResa, nouvelleSur, ouvrirAtelier, deposer, surGlisse }: {
+export function PlanSalle({ plan, dispose, modifiable, liste, jour, reglages, instant, catalogue, service, salleId, changerSalle, survol, surSurvol, survoler, bouger, quitter, ouvrirResa, nouvelleSur, ouvrirAtelier, deposer, surGlisse, choix = null }: {
   plan: Plan;
   /** Faux tant que les plans n'ont jamais été dessinés dans l'atelier */
   dispose: boolean;
@@ -98,6 +98,8 @@ export function PlanSalle({ plan, dispose, modifiable, liste, jour, reglages, in
   deposer: (r: Reservation, table: string, el: HTMLElement) => void;
   /** Le geste commence : le pop-up se ferme */
   surGlisse: () => void;
+  /** Choisir la table d'une réservation (25/12/2026) : sa table est entourée, celles qui conviennent aussi ; toucher une table l'y place */
+  choix?: { r: Reservation; choisir: (table: string, el: HTMLElement) => void; annuler: () => void } | null;
 }) {
   const [detail, setDetail] = useState<string | null>(null);
   const [cadre, largeurPx] = useLargeur<HTMLDivElement>();
@@ -113,11 +115,12 @@ export function PlanSalle({ plan, dispose, modifiable, liste, jour, reglages, in
   const aPlacer = useMemo(() => sansTable(liste, jour, service, plan).filter(deplacable), [liste, jour, service, plan]);
   // Les étiquettes et les options ne tiennent pas sur une table dessinée à l'échelle : elles se lisent dessous
   const reperees = useMemo(() => liste.filter((r) => r.jour === jour && r.service === service && compte(r) && r.statut !== "terminee" && ((r.etiquettes ?? []).length > 0 || etatOption(r, instant))), [liste, jour, service, instant]);
+  const montree = choix ? choix.r.id : survol;
   const allumees = useMemo(() => {
     // Seulement si la réservation survolée est du service affiché : sinon la table s'allumerait pour un autre service
-    const r = survol ? liste.find((x) => x.id === survol && x.jour === jour && x.service === service) : null;
+    const r = montree ? liste.find((x) => x.id === montree && x.jour === jour && x.service === service) : null;
     return new Set(r ? tablesDe(r.table_label).map(cleNom) : []);
-  }, [survol, liste, jour, service]);
+  }, [montree, liste, jour, service]);
   // Glisser une réservation : pendant le geste, chaque table dit si elle peut la recevoir
   const { glisse, saisir, poserFantome } = useGlisser({
     salle: cadre, commencer: () => { surSurvol(null); surGlisse(); },
@@ -125,26 +128,27 @@ export function PlanSalle({ plan, dispose, modifiable, liste, jour, reglages, in
     deposer: (id, table, el) => { const r = liste.find((x) => x.id === id); if (r) deposer(r, table, el); },
   });
   const glissee = glisse ? liste.find((r) => r.id === glisse.id) ?? null : null;
+  const aPlacerIci = glissee ?? choix?.r ?? null;
   const vers = useMemo(() => {
     const m = new Map<string, Destination>();
-    if (!glissee) return m;
-    const ou = destinations(plan, liste, glissee, reglages, instant);
+    if (!aPlacerIci) return m;
+    const ou = destinations(plan, liste, aPlacerIci, reglages, instant);
     for (const t of toutesTables(plan)) m.set(cleNom(t.nom), ou(t.nom));
     return m;
-  }, [glissee, plan, liste, reglages, instant]);
+  }, [aPlacerIci, plan, liste, reglages, instant]);
   const arriveeSur = glisse?.table ? vers.get(cleNom(glisse.table)) ?? null : null;
   const visees = new Set(arriveeSur && "cible" in arriveeSur ? arriveeSur.cible.tables.map(cleNom) : []);
   // Seule la souris survole : au doigt, un appui laisserait la ligne allumée
   const survole = (r: Reservation | null) => ({
-    onPointerEnter: (e: React.PointerEvent<HTMLElement>) => { if (e.pointerType === "mouse" && r && !glisse && e.buttons === 0) { surSurvol(r.id); survoler(r, e.currentTarget, { x: e.clientX, y: e.clientY }); } },
-    onPointerMove: (e: React.PointerEvent<HTMLElement>) => { if (e.pointerType === "mouse" && r && !glisse && e.buttons === 0) bouger(r, e.currentTarget, { x: e.clientX, y: e.clientY }); },
+    onPointerEnter: (e: React.PointerEvent<HTMLElement>) => { if (e.pointerType === "mouse" && r && !glisse && !choix && e.buttons === 0) { surSurvol(r.id); survoler(r, e.currentTarget, { x: e.clientX, y: e.clientY }); } },
+    onPointerMove: (e: React.PointerEvent<HTMLElement>) => { if (e.pointerType === "mouse" && r && !glisse && !choix && e.buttons === 0) bouger(r, e.currentTarget, { x: e.clientX, y: e.clientY }); },
     onPointerLeave: (e: React.PointerEvent<HTMLElement>) => { surSurvol(null); if (e.pointerType === "mouse" && r) quitter(); },
   });
 
   /** Un bouton de réservation, sur une table ou dans une liste sous le plan : il s'ouvre au toucher et se glisse */
   const surResa = (r: Reservation) => ({
     ...survole(r), "data-resa": r.id, "aria-haspopup": "dialog" as const, onClick: (e: React.MouseEvent<HTMLElement>) => ouvrirResa(r, e.currentTarget),
-    ...(deplacable(r) ? { onPointerDown: (e: React.PointerEvent<HTMLElement>) => saisir(r.id, e) } : {}),
+    ...(deplacable(r) && !choix ? { onPointerDown: (e: React.PointerEvent<HTMLElement>) => saisir(r.id, e) } : {}),
   });
 
   // Balayer le plan de côté : la salle suivante ou la précédente ; au bout, rien
@@ -167,14 +171,20 @@ export function PlanSalle({ plan, dispose, modifiable, liste, jour, reglages, in
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", padding: "8px 10px", flex: "none", borderBottom: `1px solid ${BORD_LIGNE}` }}>
         {plan.salles.map((s) => <button key={s.id} type="button" aria-pressed={salle.id === s.id} style={{ ...filtre(salle.id === s.id), minHeight: 44, padding: "0 14px" }} onClick={() => { changerSalle(s.id); setDetail(null); }}>{s.nom}</button>)}
         <span style={{ flex: 1 }} />
-        {modifiable && <button type="button" style={{ ...BTN, minHeight: 44 }} onClick={ouvrirAtelier}>Modifier les plans</button>}
+        {modifiable && !choix && <button type="button" style={{ ...BTN, minHeight: 44 }} onClick={ouvrirAtelier}>Modifier les plans</button>}
       </div>
+      {choix && (
+        <div role="status" style={{ flex: "none", display: "flex", alignItems: "center", gap: 10, padding: "8px 10px", borderBottom: `1px solid ${BORD_LIGNE}`, background: "#f5e9e2", fontSize: 13.5, lineHeight: 1.35 }}>
+          <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}><b>{nomComplet(choix.r)}</b> · {choix.r.heure} · {choix.r.couverts} p<br />{choix.r.table_label ? `Placée sur ${nomTables(tablesDe(choix.r.table_label))}. Touchez une autre table` : "Touchez une table"}. Bord vert : libre et assez grande.</span>
+          <button type="button" style={{ ...BTN, minHeight: 44, flex: "none" }} onClick={choix.annuler}>Annuler</button>
+        </div>
+      )}
 
       {/* Tout ce qui suit défile dans le volet : la salle, et ce qui se lit dessous. `resa-plan-defile` : la place de la barre de défilement est gardée, la salle ne change pas d'échelle quand elle apparaît. `max-content` : la salle garde toute sa hauteur au lieu d'être coupée quand le volet est bas */}
       {/* L'arrondi que globals.css donne à tous les boutons couperait les coins des deux moitiés d'une table partagée */}
       <style>{"[data-table] button{border-radius:0!important}"}</style>
       <div className="resa-plan-defile" style={{ flex: 1, minHeight: 0, overflowY: "auto", overscrollBehavior: "contain", scrollbarGutter: "stable", padding: "10px 10px calc(14px + env(safe-area-inset-bottom, 0px))", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gridAutoRows: "max-content", gap: 10, alignContent: "start" }}>
-      {aPlacer.length > 0 && (
+      {aPlacer.length > 0 && !choix && (
         // Au-dessus de la salle, à portée des tables : c'est de là qu'on les glisse
         <div style={{ display: "grid", gap: 6 }}>
           <span style={{ display: "flex", flexWrap: "wrap", gap: "2px 8px", alignItems: "baseline" }}><span style={INTERTITRE}>Sans table · {aPlacer.length}</span><span style={{ fontSize: 12.5, color: MUTED }}>À glisser sur une table (au doigt : appui long), ou à toucher.</span></span>
@@ -206,14 +216,16 @@ export function PlanSalle({ plan, dispose, modifiable, liste, jour, reglages, in
 
       {/* La salle à l'échelle ; sur un écran étroit, elle garde une taille où les noms se lisent et défile de côté */}
       <div ref={cadre} className="resa-salle" {...balayage} style={{ ...CADRE, overflowX: "auto", overflowY: "hidden", overscrollBehaviorX: "contain" }}>
-        <div style={{ ...FOND_SALLE, border: "none", borderRadius: 0, width: pxParMetre * salle.largeur, height: pxParMetre * salle.profondeur }}>
+        {/* En choisissant une table, l'appui la désigne : il n'ouvre ni la réservation qui l'occupe ni une nouvelle */}
+        <div onClickCapture={choix ? (e) => { const el = (e.target as HTMLElement).closest<HTMLElement>("[data-table]"); e.stopPropagation(); e.preventDefault(); if (el?.dataset.table) choix.choisir(el.dataset.table, el); } : undefined}
+          style={{ ...FOND_SALLE, border: "none", borderRadius: 0, width: pxParMetre * salle.largeur, height: pxParMetre * salle.profondeur }}>
           {salle.tables.length === 0 && <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", color: MUTED, fontSize: 13 }}>Aucune table dans cette salle.</div>}
           {salle.decors.map((d) => <div key={d.id} style={{ ...boite(d, salle), ...DECOR }}>{d.nom}</div>)}
           {salle.tables.map((t) => {
             const resas = occupees.get(cleNom(t.nom)) ?? [], situee: TableSituee = { ...t, salle: salle.nom, zone: salle.zone };
             const fermee = heureVue !== "" && !tableOuverte(situee, { jour, service, heure: heureVue }, reglages), heures = plagesOuvertes(situee, jour, service, reglages);
             const liberee = resas.length > 0 && partsTable(resas).parts.length === 0;
-            return <TableDuPlan key={t.id} t={t} place={boite(t, salle)} pxParMetre={pxParMetre} resas={resas} fermee={fermee} allumees={survol && allumees.has(cleNom(t.nom)) ? survol : null} choisie={detail === t.id}
+            return <TableDuPlan key={t.id} t={t} place={boite(t, salle)} pxParMetre={pxParMetre} resas={resas} fermee={fermee} allumees={montree && allumees.has(cleNom(t.nom)) ? montree : null} choisie={detail === t.id || (!!choix && allumees.has(cleNom(t.nom)))}
               titre={`Table ${t.nom} · ${places(t)}${liberee ? " · libérée" : ""}${t.bloquee ? " · bloquée" : ""}${heures ? ` · ${heures.length > 0 ? `arrivées ${plagesEnClair(heures)}` : "fermée sur ce service"}` : ""}`}
               glissee={glisse?.id ?? null} destination={vers.get(cleNom(t.nom)) ?? null} visee={visees.has(cleNom(t.nom))}
               temps={(r) => tempsATable(r, instant)}
@@ -236,7 +248,7 @@ export function PlanSalle({ plan, dispose, modifiable, liste, jour, reglages, in
         </div>
       )}
 
-      {reperees.length > 0 && (
+      {reperees.length > 0 && !choix && (
         <div style={{ display: "grid", gap: 6 }}>
           <span style={INTERTITRE}>À savoir · {LIBELLE_SERVICE[service].toLowerCase()}</span>
           {reperees.map((r) => (

@@ -33,7 +33,7 @@ const A_LIRE = "id, prenom, email, origine, statut, jour, heure, couverts, creat
 /** Passe la réservation « à reconfirmer », seulement si elle est encore « confirmée » : un geste de l'équipe entre-temps n'est pas écrasé. Un second essai si la base ne répond pas. */
 async function demanderReconfirmation(id: string): Promise<boolean> {
   for (let essai = 0; essai < 2; essai++) {
-    const { error } = await supabaseAdmin.from("reservations").update({ statut: "a_reconfirmer", updated_at: new Date().toISOString() }).eq("id", id).eq("statut", "confirmee");
+    const { error } = await supabaseAdmin.from("reservations").update({ statut: "a_reconfirmer", updated_by: null, updated_at: new Date().toISOString() }).eq("id", id).eq("statut", "confirmee");
     if (!error) return true;
   }
   return false;

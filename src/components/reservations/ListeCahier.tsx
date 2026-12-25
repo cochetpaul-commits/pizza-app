@@ -4,7 +4,7 @@ import React, { useEffect, useRef, type CSSProperties } from "react";
 import { Clock, Search, X } from "lucide-react";
 import { ACCENT, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, FAIBLE, INFO, MAUVAIS, MUTED, OCRE_FONCE, OSWALD, SOMBRE, alpha, filtre, foncee, ligneSurlignee } from "@/components/ui/charte";
 import { useLargeur } from "@/components/reservations/PlanSalle";
-import { useRaccourcis, type Raccourci } from "@/components/reservations/RaccourcisLigne";
+import { useRaccourcis, type CoteOuvert, type Raccourci } from "@/components/reservations/RaccourcisLigne";
 import { COULEUR_STATUT } from "@/components/reservations/commun";
 import { EtiquettesResa, InfosResa, PastilleOption, PictoOrigine, fondCouleur, type InstantParis } from "@/components/reservations/Reperes";
 import { LIBELLE_STATUT, annuleeParClient, compte, nomComplet, type Reservation } from "@/lib/reservations";
@@ -45,10 +45,10 @@ export function VoletListe({ defile, haut, tete, children }: { defile: boolean; 
 }
 
 /** Réservations et couverts par moment du service ; l'onglet choisi filtre la liste */
-export function OngletsListe({ compteurs, onglet, choisir, chercher }: { compteurs: CompteursService; onglet: Onglet; choisir: (o: Onglet) => void; /** Ouvre la recherche */ chercher: () => void }) {
+export function OngletsListe({ compteurs, onglet, choisir, chercher }: { compteurs: CompteursService; onglet: Onglet; choisir: (o: Onglet) => void; /** Ouvre la recherche ; absent : son bouton est ailleurs (téléphone) */ chercher?: () => void }) {
   return (
     <div style={{ display: "flex", gap: 4, padding: "8px 8px", alignItems: "stretch" }}>
-      <button type="button" aria-label="Chercher un nom ou un numéro" title="Chercher" onClick={chercher} style={{ ...BTN, boxSizing: "border-box", width: 40, minHeight: 48, padding: 0, flex: "none", display: "inline-flex", alignItems: "center", justifyContent: "center" }}><Search size={19} aria-hidden="true" /></button>
+      {chercher && <button type="button" aria-label="Chercher un nom ou un numéro" title="Chercher" onClick={chercher} style={{ ...BTN, boxSizing: "border-box", width: 40, minHeight: 48, padding: 0, flex: "none", display: "inline-flex", alignItems: "center", justifyContent: "center" }}><Search size={19} aria-hidden="true" /></button>}
       <div role="group" aria-label="Filtrer la liste" style={{ flex: 1, minWidth: 0, overflowX: "auto", scrollbarWidth: "none", display: "grid", gridTemplateColumns: `repeat(${ONGLETS.length}, minmax(54px, 1fr))`, gap: 3 }}>
         {ONGLETS.map(({ cle, libelle }) => {
           const { reservations: n, couverts: c } = compteurs[cle], Picto = PICTO_ONGLET[cle];
@@ -122,9 +122,11 @@ const GRILLES: Record<FormeLigne, CSSProperties> = {
   serree: { gridTemplateColumns: "minmax(0, 1fr) 54px" },
 };
 
-export function LigneResa({ raccourcis, tiree, tirer, r, forme, retard, niveau, instant, catalogue, leverOption, gestes, ouvrirMenu, menuOuvert, annuler, allumee, echange }: {
-  /** Les boutons rapides de cette ligne, et s'ils sont découverts (une seule ligne à la fois) */
-  raccourcis: Raccourci[]; tiree: boolean; tirer: (o: boolean) => void;
+export function LigneResa({ raccourcis, actions, tiree, tirer, choisirTable, r, forme, retard, niveau, instant, catalogue, leverOption, gestes, ouvrirMenu, menuOuvert, annuler, allumee, echange }: {
+  /** Les boutons rapides de cette ligne, à droite et à gauche, et le côté découvert (une seule ligne à la fois) */
+  raccourcis: Raccourci[]; actions: Raccourci[]; tiree: CoteOuvert | null; tirer: (c: CoteOuvert | null) => void;
+  /** Toucher le numéro de table : le plan s'ouvre pour en choisir une autre ; absent : elle ne se déplace pas */
+  choisirTable?: (r: Reservation) => void;
   r: Reservation; forme: FormeLigne; retard: boolean;
   /** Sa pastille VIP, son statut et sa fréquence, s'il en a */
   niveau: React.ReactNode; instant: InstantParis; catalogue: CatalogueEtiquettes | null; leverOption: (r: Reservation) => void;
@@ -132,7 +134,7 @@ export function LigneResa({ raccourcis, tiree, tirer, r, forme, retard, niveau, 
   /** Un nouvel horaire qui attend la réponse du client, ou une table à replacer après son accord */
   echange: string | null;
 }) {
-  const rapide = useRaccourcis(raccourcis, tiree, tirer);
+  const rapide = useRaccourcis(raccourcis, actions, tiree, tirer);
   const efface = !compte(r) ? 0.55 : 1, option = etatOption(r, instant), temps = tempsATable(r, instant), etiquettes = (r.etiquettes ?? []).length > 0;
   // Juste après un geste : de quoi le reprendre s'il est parti trop vite
   const reprendre = annuler && <button type="button" style={{ ...BTN, padding: "0 12px", minHeight: 40, fontSize: 12.5, fontWeight: 600 }} aria-label={`Annuler le changement d'état de ${nomComplet(r)}`} onClick={(e) => { e.stopPropagation(); annuler(); }}>Annuler</button>;
@@ -148,6 +150,7 @@ export function LigneResa({ raccourcis, tiree, tirer, r, forme, retard, niveau, 
     {(tables.length > 0 || sansTable) && <span className="resa-lu">{tables.length > 1 ? "Tables" : sansTable ? "Sans table" : "Table"} </span>}
     {tables.map((t, i) => <span key={i} title={t} style={{ display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 3, overflow: "hidden", overflowWrap: "anywhere", ...(t.length > 5 ? { fontSize: 11 } : {}) }}>{t}</span>)}
   </>;
+  const surTable = choisirTable && (tables.length > 0 || sansTable) ? { onClick: (e: React.MouseEvent) => { e.stopPropagation(); choisirTable(r); }, "aria-label": `${tables.length > 1 ? `Tables ${tables.join(", ")}` : tables.length === 1 ? `Table ${tables[0]}` : "Sans table"}, ${nomComplet(r)}. Choisir sur le plan` } : null;
   const inconnue = <span title="Sans table" aria-hidden="true" style={{ display: "inline-block", boxSizing: "border-box", minWidth: 34, border: `1px dashed ${FAIBLE}`, borderRadius: 8, padding: "2px 6px", textAlign: "center", color: MUTED, fontSize: 13.5, lineHeight: 1.25 }}>?</span>;
   const suite = !!(r.notes || option || etiquettes || echange || annuleeParClient(r)) && (
     <div style={{ minWidth: 0, display: "grid", gap: 3, justifyItems: "start", color: MUTED, fontSize: 12.5, lineHeight: 1.35 }}>
@@ -162,7 +165,7 @@ export function LigneResa({ raccourcis, tiree, tirer, r, forme, retard, niveau, 
       )}
     </div>
   );
-  const ligne: CSSProperties = { position: "relative", overflow: "hidden", touchAction: "pan-y", cursor: "pointer", listStyle: "none", borderBottom: `1px solid ${BORD_LIGNE}`, display: "grid", ...GRILLES[forme], ...ligneSurlignee(COULEUR_STATUT[r.statut]), ...fondCouleur(r.couleur), ...(allumee ? { background: "#f5e9e2" } : {}) };
+  const ligne: CSSProperties = { position: "relative", overflow: "hidden", touchAction: "pan-y", cursor: "pointer", listStyle: "none", borderBottom: `1px solid ${BORD_LIGNE}`, display: "grid", ...GRILLES[forme], ...ligneSurlignee(COULEUR_STATUT[r.statut]), ...fondCouleur(r.couleur), ...(allumee ? { background: "#f5e9e2" } : {}), ...(rapide.ecart || rapide.enGeste ? { "--ecart": `${rapide.ecart}px`, "--ecart-temps": rapide.enGeste ? "0s" : ".16s" } as CSSProperties : {}) };
 
   // Volet étroit (téléphone, iPad couché) : tout s'aligne à gauche, l'heure et les couverts à droite, les tables dans leur colonne
   if (forme === "serree") return (
@@ -178,9 +181,8 @@ export function LigneResa({ raccourcis, tiree, tirer, r, forme, retard, niveau, 
         {suite}
         </div>
       </div>
-      <div style={{ position: "relative", minWidth: 0, padding: "8px 4px", background: alpha(SOMBRE, 0.045), display: "flex", flexDirection: "column", justifyContent: "center", gap: 1, textAlign: "center", fontFamily: OSWALD, fontWeight: 700, fontSize: 15, lineHeight: 1.3, color: SOMBRE }}>
-        <div style={{ opacity: efface }}>{colonneTables}{sansTable && inconnue}</div>
-      </div>
+      {React.createElement(surTable ? "button" : "div", { ...(surTable ? { type: "button", ...surTable } : {}), className: "resa-table", style: { position: "relative", minWidth: 0, border: 0, margin: 0, borderRadius: 0, padding: "8px 4px", background: alpha(SOMBRE, 0.045), display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center", gap: 1, textAlign: "center", fontFamily: OSWALD, fontWeight: 700, fontSize: 15, lineHeight: 1.3, color: SOMBRE, ...(surTable ? { cursor: "pointer" } : {}) } satisfies CSSProperties },
+        <div style={{ opacity: efface }}>{colonneTables}{sansTable && inconnue}</div>)}
       {rapide.volet}
     </li>
   );
@@ -191,7 +193,11 @@ export function LigneResa({ raccourcis, tiree, tirer, r, forme, retard, niveau, 
       <span style={{ gridArea: "couverts", position: "relative", textAlign: "right", whiteSpace: "nowrap", fontFamily: OSWALD, fontWeight: 700, fontSize: 15, opacity: efface }}>{couverts}</span>
       <span style={{ gridArea: "etat", alignSelf: "start", display: "flex" }}>{etat}</span>
       <span style={{ gridArea: "table", position: "relative", justifySelf: "end", maxWidth: "100%" }}>
-        {tables.length > 0 ? <span style={{ display: "inline-block", boxSizing: "border-box", minWidth: 34, maxWidth: "100%", background: "#fff", border: `1px solid ${BORD}`, borderRadius: 8, padding: "2px 6px", textAlign: "center", fontFamily: OSWALD, fontWeight: 700, fontSize: 13.5, lineHeight: 1.25, opacity: efface }}>{colonneTables}</span> : <>{colonneTables}{sansTable && inconnue}</>}
+        {(() => {
+          const vue = tables.length > 0 ? <span style={{ display: "inline-block", boxSizing: "border-box", minWidth: 34, maxWidth: "100%", background: "#fff", border: `1px solid ${BORD}`, borderRadius: 8, padding: "2px 6px", textAlign: "center", fontFamily: OSWALD, fontWeight: 700, fontSize: 13.5, lineHeight: 1.25, opacity: efface }}>{colonneTables}</span> : <>{colonneTables}{sansTable && inconnue}</>;
+          // Le doigt a plus large que le dessin : la zone sensible déborde (STYLE de Cahier.tsx)
+          return surTable ? <button type="button" className="resa-table" style={{ position: "relative", border: 0, margin: 0, padding: 0, background: "none", font: "inherit", color: "inherit", cursor: "pointer", maxWidth: "100%" }} {...surTable}>{vue}</button> : vue;
+        })()}
       </span>
       <div style={{ gridArea: "detail", minWidth: 0, alignSelf: "start", display: "grid", gap: 3 }}><InfosResa r={r} />{suite}</div>
       {rapide.volet}

@@ -61,8 +61,8 @@ export function CasePicto({ ligne }: { ligne: Pick<LigneMenu, "icone" | "couleur
 }
 
 /** Les pastilles d'état : fond teinté, texte et picto plus foncés de la même couleur, et le contour quand on appuie */
-export const STYLE_TUILES = ".tuile-etat{border:1.5px solid transparent;transition:border-color .12s}.tuile-etat:active,.tuile-etat:focus-visible,.tuile-etat[aria-expanded=true]{border-color:var(--ton)!important;outline:none}@media (hover:hover){.tuile-etat:hover{border-color:var(--ton)!important}}";
-export const styleTuile = (couleur: string): CSSProperties => ({ ["--ton" as string]: couleur, background: teinte(couleur, 0.14), color: foncee(couleur, 0.45), cursor: "pointer", font: "inherit", fontWeight: 700 });
+export const STYLE_TUILES = ".tuile-etat{border:1.5px solid var(--encre);background:var(--fond);transition:background .12s}.tuile-etat:active,.tuile-etat[aria-expanded=true]{background:var(--appui)}.tuile-etat:focus-visible{outline:2px solid var(--encre);outline-offset:2px}@media (hover:hover){.tuile-etat:hover{background:var(--appui)}}";
+export const styleTuile = (couleur: string): CSSProperties => ({ ["--encre" as string]: foncee(couleur, 0.35), ["--fond" as string]: teinte(couleur, 0.14), ["--appui" as string]: teinte(couleur, 0.3), color: foncee(couleur, 0.35), cursor: "pointer", font: "inherit", fontWeight: 700 });
 export const GRILLE_TUILES: CSSProperties = { display: "grid", gridTemplateColumns: `repeat(${TUILES_PAR_RANG}, minmax(0, 1fr))`, gap: ECART_TUILES, padding: ECART_TUILES };
 export function TuileEtat({ ligne, choisir, role }: { ligne: LigneMenu; choisir: () => void; role?: string }) {
   const Icone = ligne.icone;

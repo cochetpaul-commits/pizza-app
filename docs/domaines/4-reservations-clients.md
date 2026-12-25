@@ -42,6 +42,7 @@ Toutes les routes `/api/reservations/**` exigent une connexion et l'autorisation
 | `/api/reservations/message` (POST) | Message libre de l'équipe au client, par e-mail (500 caractères). |
 | `/api/reservations/proposition` (POST, DELETE) | Proposer un nouvel horaire par e-mail, ou retirer la proposition. |
 | `/api/public/reservations` (GET, POST) | **Sans connexion.** Horaires libres et dépôt d'une demande en ligne. |
+| `/api/reservations/historique` (GET, `?id=`) | L’historique d’une réservation et ses e-mails. Toute personne qui a le cahier, son établissement seulement. |
 | `/api/public/appels` (POST) | **Sans connexion.** Les appels envoyés par Ubefone, sur présentation du code secret de l'adresse. Ne rend rien. |
 | `/api/public/reservations/suivi` (GET, POST) | **Sans connexion.** Suivi par le client, sur présentation du jeton. |
 | `/api/cron/reservations-rappel` (GET) | Rappel de la veille (voir « Tâches automatiques »). |
@@ -188,6 +189,22 @@ Demande de Paul, sur le modèle du « popcall » de Zenchef. **Écrit, pas encor
 - **Toute l'entreprise Ubefone passe par la même adresse**, et la ligne appelée n'est pas contrôlée : le compte ne sert qu'à Bello Mio (Paul, 25/12/2026). Si une autre ligne y est ajoutée un jour, l'écarter dans `lireEvenement` d'après `original_called_number`.
 - **La liste des quatorze jours est visible de toute personne qui a le cahier** : rappeler est le travail de l'équipe. À confirmer par la discussion Sécurité.
 - **À confirmer avec un vrai appel** : le comportement du menu vocal et des groupes de postes, l'identifiant d'un appel transféré, et si les webhooks sont compris dans l'abonnement. Zenchef passe par deux comptes SIP « PopCall » chez Ubefone : ne pas y toucher.
+
+## Page d’une réservation, historique et gestes (25/12/2026)
+
+Demande de Paul d’après une vidéo de l’application Zenchef. **Écrit, pas encore en ligne ; migration `20261228140000_reservations_historique.sql` préparée, pas appliquée** (retour arrière prêt).
+
+- **La page** (`PageReservation.tsx`) : date, heure, couverts et table en haut, puis quatre onglets, Réservation, Contexte, Client, Historique. Sur téléphone, toucher une réservation l’ouvre à la place du pop-up ; sur iPad et ordinateur, le pop-up reste et elle s’ouvre par « Détails et historique ».
+- **Contexte** (`src/lib/reservationsContexte.ts`) : les couverts qui arrivent à chaque créneau du service. Annulées et no-shows ne comptent pas.
+- **Historique** : la table `reservation_historique` est remplie par un déclencheur de la base, quel que soit l’écran d’où vient le changement. Le déclencheur ne bloque jamais un enregistrement. Il garde les valeurs de l’état, du jour, de l’heure, des couverts, des tables, des zones, de la couleur et de l’option ; pour le nom, le téléphone, l’e-mail, la note et les étiquettes, il note seulement « modifié », sans le contenu.
+- **« Annuler ce changement »** : le dernier geste de l’équipe seulement, sur l’état ou la table, et si rien n’a bougé depuis (`reprisePossible`). Il passe par les mêmes routes que la liste : une table reprise entre-temps est refusée.
+- **`updated_by`** dit qui a fait le changement. Les écritures sans membre de l’équipe (lien du client, rappel de la veille) le mettent à `null` : ne pas l’oublier dans une nouvelle route, sinon le geste est attribué à la dernière personne passée.
+- **Texte des messages** : `reservation_journal.contenu`, rempli pour « Envoyer un message ». Sans la migration, le message part et son texte n’est pas gardé.
+- **Gestes** (`RaccourcisLigne.tsx`) : vers la gauche les trois états choisis dans les réglages, vers la droite Dupliquer, Message et Plus.
+- **Numéro de table touché** : le plan passe en « choisir une table » (`choix` de `PlanSalle`), bord vert pour les tables libres et assez grandes. Le choix finit dès que la table de la réservation change, ici ou sur un autre poste.
+- **Téléphone** : la recherche et « Nouvelle réservation » flottent en bas de l’écran.
+- **Dessin d’une étiquette** (`IconesEtiquettes.tsx`) : trouvé d’après son nom, rien n’est enregistré.
+- **Touches d’état** (`TuileEtat`) : fond teinté, contour, picto et texte de la même couleur en plus foncé (demande de Paul du 25/12/2026).
 
 ## Statistiques (25/12/2026)
 

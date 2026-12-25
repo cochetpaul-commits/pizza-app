@@ -62,6 +62,12 @@ export function useDeplacement({ plan, liste, reglages, instant, appliquer, reli
   }, [envoyer, dire, liste, reglages, instant]);
   const placer = useCallback((r: Reservation, vers: Cible, forcer = false) => faire(demandeDeplacer(r, vers, forcer), [r], `${nomComplet(r)} (${r.couverts}) est maintenant ${aTables(vers.tables)}.`), [faire]);
 
+  /** Depuis l'historique : la réservation retrouve la table et la zone d'avant, si la place est encore libre */
+  const remettre = useCallback(async (r: Reservation, vers: Pick<Reservation, "table_label" | "zone">) => {
+    const lues = await envoyer(demandeRemettre([{ ...r, ...vers }], [r]));
+    if (lues) dire(`${nomComplet(r)} : ${vers.table_label ? "revenue à sa table d'avant" : "de nouveau sans table"}.`, BON);
+  }, [envoyer, dire]);
+
   /** `depuisListe` : choisie dans « Changer de table » ; le clavier reviendra d'où la fenêtre a été ouverte */
   const deposer = useCallback((r: Reservation, table: string, el: HTMLElement, depuisListe = false) => {
     const d = destinations(plan, liste, r, reglages, instant)(table);
@@ -104,7 +110,7 @@ export function useDeplacement({ plan, liste, reglages, instant, appliquer, reli
       {aChoisir && <ChoixTable r={aChoisir} plan={plan} ou={destinations(plan, liste, aChoisir, reglages, instant)} fermer={fermerChoix} choisir={(table, el) => { deposer(aChoisir, table, el, true); fermerChoix(); }} />}
     </>
   );
-  return { deposer, ouvrirChoix, fenetres };
+  return { deposer, ouvrirChoix, remettre, fenetres };
 }
 
 /** « Changer de table » : toutes les tables, salle par salle, avec ce qui se passerait sur chacune */

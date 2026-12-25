@@ -1,4 +1,4 @@
-import { ArrowLeftRight, CalendarCheck, CalendarClock, CalendarDays, CalendarOff, CalendarX2, CircleCheckBig, ClipboardList, Clock, Copy, DoorOpen, Hourglass, Mail, Pencil, Phone, ReceiptText, UserX, Utensils, type LucideIcon } from "lucide-react";
+import { ArrowLeftRight, CalendarCheck, CalendarClock, CalendarDays, CalendarOff, CalendarX2, CircleCheckBig, ClipboardList, Clock, Copy, DoorOpen, History, Hourglass, Mail, Pencil, Phone, ReceiptText, UserX, Utensils, type LucideIcon } from "lucide-react";
 import type { Onglet } from "@/lib/reservationsCahier";
 import type { StatutResa } from "@/lib/reservations";
 
@@ -8,6 +8,6 @@ export const PICTO_STATUT: Record<StatutResa, LucideIcon> = {
   addition: ReceiptText, terminee: CircleCheckBig, annulee: CalendarX2, no_show: UserX, liste_attente: Hourglass,
 };
 export const PICTO_ACTION = {
-  option: CalendarCheck, modifier: Pencil, table: ArrowLeftRight, dupliquer: Copy, message: Mail, horaire: CalendarClock, retirerHoraire: CalendarOff, client: ClipboardList, appeler: Phone,
+  option: CalendarCheck, modifier: Pencil, table: ArrowLeftRight, dupliquer: Copy, message: Mail, horaire: CalendarClock, retirerHoraire: CalendarOff, client: ClipboardList, appeler: Phone, historique: History,
 } satisfies Record<string, LucideIcon>;
 export const PICTO_ONGLET: Record<Onglet, LucideIcon> = { total: CalendarDays, aVenir: Clock, enSalle: Utensils, enAttente: Hourglass, terminees: CircleCheckBig };

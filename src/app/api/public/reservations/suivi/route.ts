@@ -125,7 +125,7 @@ async function repondreHoraire(resa: Lue, action: "accepter_horaire" | "garder_h
 
   const suivi = { reservationId: resa.id, etabId: resa.etablissement_id };
   const ecrire = async (valeurs: Record<string, unknown>) => {
-    const { data, error } = await supabaseAdmin.from("reservations").update({ ...valeurs, updated_at: new Date().toISOString() })
+    const { data, error } = await supabaseAdmin.from("reservations").update({ ...valeurs, updated_by: null, updated_at: new Date().toISOString() })
       .eq("id", resa.id).eq("statut", resa.statut).eq("jour", resa.jour).eq("heure", resa.heure).eq("proposition_jour", p.jour).eq("proposition_heure", p.heure).select("id").maybeSingle();
     if (error) throw new Error(error.message);
     return !!data;
@@ -173,7 +173,7 @@ export async function POST(req: NextRequest) {
     // Une annulation vide aussi le nouvel horaire proposé : si l'équipe rétablit la réservation, l'ancien bouton
     // « J'accepte » ne doit plus rien changer. Seulement quand la ligne lue en porte un (colonnes présentes en base).
     const vider = action === "annuler" && (resa.proposition_jour != null || resa.proposition_heure != null) ? PROPOSITION_VIDE : {};
-    const { data: ecrit, error } = await supabaseAdmin.from("reservations").update({ statut: vers, ...vider, updated_at: new Date().toISOString() })
+    const { data: ecrit, error } = await supabaseAdmin.from("reservations").update({ statut: vers, ...vider, updated_by: null, updated_at: new Date().toISOString() })
       .eq("id", resa.id).eq("statut", resa.statut).select("id").maybeSingle();
     if (error) throw new Error(error.message);
     if (!ecrit) return json({ error: CHANGEE }, 409);

@@ -65,7 +65,7 @@ export async function POST(req: NextRequest) {
   if (!memeAdresse(relu.email, resa.email as string | null)) return non("L'adresse e-mail de cette réservation vient de changer : le message n'est pas parti. Vérifiez l'adresse, puis renvoyez-le.", 409, { reservation: await relirePourCahier(a.etabId, id, a.manager) });
   const lien = avecLien && origine ? lienSuivi(origine, relu.jeton) : null;
   const issue = await envoyerMessage({
-    suivi: { reservationId: id, etabId: a.etabId }, etabNom, email: String(resa.email).trim(),
+    suivi: { reservationId: id, etabId: a.etabId }, trace: { contenu: message.texte, par: a.userId }, etabNom, email: String(resa.email).trim(),
     courriel: texteMessage({ etabNom, prenom: prenomPourCourriel(resa.prenom), message: message.texte, jour: resa.jour as string, heure: String(resa.heure).slice(0, 5), couverts: Number(resa.couverts), lien, telephone: reglages.telephoneRestaurant, statut: resa.statut as string }),
   });
   if (issue === "absent") return non(MIGRATION_ABSENTE, 409);
