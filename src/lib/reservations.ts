@@ -183,7 +183,12 @@ export const VENUS: StatutResa[] = ["arrivee", "assise", "addition", "terminee"]
 /** Une ligne du menu ouvert depuis la pastille d'état : l'état où passer, et son nom dans le menu */
 export type EtatPropose = { vers: StatutResa; libelle: string };
 /** Les états du service, dans l'ordre du menu : la vie de la table, puis ce qui la retire du cahier */
-const ETATS_MENU: StatutResa[] = ["arrivee", "assise", "addition", "terminee", "annulee", "no_show"];
+/** Les boutons rapides tant que rien n'est choisi dans les réglages (demande de Paul), et leur nombre au plus */
+export const RACCOURCIS_DEPART: StatutResa[] = ["assise", "terminee", "annulee"];
+export const RACCOURCIS_MAX = 3;
+/** Une liste choisie, même vide, est gardée ; ce qui n'est pas un état du menu, et les doublons, en sortent. Absente : celle de départ. */
+export const lireRaccourcis = (v: unknown): StatutResa[] => (Array.isArray(v) ? [...new Set(v)].filter((x): x is StatutResa => ETATS_MENU.includes(x as StatutResa)).slice(0, RACCOURCIS_MAX) : [...RACCOURCIS_DEPART]);
+export const ETATS_MENU: StatutResa[] = ["arrivee", "assise", "addition", "terminee", "annulee", "no_show"];
 /**
  * Les états proposés dans le menu de la pastille d'état (liste du jour), dans l'ordre : « Confirmer » pour une demande
  * en attente, puis Arrivé, Assis, À l'addition, Terminé, Annulé, No-show. Jamais l'état actuel. Pour un jour à venir,
@@ -255,6 +260,8 @@ export type ReglagesResa = {
   maxParReservation: number | null;
   /** Une réservation attendue est signalée en retard après ce délai, en minutes ; null = pas de signal */
   retardMinutes: number | null;
+  /** Les états proposés en glissant une ligne de la liste du jour, dans l'ordre des boutons ; trois au plus, aucun = pas de glissement */
+  raccourcis: StatutResa[];
   /** Réglages propres à un créneau, par service puis par heure ; ce qui manque suit le service */
   creneaux: Record<ServiceResa, Record<string, ReglageCreneau>>;
   /** Ce que chaque zone accepte sur chaque service, et les règles de la réservation en ligne */
@@ -283,7 +290,7 @@ export type ReglagesResa = {
  * trace dans `modifs`. Ils sont rangés par sous-menu dans SUJETS_REGLAGES (src/lib/reservationsReglages.ts) : c'est la
  * clé du sous-menu, pas celle du cadre, que porte `?reglage=`.
  */
-export const CADRES_REGLAGES = ["heures", "ouverture", "ecart", "durees", "par-creneau", "capacites", "jardin", "zones", "prise", "exceptions-service", "fermetures", "regles-en-ligne", "emails", "telephone", "habitues", "ordre-zones", "deuxieme-service", "heures-tables"] as const;
+export const CADRES_REGLAGES = ["heures", "ouverture", "ecart", "durees", "par-creneau", "capacites", "jardin", "zones", "prise", "exceptions-service", "fermetures", "regles-en-ligne", "emails", "telephone", "habitues", "ordre-zones", "deuxieme-service", "heures-tables", "raccourcis"] as const;
 export type CadreReglages = (typeof CADRES_REGLAGES)[number];
 /**
  * Les cadres d'avant les sous-menus (24/12/2026), découpés depuis : leurs traces restent en base sous leur ancien nom.
@@ -346,6 +353,7 @@ const contenuCadre = (r: ReglagesResa, c: Capacites): Record<CadreReglages, unkn
   habitues: r.habitues.map((n) => [n.nom, n.des, n.couleur]),
   "ordre-zones": r.ordreZones,
   "deuxieme-service": r.regrouperServices,
+  raccourcis: r.raccourcis,
   "heures-tables": r.heuresTables.map((x) => [x.zone, x.tables, x.service, x.plages.map((p) => [p.debut, p.fin]), x.jours]),
 });
 /**
@@ -574,7 +582,7 @@ export function reglagesDefaut(joursFermeture: number[] = []): ReglagesResa {
     horaires: { midi: { ...HORAIRES.midi }, soir: { ...HORAIRES.soir } },
     ouverture: Array.from({ length: 7 }, (_, j) => ({ midi: !joursFermeture.includes(j), soir: !joursFermeture.includes(j) })),
     pas: PAS_MINUTES, maxParCreneau: null, groupeMax: null, fermetures: [], exceptions: [], placesPergolas: null,
-    obligatoires: { ...OBLIGATOIRES_DEFAUT }, jardin: jardinDefaut(), durees: [...DUREES_DEFAUT], maxParReservation: null, retardMinutes: 15, creneaux: { midi: {}, soir: {} }, enLigne: enLigneDefaut(), telephoneRestaurant: "", habitues: NIVEAUX_DEPART.map((x) => ({ ...x })), ordreZones: lireOrdreZones(null), regrouperServices: true, heuresTables: [], modifs: {},
+    obligatoires: { ...OBLIGATOIRES_DEFAUT }, jardin: jardinDefaut(), durees: [...DUREES_DEFAUT], maxParReservation: null, retardMinutes: 15, raccourcis: [...RACCOURCIS_DEPART], creneaux: { midi: {}, soir: {} }, enLigne: enLigneDefaut(), telephoneRestaurant: "", habitues: NIVEAUX_DEPART.map((x) => ({ ...x })), ordreZones: lireOrdreZones(null), regrouperServices: true, heuresTables: [], modifs: {},
   };
 }
 
@@ -683,6 +691,7 @@ export function lireReglages(brut: unknown, joursFermeture: number[] = []): Regl
   d.maxParReservation = entierOuNul(b.maxParReservation, 1, 200);
   // Absent = le quart d'heure habituel ; null ou 0 = pas de signal de retard
   if (b.retardMinutes !== undefined) d.retardMinutes = entierOuNul(b.retardMinutes, 1, 180);
+  d.raccourcis = lireRaccourcis(b.raccourcis);
   if (b.enLigne && typeof b.enLigne === "object") {
     const e = b.enLigne as Record<string, unknown>, z = (e.zones ?? {}) as Record<string, Record<string, unknown> | undefined>;
     for (const s of ["midi", "soir"] as ServiceResa[]) for (const zone of ZONES) { const v = z[s]?.[zone]; if (ETATS_ZONE.includes(v as EtatZone)) d.enLigne.zones[s][zone] = v as EtatZone; }

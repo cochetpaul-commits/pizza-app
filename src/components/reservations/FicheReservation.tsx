@@ -24,7 +24,10 @@ import {
   dureeTexte, estPassage, finPrevue, jardinDu, journalEnClair, lireHeure, nomComplet, normaliserTelephone, occupation, ouEnBref, placesOuvertes, prenomDeFiche, reglesCreneau, reglesDu, remplissage, resumeReservation, sansPrevisionsPassees,
   semaineDe, serviceDe, sousOption, texteZone, totalService, trancheDe, zoneComptee,
   type Capacites, type CiviliteResa, type OrigineResa, type PrevisionsJardin, type ReglagesResa, type Remplissage, type Reservation, type ServiceResa, type StatutResa, type ZoneResa,
+  jourFerme,
 } from "@/lib/reservations";
+import { decalerMois } from "@/lib/reservationsCahier";
+import { CalendrierMois } from "@/components/reservations/CalendrierMois";
 
 /**
  * La fiche d'une réservation (sortie du cahier et refaite le 24/12/2026 à la demande de Paul). Tout l'écran sur
@@ -205,6 +208,8 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
   const [heure, setHeure] = useState(resa?.heure ?? (passage ? creneauEnCours(maintenant(), jour, reglagesCahier) : ""));
   const [svcChoisi, setSvcChoisi] = useState<ServiceResa | null>(service ?? (resa ? serviceDe(resa.heure) : null));
   const [autreDate, setAutreDate] = useState(false);
+  /** Le mois montré par le calendrier de « Autres » ; null : calendrier fermé */
+  const [moisVu, setMoisVu] = useState<string | null>(null);
   // Ce qu'une copie reprend de son modèle : le client et sa demande, jamais la date, l'heure, la zone ni la table
   const source = resa ?? modele ?? null;
   const [autreNombre, setAutreNombre] = useState((source?.couverts ?? 2) > 9);
@@ -264,7 +269,7 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
   // Modifier sur un petit écran : l'heure retenue seule, les autres horaires à la demande
   const [tousHoraires, setTousHoraires] = useState(!resa);
   const idFiche = useId(), idDe = (c: string) => `${idFiche}-${c}`;
-  const champDate = useRef<HTMLInputElement>(null), hautDuTemps = useRef<HTMLDivElement>(null);
+  const hautDuTemps = useRef<HTMLDivElement>(null);
 
   /** Un numéro connu ramène le client : son nom si le champ est vide, ses venues, sa note */
   const rempli = useRef<{ nom: string; prenom: string; civilite: CiviliteResa | null; email: string }>({ nom: passage ? PASSAGE : "", prenom: "", civilite: null, email: "" });
@@ -731,7 +736,7 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
 
   const boutonJour = (libelle: string, d: string) => {
     const actif = !dateAChoisir && !autreDate && date === d;
-    return <button type="button" aria-pressed={actif} style={gros(actif)} onClick={() => { choisirDate(d); setAutreDate(false); }}><span>{libelle}</span><span style={{ fontSize: 12, fontWeight: 500, color: MUTED }}>{jourBref(d)}</span></button>;
+    return <button type="button" aria-pressed={actif} style={gros(actif)} onClick={() => { choisirDate(d); setAutreDate(false); setMoisVu(null); }}><span>{libelle}</span><span style={{ fontSize: 12, fontWeight: 500, color: MUTED }}>{jourBref(d)}</span></button>;
   };
   const cadreQuand = (
     <Cadre titre="Quand">
@@ -760,16 +765,20 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
           <div style={grille(3)}>
             {boutonJour("Aujourd'hui", aujourdhui)}
             {boutonJour("Demain", demain)}
-            <button type="button" aria-pressed={autreActif} style={gros(autreActif)}
+            <button type="button" aria-pressed={autreActif} aria-expanded={!!moisVu} style={gros(autreActif)}
               onClick={() => {
                 // Aujourd'hui et demain ne restent pas retenus en silence : une autre date est demandée
                 setAutreDate(true); if (!jourAutre) setDateAChoisir(true);
-                window.setTimeout(() => { try { champDate.current?.showPicker(); } catch { champDate.current?.focus(); } }, 0);
+                setMoisVu((m) => (m && !dateAChoisir ? null : m ?? date.slice(0, 7)));
               }}>
               <span>{autreActif && !dateAChoisir && jourAutre ? jourBref(date) : "Autres"}</span>{autreActif && !dateAChoisir && jourAutre && <span style={{ fontSize: 12, fontWeight: 500, color: MUTED }}>Changer</span>}
             </button>
           </div>
-          {(autreActif || (dateAChoisir && !modele)) && <input ref={champDate} type="date" value={dateAChoisir ? "" : date} onChange={(e) => { if (e.target.value) choisirDate(e.target.value); }} style={{ ...SAISIE, marginTop: 8, ...enErreur("date") }} aria-label="Date de la réservation" />}
+          {moisVu && (
+            <div style={{ marginTop: 8, padding: 8, background: "#fff", border: `1px solid ${BORD}`, borderRadius: 14, maxWidth: 420, ...enErreur("date") }}>
+              <CalendrierMois mois={moisVu} changer={(n) => setMoisVu((m) => m && decalerMois(m, n))} jour={dateAChoisir ? null : date} aujourdhui={aujourdhui} ferme={(j) => jourFerme(j, reglages)} choisir={(j) => { choisirDate(j); setAutreDate(j !== aujourdhui && j !== demain); garderClavier("date"); setMoisVu(null); }} />
+            </div>
+          )}
           {dateAChoisir && <div style={{ ...AIDE, marginTop: 8 }}>Choisissez la date : les horaires et les tables libres s&apos;afficheront ensuite.</div>}
         </div>
       )}

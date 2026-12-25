@@ -1,11 +1,13 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import React, { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
-import { ACCENT, BORD, BTN, FAIBLE, INTERTITRE, MUTED, OSWALD, SOMBRE, filtre } from "@/components/ui/charte";
+import { ACCENT, BORD, BTN, INTERTITRE, MUTED, OSWALD, SOMBRE, filtre } from "@/components/ui/charte";
 import { LIBELLE_SERVICE, SERVICES } from "@/components/reservations/commun";
 import { decalerJour, type ServiceResa } from "@/lib/reservations";
-import { decalerMois, joursDuMois } from "@/lib/reservationsCahier";
+import { decalerMois } from "@/lib/reservationsCahier";
+import { CalendrierMois, TitreFleches } from "@/components/reservations/CalendrierMois";
+import { useBalayage } from "@/components/reservations/useBalayage";
 
 /**
  * La barre du haut du cahier (24/12/2026, demande de Paul) : le jour et son calendrier, le midi ou le soir, les couverts face
@@ -122,24 +124,15 @@ function Calendrier({ jour, aujourdhui, semaine, dire, ferme, fermer, place, cha
       else if (!e.shiftKey && document.activeElement === dernier) { e.preventDefault(); liste[0]?.focus(); }
       return;
     }
-    // Dans le mois, les flèches vont d'un jour à l'autre et d'une semaine à l'autre
-    const pas = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key], jours = Array.from(cadre.current?.querySelectorAll<HTMLElement>("[data-jour]") ?? []), ici = jours.indexOf(document.activeElement as HTMLElement);
-    if (pas && ici >= 0) { e.preventDefault(); jours[ici + pas]?.focus(); }
   };
-  const TETE: CSSProperties = { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }, PETITE: CSSProperties = { ...FLECHE, width: 44, height: 44 };
-  const titre = (texte: ReactNode, avant: string, apres: string, aller: (n: number) => void) => (
-    <div style={TETE}>
-      <button type="button" aria-label={avant} style={PETITE} onClick={() => aller(-1)}><ChevronLeft size={18} aria-hidden="true" /></button>
-      <b style={{ fontSize: 14, textAlign: "center" }}>{texte}</b>
-      <button type="button" aria-label={apres} style={PETITE} onClick={() => aller(1)}><ChevronRight size={18} aria-hidden="true" /></button>
-    </div>
-  );
+  const balayage = useBalayage((n) => allerSemaine(decalerJour(jour, 7 * n)));
   return (
     <>
       <div style={{ position: "fixed", inset: 0, zIndex: 950 }} onClick={fermer} />
       <div ref={cadre} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Calendrier" onKeyDown={auClavier}
         style={{ ...VOLET, position: "fixed", zIndex: 951, left: place.gauche, top: place.haut, width: "min(360px, calc(100vw - 16px))", maxHeight: `calc(100dvh - ${place.haut + 8}px)`, overflowY: "auto", overscrollBehavior: "contain", outline: "none", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 10 }}>
-        {titre(<>Du {dateEn(semaine[0], { day: "numeric", month: "short" })} au {dateEn(semaine[6], { day: "numeric", month: "short" })}</>, "Semaine précédente", "Semaine suivante", (n) => allerSemaine(decalerJour(jour, 7 * n)))}
+        <div {...balayage} style={{ display: "grid", gap: 10, touchAction: "pan-y" }}>
+        <TitreFleches titre={<>Du {dateEn(semaine[0], { day: "numeric", month: "short" })} au {dateEn(semaine[6], { day: "numeric", month: "short" })}</>} avant="Semaine précédente" apres="Semaine suivante" aller={(n) => allerSemaine(decalerJour(jour, 7 * n))} />
         <div role="group" aria-label="Couverts de la semaine" style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", gap: 3 }}>
           {semaine.map((j) => {
             const d = dire(j);
@@ -153,18 +146,9 @@ function Calendrier({ jour, aujourdhui, semaine, dire, ferme, fermer, place, cha
             );
           })}
         </div>
-        <div style={{ borderTop: `1px solid ${BORD}` }} />
-        {titre(dateEn(`${place.mois}-15`, { month: "long", year: "numeric" }), "Mois précédent", "Mois suivant", changerMois)}
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", gap: 2 }}>
-          {["lun", "mar", "mer", "jeu", "ven", "sam", "dim"].map((x) => <span key={x} aria-hidden="true" style={{ textAlign: "center", fontSize: 10.5, fontWeight: 700, color: MUTED }}>{x}</span>)}
-          {joursDuMois(place.mois).map((j) => {
-            const dehors = j.slice(0, 7) !== place.mois, f = ferme(j);
-            return (
-              <button key={j} type="button" data-jour={j} aria-current={j === aujourdhui ? "date" : undefined} aria-pressed={j === jour} aria-label={`${dateEn(j, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}${f ? ", fermé" : ""}`} title={f ? "Fermé" : undefined} onClick={() => choisir(j)}
-                style={{ ...filtre(j === jour), border: `1px solid ${j === jour ? ACCENT : "transparent"}`, minHeight: 40, padding: 0, fontSize: 14, fontWeight: j === jour || j === aujourdhui ? 700 : 500, color: j === aujourdhui && j !== jour ? "#a84f34" : dehors || f ? FAIBLE : SOMBRE, textDecoration: f ? "line-through" : "none" }}>{Number(j.slice(8))}</button>
-            );
-          })}
         </div>
+        <div style={{ borderTop: `1px solid ${BORD}` }} />
+        <CalendrierMois mois={place.mois} changer={changerMois} {...{ jour, aujourdhui, ferme, choisir }} />
         <button type="button" style={{ ...BTN, minHeight: 44 }} onClick={() => choisir(aujourdhui)}>Aller à aujourd&apos;hui</button>
       </div>
     </>

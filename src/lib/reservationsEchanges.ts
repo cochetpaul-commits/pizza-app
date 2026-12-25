@@ -105,10 +105,10 @@ export function texteMessage(c: MessageClient): Courriel {
   const tient = c.statut == null || ATTENDUS.includes(c.statut as StatutResa);
   const blocs: LigneCourriel[][] = [salut(c.prenom), ...message, tient
     ? [`Pour rappel, votre réservation chez ${c.etabNom} :`, ...rendezVous(c)]
-    : [`Ce message concerne votre réservation chez ${c.etabNom} :`, ...rendezVous(c), ...(c.statut === "annulee" ? ["État : annulée"] : [])]];
-  if (c.lien && tient) blocs.push(["Pour retrouver votre réservation, ouvrez ce lien :", { lien: c.lien }]);
+    : [`Ce message concerne votre réservation chez ${c.etabNom} :`, ...rendezVous(c), ...(c.statut === "annulee" ? [{ info: "État", valeur: "annulée" }] : [])]];
+  if (c.lien && tient) blocs.push([{ lien: c.lien, bouton: "Voir ma réservation", ton: "plein" }]);
   blocs.push([`Pour toute question, ${joindre(c.telephone)}.`], SIGNATURE);
-  return composer(uneLigne(`Un message de ${c.etabNom} pour votre réservation`), blocs);
+  return composer(uneLigne(`Un message de ${c.etabNom} pour votre réservation`), blocs, { etabNom: c.etabNom, titre: "Un message pour vous" });
 }
 
 /* ── Le nouvel horaire proposé ─────────────────────────── */
@@ -302,12 +302,12 @@ export function textePropositionHoraire(c: PropositionHoraire): Courriel {
     salut(c.prenom),
     [`Nous vous proposons ${quoi} pour votre réservation chez ${c.etabNom}.`],
     ["Nouvel horaire proposé :", ...rendezVous({ jour: c.propose.jour, heure: c.propose.heure, couverts: c.couverts })],
-    ["Votre horaire actuel :", `Date : ${jourEnClair(c.actuel.jour)}`, `Heure : ${heureEnClair(c.actuel.heure)}`],
-    ["Pour nous répondre, choisissez :", { lien: lienChoix(c.lien, "accepter"), bouton: "J'accepte" }, { lien: lienChoix(c.lien, "garder"), bouton: "Je garde mon horaire" }],
+    ["Votre horaire actuel :", { info: "Date", valeur: jourEnClair(c.actuel.jour) }, { info: "Heure", valeur: heureEnClair(c.actuel.heure) }],
+    ["Pour nous répondre, choisissez :", { lien: lienChoix(c.lien, "accepter"), bouton: "J'accepte", ton: "plein" }, { lien: lienChoix(c.lien, "garder"), bouton: "Je garde mon horaire" }],
     ["Sans réponse de votre part, votre réservation reste à l'horaire actuel."],
     [`Pour toute question, ${joindre(c.telephone)}.`],
     SIGNATURE,
-  ]);
+  ], { etabNom: c.etabNom, titre: "Un nouvel horaire pour vous" });
 }
 
 /* ── La fiche client modifiable ────────────────────────── */

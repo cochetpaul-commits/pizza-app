@@ -10,6 +10,7 @@ import { EtatVide } from "@/components/ui/EtatVide";
 import { MenuFlottant, ancreDe, type LigneMenu } from "@/components/ui/MenuFlottant";
 import type { AncreMenu } from "@/lib/menuFlottant";
 import { ChoixJour, ChoixService, CouvertsPlaces, type PlacesService } from "@/components/reservations/BarreCahier";
+import { type Raccourci } from "@/components/reservations/RaccourcisLigne";
 import { EnteteCreneau, LigneResa, OngletsListe, RechercheListe, VoletListe, type FormeLigne, type GestesLigne } from "@/components/reservations/ListeCahier";
 import { PlanSalle } from "@/components/reservations/PlanSalle";
 import { FeuilleService } from "@/components/reservations/FeuilleService";
@@ -40,7 +41,7 @@ import { FicheReservation, modeleClient, type Courriel, type Ecrite, type Modele
 import { FicheClientCahier } from "@/components/reservations/FicheClientCahier";
 import { FenetreHoraire, FenetreMessage, noteEchange } from "@/components/reservations/FenetresEchanges";
 import {
-  VENUS, afficherTelephone, avecPrenomFiche, compte, fermetureDu, fermetureDuJour,
+  LIBELLE_STATUT, VENUS, afficherTelephone, avecPrenomFiche, compte, fermetureDu, fermetureDuJour,
   jardinDu, meteoManquante, sansPrevisionsPassees, texteZone, jourFerme, etatsProposes, estPassage, sousOption, nomComplet, ouEnBref, enRetard, occupation, reglagesDefaut, reglesDu, semaineDe, serviceDe, totalService, trier,
   type Capacites, type ReglagesResa, type Reservation, type ServiceResa, type StatutResa,
 } from "@/lib/reservations";
@@ -91,6 +92,8 @@ export function Cahier() {
   const [feuille, setFeuille] = useState(false);
   const boutonPlan = useRef<HTMLButtonElement | null>(null);
   const [salleId, setSalleId] = useState<string | null>(null);
+  /** La ligne dont les boutons rapides sont découverts */
+  const [tiree, setTiree] = useState<string | null>(null);
   const [donnees, setDonnees] = useState<Donnees>({ cle: "", lu: null, liste: [], venues: {}, frequences: {}, avant: null, vip: {}, fiches: {}, enrichie: false, catalogueResa: null, lienSuivi: true, capacites: SANS_PLACES, reglages: null, equipe: [], plan: PLAN_BELLO_MIO, planDispose: false, planVersion: null, planIllisible: true, modifiable: false });
   const [erreur, setErreur] = useState<string | null>(null);
   const [jardinEnvoi, setJardinEnvoi] = useState(false);
@@ -474,8 +477,14 @@ export function Cahier() {
       ouvrirResa={(r, el) => fixer(r.id, el, null)} nouvelleSur={(t) => { setSurvol(null); refermerBulle(); setFiche({ resa: null, service: svc, table: t }); }}
       ouvrirAtelier={() => setAtelier(true)} deposer={deplacement.deposer} surGlisse={refermerBulle} />
   );
+  // Les boutons rapides : ceux des réglages qui ont un sens pour cette réservation (un jour à venir, seulement « Annulé »)
+  const raccourcisDe = (r: Reservation): Raccourci[] => {
+    const possibles = etatsProposes(r, aujourdhui);
+    return reglages.raccourcis.flatMap((s) => (possibles.some((e) => e.vers === s) ? [{ cle: s, libelle: LIBELLE_STATUT[s], icone: PICTO_STATUT[s], couleur: COULEUR_STATUT[s], action: () => void changerStatut(r, s) }] : []));
+  };
+  const tirerDe = (id: string) => (o: boolean) => { if (o) refermerBulle(); setTiree((t) => (o ? id : t === id ? null : t)); };
   const ligne = (r: Reservation, forme: FormeLigne) => (
-    <LigneResa key={r.id} r={r} forme={forme} retard={enRetard(r, aujourdhui, heureActuelle, reglages)} gestes={gestes(r)} ouvrirMenu={ouvrirMenu} menuOuvert={menu?.id === r.id} annuler={annulerPour(r)} allumee={allumee === r.id} echange={noteEchange(r, instant)}
+    <LigneResa key={r.id} raccourcis={raccourcisDe(r)} tiree={tiree === r.id} tirer={tirerDe(r.id)} r={r} forme={forme} retard={enRetard(r, aujourdhui, heureActuelle, reglages)} gestes={gestes(r)} ouvrirMenu={ouvrirMenu} menuOuvert={menu?.id === r.id} annuler={annulerPour(r)} allumee={allumee === r.id} echange={noteEchange(r, instant)}
       instant={instant} catalogue={donnees.catalogueResa} leverOption={leverOption}
       niveau={<>{(r.client_id ? donnees.vip[r.client_id] ?? [] : []).map((e) => <PiluleEtiquette key={e.nom} nom={e.nom} couleur={COULEUR_TEINTE[e.couleur]} choisie />)}<TagStatut court niveaux={reglages.habitues} venues={r.client_id ? venuesHorsVisite(donnees.venues[r.client_id], VENUS.includes(r.statut)) : null} /><TagFrequence court={forme === "serree"} frequence={r.client_id ? donnees.frequences[r.client_id] : null} /></>} />
   );

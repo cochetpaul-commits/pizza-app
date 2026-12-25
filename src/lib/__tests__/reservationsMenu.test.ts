@@ -120,8 +120,8 @@ describe("téléphone du restaurant : les e-mails", () => {
     for (const vide of [undefined, null, "", "illisible"]) {
       const [sansLien, avecLien, , rappel, annulation] = courriels(vide);
       expect(sansLien.texte).toContain(`Pour modifier ou annuler, répondez à ce mail ou écrivez à ${ADRESSE_CONTACT}.`);
-      expect(avecLien.texte).toContain(`Pour la modifier, répondez à ce mail ou écrivez à ${ADRESSE_CONTACT}.`);
-      expect(rappel.texte).toContain(`Pour modifier la réservation, répondez à ce mail ou écrivez à ${ADRESSE_CONTACT}.`);
+      expect(avecLien.texte).toContain(`Pour changer l'heure ou le nombre de personnes, répondez à ce mail ou écrivez à ${ADRESSE_CONTACT}.`);
+      expect(rappel.texte).toContain(`Pour changer l'heure ou le nombre de personnes, répondez à ce mail ou écrivez à ${ADRESSE_CONTACT}.`);
       expect(annulation.texte).toContain(`Pour réserver à nouveau, répondez à ce mail ou écrivez à ${ADRESSE_CONTACT}.`);
       for (const c of courriels(vide)) expect(c.texte).not.toContain("appelez-nous");
     }

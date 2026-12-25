@@ -27,8 +27,12 @@ const FROM_EMAIL = process.env.RESEND_FROM ?? "commande@bellomio.fr";
 /** Une ligne « en_cours » plus vieille que cela vient d'un envoi interrompu : elle ne bloque plus */
 const EN_COURS_PERIME_MS = 15 * 60 * 1000;
 
-/** L'origine des liens de suivi : l'adresse publique de l'appli, si elle est réglée (voir origineLiens) */
-export const origineSuivi = (): string | null => origineLiens(process.env.NEXT_PUBLIC_SITE_URL);
+/**
+ * L'origine des liens de suivi (voir origineLiens) : l'adresse publique réglée à la main, sinon celle de la vraie application
+ * que l'hébergeur donne de lui-même (sans « https:// »). Sans l'une ni l'autre, les e-mails partent sans bouton.
+ */
+export const origineSuivi = (): string | null =>
+  origineLiens(process.env.NEXT_PUBLIC_SITE_URL) ?? origineLiens(process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : null);
 
 type ErreurBase = { code?: string; message?: string } | null | undefined;
 /** La table ou la colonne n'existe pas encore en base : la migration du suivi n'est pas appliquée */

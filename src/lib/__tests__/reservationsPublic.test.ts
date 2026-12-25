@@ -7,6 +7,8 @@ import { DUREE_BAIL_SECONDES, ESSAIS, VerrouOccupe, avecVerrou, type MagasinVerr
 
 const DEMANDE = { jour: "2026-12-16", heure: "19:30", couverts: 2, nom: "Martin", prenom: "Claire", telephone: "06 12 34 56 78", email: "Claire.Martin@Exemple.fr" };
 
+/** Les seules balises du gabarit des e-mails : tout autre chevron viendrait d'une saisie */
+const BALISES = /<!DOCTYPE html>|<\/?(html|head|body|meta|title|table|tr|td|h1|p|br|b|span|a)( [a-z-]+="[^"<>]*")*>/g;
 describe("réglages : la réservation en ligne est fermée tant qu'on ne l'ouvre pas", () => {
   it("fermée et sans e-mail au départ", () => {
     expect(enLigneDefaut()).toMatchObject({ ouvert: false, emails: false });
@@ -173,7 +175,7 @@ describe("texteConfirmation : la voix de la maison", () => {
     expect(html).toContain("&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; &#39;Zoé&#39;");
     expect(html).toContain("Pierre &amp; Paul");
     // Les seules balises sont celles du gabarit
-    expect(html.replace(/<\/?(div|p|br)( style="[^"<>]*")?>/g, "")).not.toMatch(/[<>]/);
+    expect(html.replace(BALISES, "")).not.toMatch(/[<>]/);
     expect(texte).toContain("Bonjour <script>");
   });
 });
@@ -313,7 +315,7 @@ describe("texteConfirmation : sans prénom (réservation prise dans le cahier)",
     for (const prenom of [undefined, null, "", "   "]) {
       const { texte, html } = texteConfirmation({ ...base, prenom });
       expect(texte.split("\n")[0]).toBe("Bonjour,");
-      expect(html).toContain("<p>Bonjour,</p>");
+      expect(html).toContain(">Bonjour,</p>");
       expect(texte).not.toMatch(/undefined|null|Bonjour ,/);
     }
   });

@@ -8,6 +8,8 @@ import { envoyerConfirmation, envoyerSuivi, type Envoi, type IssueCourriel, type
 const JETON = "3f2b8c1e-7a4d-4e9b-9c55-0d1e2f3a4b5c";
 const LIEN = `https://app.exemple.fr/reserver/suivi?r=${JETON}`;
 
+/** Les seules balises du gabarit des e-mails : tout autre chevron viendrait d'une saisie */
+const BALISES = /<!DOCTYPE html>|<\/?(html|head|body|meta|title|table|tr|td|h1|p|br|b|span|a)( [a-z-]+="[^"<>]*")*>/g;
 describe("réglage du rappel : éteint tant qu'on ne l'allume pas", () => {
   it("éteint au départ, et seul un vrai franc l'allume", () => {
     expect(enLigneDefaut().rappel).toBe(false);
@@ -113,9 +115,11 @@ describe("e-mails du suivi : la voix de la maison", () => {
     expect(lignes).toContain("Date : jeudi 24 décembre 2026");
     expect(lignes).toContain("Heure : 19 h 30");
     expect(lignes).toContain("Personnes : 4");
-    expect(lignes[lignes.indexOf("Pour confirmer ou annuler, ouvrez ce lien :") + 1]).toBe(LIEN);
+    expect(lignes).toContain(`Je confirme ma venue : ${LIEN}&geste=confirmer`);
+    expect(lignes).toContain(`J'annule ma réservation : ${LIEN}&geste=annuler`);
     expect(lignes.slice(-2)).toEqual(["A presto,", "Pierre & Paul, et toute la squadra di Bello Mio"]);
-    expect(html).toContain(`<a href="${LIEN}">${LIEN}</a>`);
+    expect(html).toContain(`<a href="${LIEN}&amp;geste=confirmer"`);
+    expect(html).toContain(`<a href="${LIEN}&amp;geste=annuler"`);
   });
   it("annulation : dite d'emblée, sans lien", () => {
     const { objet, texte, html } = texteAnnulation(base);
@@ -135,10 +139,11 @@ describe("e-mails du suivi : la voix de la maison", () => {
   it("confirmation : avec un lien, le client annule d'un appui ; sans lien, l'e-mail part comme avant", () => {
     const avec = texteConfirmation({ ...base, statut: "confirmee", jardinSouhaite: false, lien: LIEN });
     const lignes = avec.texte.split("\n");
-    expect(lignes[lignes.indexOf("Pour annuler votre réservation, ouvrez ce lien :") + 1]).toBe(LIEN);
-    expect(avec.texte).toContain("Pour la modifier, répondez à ce mail ou écrivez à contact@bellomio.fr.");
-    expect(avec.html).toContain(`<a href="${LIEN}">`);
-    expect(texteConfirmation({ ...base, statut: "en_attente", jardinSouhaite: false, lien: LIEN }).texte).toContain("Pour suivre ou annuler votre demande, ouvrez ce lien :");
+    expect(lignes).toContain(`Voir ma réservation : ${LIEN}`);
+    expect(lignes).toContain(`Annuler ma réservation : ${LIEN}&geste=annuler`);
+    expect(avec.texte).toContain("Pour changer l'heure ou le nombre de personnes, répondez à ce mail ou écrivez à contact@bellomio.fr.");
+    expect(avec.html).toContain(`<a href="${LIEN}"`);
+    expect(texteConfirmation({ ...base, statut: "en_attente", jardinSouhaite: false, lien: LIEN }).texte).toContain(`Voir ma demande : ${LIEN}\nAnnuler ma demande : ${LIEN}&geste=annuler`);
     for (const lien of [undefined, null, ""]) {
       const sans = texteConfirmation({ ...base, statut: "confirmee", jardinSouhaite: false, lien });
       expect(sans.texte).toContain("Pour modifier ou annuler, répondez à ce mail ou écrivez à contact@bellomio.fr.");
@@ -163,7 +168,7 @@ describe("e-mails du suivi : la voix de la maison", () => {
     for (const { html } of [texteRappel({ ...mechant, lien: `${LIEN}"><img src=x>` }), texteAnnulation(mechant)]) {
       expect(html).not.toMatch(/<script|<Mio>|<img/);
       expect(html).toContain("&lt;script&gt;");
-      expect(html.replace(/<\/?(div|p|br|a)( (style|href)="[^"<>]*")?>/g, "")).not.toMatch(/[<>]/);
+      expect(html.replace(BALISES, "")).not.toMatch(/[<>]/);
     }
   });
 });

@@ -12,6 +12,7 @@ import { etatOption } from "@/lib/reservationsPrise";
 import { deplacable, destinations, nomTables, type Destination } from "@/lib/reservationsDeplacement";
 import { COULEUR_ETAT, partsTable } from "@/lib/reservationsSurTable";
 import { TableDuPlan } from "@/components/reservations/TableDuPlan";
+import { useBalayage } from "@/components/reservations/useBalayage";
 import { useGlisser } from "@/components/reservations/useGlisser";
 import { cleNom, occupationTables, sansTable, tablesDe, toutesTables, type PlanSalle as Plan, type SallePlan, type TablePlan, type TableSituee } from "@/lib/reservationsPlan";
 
@@ -146,6 +147,12 @@ export function PlanSalle({ plan, dispose, modifiable, liste, jour, reglages, in
     ...(deplacable(r) ? { onPointerDown: (e: React.PointerEvent<HTMLElement>) => saisir(r.id, e) } : {}),
   });
 
+  // Balayer le plan de côté : la salle suivante ou la précédente ; au bout, rien
+  const balayage = useBalayage((n) => {
+    const suivante = plan.salles[plan.salles.findIndex((s) => s.id === salle?.id) + n];
+    if (suivante) { changerSalle(suivante.id); setDetail(null); cadre.current?.scrollTo({ left: 0 }); }
+  }, () => cadre.current);
+
   if (!salle) return null;
   const entiere = largeurPx / salle.largeur, pxParMetre = entiere >= PX_PAR_METRE_ENTIERE ? entiere : PX_PAR_METRE_MIN;
   const tableDetail = detail ? salle.tables.find((t) => t.id === detail) ?? null : null;
@@ -198,7 +205,7 @@ export function PlanSalle({ plan, dispose, modifiable, liste, jour, reglages, in
       )}
 
       {/* La salle à l'échelle ; sur un écran étroit, elle garde une taille où les noms se lisent et défile de côté */}
-      <div ref={cadre} className="resa-salle" style={{ ...CADRE, overflowX: "auto", overflowY: "hidden", overscrollBehaviorX: "contain" }}>
+      <div ref={cadre} className="resa-salle" {...balayage} style={{ ...CADRE, overflowX: "auto", overflowY: "hidden", overscrollBehaviorX: "contain" }}>
         <div style={{ ...FOND_SALLE, border: "none", borderRadius: 0, width: pxParMetre * salle.largeur, height: pxParMetre * salle.profondeur }}>
           {salle.tables.length === 0 && <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", color: MUTED, fontSize: 13 }}>Aucune table dans cette salle.</div>}
           {salle.decors.map((d) => <div key={d.id} style={{ ...boite(d, salle), ...DECOR }}>{d.nom}</div>)}
