@@ -185,7 +185,7 @@ Demande de Paul, sur le modèle du « popcall » de Zenchef. **Écrit, pas encor
 - **Pourquoi deux tables** : `etablissement_params` se lit depuis le navigateur par toute l'équipe ; les numéros et l'empreinte n'y ont pas leur place. `reservation_appels` s'efface au bout de quatorze jours (à chaque nouvel appel et par la tâche quotidienne).
 - **Règles** (`src/lib/reservationsAppels.ts`) : appels passés par l'équipe et appels entre postes laissés de côté ; « décroché » ne compte que si c'est un poste (`called_object_type` = `user`), pas le menu vocal ni le répondeur ; plusieurs postes qui sonnent font un seul appel ; un numéro masqué est dans la liste, sans bandeau.
 - **Essai** : le bouton « Essayer » du réglage montre un faux appel sur les écrans, sans Ubefone.
-- **Toute l'entreprise Ubefone passe par la même adresse** : la ligne appelée n'est pas contrôlée. Si le compte porte d'autres lignes que le restaurant, les écarter dans `lireEvenement` d'après `original_called_number` avant de brancher.
+- **Toute l'entreprise Ubefone passe par la même adresse**, et la ligne appelée n'est pas contrôlée : le compte ne sert qu'à Bello Mio (Paul, 25/12/2026). Si une autre ligne y est ajoutée un jour, l'écarter dans `lireEvenement` d'après `original_called_number`.
 - **La liste des quatorze jours est visible de toute personne qui a le cahier** : rappeler est le travail de l'équipe. À confirmer par la discussion Sécurité.
 - **À confirmer avec un vrai appel** : le comportement du menu vocal et des groupes de postes, l'identifiant d'un appel transféré, et si les webhooks sont compris dans l'abonnement. Zenchef passe par deux comptes SIP « PopCall » chez Ubefone : ne pas y toucher.
 
