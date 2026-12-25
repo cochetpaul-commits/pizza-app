@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { getEtablissement, EtabError } from "@/lib/getEtablissement";
+import { fichesReglables, responsableStock } from "@/lib/stock/accesServeur";
 
 /**
  * GET /api/stock/movements?ingredient_id=xxx&limit=50
@@ -37,20 +38,20 @@ export async function GET(req: NextRequest) {
  * POST /api/stock/movements
  * Create a manual stock adjustment.
  * Body: { ingredient_id, quantity, unit, note }
+ * Direction et managers de l'établissement seulement ; le produit doit être une fiche de cet établissement.
  */
 export async function POST(req: NextRequest) {
-  let etabId: string;
-  try {
-    ({ etabId } = await getEtablissement(req));
-  } catch (e) {
-    if (e instanceof EtabError) return NextResponse.json({ error: e.message }, { status: e.status });
-    throw e;
-  }
+  const acces = await responsableStock(req);
+  if (acces instanceof NextResponse) return acces;
+  const { etabId } = acces;
 
-  const { ingredient_id, quantity, unit, note } = await req.json();
-  if (!ingredient_id || quantity == null) {
+  const { ingredient_id, quantity, unit, note } = await req.json().catch(() => ({}));
+  if (!ingredient_id || quantity == null || !Number.isFinite(Number(quantity))) {
     return NextResponse.json({ error: "ingredient_id et quantity requis" }, { status: 400 });
   }
+  // Le produit doit être une fiche de l'établissement courant, ou partagée avec lui
+  const fiches = await fichesReglables(etabId, [String(ingredient_id)]);
+  if (fiches.size === 0) return NextResponse.json({ error: "Produit introuvable dans cet établissement" }, { status: 404 });
 
   const { error } = await supabaseAdmin
     .from("stock_movements")

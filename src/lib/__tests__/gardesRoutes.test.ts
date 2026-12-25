@@ -9,7 +9,7 @@ import { hasPermission } from "@/lib/permissions";
  * Il ne prouve pas que le contrôle est le bon (rôle, établissement) : cela reste à relire à chaque nouvelle route.
  */
 const RACINE = path.join(process.cwd(), "src/app/api");
-const GARDE = /roleDenied|etabAccessDenied|adminAppelant|callerProfile|[cC]ronUnauthorized|cronOrAdminUnauthorized|getEtablissement|resolveEtabId|permissionRefusee|appelantActif|montantsAutorises|accesCloture|accesReservations|auth\.getUser/;
+const GARDE = /roleDenied|responsableStock|etabAccessDenied|adminAppelant|callerProfile|[cC]ronUnauthorized|cronOrAdminUnauthorized|getEtablissement|resolveEtabId|permissionRefusee|appelantActif|montantsAutorises|accesCloture|accesReservations|auth\.getUser/;
 
 /** Routes ouvertes exprès, sans compte : la même liste que src/middleware.ts. En ajouter une se décide avec Paul. */
 const OUVERTES = [
