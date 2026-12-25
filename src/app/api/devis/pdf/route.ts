@@ -5,6 +5,7 @@ import { DevisPdfDocument, type DevisPdfData } from "@/lib/devisPdf";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import fs from "fs";
 import path from "path";
+import { appelantActif, etabOuvert, RESPONSABLES } from "@/lib/permissionServeur";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,6 +16,10 @@ function fmtDateFr(iso: string | null): string {
 }
 
 export async function POST(req: NextRequest) {
+  // Coordonnées d'un client et montants (25/12/2026) : responsables seulement, et de l'établissement du document.
+  const appelant = await appelantActif(req);
+  if (appelant instanceof NextResponse) return appelant;
+  if (!RESPONSABLES.includes(appelant.role)) return NextResponse.json({ error: "Réservé aux responsables" }, { status: 403 });
   try {
     const { devisId } = await req.json();
     if (!devisId) return NextResponse.json({ error: "devisId required" }, { status: 400 });
@@ -25,7 +30,7 @@ export async function POST(req: NextRequest) {
       .eq("id", devisId)
       .single();
 
-    if (error || !devis) return NextResponse.json({ error: "Devis not found" }, { status: 404 });
+    if (error || !devis || !etabOuvert(appelant, [devis.etablissement_id])) return NextResponse.json({ error: "Devis not found" }, { status: 404 });
 
     const { data: lignes } = await supabaseAdmin
       .from("devis_lignes")

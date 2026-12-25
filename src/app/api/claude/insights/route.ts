@@ -1,6 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { etabAccessDenied } from "@/lib/getEtablissement";
+import { montantsAutorises } from "@/lib/montantsServeur";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -295,6 +297,10 @@ export async function GET(req: NextRequest) {
     if (!etabId || !from || !to) {
       return NextResponse.json({ error: "etablissement_id, from, to requis" }, { status: 400 });
     }
+    // Ventes et coûts (25/12/2026) : responsables de cet établissement seulement, jamais la tablette partagée.
+    const refus = await etabAccessDenied(req, etabId, ["group_admin", "manager"]);
+    if (refus) return refus;
+    if (!(await montantsAutorises(req))) return NextResponse.json({ error: "Réservé aux responsables" }, { status: 403 });
 
     // Fetch data
     const [rows, recipeCosts] = await Promise.all([

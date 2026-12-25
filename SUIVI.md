@@ -27,17 +27,17 @@ Le détail de chaque domaine est dans `docs/domaines/`. Les demandes jamais term
 | # | Sujet | Risque concret | Domaine |
 |---|---|---|---|
 | 0 | **Les ventes de Piccola Mia n'arrivent plus depuis le 21/11/2026** (vérifié en base le 23/12). Il reste deux réglages à contrôler chez l'hébergeur, que seul Paul peut voir | Chiffre d'affaires de Piccola Mia vide sur la vue d'ensemble, marges et objectifs faux depuis un mois | Pilotage |
-| 1 | Deux routes de l'assistant (`/api/claude`, `/api/claude/insights`) sans contrôle de rôle ni d'établissement **(à vérifier)** | Tout compte connecté, même équipier, peut lire les ventes d'un établissement | Socle |
-| 2 | PDF de devis et de factures clients sans contrôle de rôle **(à vérifier)** | Tout compte connecté peut sortir un document avec les coordonnées d'un client | Événementiel |
+| 1 | Deux routes de l'assistant (`/api/claude`, `/api/claude/insights`) sans contrôle de rôle ni d'établissement. Vérifié. **Corrigé sur la branche `claude/affectionate-fermi-1lsc0x` le 25/12/2026, pas encore en ligne** | Tout compte connecté, même équipier, peut lire les ventes d'un établissement | Socle |
+| 2 | PDF de devis et de factures clients sans contrôle de rôle. Vérifié. **Corrigé sur la branche `claude/affectionate-fermi-1lsc0x` le 25/12/2026, pas encore en ligne** | Tout compte connecté peut sortir un document avec les coordonnées d'un client | Événementiel |
 | 3 | À la création d'un produit, des allergènes devinés d'après le nom semblent être enregistrés **(à vérifier)** | Contraire à la règle « seul Paul enregistre des allergènes » | Produits |
 | 4 | Le quiz calcule encore les allergènes à l'ancienne | Un produit non renseigné y passe pour « sans allergène » : l'équipe apprend une réponse fausse | Cave et quiz |
 | 5 | Corbeille des fiches : la fiche supprimée serait gardée sans ses ingrédients **(à vérifier)** | Une fiche supprimée par erreur ne serait pas récupérable en entier | Cuisine |
-| 6 | Code tablette : un responsable peut viser un salarié d'un autre établissement **(à vérifier)** | Changement du code d'une personne qui n'est pas de son équipe | Socle |
+| 6 | Code tablette : un responsable peut viser un salarié d'un autre établissement. Vérifié. **Corrigé sur la branche `claude/affectionate-fermi-1lsc0x` le 25/12/2026, pas encore en ligne** | Changement du code d'une personne qui n'est pas de son équipe | Socle |
 | 7 | Supprimer une réservation était permis à toute personne qui a le cahier. **Corrigé, en ligne le 24/12/2026** : managers et direction seulement, les autres ont « Annulé » | Aucune, à relire par la discussion Sécurité | Réservations |
 | 8 | Les aperçus Vercel et les postes de développement utilisent la vraie base | Un essai « hors production » écrit dans les vraies données | Socle |
 | 9 | Page Événements : les responsables la voient au menu mais seraient refusés **(à vérifier)** | Écran inutilisable pour eux | Événementiel |
 | 10 | Fichier SILAE de Piccola Mia : libellés en clair chez Combo, codes dans l'appli | Fichier refusé par le cabinet à la première vraie paie | Planning et paie |
-| 11 | Lot de sécurité « important » du contrôle du 22/12, jamais commencé : écritures ouvertes à tout compte connecté sur certaines tables, 27 routes sans contrôle de rôle, mot de passe d'un portail fournisseur gardé en clair | Un équipier connecté peut faire plus que ce que son écran lui montre | Socle |
+| 11 | Lot de sécurité « important » du contrôle du 22/12, jamais commencé : écritures ouvertes à tout compte connecté sur certaines tables, routes sans contrôle de rôle (21 fermées sur la branche `claude/affectionate-fermi-1lsc0x` le 25/12/2026, pas encore en ligne), mot de passe d'un portail fournisseur gardé en clair | Un équipier connecté peut faire plus que ce que son écran lui montre | Socle |
 
 Échéance qui commande le reste : **Combo s'arrête en mars 2027.** Le planning et la paie doivent avoir fait une paie
 complète en double avant.
@@ -257,10 +257,10 @@ complète en double avant.
 - Quatre dossiers de photos encore publics (`ingredients`, `recipe-images`, `pizzas`, `pizza-photos`) ; les deux derniers ne servent plus.
 - Historique des migrations : 180 entrées en base, 218 fichiers dans le dépôt. Ne jamais lancer `supabase db push`.
 - Le crochet avant envoi ne lance pas les tests et doit être activé sur chaque poste.
-- Aucun test sur les accès.
+- Un seul test sur les accès (`gardesRoutes.test.ts`, sur la branche du 25/12) : il vérifie que chaque route porte un contrôle, pas que le contrôle est le bon.
 
 **Reste à faire**
-1. Fermer les routes sans contrôle de rôle.
+1. Fermer les routes sans contrôle de rôle : fait sur la branche `claude/affectionate-fermi-1lsc0x` (25/12/2026), à montrer à Paul puis à fusionner. Reste à relire le contrôle propre des routes de congés, planning, clôture et réservations.
 2. Retirer le droit de lecture des visiteurs sur les tables (migration à préparer et tester en local, accord nécessaire).
 3. Une base d'essai séparée pour les aperçus.
 4. Montée en Next.js 16.

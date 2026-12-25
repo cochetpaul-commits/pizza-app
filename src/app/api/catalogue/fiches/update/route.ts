@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { permissionRefusee } from "@/lib/permissionServeur";
 
 const sb = () =>
   createClient(
@@ -9,6 +10,9 @@ const sb = () =>
 
 /** PATCH — met à jour description_courte et wine_pairing d'une recette */
 export async function PATCH(req: NextRequest) {
+  // Même droit que le bouton de l'écran (25/12/2026) : modifier les fiches
+  const refus = await permissionRefusee(req, "operations.edit_recettes");
+  if (refus) return refus;
   const { id, type, description_courte, wine_pairing, in_catalogue } = await req.json();
 
   if (!id || !type) {
