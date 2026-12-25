@@ -123,3 +123,20 @@ La durée de garde de 7 jours ne s'applique qu'une fois une sauvegarde en place.
 
 Aucune migration relancée, aucun écran ouvert, aucun vrai appel. Les routes internes des appels, de la téléphonie et de
 l'historique ont été lues (accès et bornes corrects) mais pas leurs écrans. Les tests de la branche n'ont pas été relancés ici.
+
+## C. Cave : branche `claude/magical-fermi-96kjqq` (commit `0ffd1548`)
+
+Relecture demandée par la discussion Cave, à la demande de Paul. Script
+`supabase/migrations/20261230100000_cave_vins_liaison_produit.sql` et son retour arrière.
+
+**Verdict : bon.** Rien à corriger.
+
+- Une seule colonne écrite (`vins.ingredient_id`), dans une transaction, seulement si elle est vide et si le produit existe.
+  Rejouer le script ne change rien. Aucune table, colonne, règle d'accès, fonction ni route.
+- Les deux fichiers portent la même liste de 23 paires, sans doublon. Le retour ne vide le lien que s'il est encore
+  celui posé par le script.
+- Vérifié en lecture seule sur la vraie base le 25/12/2026 : 23 vins trouvés, tous à la carte, tous sans lien ;
+  23 produits trouvés, tous différents, tous de Bello Mio, aucun déjà relié à un autre vin ; chaque nom de vin correspond
+  bien au nom de son produit ; aucun déclencheur sur la table `vins`.
+- Non vérifié : le script n'a tourné sur aucune base d'essai (ni chez la Cave, ni ici) ; l'écran de la cave n'a pas été ouvert.
+- Application : bloquée comme tout changement de base par l'alerte sur les sauvegardes ci-dessus, puis accord de Paul.
