@@ -16,7 +16,7 @@ const reglages: ReglagesResa = lireReglages({
   durees: [90, 105, 120, 150, 180, 180],
   creneaux: { soir: { "19:30": { enLigne: false, maxResa: 6, maxCouverts: 12, durees: [null, null, null, null, null, null] } } },
   enLigne: { zones: { midi: { salle: "en_ligne", pergolas: "main", jardin: "fermee" }, soir: { salle: "en_ligne", pergolas: "en_ligne", jardin: "main" } }, confirmationAuto: 4, avanceMaxJours: 60, delaiMinutes: 45, ouvert: true, emails: true, rappel: true },
-  telephoneRestaurant: "02 99 00 00 00",
+  telephoneRestaurant: "02 99 00 00 00", raccourcis: ["addition", "no_show"],
   habitues: [{ nom: "Niveau A", des: 3, couleur: "bleu" }, { nom: "Niveau B", des: 9, couleur: "violet" }],
   // Une trace d'avant les sous-menus (cadre « Horaires et jours d'ouverture ») et une d'aujourd'hui
   modifs: { horaires: { le: "2026-12-20T10:00:00.000Z", par: "Camille" }, ouverture: { le: "2026-12-22T10:00:00.000Z", par: "Paul" } },
@@ -54,12 +54,13 @@ describe("page des réglages du cahier : un cadre n'envoie que ses champs", () =
     expect(enLigne("emails")).toEqual(["emails", "rappel"]);
     expect(cles("telephone")).toEqual(["telephoneRestaurant"]);
     expect(cles("habitues")).toEqual(["habitues"]);
+    expect(cles("raccourcis")).toEqual(["raccourcis"]);
     // Aucun cadre ne touche aux places d'Objectifs tant qu'elles n'ont pas changé à l'écran, pas même celui des places
     for (const c of CADRES_REGLAGES) expect(corpsCadre(c, base[c] as never, ctx).capacites, c).toBeUndefined();
   });
 
   /** Les cadres dont les champs se posent tels quels sur les réglages (ceux de `enLigne` et du jardin sont fusionnés par la route) */
-  const DIRECTS = ["heures", "ouverture", "ecart", "durees", "par-creneau", "prise", "exceptions-service", "fermetures", "telephone", "habitues"] as const;
+  const DIRECTS = ["heures", "ouverture", "ecart", "durees", "par-creneau", "prise", "exceptions-service", "fermetures", "telephone", "habitues", "raccourcis"] as const;
   it("renvoyé sans changement, un cadre ne change rien aux réglages", () => {
     for (const c of DIRECTS) {
       const apres = fusion(corpsCadre(c, base[c] as never, ctx).reglages);
@@ -78,7 +79,7 @@ describe("page des réglages du cahier : un cadre n'envoie que ses champs", () =
       prise: { ...base.prise, groupeMax: "", retard: "", obligatoires: { ...base.prise.obligatoires, email: true } },
       "exceptions-service": { exceptions: [] },
       fermetures: { fermetures: [...base.fermetures.fermetures, { du: "2027-02-01", au: "2027-02-02", motif: "" }] },
-      telephone: { tel: "" },
+      telephone: { tel: "" }, raccourcis: { etats: ["terminee"] },
       habitues: { niveaux: [{ nom: "Niveau C", des: "4", couleur: "vert" }] },
     };
     expect(Object.keys(essais).sort()).toEqual([...DIRECTS].sort());
@@ -157,7 +158,7 @@ describe("page des réglages du cahier : qui a changé quoi", () => {
 
   it("aucun nom d'ancien cadre n'est celui d'un cadre d'aujourd'hui, et chaque cadre découpé sait d'où il vient", () => {
     for (const a of ANCIENS_CADRES) expect((CADRES_REGLAGES as readonly string[]).includes(a), a).toBe(false);
-    expect(Object.keys(CADRE_D_AVANT).sort()).toEqual(CADRES_REGLAGES.filter((c) => !["zones", "prise", "telephone", "habitues", "ordre-zones", "deuxieme-service", "heures-tables"].includes(c)).sort());
+    expect(Object.keys(CADRE_D_AVANT).sort()).toEqual(CADRES_REGLAGES.filter((c) => !["zones", "prise", "telephone", "habitues", "ordre-zones", "deuxieme-service", "heures-tables", "raccourcis"].includes(c)).sort());
     for (const a of Object.values(CADRE_D_AVANT)) expect(ANCIENS_CADRES).toContain(a);
   });
 

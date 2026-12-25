@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useSearchParams } from "next/navigation";
 import { ACCENT, BORD, MAUVAIS, MUTED, OSWALD, SOMBRE } from "@/components/ui/charte";
-import { ADRESSE_CONTACT, estJeton, heureEnClair, jourEnClair, telephonePublic } from "@/lib/reservationsPublic";
+import { ADRESSE_CONTACT, estJeton, heureEnClair, jourEnClair, lireGeste, telephonePublic } from "@/lib/reservationsPublic";
 import { estJour } from "@/lib/reservations";
 import { lireChoix } from "@/lib/reservationsEchanges";
 
@@ -14,7 +14,7 @@ import { lireChoix } from "@/lib/reservationsEchanges";
  * la veille) ou annule, avec une question avant d'annuler. Pour modifier, il écrit à l'adresse de contact.
  * Quand le restaurant lui propose un nouvel horaire (25/12/2026), la page le montre à côté de l'horaire actuel, avec
  * deux boutons : « J'accepte » et « Je garde mon horaire ». Les boutons de l'e-mail mènent ici (`&choix=accepter` ou
- * `&choix=garder` met en avant le bouton choisi) ; ouvrir le lien ne change rien, c'est l'appui sur la page qui répond.
+ * `&choix=garder`, `&geste=confirmer` ou `&geste=annuler` met en avant le bouton choisi) ; ouvrir le lien ne change rien, c'est l'appui sur la page qui répond.
  */
 const API = "/api/public/reservations/suivi";
 const PANNE = "Le suivi de votre réservation ne répond pas pour le moment. Réessayez dans un instant.";
@@ -57,12 +57,14 @@ export function SuiviReservation() {
   const r = parametres.get("r");
   // Le bouton de l'e-mail par lequel le client est arrivé : il est mis en avant, rien de plus
   const choix = lireChoix(parametres.get("choix"));
+  const geste = lireGeste(parametres.get("geste"));
   const jeton = estJeton(r) ? r : null;
   /** La dernière lecture, rangée avec le jeton qu'elle concerne : une lecture d'un autre lien ne s'affiche pas */
   const [lue, setLue] = useState<{ jeton: string; lecture: Lecture } | null>(null);
   /** Augmente à chaque « Réessayer » ou après un geste refusé : relance la lecture */
   const [essai, setEssai] = useState(0);
-  const [question, setQuestion] = useState(false);
+  // « Annuler » dans l'e-mail : la page s'ouvre sur la question ; rien n'est annulé sans la réponse du client
+  const [question, setQuestion] = useState(geste === "annuler");
   const [envoi, setEnvoi] = useState<Geste | null>(null);
   const [fait, setFait] = useState<Geste | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
@@ -76,7 +78,9 @@ export function SuiviReservation() {
   }, [jeton, essai]);
   // La question d'annulation prend la main à son ouverture : le lecteur d'écran la lit, le clavier y est
   const titreQuestion = useRef<HTMLParagraphElement>(null);
-  useEffect(() => { if (question) titreQuestion.current?.focus(); }, [question]);
+  // Arrivé par « Annuler », la question est là avant que la réservation soit lue : elle prend la main une fois à l'écran
+  const demande = question && lue?.lecture.etat === "lu" && lue.lecture.suivi.annulable;
+  useEffect(() => { if (demande) titreQuestion.current?.focus(); }, [demande]);
 
   const agir = async (action: Geste) => {
     if (!jeton || envoi) return;
@@ -143,11 +147,15 @@ export function SuiviReservation() {
         {fait && (
           <p role="status" style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>{FAIT[fait]}</p>
         )}
-        {s.proposition && <p style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>Nous vous proposons un nouvel horaire.</p>}
+        {s.proposition && !demande && <p style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>Nous vous proposons un nouvel horaire.</p>}
         {/* Arrivé par un bouton de l'e-mail alors que plus rien n'attend sa réponse (retiré, déjà répondu, heure passée) : la page le dit */}
         {choix && !s.proposition && !fait && !erreur && <p role="status" style={{ margin: 0, fontWeight: 700 }}>Il n&apos;y a plus de nouvel horaire en attente de votre réponse. Voici votre réservation telle qu&apos;elle est maintenant.</p>}
-        {!fait && !s.proposition && s.reconfirmable && <p style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>Merci de nous confirmer votre venue.</p>}
-        {s.proposition && (
+        {/* Second appui sur un bouton de l'e-mail, une fois le geste déjà fait : la page rassure */}
+        {geste && !fait && !erreur && !s.annulable && s.libelle === "annulée" && <p role="status" style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>Votre réservation est déjà annulée. Vous n&apos;avez rien d&apos;autre à faire.</p>}
+        {geste === "confirmer" && !s.proposition && !fait && !erreur && !s.reconfirmable && s.libelle === "confirmée" && <p role="status" style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>Votre réservation est confirmée. Vous n&apos;avez rien d&apos;autre à faire.</p>}
+        {!fait && !s.proposition && s.reconfirmable && !question && <p style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>Merci de nous confirmer votre venue.</p>}
+        {/* La question d'annuler est seule à l'écran : l'horaire proposé revient avec « Non, je la garde » */}
+        {s.proposition && !demande && (
           <div style={{ ...CARTE, display: "grid", gap: 10 }}>
             <div style={{ display: "grid", gap: 4 }}>
               <div style={{ color: MUTED, fontSize: 13.5 }}>Nouvel horaire proposé</div>
@@ -166,7 +174,7 @@ export function SuiviReservation() {
         </div>
         {erreur && <p role="alert" style={ERREUR}>{erreur}</p>}
 
-        {question ? (
+        {demande ? (
           <div style={{ ...CARTE, display: "grid", gap: 10 }}>
             <p ref={titreQuestion} tabIndex={-1} style={{ margin: 0, fontWeight: 700, outline: "none" }}>Voulez-vous vraiment annuler cette réservation ?</p>
             <p style={{ margin: 0, color: MUTED, fontSize: 13.5 }}>Votre table sera libérée.</p>

@@ -181,7 +181,7 @@ describe("e-mail du message", () => {
       "Votre table sera prête à 19 h 15.\nVous pouvez venir plus tôt.",
       "Le parking est derrière.",
       "Pour rappel, votre réservation chez Bello Mio :\nDate : samedi 26 décembre 2026\nHeure : 19 h 30\nPersonnes : 4",
-      `Pour retrouver votre réservation, ouvrez ce lien :\n${LIEN}`,
+      `Voir ma réservation : ${LIEN}`,
       `Pour toute question, répondez à ce mail, écrivez à ${ADRESSE_CONTACT} ou appelez-nous au 06 39 98 00 00.`,
       "A presto,\nPierre & Paul, et toute la squadra di Bello Mio",
     ].join("\n\n"));
@@ -189,7 +189,7 @@ describe("e-mail du message", () => {
   });
   it("sans lien ni téléphone : ni l'un ni l'autre, et « Bonjour, » sans prénom", () => {
     const c = texteMessage({ ...base, prenom: null });
-    expect(c.texte).not.toContain("ouvrez ce lien");
+    expect(c.texte).not.toContain("Voir ma réservation");
     expect(c.texte).not.toContain("appelez-nous");
     expect(c.texte).toContain(`Pour toute question, répondez à ce mail ou écrivez à ${ADRESSE_CONTACT}.`);
     verifierVoix(c.texte, null);
@@ -199,7 +199,7 @@ describe("e-mail du message", () => {
     expect(c.html).toContain("&lt;script&gt;alert(1)&lt;/script&gt; &lt;a href=&quot;https://piege.exemple&quot;&gt;ici&lt;/a&gt; &amp; &quot;fin&quot; l&#39;été");
     expect(c.html).not.toContain("<script");
     expect(c.html.match(/<a /g)).toHaveLength(1);
-    expect(c.html).toContain(`<a href="${LIEN}">`);
+    expect(c.html).toContain(`<a href="${LIEN}"`);
   });
   it("réservation annulée, non honorée ou déjà servie : l'e-mail ne la rappelle pas comme à venir et ne porte pas le lien", () => {
     const annulee = texteMessage({ ...base, lien: LIEN, statut: "annulee" });

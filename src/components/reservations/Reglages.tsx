@@ -19,6 +19,7 @@ import {
   CADRES_REGLAGES, ETATS_ZONE, LIBELLE_ETAT_ZONE, LIBELLE_OBLIGATOIRE, LIBELLE_POSITION_JARDIN, LIBELLE_TYPE_PLUIE, LIBELLE_ZONE, PAS_POSSIBLES, POSITIONS_JARDIN,
   TRANCHES, TYPES_PLUIE, ZONES, debutFermeture, dureeTexte, estJourMois, fermetureEnClair, finFermeture, jourMoisEnClair, miseAJourDuCadre,
   type CadreReglages, type Capacites, type Fermeture, type Obligatoires, type ReglagesResa, type ServiceResa, type ZoneResa,
+  ETATS_MENU, LIBELLE_STATUT, RACCOURCIS_MAX,
 } from "@/lib/reservations";
 import {
   CRENEAU_VIDE, EXCEPTION_VIDE, FERMETURE_VIDE, NIVEAU_VIDE, apresEnregistrement, brouillonsDe, changerFermeture, cleOrdreGarde, cleSaisieGardee, controlerCadre, corpsCadre, creneauxProposes, lienReglagesCahier, listeCreneaux, memeBrouillon,
@@ -354,7 +355,12 @@ function Cadres({ donnees, slug, direction, sujet, nomme, relire, enregistres, p
         );
       }
       case "zones": return <CadreReglage titre="Zones par service" sous="En ligne : proposée au client sur le site. À la main : placée par l'équipe seulement. Fermée : jamais proposée sur ce service ; la fiche prévient si l'équipe y place quand même une réservation." {...commun("zones")}><CadreZones {...passe("zones")} /></CadreReglage>;
-      case "prise": return <CadreReglage titre="Prise de réservation" {...commun("prise")}><CadrePrise {...passe("prise")} /></CadreReglage>;
+      case "prise": return (
+        <>
+          <CadreReglage titre="Prise de réservation" {...commun("prise")}><CadrePrise {...passe("prise")} /></CadreReglage>
+          <CadreReglage titre="Boutons rapides de la liste" {...commun("raccourcis")}><CadreRaccourcis {...passe("raccourcis")} /></CadreReglage>
+        </>
+      );
       case "exceptions": return (
         <>
           <CadreReglage titre="Exceptions sur un service"
@@ -726,6 +732,20 @@ function CadreZones({ b, poser }: PropsCadre<"zones">) {
   );
 }
 
+/** Les états découverts en glissant une ligne de la liste ; l'ordre des appuis est celui des boutons */
+function CadreRaccourcis({ b, poser }: PropsCadre<"raccourcis">) {
+  const plein = b.etats.length >= RACCOURCIS_MAX;
+  return (
+    <Ligne libelle="En glissant une ligne vers la gauche" aide="Trois boutons au plus, dans l'ordre où vous les choisissez. Aucun choisi : la ligne ne glisse pas. Le bouton de couleur, à gauche de la ligne, garde tous les états.">
+      <Rangee gap={6}>
+        {ETATS_MENU.map((x) => {
+          const rang = b.etats.indexOf(x), choisi = rang >= 0;
+          return <button key={x} type="button" aria-pressed={choisi} disabled={!choisi && plein} style={{ ...filtre(choisi), opacity: !choisi && plein ? 0.5 : 1 }} onClick={() => poser({ etats: choisi ? b.etats.filter((y) => y !== x) : [...b.etats, x] })}>{choisi ? `${rang + 1}. ` : ""}{LIBELLE_STATUT[x]}</button>;
+        })}
+      </Rangee>
+    </Ligne>
+  );
+}
 function CadrePrise({ b, poser }: PropsCadre<"prise">) {
   return (
     <>

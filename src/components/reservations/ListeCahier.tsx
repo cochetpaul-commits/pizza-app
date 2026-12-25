@@ -4,6 +4,7 @@ import React, { useEffect, useRef, type CSSProperties } from "react";
 import { Clock, Search, X } from "lucide-react";
 import { ACCENT, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, FAIBLE, INFO, MAUVAIS, MUTED, OCRE_FONCE, OSWALD, SOMBRE, alpha, filtre, foncee, ligneSurlignee } from "@/components/ui/charte";
 import { useLargeur } from "@/components/reservations/PlanSalle";
+import { useRaccourcis, type Raccourci } from "@/components/reservations/RaccourcisLigne";
 import { COULEUR_STATUT } from "@/components/reservations/commun";
 import { EtiquettesResa, InfosResa, PastilleOption, PictoOrigine, fondCouleur, type InstantParis } from "@/components/reservations/Reperes";
 import { LIBELLE_STATUT, annuleeParClient, compte, nomComplet, type Reservation } from "@/lib/reservations";
@@ -121,7 +122,9 @@ const GRILLES: Record<FormeLigne, CSSProperties> = {
   serree: { gridTemplateColumns: "minmax(0, 1fr) 54px" },
 };
 
-export function LigneResa({ r, forme, retard, niveau, instant, catalogue, leverOption, gestes, ouvrirMenu, menuOuvert, annuler, allumee, echange }: {
+export function LigneResa({ raccourcis, tiree, tirer, r, forme, retard, niveau, instant, catalogue, leverOption, gestes, ouvrirMenu, menuOuvert, annuler, allumee, echange }: {
+  /** Les boutons rapides de cette ligne, et s'ils sont découverts (une seule ligne à la fois) */
+  raccourcis: Raccourci[]; tiree: boolean; tirer: (o: boolean) => void;
   r: Reservation; forme: FormeLigne; retard: boolean;
   /** Sa pastille VIP, son statut et sa fréquence, s'il en a */
   niveau: React.ReactNode; instant: InstantParis; catalogue: CatalogueEtiquettes | null; leverOption: (r: Reservation) => void;
@@ -129,6 +132,7 @@ export function LigneResa({ r, forme, retard, niveau, instant, catalogue, leverO
   /** Un nouvel horaire qui attend la réponse du client, ou une table à replacer après son accord */
   echange: string | null;
 }) {
+  const rapide = useRaccourcis(raccourcis, tiree, tirer);
   const efface = !compte(r) ? 0.55 : 1, option = etatOption(r, instant), temps = tempsATable(r, instant), etiquettes = (r.etiquettes ?? []).length > 0;
   // Juste après un geste : de quoi le reprendre s'il est parti trop vite
   const reprendre = annuler && <button type="button" style={{ ...BTN, padding: "0 12px", minHeight: 40, fontSize: 12.5, fontWeight: 600 }} aria-label={`Annuler le changement d'état de ${nomComplet(r)}`} onClick={(e) => { e.stopPropagation(); annuler(); }}>Annuler</button>;
@@ -158,11 +162,11 @@ export function LigneResa({ r, forme, retard, niveau, instant, catalogue, leverO
       )}
     </div>
   );
-  const ligne: CSSProperties = { cursor: "pointer", listStyle: "none", borderBottom: `1px solid ${BORD_LIGNE}`, display: "grid", ...GRILLES[forme], ...ligneSurlignee(COULEUR_STATUT[r.statut]), ...fondCouleur(r.couleur), ...(allumee ? { background: "#f5e9e2" } : {}) };
+  const ligne: CSSProperties = { position: "relative", overflow: "hidden", touchAction: "pan-y", cursor: "pointer", listStyle: "none", borderBottom: `1px solid ${BORD_LIGNE}`, display: "grid", ...GRILLES[forme], ...ligneSurlignee(COULEUR_STATUT[r.statut]), ...fondCouleur(r.couleur), ...(allumee ? { background: "#f5e9e2" } : {}) };
 
   // Volet étroit (téléphone, iPad couché) : tout s'aligne à gauche, l'heure et les couverts à droite, les tables dans leur colonne
   if (forme === "serree") return (
-    <li data-resa={r.id} {...gestes} style={ligne}>
+    <li data-resa={r.id} {...gestes} {...rapide.gestes} style={ligne}>
       <div style={{ minWidth: 0, padding: "8px 10px", display: "flex", alignItems: "flex-start", gap: 10 }}>
         {etat}
         <div style={{ flex: 1, minWidth: 0, display: "grid", gap: 4 }}>
@@ -177,10 +181,11 @@ export function LigneResa({ r, forme, retard, niveau, instant, catalogue, leverO
       <div style={{ position: "relative", minWidth: 0, padding: "8px 4px", background: alpha(SOMBRE, 0.045), display: "flex", flexDirection: "column", justifyContent: "center", gap: 1, textAlign: "center", fontFamily: OSWALD, fontWeight: 700, fontSize: 15, lineHeight: 1.3, color: SOMBRE }}>
         <div style={{ opacity: efface }}>{colonneTables}{sansTable && inconnue}</div>
       </div>
+      {rapide.volet}
     </li>
   );
   return (
-    <li data-resa={r.id} {...gestes} style={{ ...ligne, padding: "7px 12px", columnGap: 8, rowGap: 3, alignItems: "center" }}>
+    <li data-resa={r.id} {...gestes} {...rapide.gestes} style={{ ...ligne, padding: "7px 12px", columnGap: 8, rowGap: 3, alignItems: "center" }}>
       <span style={{ gridArea: "heure", fontFamily: OSWALD, fontWeight: 700, fontSize: 14, color: SOMBRE, opacity: efface, fontVariantNumeric: "tabular-nums" }}>{r.heure}</span>
       <span style={{ gridArea: "nom", minWidth: 0, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "2px 6px" }}>{nom}<PictoOrigine origine={r.origine} />{niveau}{tard}{depuis}{reprendre}</span>
       <span style={{ gridArea: "couverts", position: "relative", textAlign: "right", whiteSpace: "nowrap", fontFamily: OSWALD, fontWeight: 700, fontSize: 15, opacity: efface }}>{couverts}</span>
@@ -189,6 +194,7 @@ export function LigneResa({ r, forme, retard, niveau, instant, catalogue, leverO
         {tables.length > 0 ? <span style={{ display: "inline-block", boxSizing: "border-box", minWidth: 34, maxWidth: "100%", background: "#fff", border: `1px solid ${BORD}`, borderRadius: 8, padding: "2px 6px", textAlign: "center", fontFamily: OSWALD, fontWeight: 700, fontSize: 13.5, lineHeight: 1.25, opacity: efface }}>{colonneTables}</span> : <>{colonneTables}{sansTable && inconnue}</>}
       </span>
       <div style={{ gridArea: "detail", minWidth: 0, alignSelf: "start", display: "grid", gap: 3 }}><InfosResa r={r} />{suite}</div>
+      {rapide.volet}
     </li>
   );
 }

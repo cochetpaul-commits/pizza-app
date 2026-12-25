@@ -144,9 +144,20 @@ Demande de Paul : en tapant un numéro, un nom ou un prénom, voir le client pro
 - La route ne sert pas à parcourir le fichier : 6 fiches, pas de page, pas de total, ni nom ni numéro dans les journaux. Il n'y a pas de limite au nombre de demandes.
 - Le bandeau du client reconnu (`ResumeClient`, allégé le 24/12/2026 : « ça fait trop gros ») : ni titre ni accord pour les e-mails. Nom, étiquettes à la suite (VIP, niveau, allergies, puis les autres), numéro et e-mail, puis « 3 venues · dernière le 24 décembre » et les absences. L'accord se lit sur la fiche client et dans les cases de la prise.
 
+## E-mails à la charte et gestes du doigt (25/12/2026)
+
+Demande de Paul. Écrit, pas encore en ligne.
+
+- **E-mails** (`composer`, `reservationsPublic.ts`) : fond crème, cadre blanc, nom du restaurant en terracotta, réservation dans un cadre, gros boutons. En tableaux, sans image. Le texte brut reste envoyé avec.
+- **Boutons** : confirmation « Voir ma réservation » et « Annuler ma réservation » ; rappel de la veille « Je confirme ma venue » et « J'annule ma réservation ». Ils mènent à `/reserver/suivi` avec `&geste=confirmer` ou `&geste=annuler`. **Ouvrir le lien ne change rien** : des messageries ouvrent les liens toutes seules. Le client approuve d'un appui sur la page.
+- **Adresse des liens** (`origineSuivi`) : `NEXT_PUBLIC_SITE_URL`, sinon `VERCEL_PROJECT_PRODUCTION_URL`, donnée par l'hébergeur.
+- **Boutons rapides** (`RaccourcisLigne.tsx`) : glisser une ligne vers la gauche découvre trois états au plus (réglage `raccourcis`, au départ Assis, Terminé, Annulé). Seuls ceux de `etatsProposes` s'affichent. Glisser ne change rien, c'est l'appui qui agit.
+- **Balayage** (`useBalayage.ts`) : salle suivante sur le plan, mois et semaine dans le calendrier. Une salle plus large que l'écran défile d'abord ; le balayage compte une fois au bout. L'appui long reste le glisser d'une réservation.
+- **Calendrier partagé** (`CalendrierMois.tsx`) : le cahier et « Autres » dans la prise de réservation, à la place du champ date du navigateur.
+
 ## Statistiques (25/12/2026)
 
-Page `/reservations/statistiques` (lien au bas de la liste du jour), route GET `/api/reservations/statistiques?du&au`, managers et direction. Règles pures : `reservationsStatistiques.ts`. Écrit le 25/12/2026, pas encore en ligne.
+Page `/reservations/statistiques` (lien au bas de la liste du jour), route GET `/api/reservations/statistiques?du&au`, managers et direction. Règles pures : `reservationsStatistiques.ts`.
 
 - La route ne rend que des nombres : aucun nom, numéro ni identifiant de client. Elle ne fait que lire. Une lecture en échec est dite, jamais un total partiel. À faire relire par la discussion Sécurité (nouvelle route).
 - La journée en cours n'est jamais comptée. Un an au plus. Comparaison avec la période d'avant de même longueur, seulement si le cahier était déjà tenu à son premier jour.
@@ -347,7 +358,7 @@ Tout le cahier a été écrit le 23/12/2026 (27 commits ce jour-là, par des ses
 
 ## Pièges à éviter
 
-- **`NEXT_PUBLIC_SITE_URL`** : sans cette variable (en https), aucun lien de suivi n'est fabriqué, aucun rappel ne part, et la proposition d'horaire est refusée. Les e-mails de confirmation partent alors sans lien.
+- **`NEXT_PUBLIC_SITE_URL`** : sans cette variable (en https) ni celle de l'hébergeur (`VERCEL_PROJECT_PRODUCTION_URL`), aucun lien de suivi n'est fabriqué, aucun rappel ne part, et la proposition d'horaire est refusée. Les e-mails de confirmation partent alors sans lien.
 - **Autres variables** : `RESEND_API_KEY` (sans elle aucun e-mail ne part), `RESEND_FROM` (sinon une adresse d'expéditeur par défaut écrite dans `courriel.ts`), `CRON_SECRET` (sans elle le rappel ne tourne pas), `SUPABASE_SERVICE_ROLE_KEY` (sert aussi de secret aux empreintes des essais).
 - Hors production (aperçu Vercel, poste local), les e-mails ne partent que vers le domaine interne (`envoiGardeFou.ts`) : un essai vers une adresse extérieure répond « non envoyé », ce n'est pas une panne.
 - Le code tolère des migrations non appliquées (jeton, journal, proposition, colonnes d'import) : l'écran marche « comme avant » et certaines fonctions répondent 409. Un comportement étrange peut donc venir d'une migration manquante.

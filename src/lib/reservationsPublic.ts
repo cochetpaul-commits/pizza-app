@@ -220,33 +220,65 @@ export function doitConfirmer(c: {
 }
 
 /**
- * Une ligne d'e-mail : du texte, une adresse à suivre (écrite en clair dans le texte, en lien dans le html), ou un
- * bouton (son libellé puis l'adresse dans le texte ; un lien en forme de bouton dans le html).
+ * Une ligne d'e-mail : du texte ; une information (« Date : … »), montrée en grand dans un cadre ; ou un bouton (son
+ * libellé puis l'adresse dans le texte brut). `ton` : le geste attendu est plein, l'autre est au trait, l'annulation en rouge.
  */
-export type LigneCourriel = string | { lien: string; bouton?: string };
+export type TonBouton = "plein" | "trait" | "annuler";
+export type LigneCourriel = string | { info: string; valeur: string } | { lien: string; bouton: string; ton?: TonBouton };
 export type Courriel = { objet: string; texte: string; html: string };
 export const SIGNATURE: LigneCourriel[] = ["A presto,", "Pierre & Paul, et toute la squadra di Bello Mio"];
 export const salut = (prenom: string | null | undefined): LigneCourriel[] => { const p = (prenom ?? "").trim(); return [p ? `Bonjour ${p},` : "Bonjour,"]; };
-export const rendezVous = (c: { jour: string; heure: string; couverts: number }): LigneCourriel[] => [`Date : ${jourEnClair(c.jour)}`, `Heure : ${heureEnClair(c.heure)}`, `Personnes : ${c.couverts}`];
-const BOUTON_COURRIEL = "display: inline-block; padding: 10px 18px; margin: 4px 0; border-radius: 20px; border: 1px solid #1a1a1a; color: #1a1a1a; background: #ffffff; font-weight: bold; text-decoration: none;";
-/** Met en page des blocs de lignes : texte brut et html, où tout est échappé (le prénom vient d'un inconnu) */
-export function composer(objet: string, blocs: LigneCourriel[][]): Courriel {
-  const enTexte = (l: LigneCourriel) => (typeof l === "string" ? l : l.bouton ? `${l.bouton} : ${l.lien}` : l.lien);
-  const enHtml = (l: LigneCourriel) => (typeof l === "string" ? echapperHtml(l)
-    : l.bouton ? `<a href="${echapperHtml(l.lien)}" style="${BOUTON_COURRIEL}">${echapperHtml(l.bouton)}</a>`
-    : `<a href="${echapperHtml(l.lien)}">${echapperHtml(l.lien)}</a>`);
+export const rendezVous = (c: { jour: string; heure: string; couverts: number }): LigneCourriel[] => [{ info: "Date", valeur: jourEnClair(c.jour) }, { info: "Heure", valeur: heureEnClair(c.heure) }, { info: "Personnes", valeur: String(c.couverts) }];
+
+/**
+ * L'habillage des e-mails (25/12/2026, demande de Paul) : la charte de la maison (fond crème, cadre blanc, terracotta),
+ * le nom du restaurant en tête, un titre qui dit tout, la réservation dans un cadre, de gros boutons. En tableaux, avec les
+ * largeurs et les fonds en attributs et les styles écrits sur chaque balise : Outlook sur ordinateur ignore le reste (il montre des coins droits). Aucune image : rien à « afficher », rien de suivi.
+ */
+const C = { creme: "#f2ede4", texte: "#1a1a1a", gris: "#6b6257", bord: "#ddd6c8", accent: "#D4775A", rouge: "#a8322a" };
+const POLICE = "'DM Sans', Arial, Helvetica, sans-serif", TITRE = "Oswald, 'Arial Narrow', Arial, Helvetica, sans-serif";
+const TONS: Record<TonBouton, { fond: string; texte: string; bord: string }> = {
+  plein: { fond: C.accent, texte: "#ffffff", bord: C.accent },
+  trait: { fond: "#ffffff", texte: C.texte, bord: C.texte },
+  annuler: { fond: "#ffffff", texte: C.rouge, bord: C.rouge },
+};
+/** Met en page des blocs de lignes : texte brut et html, où tout est échappé (le prénom vient d'un inconnu). `titre` : la grande ligne du haut */
+export function composer(objet: string, blocs: LigneCourriel[][], habillage: { etabNom: string; titre: string }): Courriel {
+  const e = echapperHtml;
+  const enTexte = (l: LigneCourriel) => (typeof l === "string" ? l : "info" in l ? `${l.info} : ${l.valeur}` : `${l.bouton} : ${l.lien}`);
+  const bloc = (b: LigneCourriel[]): string => {
+    const texte = b.filter((l) => typeof l === "string"), infos = b.filter((l) => typeof l === "object" && "info" in l), boutons = b.filter((l) => typeof l === "object" && "lien" in l);
+    return [
+      texte.length ? `<p style="margin: 0 0 16px;">${texte.map((l) => e(l).replace(/ ([:?!])/g, "&nbsp;$1")).join("<br>")}</p>` : "",
+      infos.length ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin: 0 0 20px; background: ${C.creme}; border-radius: 12px;"><tr><td style="padding: 14px 18px;">${infos.map((l) => `<p style="margin: 3px 0; font-size: 17px;"><span style="color: ${C.gris}; font-size: 14px;">${e(l.info)} : </span><b>${e(l.valeur)}</b></p>`).join("")}</td></tr></table>` : "",
+      ...boutons.map((l) => {
+        const t = TONS[l.ton ?? "trait"];
+        return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin: 0 0 12px; border-collapse: separate;"><tr><td align="center" bgcolor="${t.fond}" style="background: ${t.fond}; border: 2px solid ${t.bord}; border-radius: 28px; padding: 0;"><a href="${e(l.lien)}" style="display: block; padding: 14px 18px; font-size: 17px; line-height: 22px; font-weight: bold; text-align: center; text-decoration: none; color: ${t.texte};">${e(l.bouton)}</a></td></tr></table>`;
+      }),
+    ].join("");
+  };
   return {
     objet,
     texte: blocs.map((b) => b.map(enTexte).join("\n")).join("\n\n"),
-    html: `<div style="font-family: Arial, Helvetica, sans-serif; font-size: 15px; line-height: 1.5; color: #1a1a1a;">${blocs.map((b) => `<p>${b.map(enHtml).join("<br>")}</p>`).join("")}</div>`,
+    html: `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><title>${e(objet)}</title></head>`
+      + `<body bgcolor="${C.creme}" style="margin: 0; padding: 0; background: ${C.creme};"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background: ${C.creme};"><tr><td align="center" style="padding: 24px 12px;">`
+      + `<table role="presentation" width="520" cellpadding="0" cellspacing="0" style="width: 100%; max-width: 520px;"><tr><td align="center" style="padding: 0 0 16px; font-family: ${TITRE}; font-size: 26px; font-weight: bold; letter-spacing: 3px; text-transform: uppercase; color: ${C.accent};">${e(habillage.etabNom)}</td></tr>`
+      + `<tr><td style="background: #ffffff; border: 1px solid ${C.bord}; border-radius: 14px; padding: 26px 22px 10px; font-family: ${POLICE}; font-size: 16px; line-height: 1.5; color: ${C.texte};">`
+      + `<h1 style="margin: 0 0 18px; font-family: ${TITRE}; font-size: 25px; line-height: 1.2; font-weight: bold; color: ${C.texte};">${e(habillage.titre)}</h1>`
+      + `${blocs.map(bloc).join("")}</td></tr></table></td></tr></table></body></html>`,
   };
 }
+
+/** Ce que les boutons d'un e-mail ajoutent au lien de suivi : la page prépare le geste, le client l'approuve d'un appui. Ouvrir le lien ne change rien (des messageries ouvrent les liens toutes seules). */
+export type GesteLien = "confirmer" | "annuler";
+export const lienGeste = (lien: string, geste: GesteLien): string => `${lien}${lien.includes("?") ? "&" : "?"}geste=${geste}`;
+export const lireGeste = (v: unknown): GesteLien | null => (v === "confirmer" || v === "annuler" ? v : null);
 
 /**
  * L'e-mail envoyé au client : après sa demande sur le site, après une réservation prise dans le cahier, ou quand une
  * demande en attente est confirmée. Voix de la maison : on vouvoie, on répond dès la première phrase, des phrases courtes,
  * pas de tiret de ponctuation. Sans prénom, « Bonjour, ». Le html est échappé : le prénom vient d'un inconnu.
- * Avec un lien de suivi, le client annule d'un appui ; sans lien, il écrit à l'adresse de contact.
+ * Avec un lien de suivi, des boutons ; sans lien, il écrit à l'adresse de contact.
  */
 export function texteConfirmation(c: Confirmation): Courriel {
   const attente = c.statut === "en_attente";
@@ -254,16 +286,17 @@ export function texteConfirmation(c: Confirmation): Courriel {
     salut(c.prenom),
     attente
       ? [`Votre demande de réservation chez ${c.etabNom} est bien reçue.`, "Elle attend la réponse du restaurant. Nous revenons vers vous pour la confirmer."]
-      : [`Votre réservation chez ${c.etabNom} est confirmée.`],
+      : [`Votre réservation chez ${c.etabNom} est confirmée.`, "Nous vous attendons."],
     rendezVous(c),
   ];
   if (c.jardinSouhaite) blocs.push(["Vous souhaitez le jardin. Nous vous y installons si la météo le permet.", "Au jardin, il n'y a pas de repli en salle en cas de mauvais temps."]);
   if (c.lien) {
-    blocs.push([attente ? "Pour suivre ou annuler votre demande, ouvrez ce lien :" : "Pour annuler votre réservation, ouvrez ce lien :", { lien: c.lien }]);
-    blocs.push([`Pour la modifier, ${joindre(c.telephone)}.`]);
+    blocs.push(["Un empêchement ? Prévenez-nous en un instant, sans appeler."]);
+    blocs.push([{ lien: c.lien, bouton: attente ? "Voir ma demande" : "Voir ma réservation", ton: "plein" }, { lien: lienGeste(c.lien, "annuler"), bouton: attente ? "Annuler ma demande" : "Annuler ma réservation", ton: "annuler" }]);
+    blocs.push([`Pour changer l'heure ou le nombre de personnes, ${joindre(c.telephone)}.`]);
   } else blocs.push([`Pour modifier ou annuler, ${joindre(c.telephone)}.`]);
   blocs.push(SIGNATURE);
-  return composer(attente ? `Votre demande de réservation chez ${c.etabNom}` : `Votre réservation chez ${c.etabNom}`, blocs);
+  return composer(attente ? `Votre demande de réservation chez ${c.etabNom}` : `Votre réservation chez ${c.etabNom}`, blocs, { etabNom: c.etabNom, titre: attente ? "Demande bien reçue" : "Votre table est réservée" });
 }
 
 /**
@@ -376,16 +409,16 @@ export function doitRappeler(c: {
 }
 
 export type Rappel = { etabNom: string; prenom?: string | null; jour: string; heure: string; couverts: number; lien: string; /** Le téléphone du restaurant, s'il est réglé */ telephone?: string | null };
-/** Le rappel de la veille : on demande au client de confirmer sa venue ou d'annuler, d'un appui sur le lien */
+/** Le rappel de la veille : on demande au client de confirmer sa venue ou d'annuler, par deux boutons */
 export function texteRappel(c: Rappel): Courriel {
   return composer(`Votre réservation de demain chez ${c.etabNom}`, [
     salut(c.prenom),
     [`Votre table chez ${c.etabNom} est réservée pour demain.`, "Merci de nous confirmer votre venue."],
     rendezVous(c),
-    ["Pour confirmer ou annuler, ouvrez ce lien :", { lien: c.lien }],
-    [`Pour modifier la réservation, ${joindre(c.telephone)}.`],
+    [{ lien: lienGeste(c.lien, "confirmer"), bouton: "Je confirme ma venue", ton: "plein" }, { lien: lienGeste(c.lien, "annuler"), bouton: "J'annule ma réservation", ton: "annuler" }],
+    [`Pour changer l'heure ou le nombre de personnes, ${joindre(c.telephone)}.`],
     SIGNATURE,
-  ]);
+  ], { etabNom: c.etabNom, titre: "À demain ?" });
 }
 
 export type Annulation = { etabNom: string; prenom?: string | null; jour: string; heure: string; couverts: number; /** Le téléphone du restaurant, s'il est réglé */ telephone?: string | null };
@@ -397,7 +430,7 @@ export function texteAnnulation(c: Annulation): Courriel {
     rendezVous(c),
     [`Pour réserver à nouveau, ${joindre(c.telephone)}.`],
     SIGNATURE,
-  ]);
+  ], { etabNom: c.etabNom, titre: "Réservation annulée" });
 }
 
 /** Essais par adresse de connexion sur la page de suivi (lecture et geste comptent), sur la même fenêtre de dix minutes */
