@@ -89,6 +89,14 @@ Aucune demande inachevée relevée dans cette transcription : le cahier de rése
 
 Chantier « remplacer Combo avant fin mars 2027 ». Beaucoup est en ligne ; voici ce qui manque.
 
+0. **Un seul bouton de vue, comme dans Combo : Jour, Semaine, Mois, Étiquettes** — 25/12 (quatre captures de Combo). *Jamais commencé.* Dans Combo on clique sur ce bouton, la vue change, et on modifie le planning en glissant les plages horaires dans la vue. État de l'appli, vérifié dans le code le 25/12 :
+   - pas de bouton de vue sur ordinateur : la grille Semaine est toujours affichée, la frise du jour est dessous, le Mois est une autre page ;
+   - aucune vue par étiquette, donc pas de barre « heure de coupure » entre midi et soir ;
+   - pas de cadenas sur les jours verrouillés dans la vue Mois, pas de recherche d'un collaborateur, pas de compteur d'alertes par jour ;
+   - le type « Repos hebdomadaire » n'existe pas dans les absences, et une demi-journée d'absence ne se saisit pas ;
+   - on ne change les horaires en glissant que dans la frise du jour, sur ordinateur.
+   Avant de construire : attendre le rapport de l'audit de Combo (`docs/briefs/BRIEF-AUDIT-COMBO.md`, partie A).
+
 1. **Verrouiller les périodes de paie** — 23/12. *Jamais commencé* : demande une nouvelle table, donc un accord explicite. Indice : rien dans le code.
 2. **Repos compensateur** — 18/12 au 23/12. *Fait en partie* : le compteur est en ligne ; il manque le premier solde de départ réel et la comparaison avec Combo. *En attente du gérant*.
 3. **Fichier SILAE de Piccola Mia** — 23/12. *Fait en partie* : Combo écrit des libellés, l'appli des codes ; à trancher avec le cabinet. Le code des heures à 25 % n'est pas confirmé.

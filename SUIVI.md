@@ -174,6 +174,7 @@ complète en double avant.
 - Rien de ce qui a été livré le 23/12 n'a été essayé depuis un vrai compte.
 
 **Reste à faire, par priorité**
+0. Lancer l'audit de Combo avec le brief `docs/briefs/BRIEF-AUDIT-COMBO.md` (paramètres des deux établissements, quatre vues du planning), puis régler l'appli d'après le rapport. Demande du 25/12 : un seul bouton de vue Jour, Semaine, Mois, Étiquettes.
 1. Caler le fichier SILAE de Piccola Mia avec le cabinet.
 2. Une paie complète en double avec Combo (janvier), écart par écart.
 3. Verrouillage des périodes de paie (nouvelle table : accord nécessaire).
