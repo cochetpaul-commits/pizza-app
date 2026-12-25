@@ -30,7 +30,7 @@ Le détail de chaque domaine est dans `docs/domaines/`. Les demandes jamais term
 | 1 | Deux routes de l'assistant (`/api/claude`, `/api/claude/insights`) sans contrôle de rôle ni d'établissement. Vérifié. **Corrigé sur la branche `claude/affectionate-fermi-1lsc0x` le 25/12/2026, pas encore en ligne** | Tout compte connecté, même équipier, peut lire les ventes d'un établissement | Socle |
 | 2 | PDF de devis et de factures clients sans contrôle de rôle. Vérifié. **Corrigé sur la branche `claude/affectionate-fermi-1lsc0x` le 25/12/2026, pas encore en ligne** | Tout compte connecté peut sortir un document avec les coordonnées d'un client | Événementiel |
 | 3 | À la création d'un produit, des allergènes devinés d'après le nom semblent être enregistrés **(à vérifier)** | Contraire à la règle « seul Paul enregistre des allergènes » | Produits |
-| 4 | Le quiz calculait les allergènes à l'ancienne. **Corrigé le 25/12/2026 sur la branche `claude/magical-fermi-96kjqq`, pas encore en ligne** : même calcul que la Carte | Reste : 75 plats sur 76 ont une fiche incomplète (produits sans allergènes renseignés), le quiz ne pose donc presque plus de question d'allergène tant que les produits ne sont pas renseignés | Cave et quiz |
+| 4 | Le quiz calculait les allergènes à l'ancienne. **Corrigé, en ligne le 25/12/2026** : même calcul que la Carte | Reste : 75 plats sur 76 ont une fiche incomplète (produits sans allergènes renseignés), le quiz ne pose donc presque plus de question d'allergène tant que les produits ne sont pas renseignés | Cave et quiz |
 | 5 | Corbeille des fiches : la fiche supprimée serait gardée sans ses ingrédients **(à vérifier)** | Une fiche supprimée par erreur ne serait pas récupérable en entier | Cuisine |
 | 6 | Code tablette : un responsable peut viser un salarié d'un autre établissement. Vérifié. **Corrigé sur la branche `claude/affectionate-fermi-1lsc0x` le 25/12/2026, pas encore en ligne** | Changement du code d'une personne qui n'est pas de son équipe | Socle |
 | 7 | Supprimer une réservation était permis à toute personne qui a le cahier. **Corrigé, en ligne le 24/12/2026** : managers et direction seulement, les autres ont « Annulé » | Aucune, à relire par la discussion Sécurité | Réservations |
@@ -216,13 +216,13 @@ complète en double avant.
 - Anciens accords archivés, jamais supprimés par la migration.
 
 **Bugs et fragilités connus**
-- Allergènes du quiz : branchés sur le calcul commun le 25/12/2026 (branche `claude/magical-fermi-96kjqq`, à mettre en ligne avec l'accord de Paul). Presque aucune question d'allergène tant que les produits ne sont pas renseignés (297 produits de fiches sans information).
+- Allergènes du quiz : branchés sur le calcul commun, en ligne le 25/12/2026. Presque aucune question d'allergène tant que les produits ne sont pas renseignés (297 produits de fiches sans information).
 - L'écran supprime réellement un accord : la règle « on archive » n'est tenue que par la migration.
 - Le réglage de la grille des vins est lu mais aucun écran ne l'écrit.
 - `/recettes/vin/[id]` est un ancien écran sans garde d'accès, sans lien avec la Cave.
 
 **Reste à faire**
-1. Mettre en ligne le quiz branché sur le calcul commun des allergènes (fait sur la branche, accord de Paul attendu).
+1. Renseigner les allergènes des produits utilisés dans les fiches (Paul, avec les étiquettes) pour que le quiz repose des questions d'allergènes.
 2. Décider si chaque vin doit être relié à un produit de la base (question reposée à Paul le 25/12/2026 : 15 vins reliés, 29 retrouvés par le nom de la touche de caisse, 12 sans produit sur 56).
 3. Passage de synchronisation avec Popina pour la nouvelle carte, annoncé et pas fait.
 
