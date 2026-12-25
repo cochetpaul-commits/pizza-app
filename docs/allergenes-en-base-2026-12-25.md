@@ -99,7 +99,14 @@ Le nom seul ne donnait rien (ou moins) : ces listes viennent d'une saisie. À ga
 
 - CREME BALSAMIQUE IGP (Bello Mio et Piccola Mia) : « Sulfites » en base, alors que le nom faisait deviner « Lait ». Correction faite à la main, à garder.
 
-## Ce que Paul peut décider
+## Décision de Paul (25/12/2026) : choix 3
+
+Seuls les cas signalés sont remis à « non renseigné » : 93 produits, dont la liste exacte, restaurant par restaurant, est dans
+`supabase/migrations/20261230100000_allergenes_devines_remis_a_verifier.sql` (retour arrière dans `supabase/retour-arriere/`).
+Le script est prêt et essayé sur une base locale ; **il n'a pas été lancé sur la vraie base**. Il attend la relecture de la discussion Sécurité,
+la sauvegarde et l'accord de Paul. Les 167 autres listes du groupe A restent en place.
+
+## Les trois choix qui étaient proposés
 
 1. **Tout vérifier produit par produit**, étiquettes en main, dans la fiche produit. C'est le plus sûr, mais il y a 260 fiches.
 2. **Remettre le groupe A à « non renseigné »** en une fois. Les fiches techniques concernées afficheraient alors « Allergènes à vérifier avec la cuisine », et les allergènes devinés resteraient proposés. Paul les enregistre ensuite au fil des vérifications. Rien n'est perdu : la devinette se recalcule à partir du nom.
