@@ -8,7 +8,6 @@ import * as path from "node:path";
 import * as fs from "node:fs/promises";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { detectCategoryFromName, normalizeIngredientName } from "@/lib/invoices/categoryDetector";
-import { detectAllergensFromName } from "@/lib/invoices/allergenDetector";
 import { extractPackFromName, extractVolumeFromName, extractWeightGFromName, extractWeightFromName } from "@/lib/invoices/utils";
 import type { Category } from "@/types/ingredients";
 import { aliasFournisseur, chargerIndexFiches, trouverFiche, estLigneDeFrais, cleReference, estFournisseurInterne, canoniserNomFournisseur } from "@/lib/invoices/rapprochement";
@@ -410,8 +409,6 @@ export async function runImport(options: {
         pieceVolumeMl = 750;
       }
 
-      const allergens = detectAllergensFromName(nm);
-
       // piece_weight_g : valeur parsée si unité pièce et pas de volume détecté
       let pieceWeightG: number | null = null;
       if (l.unit === "pc" && pieceVolumeMl == null) {
@@ -435,7 +432,8 @@ export async function runImport(options: {
         name: nm,
         import_name: nm, // clé stable pour les futurs imports — ne jamais modifier auto
         category: cat,
-        allergens: allergens.length ? allergens : null,
+        // Allergènes : jamais devinés à l'enregistrement (seul Paul les enregistre). Les fiches techniques proposent déjà les devinés « à vérifier ».
+        allergens: null,
         is_active: true,
         default_unit: defaultUnit,
         supplier: normalizedName,

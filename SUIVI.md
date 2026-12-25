@@ -29,7 +29,7 @@ Le détail de chaque domaine est dans `docs/domaines/`. Les demandes jamais term
 | 0 | **Les ventes de Piccola Mia n'arrivent plus depuis le 21/11/2026** (vérifié en base le 23/12). Il reste deux réglages à contrôler chez l'hébergeur, que seul Paul peut voir | Chiffre d'affaires de Piccola Mia vide sur la vue d'ensemble, marges et objectifs faux depuis un mois | Pilotage |
 | 1 | Deux routes de l'assistant (`/api/claude`, `/api/claude/insights`) sans contrôle de rôle ni d'établissement **(à vérifier)** | Tout compte connecté, même équipier, peut lire les ventes d'un établissement | Socle |
 | 2 | PDF de devis et de factures clients sans contrôle de rôle **(à vérifier)** | Tout compte connecté peut sortir un document avec les coordonnées d'un client | Événementiel |
-| 3 | À la création d'un produit, des allergènes devinés d'après le nom semblent être enregistrés **(à vérifier)** | Contraire à la règle « seul Paul enregistre des allergènes » | Produits |
+| 3 | À la création d'un produit, des allergènes devinés d'après le nom étaient enregistrés (confirmé le 25/12/2026 : import de facture, récupération de produits, ajout à la main). **Corrigé sur la branche `claude/adoring-fermat-bc52u5`, pas encore en ligne.** Restent 379 listes déjà en base, dont 363 sur des fiches créées par un import, impossibles à distinguer d'une saisie de Paul | Un produit dont le nom ne fait deviner qu'une partie des allergènes passe pour « vérifié » dans les fiches techniques | Produits |
 | 4 | Le quiz calcule encore les allergènes à l'ancienne | Un produit non renseigné y passe pour « sans allergène » : l'équipe apprend une réponse fausse | Cave et quiz |
 | 5 | Corbeille des fiches : la fiche supprimée serait gardée sans ses ingrédients **(à vérifier)** | Une fiche supprimée par erreur ne serait pas récupérable en entier | Cuisine |
 | 6 | Code tablette : un responsable peut viser un salarié d'un autre établissement **(à vérifier)** | Changement du code d'une personne qui n'est pas de son équipe | Socle |
@@ -94,8 +94,9 @@ complète en double avant.
 - Le contrôle « facture dans le Drive mais absente de Pennylane » est écrit « à brancher ».
 
 **Reste à faire**
-1. Trancher la règle des baisses de prix : garder le seuil de 20 %, ou tout faire valider.
-2. Vérifier l'enregistrement d'allergènes à la création d'un produit (priorité 3).
+1. Règle des baisses de prix : **tranché par Paul le 25/12/2026, le seuil de 20 % est gardé.** Reste à passer en revue les 100 baisses en attente dans Lignes en attente (la plus ancienne du 03/10/2026 ; 14 décidées depuis octobre).
+2. Allergènes à la création d'un produit (priorité 3) : correction du code prête sur une branche, à montrer à Paul puis fusionner. Ensuite, traiter les 379 listes déjà en base (changement de la vraie base : discussion Sécurité, sauvegarde, accord de Paul).
+   La fiche produit ne sait pas enregistrer « vérifié, aucun allergène » (une liste vide est écrite comme « non renseigné ») et ne propose pas les allergènes devinés : à reprendre.
 3. Tests sur le moteur d'import.
 4. Ménage du code mort (ancien import par e-mail, anciens analyseurs).
 
