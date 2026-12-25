@@ -113,12 +113,17 @@ complète en double avant.
 - Parcours réel d'une commande : brouillon, (validée), envoyée, reçue. L'ancien `CLAUDE.md` en décrivait un autre.
 - Les conditionnements se règlent sur la fiche produit, pas sur l'article du bon.
 - Franco en bouteilles : pas de blocage côté serveur trouvé **(à vérifier)**.
-- Trois routes du stock ne vérifient que l'établissement, pas le rôle **(à vérifier)**.
+- Droits des routes du stock : vérifié le 25/12/2026, quatre routes trop ouvertes (doses, recalcul des sorties,
+  ajustement manuel, prix dans la proposition de commande). Correction prête sur la branche
+  `claude/optimistic-fermi-xytu27`, **pas en ligne** : à relire par la discussion Sécurité, puis accord de Paul.
 - Deux modes d'inventaire coexistent ; on ne sait pas lequel sert.
 - Le garde-fou d'envoi ne couvre pas le partage par messagerie.
 
 **Reste à faire**
-1. Relire les bons de commande avec les factures de la nouvelle carte.
+1. Relire les bons de commande avec les factures de la nouvelle carte (servie depuis le 17/12/2026). Fait le 25/12 pour
+   Maël à Bello Mio (facture du 18/12) : trois articles remis sur le bon (brocoli, pois gourmand, jambon rôti entier),
+   appliqué en base le 25/12 après sauvegarde. Reste : Piccola Mia, Pomona / Terre Azur, Metro, Carniato, Cozigou
+   (aucune facture depuis le 17/12 dans la base), l'huile pimentée Maël sans fiche, 14 articles du bon Maël plus achetés.
 2. Vérifier les droits des routes du stock.
 3. Choisir un seul mode d'inventaire.
 
