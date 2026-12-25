@@ -94,7 +94,7 @@ const PICTO = { sonne: PhoneIncoming, en_ligne: Phone, repondu: Phone, manque: P
 function Carte({ appel: a, reponse, aller }: { appel: AppelVu; reponse: ReponseAppels; aller: (suite: string) => void }) {
   const Picto = PICTO[a.situation], couleur = a.essai && a.finiLe ? MUTED : a.situation === "manque" ? MAUVAIS : a.situation === "repondu" ? MUTED : BON, p = a.prochaine;
   return (
-    <section aria-label={libelleAppel(a)} style={{ width: "100%", maxWidth: 520, boxSizing: "border-box", background: "#fff", border: `1px solid ${BORD}`, borderRadius: 16, boxShadow: "0 6px 20px rgba(26,26,26,.10)", padding: 12, display: "grid", gap: 10, pointerEvents: "auto" }}>
+    <section aria-label={libelleAppel(a)} style={{ width: "100%", maxWidth: 520, boxSizing: "border-box", background: "#fff", border: `1px solid ${BORD}`, borderRadius: 16, padding: 12, display: "grid", gap: 10, pointerEvents: "auto" }}>
       <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
         <span aria-hidden="true" style={{ width: 44, height: 44, borderRadius: 14, flex: "none", display: "grid", placeItems: "center", background: alpha(couleur, 0.15), color: couleur }}><Picto size={22} /></span>
         <div style={{ flex: 1, minWidth: 0 }}>
