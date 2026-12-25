@@ -4,6 +4,7 @@
 --   le demi, ART1810, est déjà sur le bon).
 -- Le jambon cru de Parme 24 mois (ART0880) n'est pas touché : sa fiche « JAMBON CRU DE PARME 24 MOIS » est déjà sur le bon ;
 -- c'est son doublon « PIECES X 1 … » qui est hors bon, et il le reste.
+-- Appliqué dans la vraie base le 25/12/2026, après la sauvegarde lancée par Paul (3 lignes modifiées).
 -- Sauvegarde avant. Retour arrière : supabase/retour-arriere/20261229100000_commande_articles_remis_sur_le_bon_RETOUR.sql
 begin;
 update public.commande_articles

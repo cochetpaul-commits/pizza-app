@@ -119,7 +119,10 @@ complète en double avant.
 - Le garde-fou d'envoi ne couvre pas le partage par messagerie.
 
 **Reste à faire**
-1. Relire les bons de commande avec les factures de la nouvelle carte.
+1. Relire les bons de commande avec les factures de la nouvelle carte (servie depuis le 17/12/2026). Fait le 25/12 pour
+   Maël à Bello Mio (facture du 18/12) : trois articles remis sur le bon (brocoli, pois gourmand, jambon rôti entier),
+   appliqué en base le 25/12 après sauvegarde. Reste : Piccola Mia, Pomona / Terre Azur, Metro, Carniato, Cozigou
+   (aucune facture depuis le 17/12 dans la base), l'huile pimentée Maël sans fiche, 14 articles du bon Maël plus achetés.
 2. Vérifier les droits des routes du stock.
 3. Choisir un seul mode d'inventaire.
 
