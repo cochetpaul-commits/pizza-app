@@ -2,10 +2,12 @@
 
 import React, { useEffect, useId, useState, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
-import { ACCENT, ATTENTION, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, FAIBLE, INTERTITRE, MAUVAIS, MUTED, OSWALD, SOMBRE, TD, TH, filtre as pilule, h1 } from "@/components/ui/charte";
+import { ATTENTION, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, FAIBLE, INTERTITRE, MAUVAIS, MUTED, OSWALD, SOMBRE, TD, TH, filtre as pilule, h1 } from "@/components/ui/charte";
 import { EtatVide } from "@/components/ui/EtatVide";
 import { COULEUR_MIDI, COULEUR_SOIR, nombre, pct } from "@/components/analyse/gabarit";
 import { ETIQUETTE, message } from "@/components/reservations/commun";
+import { StatistiquesClients } from "@/components/reservations/StatistiquesClients";
+import { AIDE, Cadre, LigneBarre, dater, long, pluriel, pourcent } from "@/components/reservations/statistiquesCommun";
 import { useBureau, useLargeurMin } from "@/hooks/useBureau";
 import { useEtablissement } from "@/lib/EtablissementContext";
 import { getParisDate } from "@/lib/dateHelpers";
@@ -16,7 +18,7 @@ import { graduations, grouper, nombreJours, part, pasPour, tauxAnnulation, tauxN
 
 /**
  * Les statistiques du cahier (25/12/2026), pour les managers et la direction : couverts, remplissage, no-shows, annulations,
- * origine des réservations, nouveaux clients. Tout est compté par /api/reservations/statistiques, qui ne rend aucun nom.
+ * origine des réservations, nouveaux clients. Tout est compté par /api/reservations/statistiques, qui ne rend aucun nom ; dessous, le fichier clients (StatistiquesClients).
  * La journée en cours n'est jamais comptée. Chaque graphique a ses chiffres écrits, ou en tableau.
  */
 type Lue = { cle: string; du: string; au: string; debutCahier: string | null; stats: Statistiques; clients: StatClients; precedent: { du: string; au: string; stats: StatService } | null };
@@ -24,27 +26,13 @@ const PERIODES = [["7j", "7 jours"], ["30j", "30 jours"], ["3m", "3 mois"], ["12
 type Periode = (typeof PERIODES)[number][0];
 const JOURS = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"];
 const bornes = (p: Periode, hier: string) => ({ du: p === "7j" ? decalerJour(hier, -6) : p === "30j" ? decalerJour(hier, -29) : decalerJour(moisAvant(hier, p === "3m" ? 3 : 12), 1), au: hier });
-const dater = (j: string, o: Intl.DateTimeFormatOptions) => new Date(`${j}T12:00:00Z`).toLocaleDateString("fr-FR", { timeZone: "UTC", ...o });
-const long = (j: string) => dater(j, { day: "numeric", month: "long", year: "numeric" });
-const pourcent = (n: number | null) => (n == null ? "–" : pct(n, n > 0 && n < 10 ? 1 : 0));
-const pluriel = (n: number, mot: string) => `${nombre(n)} ${mot}${n > 1 ? "s" : ""}`;
 const nomGroupe = (g: Groupe, pas: Pas) => (pas === "jour" ? dater(g.du, { weekday: "long", day: "numeric", month: "long" }) : pas === "mois" ? dater(g.du, { month: "long", year: "numeric" }) : `du ${dater(g.du, { day: "numeric", month: "short" })} au ${dater(g.au, { day: "numeric", month: "short" })}`);
 const nomCourt = (g: Groupe, pas: Pas) => (pas === "mois" ? dater(g.du, { month: "short" }) : dater(g.du, { day: "numeric", month: "numeric" }));
 const remplissage = (s: StatService) => (s.placesAbri == null ? null : part(s.abri, s.placesAbri));
 
 const DROITE: CSSProperties = { ...TD, textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" };
 const TH_D: CSSProperties = { ...TH, textAlign: "right" };
-const AIDE: CSSProperties = { fontSize: 13, color: MUTED, lineHeight: 1.45 };
 
-function Cadre({ titre, sous, children }: { titre: string; sous?: ReactNode; children: ReactNode }) {
-  return (
-    <section style={{ ...CADRE, padding: 16, minWidth: 0 }}>
-      <h2 style={{ fontFamily: OSWALD, fontSize: 16, fontWeight: 600, textTransform: "uppercase", letterSpacing: ".02em", margin: 0 }}>{titre}</h2>
-      {sous && <div style={{ ...AIDE, marginTop: 4 }}>{sous}</div>}
-      <div style={{ marginTop: 12 }}>{children}</div>
-    </section>
-  );
-}
 function Chiffre({ libelle, valeur, sous, couleur = SOMBRE }: { libelle: string; valeur: string; sous: ReactNode; couleur?: string }) {
   return (
     <div style={{ ...CADRE, padding: "12px 14px", minWidth: 0 }}>
@@ -103,16 +91,6 @@ function BarresCouverts({ groupes, pas, debutCahier }: { groupes: Groupe[]; pas:
           </table>
         </div>
       </details>
-    </div>
-  );
-}
-
-/** Une ligne avec sa barre : le chiffre est toujours écrit */
-function LigneBarre({ nom, valeur, detail, taux }: { nom: string; valeur: string; detail?: string; taux: number }) {
-  return (
-    <div style={{ display: "grid", gap: 4 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", gap: 10, fontSize: 13.5 }}><span style={{ fontWeight: 600 }}>{nom}</span><span style={{ textAlign: "right" }}><b>{valeur}</b>{detail && <span style={{ color: MUTED }}> · {detail}</span>}</span></div>
-      <div aria-hidden="true" style={{ height: 8, borderRadius: 4, background: BORD_LIGNE, overflow: "hidden" }}><div style={{ height: "100%", width: `${Math.min(100, taux)}%`, background: ACCENT, borderRadius: 4 }} /></div>
     </div>
   );
 }
@@ -212,5 +190,5 @@ export function StatistiquesCahier() {
       </div>
     );
   };
-  return <div style={cadrePage}>{tete}{filtres}{corps()}</div>;
+  return <div style={cadrePage}>{tete}{filtres}{corps()}<StatistiquesClients key={etabId} etabId={etabId} large={large} /></div>;
 }

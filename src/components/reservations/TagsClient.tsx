@@ -38,10 +38,10 @@ const TAG: CSSProperties = { display: "inline-flex", alignItems: "center", gap: 
 const DESSIN_SEUL: CSSProperties = { display: "inline-flex", flex: "none" };
 
 /** Le statut d'un client selon ses visites ; rien tant qu'aucun statut n'est réglé, ou que ses visites n'ont pas été lues (null) */
-export function TagStatut({ niveaux: regles, venues, court = false }: { niveaux: readonly NiveauHabitue[] | null | undefined; venues: number | null | undefined; court?: boolean }) {
+export function TagStatut({ niveaux: regles, venues, court = false, titre: dit }: { niveaux: readonly NiveauHabitue[] | null | undefined; venues: number | null | undefined; court?: boolean; /** À la place du nombre de visites, quand le tag désigne un groupe de clients */ titre?: string }) {
   if (venues == null || !regles?.length) return null;
   const niveaux = niveauxActuels(regles);
-  const n = niveauClient(niveaux, venues), nom = n?.nom ?? CLIENT_NORMAL, couleur: TeinteNiveau = n?.couleur ?? "gris", titre = `${nom} : ${venues} visite${venues > 1 ? "s" : ""}`;
+  const n = niveauClient(niveaux, venues), nom = n?.nom ?? CLIENT_NORMAL, couleur: TeinteNiveau = n?.couleur ?? "gris", titre = dit ?? `${nom} : ${venues} visite${venues > 1 ? "s" : ""}`;
   const visage = <VisageClient visage={visageDuNiveau(niveaux, n)} couleur={couleur} />;
   return court ? <span role="img" aria-label={titre} title={titre} style={DESSIN_SEUL}>{visage}</span> : <span title={titre} style={{ ...TAG, color: COULEUR_NIVEAU[couleur] }}>{visage}{nom}</span>;
 }
