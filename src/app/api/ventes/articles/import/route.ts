@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { etabAccessDenied } from "@/lib/getEtablissement";
 
 export const runtime = "nodejs";
 
@@ -23,6 +24,9 @@ export async function POST(req: NextRequest) {
     if (!etabId) {
       return NextResponse.json({ error: "etablissement_id requis." }, { status: 400 });
     }
+    // Écrit les articles de vente d'un établissement (25/12/2026) : responsables de cet établissement seulement
+    const refus = await etabAccessDenied(req, etabId, ["group_admin", "manager"]);
+    if (refus) return refus;
 
     const text = await file.text();
     const lines = text.split(/\r?\n/).filter(l => l.trim());

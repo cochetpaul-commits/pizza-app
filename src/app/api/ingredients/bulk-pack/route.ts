@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { roleDenied } from "@/lib/getEtablissement";
 
 /**
  * POST /api/ingredients/bulk-pack
@@ -15,6 +16,9 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
  * }
  */
 export async function POST(req: NextRequest) {
+  // Conditionnements de tout un fournisseur (25/12/2026) : responsables seulement. Aucun écran ne l'appelle plus.
+  const refus = await roleDenied(req, ["group_admin", "manager"]);
+  if (refus) return refus;
   try {
     const body = await req.json();
     const { supplier_id, pack_count, pack_each_qty, pack_each_unit } = body;
@@ -92,6 +96,8 @@ export async function POST(req: NextRequest) {
  * Also returns offers that already have pack_count set.
  */
 export async function GET(req: NextRequest) {
+  const refus = await roleDenied(req, ["group_admin", "manager"]);
+  if (refus) return refus;
   const supplierId = req.nextUrl.searchParams.get("supplier_id");
   if (!supplierId) {
     return NextResponse.json({ error: "supplier_id requis" }, { status: 400 });

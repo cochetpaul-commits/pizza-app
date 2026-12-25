@@ -27,17 +27,17 @@ Le détail de chaque domaine est dans `docs/domaines/`. Les demandes jamais term
 | # | Sujet | Risque concret | Domaine |
 |---|---|---|---|
 | 0 | **Les ventes de Piccola Mia n'arrivent plus depuis le 21/11/2026** (vérifié en base le 23/12). Il reste deux réglages à contrôler chez l'hébergeur, que seul Paul peut voir | Chiffre d'affaires de Piccola Mia vide sur la vue d'ensemble, marges et objectifs faux depuis un mois | Pilotage |
-| 1 | Deux routes de l'assistant (`/api/claude`, `/api/claude/insights`) sans contrôle de rôle ni d'établissement **(à vérifier)** | Tout compte connecté, même équipier, peut lire les ventes d'un établissement | Socle |
-| 2 | PDF de devis et de factures clients sans contrôle de rôle **(à vérifier)** | Tout compte connecté peut sortir un document avec les coordonnées d'un client | Événementiel |
-| 3 | À la création d'un produit, des allergènes devinés d'après le nom semblent être enregistrés **(à vérifier)** | Contraire à la règle « seul Paul enregistre des allergènes » | Produits |
-| 4 | Le quiz calcule encore les allergènes à l'ancienne | Un produit non renseigné y passe pour « sans allergène » : l'équipe apprend une réponse fausse | Cave et quiz |
+| 1 | Deux routes de l'assistant (`/api/claude`, `/api/claude/insights`) sans contrôle de rôle ni d'établissement. Vérifié. **Corrigé sur la branche `claude/affectionate-fermi-1lsc0x` le 25/12/2026, pas encore en ligne** | Tout compte connecté, même équipier, peut lire les ventes d'un établissement | Socle |
+| 2 | PDF de devis et de factures clients sans contrôle de rôle. Vérifié. **Corrigé sur la branche `claude/affectionate-fermi-1lsc0x` le 25/12/2026, pas encore en ligne** | Tout compte connecté peut sortir un document avec les coordonnées d'un client | Événementiel |
+| 3 | À la création d'un produit, des allergènes devinés d'après le nom étaient enregistrés (confirmé le 25/12/2026 : import de facture, récupération de produits, ajout à la main). **Corrigé, en ligne le 25/12/2026.** Restent 379 listes déjà en base, dont 363 sur des fiches créées par un import, impossibles à distinguer d'une saisie de Paul | Un produit dont le nom ne fait deviner qu'une partie des allergènes passe pour « vérifié » dans les fiches techniques | Produits |
+| 4 | Le quiz calculait les allergènes à l'ancienne. **Corrigé, en ligne le 25/12/2026** : même calcul que la Carte | Reste : 75 plats sur 76 ont une fiche incomplète (produits sans allergènes renseignés), le quiz ne pose donc presque plus de question d'allergène tant que les produits ne sont pas renseignés | Cave et quiz |
 | 5 | Corbeille des fiches : la fiche supprimée serait gardée sans ses ingrédients **(à vérifier)** | Une fiche supprimée par erreur ne serait pas récupérable en entier | Cuisine |
-| 6 | Code tablette : un responsable peut viser un salarié d'un autre établissement **(à vérifier)** | Changement du code d'une personne qui n'est pas de son équipe | Socle |
+| 6 | Code tablette : un responsable peut viser un salarié d'un autre établissement. Vérifié. **Corrigé sur la branche `claude/affectionate-fermi-1lsc0x` le 25/12/2026, pas encore en ligne** | Changement du code d'une personne qui n'est pas de son équipe | Socle |
 | 7 | Supprimer une réservation était permis à toute personne qui a le cahier. **Corrigé, en ligne le 24/12/2026** : managers et direction seulement, les autres ont « Annulé » | Aucune, à relire par la discussion Sécurité | Réservations |
 | 8 | Les aperçus Vercel et les postes de développement utilisent la vraie base | Un essai « hors production » écrit dans les vraies données | Socle |
 | 9 | Page Événements : les responsables la voient au menu mais seraient refusés **(à vérifier)** | Écran inutilisable pour eux | Événementiel |
 | 10 | Fichier SILAE de Piccola Mia : libellés en clair chez Combo, codes dans l'appli | Fichier refusé par le cabinet à la première vraie paie | Planning et paie |
-| 11 | Lot de sécurité « important » du contrôle du 22/12, jamais commencé : écritures ouvertes à tout compte connecté sur certaines tables, 27 routes sans contrôle de rôle, mot de passe d'un portail fournisseur gardé en clair | Un équipier connecté peut faire plus que ce que son écran lui montre | Socle |
+| 11 | Lot de sécurité « important » du contrôle du 22/12, jamais commencé : écritures ouvertes à tout compte connecté sur certaines tables, routes sans contrôle de rôle (21 fermées sur la branche `claude/affectionate-fermi-1lsc0x` le 25/12/2026, pas encore en ligne), mot de passe d'un portail fournisseur gardé en clair | Un équipier connecté peut faire plus que ce que son écran lui montre | Socle |
 
 Échéance qui commande le reste : **Combo s'arrête en mars 2027.** Le planning et la paie doivent avoir fait une paie
 complète en double avant.
@@ -59,7 +59,7 @@ complète en double avant.
 - Recettes de la carte d'hiver : plusieurs fiches attendent leur recette de la cuisine, leurs étapes ou leur produit pivot.
 
 **Bugs et fragilités connus**
-- Corbeille probablement incomplète (voir priorité 5).
+- Corbeille incomplète, confirmé le 25/12/2026 : la fiche supprimée depuis le formulaire y arrivait sans ses ingrédients. Corrigé et fusionné dans `main` le 25/12/2026 avec l'accord de Paul (essayé sur une base locale, pas encore dans l'appli). Les fiches déjà en corbeille sans ingrédients ne sont pas récupérables.
 - L'enregistrement d'une fiche supprime puis réécrit ses lignes sans filet : une coupure au milieu peut la laisser vide **(à vérifier)**.
 - Les PDF de fiches n'affichent aucun allergène ; d'anciennes routes PDF gardent l'ancien calcul mais ne sont plus appelées.
 - Lecture plafonnée à 5 000 lignes de fiches pour les allergènes et le quiz.
@@ -69,7 +69,7 @@ complète en double avant.
 
 **Reste à faire, par priorité**
 1. Vérifier et corriger la corbeille.
-2. Savoir si la fiche produit peut enregistrer « aucun allergène, vérifié » ; sinon l'ajouter.
+2. Ajouter « aucun allergène, vérifié » sur la fiche produit : vérifié le 25/12/2026, c'est impossible aujourd'hui (aucune case cochée enregistre « non renseigné » ; 1 325 produits actifs sur 1 704 non renseignés, aucun « vérifié, aucun »).
 3. Mettre les allergènes dans le PDF de fiche, avec le calcul commun.
 4. Retirer le code des anciens formulaires qui ne sert plus.
 
@@ -94,8 +94,9 @@ complète en double avant.
 - Le contrôle « facture dans le Drive mais absente de Pennylane » est écrit « à brancher ».
 
 **Reste à faire**
-1. Trancher la règle des baisses de prix : garder le seuil de 20 %, ou tout faire valider.
-2. Vérifier l'enregistrement d'allergènes à la création d'un produit (priorité 3).
+1. Règle des baisses de prix : **tranché par Paul le 25/12/2026, le seuil de 20 % est gardé.** Reste à passer en revue les 100 baisses en attente dans Lignes en attente (la plus ancienne du 03/10/2026 ; 14 décidées depuis octobre).
+2. Allergènes à la création d'un produit (priorité 3) : code corrigé, en ligne le 25/12/2026. Reste à traiter les 379 listes déjà en base (changement de la vraie base : discussion Sécurité, sauvegarde, accord de Paul).
+   La fiche produit ne sait pas enregistrer « vérifié, aucun allergène » (une liste vide est écrite comme « non renseigné ») et ne propose pas les allergènes devinés : à reprendre.
 3. Tests sur le moteur d'import.
 4. Ménage du code mort (ancien import par e-mail, anciens analyseurs).
 
@@ -216,14 +217,14 @@ complète en double avant.
 - Anciens accords archivés, jamais supprimés par la migration.
 
 **Bugs et fragilités connus**
-- Allergènes du quiz à l'ancienne (priorité 4).
+- Allergènes du quiz : branchés sur le calcul commun, en ligne le 25/12/2026. Presque aucune question d'allergène tant que les produits ne sont pas renseignés (297 produits de fiches sans information).
 - L'écran supprime réellement un accord : la règle « on archive » n'est tenue que par la migration.
 - Le réglage de la grille des vins est lu mais aucun écran ne l'écrit.
 - `/recettes/vin/[id]` est un ancien écran sans garde d'accès, sans lien avec la Cave.
 
 **Reste à faire**
-1. Brancher le quiz sur le calcul commun des allergènes.
-2. Décider si chaque vin doit être relié à un produit de la base (question restée ouverte).
+1. Renseigner les allergènes des produits utilisés dans les fiches (Paul, avec les étiquettes) pour que le quiz repose des questions d'allergènes.
+2. Décider si chaque vin doit être relié à un produit de la base (question reposée à Paul le 25/12/2026 : 15 vins reliés, 29 retrouvés par le nom de la touche de caisse, 12 sans produit sur 56).
 3. Passage de synchronisation avec Popina pour la nouvelle carte, annoncé et pas fait.
 
 ### 8. Événementiel, devis et factures clients
@@ -257,10 +258,10 @@ complète en double avant.
 - Quatre dossiers de photos encore publics (`ingredients`, `recipe-images`, `pizzas`, `pizza-photos`) ; les deux derniers ne servent plus.
 - Historique des migrations : 180 entrées en base, 218 fichiers dans le dépôt. Ne jamais lancer `supabase db push`.
 - Le crochet avant envoi ne lance pas les tests et doit être activé sur chaque poste.
-- Aucun test sur les accès.
+- Un seul test sur les accès (`gardesRoutes.test.ts`, sur la branche du 25/12) : il vérifie que chaque route porte un contrôle, pas que le contrôle est le bon.
 
 **Reste à faire**
-1. Fermer les routes sans contrôle de rôle.
+1. Fermer les routes sans contrôle de rôle : fait sur la branche `claude/affectionate-fermi-1lsc0x` (25/12/2026), à montrer à Paul puis à fusionner. Reste à relire le contrôle propre des routes de congés, planning, clôture et réservations.
 2. Retirer le droit de lecture des visiteurs sur les tables (migration à préparer et tester en local, accord nécessaire).
 3. Une base d'essai séparée pour les aperçus.
 4. Montée en Next.js 16.

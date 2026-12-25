@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { roleDenied } from "@/lib/getEtablissement";
 
 /**
  * GET /api/stock/auto-doses
@@ -66,7 +67,10 @@ function inferDose(name: string, category: string): { dose: number; unit: string
   return null;
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  // Comme la page Stock et doses (25/12/2026) : responsables seulement
+  const refus = await roleDenied(req, ["group_admin", "manager"]);
+  if (refus) return refus;
   // Get linked products without dose_map
   const { data: linked } = await supabaseAdmin
     .from("popina_products")
@@ -116,6 +120,8 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const refus = await roleDenied(req, ["group_admin", "manager"]);
+  if (refus) return refus;
   const { entries } = await req.json() as {
     entries: { popina_product_id: string; ingredient_id: string; dose: number; dose_unit: string }[];
   };

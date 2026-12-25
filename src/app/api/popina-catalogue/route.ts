@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { permissionRefusee } from "@/lib/permissionServeur";
+import { montantsAutorises } from "@/lib/montantsServeur";
 
 const sb = () =>
   createClient(
@@ -36,7 +38,9 @@ function levenshtein(a: string, b: string, maxDist = 3): number {
 }
 
 /** GET — liste tous les produits Popina avec leurs liens */
-export async function GET() {
+export async function GET(req: NextRequest) {
+  // Toutes les touches avec leurs prix (25/12/2026) : qui voit les montants, jamais la tablette. Aucun écran ne l'appelle plus.
+  if (!(await montantsAutorises(req))) return NextResponse.json({ error: "Réservé aux responsables" }, { status: 403 });
   const supabase = sb();
 
   const { data, error } = await supabase
@@ -75,6 +79,9 @@ export async function GET() {
 
 /** PATCH — met a jour le lien d'un produit Popina */
 export async function PATCH(req: NextRequest) {
+  // Relier une touche de caisse à une fiche ou un produit (25/12/2026) : droit de modifier les fiches
+  const refus = await permissionRefusee(req, "operations.edit_recettes");
+  if (refus) return refus;
   const body = await req.json();
   const { popina_product_id, linked_type, linked_id } = body;
 
@@ -114,6 +121,9 @@ export async function PATCH(req: NextRequest) {
 
 /** POST — search recipes/ingredients with fuzzy matching + supplier name */
 export async function POST(req: NextRequest) {
+  // Recherche de noms pour relier une touche (25/12/2026) : droit de modifier les fiches, comme le PATCH
+  const refus = await permissionRefusee(req, "operations.edit_recettes");
+  if (refus) return refus;
   const { type, q } = await req.json();
   const supabase = sb();
 
