@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BORNES_NIVEAUX, NIVEAUX_DEPART, lireNiveaux, niveauClient, dernierNiveau, validerNiveaux, venuesDuClient, venuesHorsVisite, type NiveauHabitue } from "@/lib/reservationsNiveaux";
+import { BORNES_NIVEAUX, NIVEAUX_DEPART, lireNiveaux, niveauClient, dernierNiveau, validerNiveaux, venuesDuClient, venuesHorsVisite, niveauxActuels, visageDuNiveau, type NiveauHabitue } from "@/lib/reservationsNiveaux";
 import { lireReglages, reglagesDefaut } from "@/lib/reservations";
 
 /** Des noms et des seuils d'essai */
@@ -42,8 +42,8 @@ describe("validerNiveaux", () => {
     expect(validerNiveaux([B, { ...A, nom: "  Niveau   A " }])).toEqual({ niveaux: [A, B] });
   });
   it("refuse noms et seuils en double, sans casse ni accents", () => {
-    expect(validerNiveaux([{ ...A, nom: "Fidèle" }, { ...B, nom: "fidele" }])).toEqual({ erreur: "Deux niveaux s'appellent « fidele »." });
-    expect(validerNiveaux([A, { ...B, des: 3 }])).toEqual({ erreur: "« Niveau A » et « Niveau B » commencent au même nombre de venues." });
+    expect(validerNiveaux([{ ...A, nom: "Fidèle" }, { ...B, nom: "fidele" }])).toEqual({ erreur: "Deux statuts s'appellent « fidele »." });
+    expect(validerNiveaux([A, { ...B, des: 3 }])).toEqual({ erreur: "« Niveau A » et « Niveau B » commencent au même nombre de visites." });
   });
   it("refuse un nom vide ou trop long, un seuil hors bornes, une couleur libre, plus de 8 niveaux", () => {
     for (const v of [null, {}, [null], [{ ...A, nom: " " }], [{ ...A, nom: "x".repeat(41) }], [{ ...A, des: 0 }], [{ ...A, des: 2.5 }], [{ ...A, des: "3" }], [{ ...A, des: 1001 }], [{ ...A, couleur: "#ff0000" }]]) expect(refuse(v), JSON.stringify(v)).toBe(true);
@@ -62,9 +62,21 @@ describe("lecture des niveaux enregistrés", () => {
   });
 });
 
+it("les noms de départ d'avant, enregistrés tels quels, se lisent comme ceux d'aujourd'hui ; un réglage changé reste à lui", () => {
+  const avant = [{ nom: "Déjà venu", des: 1, couleur: "gris" }, { nom: "Régulier", des: 3, couleur: "bleu" }, { nom: "Habitué", des: 9, couleur: "violet" }];
+  // Le serveur rend la liste telle quelle : une page restée ouverte sur la version d'avant ne connaît ni jaune ni orange
+  expect(lireNiveaux(avant)).toEqual(avant);
+  expect(niveauxActuels(lireNiveaux(avant))).toEqual([...NIVEAUX_DEPART]);
+  expect(niveauxActuels(lireNiveaux(avant.map((n) => ({ ...n, des: n.des + 1 })))).map((n) => n.nom)).toEqual(["Déjà venu", "Régulier", "Habitué"]);
+});
+it("le visage suit le rang du statut", () => {
+  const de = (v: number) => visageDuNiveau(NIVEAUX_DEPART, niveauClient(NIVEAUX_DEPART, v));
+  expect([0, 1, 3, 9].map(de)).toEqual(["neutre", "sourire", "heureux", "etoiles"]);
+});
+
 describe("niveaux de départ", () => {
-  it("suit les seuils annoncés à Paul", () => {
-    expect([0, 1, 2, 3, 8, 9, 40].map((v) => niveauClient(NIVEAUX_DEPART, v)?.nom ?? null)).toEqual([null, "Déjà venu", "Déjà venu", "Régulier", "Régulier", "Habitué", "Habitué"]);
+  it("suit les seuils et les noms de l'ancien outil", () => {
+    expect([0, 1, 2, 3, 8, 9, 40].map((v) => niveauClient(NIVEAUX_DEPART, v)?.nom ?? null)).toEqual([null, "Bon client", "Bon client", "Très bon client", "Très bon client", "Excellent client", "Excellent client"]);
     expect(validerNiveaux([...NIVEAUX_DEPART])).toEqual({ niveaux: [...NIVEAUX_DEPART] });
   });
   it("s'applique tant que rien n'est enregistré, et une liste vidée exprès reste vide", () => {

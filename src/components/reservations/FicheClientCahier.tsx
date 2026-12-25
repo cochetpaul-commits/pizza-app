@@ -7,10 +7,11 @@ import { CIVILITES, LIBELLE_CIVILITE, LIBELLE_STATUT, afficherTelephone, ouEnBre
 import { BORNES, accordEnClair, langueEnClair, memeAdresse } from "@/lib/reservationsImport";
 import { LANGUES_FICHE } from "@/lib/reservationsFichier";
 import type { CatalogueEtiquettes } from "@/lib/reservationsEtiquettes";
-import { lireNiveaux, niveauClient, type NiveauHabitue } from "@/lib/reservationsNiveaux";
+import { lireNiveaux, type NiveauHabitue } from "@/lib/reservationsNiveaux";
 import type { PlatHabituelLu } from "@/lib/reservationsPreferences";
 import { COULEUR_STATUT, ETIQUETTE, ETIQUETTES_MASQUEES, Fenetre, PRINCIPAL, jourCourt, lireErreur, message, plein, type ClientConnu } from "@/components/reservations/commun";
-import { ListeEtiquettes, PiluleNiveau } from "@/components/reservations/PiluleEtiquette";
+import { ListeEtiquettes } from "@/components/reservations/PiluleEtiquette";
+import { TagFrequence, TagStatut } from "@/components/reservations/TagsClient";
 import { SelecteurEtiquettes } from "@/components/reservations/SelecteurEtiquettes";
 import { ChoixPlats, ChoixTables, ListePlats, type SalleChoix } from "@/components/reservations/PreferencesClient";
 
@@ -136,9 +137,10 @@ export function FicheClientCahier({ nom, telephone, id, fermer, surEnregistremen
         {lecture && client && (
           <div>
             <div style={{ display: "grid", gap: 10 }}>
-              {(client.bloque || client.absence_importee || niveauClient(lecture.niveaux, client.visites)) && (
+              {(client.bloque || client.absence_importee || client.frequence || lecture.niveaux.length > 0) && (
                 <div style={RANGEE}>
-                  <PiluleNiveau niveaux={lecture.niveaux} venues={client.visites} />
+                  <TagStatut niveaux={lecture.niveaux} venues={client.visites} />
+                  <TagFrequence frequence={client.frequence} />
                   {client.bloque && <span style={{ ...pastille(MAUVAIS), fontSize: 12.5 }}>Client bloqué</span>}
                   {client.absence_importee && <span style={{ ...pastille(ATTENTION), fontSize: 12.5 }}>Déjà pas venu (ancien outil)</span>}
                 </div>

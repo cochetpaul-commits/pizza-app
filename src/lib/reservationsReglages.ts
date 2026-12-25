@@ -3,8 +3,7 @@ import {
   type CadreReglages, type Capacites, type EtatZone, type ExceptionResa, type Fermeture, type Obligatoires, type PositionJardin,
   type ReglageCreneau, type ReglagesResa, type ServiceResa, type TypePluie, type ZoneResa,
 } from "@/lib/reservations";
-import { type TeinteEtiquette } from "@/lib/reservationsEtiquettes";
-import { validerNiveaux, type NiveauHabitue } from "@/lib/reservationsNiveaux";
+import { niveauxActuels, validerNiveaux, type NiveauHabitue, type TeinteNiveau } from "@/lib/reservationsNiveaux";
 import { validerHeuresTables, type RegleHeures } from "@/lib/reservationsHeures";
 
 /**
@@ -41,7 +40,7 @@ export function changerFermeture(f: Fermeture, maj: Partial<Fermeture>): Fermetu
   return x;
 }
 /** Un niveau d'habitués en cours de saisie : le nombre de venues reste du texte tant qu'on tape */
-export type SaisieNiveau = { nom: string; des: string; couleur: TeinteEtiquette };
+export type SaisieNiveau = { nom: string; des: string; couleur: TeinteNiveau };
 export const NIVEAU_VIDE: SaisieNiveau = { nom: "", des: "", couleur: "gris" };
 const niveauxSaisis = (l: SaisieNiveau[]) => l.map((n) => ({ nom: n.nom, des: entier(n.des) ? Number(n.des) : null, couleur: n.couleur }));
 
@@ -87,7 +86,7 @@ export function brouillonsDe({ reglages: r, capacites: c }: ContexteReglages): B
     emails: { emails: r.enLigne.emails, rappel: r.enLigne.rappel === true },
     // Le téléphone du restaurant, écrit comme on le lit (« 02 99 … ») ; il est enregistré sous une seule écriture
     telephone: { tel: afficherTelephone(r.telephoneRestaurant) },
-    habitues: { niveaux: r.habitues.map((n: NiveauHabitue) => ({ nom: n.nom, des: String(n.des), couleur: n.couleur })) },
+    habitues: { niveaux: niveauxActuels(r.habitues).map((n: NiveauHabitue) => ({ nom: n.nom, des: String(n.des), couleur: n.couleur })) },
     "ordre-zones": { ordreZones: r.ordreZones },
     "deuxieme-service": { regrouper: r.regrouperServices },
     "heures-tables": { regles: r.heuresTables },
@@ -397,7 +396,7 @@ export const SUJETS_REGLAGES: readonly SujetReglages[] = [
   { cle: "plans", titre: "Plans de salle", cadres: ["ordre-zones", "deuxieme-service", "heures-tables"] },
   // Le catalogue des étiquettes du fichier clients : ses cadres ne sont pas des réglages du cahier, ils ont leur propre route
   { cle: "etiquettes", titre: "Étiquettes", cadres: [] },
-  { cle: "habitues", titre: "Habitués", cadres: ["habitues"] },
+  { cle: "habitues", titre: "Statut des clients", cadres: ["habitues"] },
   { cle: "clients", titre: "Fichier clients", cadres: [], direction: true },
 ];
 export const estAncreReglages = (v: unknown): v is AncreReglages => ANCRES_REGLAGES.includes(v as AncreReglages);

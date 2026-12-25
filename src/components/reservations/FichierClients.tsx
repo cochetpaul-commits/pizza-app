@@ -13,9 +13,10 @@ import { CIVILITES, LIBELLE_CIVILITE, afficherTelephone, normaliserTelephone, ty
 import { BORNES, venuesEnClair } from "@/lib/reservationsImport";
 import type { CatalogueEtiquettes } from "@/lib/reservationsEtiquettes";
 import { ERREUR_TELEPHONE, FILTRES_FICHIER, LANGUES_FICHE, LIBELLE_FILTRE, RECHERCHE_MAX, nombrePages, seuilHabitues, type FiltreFichier, type LigneFichier } from "@/lib/reservationsFichier";
-import { lireNiveaux, niveauClient, type NiveauHabitue } from "@/lib/reservationsNiveaux";
+import { lireNiveaux, type NiveauHabitue } from "@/lib/reservationsNiveaux";
 import { FicheClientCahier } from "@/components/reservations/FicheClientCahier";
-import { ListeEtiquettes, PiluleNiveau } from "@/components/reservations/PiluleEtiquette";
+import { ListeEtiquettes } from "@/components/reservations/PiluleEtiquette";
+import { TagFrequence, TagStatut } from "@/components/reservations/TagsClient";
 import { SelecteurEtiquettes } from "@/components/reservations/SelecteurEtiquettes";
 import { ETIQUETTE, Fenetre, PRINCIPAL, jourCourt, lireErreur, message } from "@/components/reservations/commun";
 
@@ -107,7 +108,8 @@ export function FichierClients() {
   const niveaux = montree?.niveaux ?? [];
   const pastilles = (c: LigneFichier) => (
     <>
-      <PiluleNiveau niveaux={niveaux} venues={c.visites} />
+      <TagStatut niveaux={niveaux} venues={c.visites} />
+      <TagFrequence frequence={c.frequence} />
       {c.bloque && <span style={pastille(MAUVAIS)}>Bloqué</span>}
       {c.deja_absent && <span style={pastille(ATTENTION)}>Déjà pas venu</span>}
       <ListeEtiquettes catalogue={catalogue} noms={c.etiquettes} max={ETIQUETTES_MONTREES} />
@@ -157,7 +159,7 @@ export function FichierClients() {
         </div>
       )}
       {montree?.aide && <div style={{ ...message(MUTED), marginBottom: 12 }}>{montree.aide}</div>}
-      {montree?.habituesIncomplets && filtre === "habitues" && <div style={{ ...message(ATTENTION), marginBottom: 12 }}>Trop d&apos;habitués à compter : ceux qui sont venus le moins souvent peuvent manquer dans cette liste, et le total est incomplet.</div>}
+      {montree?.habituesIncomplets && filtre === "habitues" && <div style={{ ...message(ATTENTION), marginBottom: 12 }}>Trop de clients fidèles à compter : ceux qui sont venus le moins souvent peuvent manquer dans cette liste, et le total est incomplet.</div>}
 
       {montree?.venuesIncompletes && <div style={{ ...message(ATTENTION), marginBottom: 12 }}>Les clients de cette page ont beaucoup de réservations : leurs venues les plus anciennes ne sont pas toutes comptées ici. La fiche de chaque client donne le compte exact.</div>}
 
@@ -204,7 +206,7 @@ export function FichierClients() {
                       <div style={{ color: MUTED, fontSize: 12.5, lineHeight: 1.4, overflowWrap: "anywhere" }}>
                         {[afficherTelephone(c.telephone), c.email, c.derniere ? `venu le ${jourCourt(c.derniere)}` : null].filter(Boolean).join(" · ")}
                       </div>
-                      {(c.bloque || c.deja_absent || c.etiquettes.length > 0 || niveauClient(niveaux, c.visites)) && <div style={{ ...rangee, marginTop: 4 }}>{pastilles(c)}</div>}
+                      {(c.bloque || c.deja_absent || c.etiquettes.length > 0 || c.frequence || niveaux.length > 0) && <div style={{ ...rangee, marginTop: 4 }}>{pastilles(c)}</div>}
                     </CelluleProduit>
                   </tr>
                 );
