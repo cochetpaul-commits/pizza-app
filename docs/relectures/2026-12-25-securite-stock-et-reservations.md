@@ -99,6 +99,17 @@ Règles de `etablissement_params` lues le 25/12/2026 :
   - À savoir : avec 7 jours, une erreur dans la base découverte plus d'une semaine après ne peut plus être réparée par
     une sauvegarde. Une sauvegarde lancée avant un changement de base reste donc à garder le temps de vérifier ce changement.
 
+### Alerte du 25/12/2026 : l'existence des sauvegardes est à vérifier
+
+Paul a dit le 25/12/2026 : « Je n'ai pas de sauvegarde. » `CLAUDE.md` et la fiche du domaine 9 disent au contraire que
+les sauvegardes existent et que la restauration a été testée le 23/12/2026. Vérifié le même jour : l'organisation
+Supabase est en offre gratuite, qui ne garde **aucune sauvegarde automatique**, pour la base de l'appli comme pour celle
+de la carte de fidélité. Si le dossier `~/sauvegarde-supabase/` du Mac de Paul n'existe pas ou est vide, il n'y a donc
+aucune copie de la base.
+
+Tant que ce point n'est pas éclairci : **aucun changement de la vraie base**, donc aucune des migrations ci-dessous.
+La durée de garde de 7 jours ne s'applique qu'une fois une sauvegarde en place.
+
 ### Ordre de mise en ligne confirmé
 
 1. Décisions de Paul ci-dessus (code dans l'adresse ; sauvegardes : 7 jours, décidé ; la tablette est tranchée : bandeau partout, notification à préparer à part).
