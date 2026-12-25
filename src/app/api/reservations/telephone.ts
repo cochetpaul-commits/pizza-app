@@ -17,11 +17,12 @@ export const nouveauCode = (): string => randomBytes(32).toString("base64url");
 export const nouveauCanal = (): string => `appels-${randomUUID()}`;
 export const estCode = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_-]{43}$/.test(v);
 
-/** Note l'étape et réveille les écrans si elle change quelque chose. Lève une erreur si la base ne répond pas. */
-export async function noterAppel(etabId: string, canal: string, e: EvenementAppel): Promise<void> {
+/** Note l'étape et réveille les écrans si elle change quelque chose ; rend vrai dans ce cas. Lève une erreur si la base ne répond pas. */
+export async function noterAppel(etabId: string, canal: string, e: EvenementAppel): Promise<boolean> {
   const { data, error } = await supabaseAdmin.rpc("noter_appel_reservation", { p_etab: etabId, p_appel: e.appel, p_telephone: e.telephone, p_etat: e.etat, p_sonne: e.sonneLe, p_decroche: e.decrocheLe });
   if (error) throw new Error(error.code ?? "erreur");
   if (data === true) await reveiller(canal);
+  return data === true;
 }
 
 /**

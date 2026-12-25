@@ -3,6 +3,7 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { etapeInconnue, lireEvenement } from "@/lib/reservationsAppels";
 import { absentEnBase } from "../../reservations/courriel";
 import { empreinteDe, estCode, noterAppel } from "../../reservations/telephone";
+import { prevenirAppel } from "../../reservations/alerteAppel";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -35,7 +36,10 @@ export async function POST(req: NextRequest) {
   const inconnue = e ? null : etapeInconnue(corps);
   if (inconnue) console.error("[appels] étape inconnue :", inconnue);
   if (e) {
-    try { await noterAppel(data.etablissement_id as string, data.canal as string, e); } catch (x) {
+    try {
+      // Appel nouveau : les appareils qui l'ont demandé sont prévenus, application fermée. Jamais une erreur.
+      if (await noterAppel(data.etablissement_id as string, data.canal as string, e)) await prevenirAppel(data.etablissement_id as string, e);
+    } catch (x) {
       console.error("[appels] étape non notée :", x instanceof Error ? x.message : "erreur");
       return json({ error: "Réessayez." }, 500);
     }

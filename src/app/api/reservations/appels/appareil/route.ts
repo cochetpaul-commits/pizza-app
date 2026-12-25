@@ -1,0 +1,46 @@
+import { NextRequest, NextResponse } from "next/server";
+import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { CLE_APPAREILS, avecAppareil, sansAppareil } from "@/lib/reservationsAppelsAlerte";
+import { accesReservations, ecrireParam } from "../../acces";
+import { empreinteAppareil, lireAppareilsEtab } from "../../alerteAppel";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+/**
+ * Cet appareil veut-il être prévenu des appels quand l'application est fermée ? (25/12/2026)
+ * POST { action: "etat" | "activer" | "arreter", adresse } où `adresse` est l'adresse d'envoi des notifications de cet
+ * appareil, déjà enregistrée pour ce compte (/api/push/subscribe). Toute personne qui a le cahier, pour son appareil et
+ * son compte seulement. Rend { actif }. La base ne garde que l'empreinte de l'adresse.
+ */
+const json = (corps: unknown, status = 200) => NextResponse.json(corps, { status, headers: { "Cache-Control": "no-store" } });
+const PANNE = "Le choix n'a pas pu être enregistré. Réessayez.";
+
+export async function POST(req: NextRequest) {
+  const a = await accesReservations(req);
+  if ("erreur" in a) return a.erreur;
+  const c = (await req.json().catch(() => null)) as { action?: unknown; adresse?: unknown } | null;
+  const adresse = typeof c?.adresse === "string" && c.adresse.length <= 2000 && /^https:\/\//.test(c.adresse) ? c.adresse : null;
+  if (!adresse || (c?.action !== "etat" && c?.action !== "activer" && c?.action !== "arreter")) return json({ error: "Envoi illisible." }, 400);
+  const empreinte = empreinteAppareil(adresse);
+  for (let essai = 0; essai < 3; essai++) {
+    let lu;
+    try { lu = await lireAppareilsEtab(a.etabId); } catch { return json({ error: PANNE }, 500); }
+    const actif = lu.appareils.some((x) => x.compte === a.userId && x.empreinte === empreinte);
+    if (c.action === "etat" || (c.action === "arreter") === !actif) return json({ actif });
+    let suite = sansAppareil(lu.appareils, a.userId, empreinte);
+    if (c.action === "activer") {
+      // Seul un appareil déjà abonné sous ce compte peut être ajouté : pas d'adresse d'un autre
+      const { data, error } = await supabaseAdmin.from("push_subscriptions").select("id").eq("user_id", a.userId).eq("endpoint", adresse).limit(1);
+      if (error) return json({ error: PANNE }, 500);
+      if ((data ?? []).length === 0) return json({ error: "Activez d'abord les notifications sur cet appareil." }, 409);
+      const ajoute = avecAppareil(lu.appareils, { compte: a.userId, empreinte, le: new Date().toISOString() });
+      if (!ajoute) return json({ error: "Trop d'appareils sont déjà prévenus. Arrêtez-en un d'abord." }, 409);
+      suite = ajoute;
+    }
+    const ecrit = await ecrireParam(a.etabId, a.userId, CLE_APPAREILS, { appareils: suite }, lu.version);
+    if (ecrit === "ok") return json({ actif: c.action === "activer" });
+    if (ecrit === "erreur") return json({ error: PANNE }, 500);
+  }
+  return json({ error: PANNE }, 409);
+}

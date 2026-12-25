@@ -6,6 +6,7 @@ import { PREFIXE_ESSAI } from "@/lib/reservationsAppels";
 import { accesReservations } from "../acces";
 import { absentEnBase, origineSuivi } from "../courriel";
 import { empreinteDe, noterAppel, nouveauCanal, nouveauCode } from "../telephone";
+import { prevenirAppel } from "../alerteAppel";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -61,7 +62,8 @@ export async function POST(req: NextRequest) {
     const { data, error } = await supabaseAdmin.from("reservation_telephonie").select("canal").eq("etablissement_id", a.etabId).maybeSingle();
     if (error) return json({ error: absentEnBase(error) ? PAS_PRET : PANNE }, absentEnBase(error) ? 409 : 500);
     if (!data) return json({ error: "Créez d'abord l'adresse." }, 409);
-    try { await noterAppel(a.etabId, data.canal as string, { appel: `${PREFIXE_ESSAI}${randomUUID()}`, telephone, etat: "sonne", sonneLe: new Date().toISOString(), decrocheLe: null }); }
+    const essai = { appel: `${PREFIXE_ESSAI}${randomUUID()}`, telephone, etat: "sonne" as const, sonneLe: new Date().toISOString(), decrocheLe: null };
+    try { if (await noterAppel(a.etabId, data.canal as string, essai)) await prevenirAppel(a.etabId, essai); }
     catch { return json({ error: "L'essai n'est pas parti. Réessayez." }, 500); }
     return json({ ok: true });
   }

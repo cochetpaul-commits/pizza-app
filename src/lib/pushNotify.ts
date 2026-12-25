@@ -84,7 +84,7 @@ export async function notifyGroupAdmins(payload: PushPayload): Promise<void> {
  * Notification push à des comptes précis (planning publié, 18/12/2026). Silencieux si les clés VAPID
  * manquent ou si personne n'est abonné ; nettoie les abonnements expirés.
  */
-export async function notifyUsers(userIds: string[], payload: PushPayload): Promise<void> {
+export async function notifyUsers(userIds: string[], payload: PushPayload, garder?: (userId: string, endpoint: string) => boolean): Promise<void> {
   if (userIds.length === 0) return;
   try {
     ensureVapid();
@@ -93,7 +93,9 @@ export async function notifyUsers(userIds: string[], payload: PushPayload): Prom
     return;
   }
   if (!vapidReady) return;
-  const { data: subs } = await supabaseAdmin.from("push_subscriptions").select("*").in("user_id", userIds);
+  const { data: lus } = await supabaseAdmin.from("push_subscriptions").select("*").in("user_id", userIds);
+  // `garder` : seulement certains appareils (appels du restaurant, demandés appareil par appareil)
+  const subs = garder ? (lus ?? []).filter((s: { user_id: string; endpoint: string }) => garder(s.user_id, s.endpoint)) : lus;
   if (!subs?.length) return;
   const jsonPayload = JSON.stringify(payload);
   const expired: string[] = [];

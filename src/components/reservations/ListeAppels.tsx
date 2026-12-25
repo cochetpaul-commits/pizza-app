@@ -15,6 +15,7 @@ import { maintenantParis } from "@/lib/reservationsPublic";
 import type { AppelVu, ReponseAppels, Situation } from "@/lib/reservationsAppels";
 import { QuiAppelle, libelleAppel, nomAppel } from "@/components/reservations/QuiAppelle";
 import { reglageCahier } from "@/lib/parametres";
+import { AlerteAppareil } from "@/components/reservations/AlerteAppareil";
 
 /** Les appels reçus depuis quatorze jours, et ceux qu'il reste à rappeler (25/12/2026) */
 const COULEUR: Record<Situation, string> = { sonne: BON, en_ligne: BON, repondu: MUTED, manque: MAUVAIS };
@@ -62,6 +63,7 @@ export function ListeAppels() {
         : !r ? !erreur && <p role="status" style={{ color: MUTED, fontSize: 14 }}>Lecture des appels…</p>
         : !r.configure ? <EtatVide titre="Téléphone pas encore branché" texte="Une fois Ubefone relié au cahier, les appels reçus s'affichent ici." action={role && role !== "equipier" ? <Link href={reglageCahier("telephone")} style={GESTE}>Ouvrir les réglages</Link> : undefined} />
         : <>
+          <AlerteAppareil etabId={etabId} />
           <div role="group" aria-label="Filtrer les appels" style={{ display: "flex", gap: 6 }}>
             <button type="button" aria-pressed={!seuls} style={{ ...filtre(!seuls), minHeight: 44, padding: "0 16px" }} onClick={() => setSeuls(false)}>Tous</button>
             <button type="button" aria-pressed={seuls} style={{ ...filtre(seuls), minHeight: 44, padding: "0 16px" }} onClick={() => setSeuls(true)}>À rappeler{reste > 0 && ` (${reste})`}</button>
