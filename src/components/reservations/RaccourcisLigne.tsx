@@ -5,7 +5,7 @@ import type { LucideIcon } from "lucide-react";
 
 /**
  * Les boutons rapides d'une ligne de la liste (25/12/2026, demande de Paul) : on glisse la ligne vers la gauche, jusqu'à
- * trois états apparaissent à droite, par-dessus les tables ; le bouton d'état et le nom restent à l'écran. Glisser ne
+ * trois états apparaissent à droite, et la ligne s'écarte sous le doigt, comme dans l'autre sens (demande de Paul, 25/12/2026). Glisser ne
  * change rien : c'est l'appui sur un bouton qui agit, et il se reprend comme les autres (« Annuler », huit secondes).
  * Vers la droite, trois actions apparaissent à gauche (dupliquer, écrire, la suite) : la ligne s'écarte, le nom reste lisible.
  * Au doigt et au stylet seulement ; à la souris et au clavier, le bouton d'état mène aux mêmes gestes.
@@ -93,7 +93,7 @@ export function useRaccourcis(raccourcis: Raccourci[], aGauche: Raccourci[], cot
       </div>
     </div>
   );
-  /** De combien la ligne s'écarte pour laisser voir les boutons de gauche */
-  const ecart = visible < 0 ? -visible : 0;
+  /** De combien la ligne s'écarte pour laisser voir les boutons : vers la droite pour ceux de gauche, vers la gauche pour ceux de droite */
+  const ecart = -visible;
   return { gestes, volet, ecart, enGeste: tire != null };
 }
