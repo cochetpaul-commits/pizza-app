@@ -3,6 +3,7 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { getEtablissement, EtabError, callerProfile } from "@/lib/getEtablissement";
 import { acteurAction } from "@/lib/tablette/acteur";
 import { genererQuiz, resumeEquipe, score, type Question, type QuestionRepondue, type SessionQuiz, type VinQuiz } from "@/lib/quizVins";
+import { calculerAllergenes, indexerSorties, type ContexteAllergenes, type ProduitAllergenes } from "@/lib/fiche/allergenesFiche";
 import { classementMois, genererQuizCarte, jourParis, lundiDe, nomIngredient, type PlatQuiz, type SerieSemaine } from "@/lib/quizCarte";
 
 export const dynamic = "force-dynamic";
@@ -52,47 +53,52 @@ async function vinsDeLaCarte(couleur: string | null): Promise<VinQuiz[]> {
   return couleur && couleur !== "tous" ? liste.filter((v) => v.couleur === couleur) : liste;
 }
 
-function lireAllergenes(brut: unknown): string[] {
-  if (Array.isArray(brut)) return brut.filter((x): x is string => typeof x === "string");
-  if (typeof brut === "string") { try { const v = JSON.parse(brut); return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []; } catch { return []; } }
-  return [];
-}
 /**
  * Les plats de la carte qui ont une fiche technique, et les préparations maison qui entrent dans ces plats.
- * Les allergènes sont ceux de la fiche, préparations comprises (comme dans la Carte) ; une pizza porte le gluten
- * de sa pâte, qui n'est pas une ligne de la fiche.
+ * Les allergènes viennent du calcul commun (`src/lib/fiche/allergenesFiche.ts`), le même que la Carte et le
+ * formulaire (25/12/2026) : toutes les sous-préparations sont suivies, un produit dont les allergènes ne sont pas
+ * renseignés rend la fiche incomplète, une pizza porte le gluten de sa pâte.
  */
 async function fichesDeLaCarte(filtre: string | null, etabId: string): Promise<PlatQuiz[]> {
-  const [{ data: etabRow }, { data: touches }, { data: fiches }, { data: lignes }] = await Promise.all([
+  type LigneBase = { recipe_id: string; ingredient_id: string | null; ingredients: { name: string; allergens: unknown } | { name: string; allergens: unknown }[] | null };
+  const [{ data: etabRow }, { data: touches }, { data: fiches }, lignes] = await Promise.all([
     supabaseAdmin.from("etablissements").select("slug").eq("id", etabId).maybeSingle(),
     supabaseAdmin.from("popina_products").select("id, name, category, kitchen_recipe_id").eq("active", true).in("category", CUISINE).not("kitchen_recipe_id", "is", null),
     supabaseAdmin.from("kitchen_recipes").select("id, name, category, output_ingredient_id, statut, establishments, is_active"),
-    supabaseAdmin.from("kitchen_recipe_lines").select("recipe_id, ingredient_id, sort_order, ingredients(name, allergens)").order("sort_order").limit(5000),
+    // Par pages : au-delà de 1 000 lignes, une lecture simple en perdrait sans le dire
+    (async () => {
+      const tout: LigneBase[] = [];
+      for (let de = 0; de < 20000; de += 1000) {
+        const { data, error } = await supabaseAdmin.from("kitchen_recipe_lines").select("recipe_id, ingredient_id, sort_order, ingredients(name, allergens)").order("sort_order").order("id").range(de, de + 999);
+        if (error) throw new Error(error.message);
+        tout.push(...((data ?? []) as unknown as LigneBase[]));
+        if (!data || data.length < 1000) break;
+      }
+      return tout;
+    })(),
   ]);
-  type Ligne = { recipe_id: string; ingredient_id: string | null; nom: string; allergenes: string[] };
-  const lignesDe = new Map<string, Ligne[]>();
-  for (const l of (lignes ?? []) as unknown as { recipe_id: string; ingredient_id: string | null; ingredients: { name: string; allergens: unknown } | { name: string; allergens: unknown }[] | null }[]) {
+  /** Lignes affichées (celles dont le produit a un nom) */
+  const lignesDe = new Map<string, { ingredient_id: string | null; nom: string }[]>();
+  const idsParFiche = new Map<string, (string | null)[]>();
+  const produits = new Map<string, ProduitAllergenes>();
+  for (const l of lignes) {
     const ing = Array.isArray(l.ingredients) ? l.ingredients[0] : l.ingredients;
+    const ids = idsParFiche.get(l.recipe_id); if (ids) ids.push(l.ingredient_id); else idsParFiche.set(l.recipe_id, [l.ingredient_id]);
+    // Un produit introuvable compte comme « allergènes non renseignés » : la fiche est incomplète
+    if (l.ingredient_id && !produits.has(l.ingredient_id)) produits.set(l.ingredient_id, { id: l.ingredient_id, name: ing?.name || "Produit introuvable", allergens: ing ? ing.allergens : null });
     if (!ing?.name) continue;
-    lignesDe.set(l.recipe_id, [...(lignesDe.get(l.recipe_id) ?? []), { recipe_id: l.recipe_id, ingredient_id: l.ingredient_id, nom: ing.name, allergenes: lireAllergenes(ing.allergens) }]);
+    const arr = lignesDe.get(l.recipe_id); const ligne = { ingredient_id: l.ingredient_id, nom: ing.name };
+    if (arr) arr.push(ligne); else lignesDe.set(l.recipe_id, [ligne]);
   }
   const ficheParId = new Map((fiches ?? []).map((f) => [f.id as string, f]));
-  const ficheParSortie = new Map((fiches ?? []).filter((f) => f.output_ingredient_id).map((f) => [f.output_ingredient_id as string, f.id as string]));
-  const allergenesDe = (ficheId: string, vus = new Set<string>()): Set<string> => {
-    const out = new Set<string>();
-    if (vus.has(ficheId)) return out;
-    vus.add(ficheId);
-    for (const l of lignesDe.get(ficheId) ?? []) {
-      for (const x of l.allergenes) out.add(x);
-      const sous = l.ingredient_id ? ficheParSortie.get(l.ingredient_id) : undefined;
-      if (sous) for (const x of allergenesDe(sous, vus)) out.add(x);
-    }
-    return out;
-  };
+  const ctx: ContexteAllergenes = { lignesParFiche: idsParFiche, fichesParSortie: indexerSorties((fiches ?? []) as { id: string; output_ingredient_id?: string | null; is_active?: boolean | null }[]), produits };
   const contenu = (ficheId: string) => {
-    const al = allergenesDe(ficheId);
-    if (ficheParId.get(ficheId)?.category === "pizza") al.add("Gluten");
-    return { ingredients: (lignesDe.get(ficheId) ?? []).map((l) => l.nom), allergenes: [...al].sort((x, y) => x.localeCompare(y, "fr")) };
+    const al = calculerAllergenes(idsParFiche.get(ficheId) ?? [], ctx, { pizza: ficheParId.get(ficheId)?.category === "pizza" });
+    return {
+      ingredients: (lignesDe.get(ficheId) ?? []).map((l) => l.nom),
+      allergenes: al.declares, allergenesAVerifier: al.aVerifier,
+      allergenesIncomplets: al.sansInfo.length > 0 || al.preparationsVides.length > 0,
+    };
   };
 
   const vus = new Set<string>(); const plats: PlatQuiz[] = []; const fichesDesPlats: string[] = [];
@@ -123,10 +129,12 @@ async function fichesDeLaCarte(filtre: string | null, etabId: string): Promise<P
     if (parcourues.has(id)) continue;
     parcourues.add(id);
     for (const l of lignesDe.get(id) ?? []) {
-      const sous = l.ingredient_id ? ficheParSortie.get(l.ingredient_id) : undefined;
-      if (!sous || preps.has(sous) || !(lignesDe.get(sous)?.length)) continue;
-      preps.set(sous, { id: sous, nom: nomIngredient(l.nom) || l.nom, categorie: "PREPARATIONS", preparation: true, ...contenu(sous) });
-      pile.push(sous);
+      // Toutes les fiches qui produisent cet ingrédient, comme dans le calcul des allergènes
+      for (const sous of l.ingredient_id ? ctx.fichesParSortie.get(l.ingredient_id) ?? [] : []) {
+        if (preps.has(sous) || !(lignesDe.get(sous)?.length)) continue;
+        preps.set(sous, { id: sous, nom: nomIngredient(l.nom) || l.nom, categorie: "PREPARATIONS", preparation: true, ...contenu(sous) });
+        pile.push(sous);
+      }
     }
   }
   if (filtre === "PREPARATIONS") return [...preps.values()];

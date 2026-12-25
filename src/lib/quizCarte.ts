@@ -4,14 +4,25 @@
  * testée. Pas de question de prix (Paul, 12/11 : ce qui compte, c'est la conception, les ingrédients, les allergènes).
  * Allergènes : seulement des questions dont la bonne réponse est un allergène PRÉSENT sur la fiche. On ne demande
  * jamais « quel plat proposer à un allergique » : une fiche incomplète ferait enseigner qu'un plat est sûr.
+ * Depuis le 25/12/2026 les allergènes viennent du calcul commun (`src/lib/fiche/allergenesFiche.ts`, comme la Carte) :
+ * une mauvaise réponse dit « cet allergène n'y est pas », donc elle n'est jamais prise sur une fiche incomplète,
+ * ni parmi les allergènes « à vérifier » de la fiche.
  * Les questions gardent la forme du quiz vins (`vin_id`, `vin_nom` = le sujet de la question) pour que les séries
  * enregistrées se lisent toutes de la même façon.
  */
 import type { Question, TypeQuestion } from "@/lib/quizVins";
 import { ALLERGENS } from "@/lib/allergens";
+import { MENTION_A_VERIFIER } from "@/lib/fiche/allergenesFiche";
 
-/** Un plat de la carte ou une préparation maison (`preparation`), avec les ingrédients et les allergènes de sa fiche */
-export type PlatQuiz = { id: string; nom: string; categorie: string; ingredients: string[]; allergenes: string[]; preparation?: boolean };
+/**
+ * Un plat de la carte ou une préparation maison (`preparation`), avec les ingrédients et les allergènes de sa fiche.
+ * `allergenes` : déclarés sur les produits. `allergenesAVerifier` : devinés d'après un nom de produit, pas déclarés.
+ * `allergenesIncomplets` : un produit n'a pas ses allergènes renseignés ou une préparation est vide ; la fiche peut
+ * alors contenir n'importe quel allergène.
+ */
+export type PlatQuiz = { id: string; nom: string; categorie: string; ingredients: string[]; allergenes: string[]; allergenesAVerifier: string[]; allergenesIncomplets: boolean; preparation?: boolean };
+/** Tant que ce n'est pas exclu, on ne dit jamais qu'une fiche est sans cet allergène */
+const peutContenir = (p: PlatQuiz, a: string) => p.allergenesIncomplets || p.allergenes.includes(a) || p.allergenesAVerifier.includes(a);
 
 const cle = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
 
@@ -82,7 +93,10 @@ export function questionsPourPlat(plat: PlatQuiz, plats: PlatQuiz[], alea: () =>
   const ings = ingredientsMarquants(plat);
   const proches = voisins(plats, plat, alea);
   const nom = plat.preparation ? `${plat.nom} (préparation maison)` : plat.nom;
-  const fiche = `${plat.nom} : ${ings.length ? ings.join(", ") : "pas de composition sur la fiche"}.${plat.allergenes.length ? ` Allergènes de la fiche : ${plat.allergenes.join(", ")}.` : ""}`;
+  const aVerifier = plat.allergenesIncomplets || plat.allergenesAVerifier.length > 0;
+  const fiche = `${plat.nom} : ${ings.length ? ings.join(", ") : "pas de composition sur la fiche"}.`
+    + (plat.allergenes.length ? ` ${aVerifier ? "Allergènes connus" : "Allergènes de la fiche"} : ${plat.allergenes.join(", ")}.` : "")
+    + (aVerifier ? ` ${MENTION_A_VERIFIER}.` : "");
 
   if (ings.length >= 3) {
     const liste = ings.slice(0, 6).join(", ");
@@ -103,15 +117,16 @@ export function questionsPourPlat(plat: PlatQuiz, plats: PlatQuiz[], alea: () =>
   }
   if (plat.allergenes.length) {
     // La bonne réponse est toujours un allergène présent sur la fiche ; les fausses, des allergènes qui n'y sont pas,
-    // ceux qu'on croise ailleurs sur la carte d'abord
-    const presents = new Set(plat.allergenes);
-    const surLaCarte = new Set(plats.flatMap((p) => p.allergenes));
-    const absents = (ALLERGENS as readonly string[]).filter((a) => !presents.has(a));
-    const faux = [...melanger(absents.filter((a) => surLaCarte.has(a)), alea), ...melanger(absents.filter((a) => !surLaCarte.has(a)), alea)];
-    pousser(assembler("allergene_dans", plat, `Quel allergène dans : ${nom} ?`, melanger(plat.allergenes, alea)[0], faux, fiche, alea));
-    // Quel plat contient cet allergène : il faut trois autres fiches renseignées qui ne l'ont pas
+    // ceux qu'on croise ailleurs sur la carte d'abord. Fiche incomplète : pas de question, on ne sait pas ce qui n'y est pas.
+    if (!plat.allergenesIncomplets) {
+      const surLaCarte = new Set(plats.flatMap((p) => p.allergenes));
+      const absents = (ALLERGENS as readonly string[]).filter((a) => !peutContenir(plat, a));
+      const faux = [...melanger(absents.filter((a) => surLaCarte.has(a)), alea), ...melanger(absents.filter((a) => !surLaCarte.has(a)), alea)];
+      pousser(assembler("allergene_dans", plat, `Quel allergène dans : ${nom} ?`, melanger(plat.allergenes, alea)[0], faux, fiche, alea));
+    }
+    // Quel plat contient cet allergène : il faut trois autres fiches complètes qui ne l'ont pas, même « à vérifier »
     for (const a of melanger(plat.allergenes, alea)) {
-      const sans = proches.filter((p) => p.ingredients.length && !p.allergenes.includes(a)).map((p) => p.nom);
+      const sans = proches.filter((p) => p.ingredients.length && !peutContenir(p, a)).map((p) => p.nom);
       const q = assembler("plat_allergene", plat, `${plat.preparation ? "Laquelle de ces préparations" : "Lequel de ces plats"} contient : ${a.toLowerCase()} ?`, plat.nom, sans, fiche, alea);
       if (q) { out.push(q); break; }
     }
