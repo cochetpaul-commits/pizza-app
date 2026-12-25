@@ -3,6 +3,7 @@ import React from "react";
 import { renderToBuffer, type DocumentProps } from "@react-pdf/renderer";
 import { DevisPdfDocument, type DevisPdfData } from "@/lib/devisPdf";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { roleDenied } from "@/lib/getEtablissement";
 import fs from "fs";
 import path from "path";
 
@@ -15,6 +16,9 @@ function fmtDateFr(iso: string | null): string {
 }
 
 export async function POST(req: NextRequest) {
+  // Même règle que les écrans : direction seulement (le PDF porte les coordonnées du client et les montants)
+  const refus = await roleDenied(req, ["group_admin"]);
+  if (refus) return refus;
   try {
     const { devisId } = await req.json();
     if (!devisId) return NextResponse.json({ error: "devisId required" }, { status: 400 });

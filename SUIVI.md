@@ -234,6 +234,10 @@ complète en double avant.
 
 **Bugs et fragilités connus**
 - Accès des responsables à la page Événements (priorité 9) et PDF sans contrôle de rôle (priorité 2).
+  Vérifiés le 25/12/2026, corrections prêtes sur la branche `claude/vibrant-keller-h09nrg`, pas en ligne.
+- Relevé en base le 25/12/2026 : les tables des anciens devis et factures sont lisibles et modifiables par tout
+  compte connecté, le carnet clients lisible par tous. Migration préparée, non appliquée
+  (`20261229100000_devis_factures_clients_acces.sql`), à relire par la discussion Sécurité.
 - Les anciens écrans de saisie de devis et de factures restent au menu de Piccola Mia sans être reliés à rien.
 - Deux fonctions de la base sans fichier de migration ; deux noms acceptés pour une même clé, dont un mal orthographié.
 

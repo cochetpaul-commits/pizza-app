@@ -136,9 +136,17 @@ Pennylane est marqué `archive` et disparaît des écrans et des totaux. Rien n'
 - **Deux systèmes de devis et factures.** `/devis` et `/clients/factures` écrivent dans les tables de l'appli
   (`devis`, `factures`) ; `/evenementiel` et le chiffre d'affaires lisent `evenementiel_pennylane`. Une facture
   saisie dans l'ancien écran n'arrive ni dans Pennylane ni dans le CA. Ne pas additionner les deux.
-- **Accès à `/evenements` incohérent.** La garde de la page autorise direction et équipiers, la table d'accès
-  (`rbac.ts`, appliquée par `AppShell`) autorise direction et managers. Les deux contrôles s'enchaînent : à la
-  lecture du code, seule la direction passe, alors que le menu montre « Événements » aux managers.
+- **Accès à `/evenements`.** Jusqu'au 25/12/2026, la garde de la page (direction et équipiers) et la table
+  d'accès `rbac.ts` (direction et managers) se contredisaient : seule la direction passait. Sur la branche
+  `claude/vibrant-keller-h09nrg`, la garde est alignée sur direction et managers (pas en ligne, en attente de
+  l'accord de Paul). La fiche montre un prix de vente et des coûts : pas d'équipiers (règle 11).
+- **Tables ouvertes (relevé en base le 25/12/2026).** `devis`, `devis_lignes`, `factures`, `facture_lignes` :
+  lecture et écriture pour tout compte connecté. `clients` : lecture pour tout compte connecté, écriture direction.
+  `events`, `event_recipes`, `event_documents` : lecture et écriture pour tout compte connecté. Migration préparée,
+  non appliquée, pour les cinq premières : `20261229100000_devis_factures_clients_acces.sql` (retour arrière
+  fourni). Les trois tables d'événements restent à décider avec la discussion Sécurité : l'accueil de
+  l'établissement lit `events` pour tous les comptes. Tant que l'écriture de `clients` reste réservée à la
+  direction, un manager qui enregistre un événement ne crée pas la fiche client, sans message.
 - **Adresse enregistrée des documents.** `event_documents.file_url` contient toujours une adresse publique, qui
   ne répond plus depuis que le dossier est privé. Elle ne sert qu'à retrouver le chemin. Ne jamais l'afficher ni
   l'envoyer telle quelle ; passer par un lien temporaire.
@@ -148,9 +156,9 @@ Pennylane est marqué `archive` et disparaît des écrans et des totaux. Rien n'
   événement efface ses fiches de documents (cascade) mais laisse aussi les fichiers.
 - **PDF Pennylane.** Le lien « PDF » de `/evenementiel` est l'adresse publique fournie par Pennylane, recopiée
   telle quelle : elle n'est pas protégée par l'appli.
-- **Routes PDF sans contrôle de rôle.** `/api/devis/pdf` et `/api/factures/pdf` exigent seulement d'être connecté
-  (filtre général `src/middleware.ts`) : tout compte connecté qui connaît l'identifiant d'un devis peut en
-  obtenir le PDF, avec les coordonnées du client.
+- **Routes PDF.** `/api/devis/pdf` et `/api/factures/pdf` n'exigeaient que d'être connecté. Corrigé sur la
+  branche le 25/12/2026 (direction seulement, comme les écrans), pas encore en ligne. La correction ne suffit pas
+  sans la migration ci-dessus : les tables elles-mêmes sont lisibles depuis le navigateur.
 - **Piccola Mia en dur.** La tâche et l'écran reconnaissent l'établissement par « piccola » dans son nom court,
   et utilisent toujours la clé Pennylane de Piccola Mia. Un événement facturé par Bello Mio n'apparaît nulle part.
 - **Deux façons de désigner l'établissement.** `events.establishment` est un texte (`both`, `bellomio`,
