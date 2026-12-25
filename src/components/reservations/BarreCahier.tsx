@@ -3,9 +3,9 @@
 import React, { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import { ACCENT, BORD, BTN, INTERTITRE, MUTED, OSWALD, SOMBRE, filtre } from "@/components/ui/charte";
-import { LIBELLE_SERVICE, SERVICES } from "@/components/reservations/commun";
+import { LIBELLE_SERVICE } from "@/components/reservations/commun";
 import { decalerJour, type ServiceResa } from "@/lib/reservations";
-import { decalerMois } from "@/lib/reservationsCahier";
+import { decalerMois, type Vue } from "@/lib/reservationsCahier";
 import { CalendrierMois, TitreFleches } from "@/components/reservations/CalendrierMois";
 import { useBalayage } from "@/components/reservations/useBalayage";
 
@@ -20,21 +20,26 @@ const FLECHE: CSSProperties = { ...BTN, boxSizing: "border-box", width: 40, heig
 /** Un petit volet posé sur la page : le calendrier, le détail des places */
 const VOLET: CSSProperties = { boxSizing: "border-box", background: "#fff", border: `1px solid ${BORD}`, borderRadius: 16, boxShadow: "0 6px 20px rgba(26,26,26,.10)", padding: 12 };
 
-export function ChoixService({ service, choisir, couverts, compact }: { service: ServiceResa; choisir: (s: ServiceResa) => void; /** Les couverts de chaque service ; null : pas encore lus */ couverts: Record<ServiceResa, number> | null; compact: boolean }) {
+/** Midi, Soir et, pour la liste, Total : la journée entière. Le plan n'a pas de « Total » : une table y sert à deux services (`vues`). */
+export function ChoixService<V extends Vue>({ nom: titre = "Service", vue, vues, choisir, couverts, compact }: { nom?: string; vue: V; vues: readonly V[]; choisir: (v: V) => void; /** Les couverts de chaque service ; null : pas encore lus */ couverts: Record<ServiceResa, number> | null; compact: boolean }) {
+  const nom = (v: Vue) => (v === "jour" ? "Total" : LIBELLE_SERVICE[v]);
   return (
-    <div role="group" aria-label="Service" style={{ display: "flex", gap: 4, flex: "none" }}>
-      {SERVICES.map((s) => (
-        <button key={s} type="button" aria-pressed={service === s} aria-label={`${LIBELLE_SERVICE[s]}${couverts ? `, ${couverts[s]} couvert${couverts[s] > 1 ? "s" : ""}` : ""}`} onClick={() => choisir(s)}
-          style={{ ...filtre(service === s), minHeight: 44, padding: compact ? "0 10px" : "0 16px", fontSize: 14.5 }}>
-          {LIBELLE_SERVICE[s]}{couverts && <span style={{ marginLeft: 6, fontSize: 12.5, fontWeight: 500, color: MUTED, fontVariantNumeric: "tabular-nums" }}>{couverts[s]}</span>}
-        </button>
-      ))}
+    <div role="group" aria-label={titre} style={{ display: "flex", gap: 4, flex: "none" }}>
+      {vues.map((v) => {
+        const n = couverts && (v === "jour" ? couverts.midi + couverts.soir : couverts[v as ServiceResa]);
+        return (
+          <button key={v} type="button" aria-pressed={vue === v} aria-label={`${nom(v)}${v === "jour" ? " de la journée" : ""}${n != null ? `, ${n} couvert${n > 1 ? "s" : ""}` : ""}`} onClick={() => choisir(v)}
+            style={{ ...filtre(vue === v), minHeight: 44, padding: compact ? "0 9px" : "0 16px", fontSize: compact ? 14 : 14.5 }}>
+            {nom(v)}{n != null && <span style={{ marginLeft: compact ? 5 : 6, fontSize: 12.5, fontWeight: 500, color: MUTED, fontVariantNumeric: "tabular-nums" }}>{n}</span>}
+          </button>
+        );
+      })}
     </div>
   );
 }
 
 /** Les couverts du service face aux places ; le détail par zone s'ouvre au survol de la souris ou d'un appui */
-export function CouvertsPlaces({ places, service, autre }: { places: PlacesService; service: ServiceResa; /** L'autre service, en une ligne */ autre: string }) {
+export function CouvertsPlaces({ places, vue, autre, compact }: { places: PlacesService; vue: Vue; /** Au téléphone, le chiffre seul : la rangée porte trois choix et le plan */ compact: boolean; /** L'autre service, en une ligne */ autre?: string }) {
   const [ouvert, setOuvert] = useState<"survol" | "fixe" | null>(null);
   const cadre = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -47,17 +52,17 @@ export function CouvertsPlaces({ places, service, autre }: { places: PlacesServi
   }, [ouvert]);
   return (
     <div ref={cadre} style={{ position: "relative", flex: "none" }} onPointerEnter={(e) => { if (e.pointerType === "mouse") setOuvert((o) => o ?? "survol"); }} onPointerLeave={(e) => { if (e.pointerType === "mouse") setOuvert((o) => (o === "survol" ? null : o)); }}>
-      <button type="button" aria-expanded={ouvert != null} aria-label={`Couverts du ${LIBELLE_SERVICE[service].toLowerCase()} face aux places : ${places.valeur}. Voir par zone`} onClick={() => setOuvert((o) => (o === "fixe" ? null : "fixe"))}
-        style={{ ...BTN, minHeight: 44, padding: "0 12px", display: "inline-flex", alignItems: "baseline", gap: 6, lineHeight: "42px" }}>
-        <span style={{ fontFamily: OSWALD, fontWeight: 700, fontSize: 17, color: places.couleur, fontVariantNumeric: "tabular-nums" }}>{places.valeur}</span><span style={{ fontSize: 12.5, fontWeight: 500, color: MUTED }}>couverts</span>
+      <button type="button" aria-expanded={ouvert != null} aria-label={vue === "jour" ? `Couverts de la journée : ${places.valeur}. Voir par service` : `Couverts du ${LIBELLE_SERVICE[vue].toLowerCase()} face aux places : ${places.valeur}. Voir par zone`} onClick={() => setOuvert((o) => (o === "fixe" ? null : "fixe"))}
+        style={{ ...BTN, minHeight: 44, padding: compact ? "0 9px" : "0 12px", display: "inline-flex", alignItems: "baseline", gap: 6, lineHeight: "42px" }}>
+        <span style={{ fontFamily: OSWALD, fontWeight: 700, fontSize: 17, color: places.couleur, fontVariantNumeric: "tabular-nums" }}>{places.valeur}</span>{!compact && <span style={{ fontSize: 12.5, fontWeight: 500, color: MUTED }}>couverts</span>}
       </button>
       {ouvert && (
         <div style={{ position: "absolute", top: "100%", left: 0, paddingTop: 6, zIndex: 60, width: "max-content", maxWidth: 280 }}>
           <div style={{ ...VOLET, display: "grid", gap: 5, fontSize: 13.5 }}>
-            <span style={INTERTITRE}>Couverts du {LIBELLE_SERVICE[service].toLowerCase()}</span>
+            <span style={INTERTITRE}>{vue === "jour" ? "Couverts de la journée" : `Couverts du ${LIBELLE_SERVICE[vue].toLowerCase()}`}</span>
             {places.zones.map((z) => <span key={z.texte} style={{ color: z.couleur, fontWeight: z.couleur === SOMBRE ? 500 : 700 }}>{z.texte}</span>)}
             {places.note && <span style={{ color: MUTED, fontSize: 12.5 }}>{places.note}</span>}
-            <span style={{ color: MUTED, fontSize: 12.5, borderTop: `1px solid ${BORD}`, paddingTop: 6, marginTop: 2 }}>{autre}</span>
+            {autre && <span style={{ color: MUTED, fontSize: 12.5, borderTop: `1px solid ${BORD}`, paddingTop: 6, marginTop: 2 }}>{autre}</span>}
           </div>
         </div>
       )}

@@ -36,7 +36,7 @@ import { TagAbsence, TagFrequence, TagStatut } from "@/components/reservations/T
 import type { CleFrequence } from "@/lib/reservationsFrequence";
 import { venuesHorsVisite } from "@/lib/reservationsNiveaux";
 import { compteursService } from "@/lib/reservationsPrise";
-import { chercherResas, choixTient, dansOnglet, groupesCreneaux, horsTotal, libelleOnglet, serviceDuJour, sortieOnglet, statutCourt, type GroupeCreneau, type Onglet } from "@/lib/reservationsCahier";
+import { chercherResas, choixTient, dansOnglet, groupesCreneaux, horsTotal, libelleOnglet, serviceDuJour, servicesVus, sortieOnglet, statutCourt, type GroupeCreneau, type Onglet, type Vue } from "@/lib/reservationsCahier";
 import { COULEUR_TEINTE, type CatalogueEtiquettes, type EtiquetteTeintee } from "@/lib/reservationsEtiquettes";
 import { FicheReservation, modeleClient, type Courriel, type Ecrite, type Modele } from "@/components/reservations/FicheReservation";
 import { FicheClientCahier } from "@/components/reservations/FicheClientCahier";
@@ -64,6 +64,12 @@ const jourEnBref = (jour: string) => new Date(`${jour}T12:00:00`).toLocaleDateSt
 const couvertsTexte = (n: number) => `${n} couvert${n > 1 ? "s" : ""}`;
 
 /** Un bouton de l'en-tête réduit à son picto : 44 px de côté, pour le doigt */
+/** Une feuille par service qui a des réservations ; aucune ce jour-là : les deux, vides */
+const feuillesDe = (vue: Vue, duJour: readonly Reservation[]): ServiceResa[] => {
+  const l = servicesVus(vue), pleins = l.filter((s) => duJour.some((r) => r.service === s));
+  return pleins.length > 0 ? pleins : l;
+};
+const VUES: readonly Vue[] = [...SERVICES, "jour"];
 const PICTO: CSSProperties = { ...BTN, boxSizing: "border-box", width: 44, height: 44, padding: 0, borderRadius: 12, display: "inline-flex", alignItems: "center", justifyContent: "center", flex: "none", textDecoration: "none" };
 /** Un bonhomme qui marche : lucide-react n'en a pas, celui-ci reprend son trait */
 const Marcheur = () => (
@@ -83,7 +89,7 @@ export function Cahier() {
   const [jour, setJour] = useState(aujourdhui);
   // Le service choisi vaut pour la liste et pour le plan. Le choix tient d'un jour à l'autre, tant que le moment où il a été
   // fait dure : le soir venu, ou le lendemain, l'écran laissé ouvert suit de nouveau l'heure.
-  const [serviceChoisi, setServiceChoisi] = useState<{ s: ServiceResa; moment: string } | null>(null);
+  const [serviceChoisi, setServiceChoisi] = useState<{ s: Vue; /** « Total » : le service montré sur le plan, quand il a été choisi */ plan?: ServiceResa; moment: string } | null>(null);
   // L'onglet qui filtre la liste : il ne vaut que pour le jour et le service où il a été choisi, un filtre oublié cacherait des réservations
   const [filtreListe, setFiltreListe] = useState<{ cle: string; onglet: Onglet } | null>(null);
   /** La recherche en cours ; null : fermée */
@@ -247,9 +253,13 @@ export function Cahier() {
   const dire = useCallback((texte: string, couleur: string = BON, annuler?: () => void) => setAvisCourriel({ texte, couleur, reste: couleur !== BON, annuler }), []);
   // Glisser une réservation sur le plan, ou « Changer de table » dans son pop-up
   const serviceAuto = serviceDe(heureActuelle), moment = `${aujourdhui}|${serviceAuto}`;
-  const svc: ServiceResa = serviceChoisi && choixTient(serviceChoisi.moment, moment, jour, aujourdhui) ? serviceChoisi.s : serviceDuJour(jour, instant, duJour, reglages);
-  const choisirService = (s: ServiceResa) => setServiceChoisi({ s, moment });
-  const cleListe = `${jour}|${svc}`, onglet: Onglet = filtreListe?.cle === cleListe ? filtreListe.onglet : "total";
+  const choix = serviceChoisi && choixTient(serviceChoisi.moment, moment, jour, aujourdhui) ? serviceChoisi : null, entier = choix?.s === "jour";
+  // `svc` : le service du plan et d'une nouvelle réservation. En « Total », la liste montre les deux et le plan garde le sien : une table y sert deux fois.
+  const svc: ServiceResa = choix && choix.s !== "jour" ? choix.s : choix?.plan ?? serviceDuJour(jour, instant, duJour, reglages), vue: Vue = entier ? "jour" : svc;
+  // En passant à « Total », le plan et la prochaine réservation gardent le service qu'on regardait
+  const choisirService = (s: Vue) => setServiceChoisi(s === "jour" ? { s, plan: choix ? svc : undefined, moment } : { s, moment });
+  const choisirPlan = (s: ServiceResa) => setServiceChoisi(entier ? { s: "jour", plan: s, moment } : { s, moment });
+  const cleListe = `${jour}|${vue}`, onglet: Onglet = filtreListe?.cle === cleListe ? filtreListe.onglet : "total";
   const choisirOnglet = (o: Onglet) => setFiltreListe({ cle: cleListe, onglet: o });
   // L'onglet réellement à l'écran, lu quand un changement d'état répond : une ligne qui en sort le dit. La recherche montre tout.
   const ongletVu = useRef<Onglet>("total");
@@ -457,12 +467,12 @@ export function Cahier() {
   });
   const autreService: ServiceResa = svc === "midi" ? "soir" : "midi";
   const base = { duJour, jour, reglages, capacites: donnees.capacites, instant, chargees: donnees.liste, avant: donnees.avant };
-  const lignesService = duJour.filter((r) => r.service === svc);
+  const lignesService = duJour.filter((r) => entier || r.service === svc);
   // La recherche porte sur la journée : d'abord le service à l'écran, puis l'autre
   const trouvees = recherche?.trim() ? new Set(chercherResas(duJour, recherche).map((r) => r.id)) : null;
   const groupes: { service: ServiceResa; creneaux: GroupeCreneau[] }[] = trouvees
-    ? [svc, autreService].map((s) => ({ service: s, creneaux: groupesCreneaux({ ...base, service: s, montrer: (r) => trouvees.has(r.id) }) })).filter((g) => g.creneaux.length > 0)
-    : [{ service: svc, creneaux: groupesCreneaux({ ...base, service: svc, montrer: (r) => dansOnglet(r.statut, onglet) }) }];
+    ? (entier ? servicesVus("jour") : [svc, autreService]).map((s) => ({ service: s, creneaux: groupesCreneaux({ ...base, service: s, montrer: (r) => trouvees.has(r.id) }) })).filter((g) => g.creneaux.length > 0)
+    : servicesVus(vue).map((s) => ({ service: s, creneaux: groupesCreneaux({ ...base, service: s, montrer: (r) => dansOnglet(r.statut, onglet) }) })).filter((g) => !entier || g.creneaux.length > 0);
   const rien = groupes.every((g) => g.creneaux.length === 0), aPart = horsTotal(lignesService);
   const nouvelle = () => setFiche({ resa: null, service: svc });
   /** La feuille est dans la page, à l'heure juste, avant d'ouvrir l'impression ; rien n'est demandé au serveur : elle sort aussi sans réseau */
@@ -470,7 +480,8 @@ export function Cahier() {
   const fermerPlan = () => { setPlanOuvert(false); setSurvol(null); refermerBulle(); setTimeout(() => boutonPlan.current?.focus({ preventScroll: true })); };
   /** Le bouton « Annuler » du message en bas de l'écran */
   const annulerAvis = avisCourriel?.annuler ?? (avisCourriel?.reprise ? () => void changerStatut(avisCourriel.reprise!.r, avisCourriel.reprise!.vers, true) : undefined);
-  const serviceDit = !reglesDu(jour, svc, reglages).ouvert && !fermetureDite && !reglesDu(jour, svc, reglages).exception ? `Fermé le ${LIBELLE_SERVICE[svc].toLowerCase()} ce jour-là` : null;
+  const fermes = fermetureDite ? [] : servicesVus(vue).filter((s) => !reglesDu(jour, s, reglages).ouvert && !reglesDu(jour, s, reglages).exception);
+  const serviceDit = fermes.length === 0 ? null : fermes.length === 2 ? "Fermé ce jour-là" : `Fermé le ${LIBELLE_SERVICE[fermes[0]].toLowerCase()} ce jour-là`;
   const PETIT_BOUTON: CSSProperties = { ...BTN, padding: "0 14px", minHeight: 36, fontSize: 12.5 };
   const planVu = (
     <PlanSalle plan={donnees.plan} dispose={donnees.planDispose} modifiable={donnees.modifiable && !donnees.planIllisible} liste={duJour} jour={jour} reglages={reglages} instant={instant} catalogue={donnees.catalogueResa}
@@ -496,13 +507,22 @@ export function Cahier() {
       dire={(j) => { const n = parJour.get(j) ?? 0; return chargement ? { texte: "…", fort: false } : n > 0 ? { texte: `${n} couv.`, fort: true } : { texte: ferme(j) ? "Fermé" : "0", fort: false }; }} />
   );
   const versAujourdhui = jour !== aujourdhui && <button type="button" style={{ ...BTN, minHeight: 44, padding: bureau ? "0 14px" : "0 10px" }} onClick={() => setJour(aujourdhui)}>Aujourd&apos;hui</button>;
-  const choixService = <ChoixService service={svc} choisir={choisirService} compact={!bureau} couverts={chargement ? null : { midi: totaux.midi.couverts, soir: totaux.soir.couverts }} />;
-  const couvertsPlaces = !chargement && <CouvertsPlaces key={cleListe} places={places(svc)} service={svc} autre={`${LIBELLE_SERVICE[autreService]} : ${places(autreService).valeur}`} />;
+  const couvertsLus = chargement ? null : { midi: totaux.midi.couverts, soir: totaux.soir.couverts };
+  const choixService = <ChoixService vue={vue} vues={VUES} choisir={choisirService} compact={!bureau} couverts={couvertsLus} />;
+  const choixPlan = <ChoixService nom="Service du plan" vue={svc} vues={SERVICES} choisir={choisirPlan} compact={!bureau} couverts={couvertsLus} />;
+  /** « Total » : les couverts de la journée, sans places en face (elles servent aux deux services) ; chaque service avec les siennes dans le détail */
+  const placesJour = (): PlacesService => {
+    const x = SERVICES.map((s) => ({ s, p: places(s) })), n = totaux.midi.reservations + totaux.soir.reservations, c = totaux.midi.couverts + totaux.soir.couverts;
+    return { valeur: String(c), couleur: x.some(({ p }) => p.couleur === MAUVAIS) ? MAUVAIS : x.some(({ p }) => p.couleur === ATTENTION) ? ATTENTION : SOMBRE, zones: x.map(({ s, p }) => ({ texte: `${LIBELLE_SERVICE[s]} : ${p.valeur}`, couleur: p.couleur })), note: `${n} réservation${n > 1 ? "s" : ""}, ${couvertsTexte(c)} en tout` };
+  };
+  const couvertsPlaces = !chargement && <CouvertsPlaces key={cleListe} places={entier ? placesJour() : places(svc)} vue={vue} compact={!bureau} autre={entier ? undefined : `${LIBELLE_SERVICE[autreService]} : ${places(autreService).valeur}`} />;
   // Des pictos à la place des mots (demande de Paul du 24/12/2026) ; le nom de chacun se lit au survol et par un lecteur d'écran
   const pictos = (
     <div style={{ display: "flex", gap: bureau ? 8 : 4, flex: "none", marginLeft: "auto" }}>
       {donnees.modifiable && !chargement && <Link href={lienReglagesCahier()} title="Réglages" aria-label="Réglages" style={PICTO}><Bolt size={22} aria-hidden="true" /></Link>}
       {donnees.modifiable && !chargement && <Link href="/reservations/clients" title="Fichier clients" aria-label="Fichier clients" style={PICTO}><BookOpen size={22} aria-hidden="true" /></Link>}
+      {/* Au téléphone la rangée est pleine : le lien reste au bas de la liste */}
+      {bureau && donnees.modifiable && !chargement && <Link href="/reservations/statistiques" title="Statistiques" aria-label="Statistiques" style={PICTO}><ChartColumn size={22} aria-hidden="true" /></Link>}
       <button type="button" title="Client de passage" aria-label="Client de passage" style={PICTO} onClick={() => { setJour(aujourdhui); setFiche({ resa: null, passage: true }); }}><Marcheur /></button>
       <button type="button" title="Nouvelle réservation" aria-label="Nouvelle réservation" style={{ ...PICTO, background: ACCENT, border: `1px solid ${ACCENT}`, color: "#fff" }} onClick={nouvelle}><UserPlus size={22} aria-hidden="true" /></button>
     </div>
@@ -543,7 +563,7 @@ export function Cahier() {
                 <div style={{ ...RANG, flexWrap: "wrap" }}>{choixJour}{bureau && versAujourdhui}{pictos}</div>
                 <div style={{ ...RANG, marginTop: 6, flexWrap: "wrap" }}>
                   {choixService}{bureau ? couvertsPlaces : versAujourdhui || couvertsPlaces}
-                  <button ref={boutonPlan} type="button" aria-haspopup="dialog" aria-label="Plan de salle" onClick={() => { refermerBulle(); setPlanOuvert(true); }} style={{ ...BTN, minHeight: 44, padding: bureau ? "0 16px" : "0 12px", marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 6 }}><LayoutGrid size={18} aria-hidden="true" />{bureau ? "Plan de salle" : "Plan"}</button>
+                  <button ref={boutonPlan} type="button" aria-haspopup="dialog" aria-label="Plan de salle" onClick={() => { refermerBulle(); setPlanOuvert(true); }} style={{ ...BTN, minHeight: 44, padding: bureau ? "0 16px" : "0 13px", marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 6 }}><LayoutGrid size={18} aria-hidden="true" />{bureau && "Plan de salle"}</button>
                 </div>
               </>
             )}
@@ -556,7 +576,7 @@ export function Cahier() {
           <VoletListe defile={deuxVolets} haut={cleListe}
             tete={recherche != null
               ? <RechercheListe texte={recherche} changer={setRecherche} fermer={() => setRecherche(null)} />
-              : <OngletsListe compteurs={compteursService(lignesService, svc)} onglet={onglet} choisir={choisirOnglet} chercher={() => setRecherche("")} />}>
+              : <OngletsListe compteurs={compteursService(lignesService, entier ? null : svc)} onglet={onglet} choisir={choisirOnglet} chercher={() => setRecherche("")} />}>
             {(forme) => (
               <>
                 {chargement && <div style={{ textAlign: "center", color: MUTED, padding: 40 }}>Chargement…</div>}
@@ -568,15 +588,15 @@ export function Cahier() {
                 {!chargement && !trouvees && onglet === "total" && aPart && <div style={{ padding: "6px 12px", fontSize: 12.5, color: MUTED, borderBottom: "1px solid #ece6db" }}>Hors du total : {aPart}.</div>}
                 {trouvees && <div role="status" style={{ padding: "6px 12px", fontSize: 12.5, color: MUTED, borderBottom: "1px solid #ece6db" }}>{trouvees.size === 0 ? "Personne à ce nom ou à ce numéro ce jour-là." : `${trouvees.size} réservation${trouvees.size > 1 ? "s" : ""} trouvée${trouvees.size > 1 ? "s" : ""}`}</div>}
                 {!chargement && !trouvees && rien && (lignesService.length > 0
-                  ? <EtatVide compact titre={`Aucune réservation « ${libelleOnglet(onglet)} »`} action={<button type="button" style={{ ...BTN, minHeight: 44 }} onClick={() => choisirOnglet("total")}>Voir tout le service</button>} />
-                  : <EtatVide titre={`Aucune réservation le ${LIBELLE_SERVICE[svc].toLowerCase()}`} texte={ferme(jour) ? "Le restaurant est fermé ce jour-là." : !reglesDu(jour, svc, reglages).ouvert ? "Le restaurant est fermé sur ce service." : "Les réservations prises au téléphone, sur place ou en ligne apparaîtront ici."}
+                  ? <EtatVide compact titre={`Aucune réservation « ${libelleOnglet(onglet)} »`} action={<button type="button" style={{ ...BTN, minHeight: 44 }} onClick={() => choisirOnglet("total")}>{entier ? "Voir toute la journée" : "Voir tout le service"}</button>} />
+                  : <EtatVide titre={entier ? "Aucune réservation ce jour-là" : `Aucune réservation le ${LIBELLE_SERVICE[svc].toLowerCase()}`} texte={ferme(jour) ? "Le restaurant est fermé ce jour-là." : !entier && !reglesDu(jour, svc, reglages).ouvert ? "Le restaurant est fermé sur ce service." : "Les réservations prises au téléphone, sur place ou en ligne apparaîtront ici."}
                       action={<span style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "center" }}>
                         <button type="button" style={{ ...PRINCIPAL, minHeight: 44 }} onClick={nouvelle}>Nouvelle réservation</button>
-                        {totaux[autreService].reservations > 0 && <button type="button" style={{ ...BTN, minHeight: 44 }} onClick={() => choisirService(autreService)}>Voir le {LIBELLE_SERVICE[autreService].toLowerCase()} ({totaux[autreService].reservations})</button>}
+                        {!entier && totaux[autreService].reservations > 0 && <button type="button" style={{ ...BTN, minHeight: 44 }} onClick={() => choisirService(autreService)}>Voir le {LIBELLE_SERVICE[autreService].toLowerCase()} ({totaux[autreService].reservations})</button>}
                       </span>} />)}
                 {!chargement && groupes.map((g) => (
                   <React.Fragment key={g.service}>
-                    {trouvees && <h2 style={{ ...INTERTITRE, margin: 0, padding: "10px 12px 6px", fontFamily: "inherit" }}>{LIBELLE_SERVICE[g.service]}</h2>}
+                    {(trouvees || entier) && <h2 style={{ ...INTERTITRE, margin: 0, padding: "10px 12px 6px", fontFamily: "inherit" }}>{LIBELLE_SERVICE[g.service]}</h2>}
                     {g.creneaux.map((c) => (
                       <section key={c.heure} aria-label={`${LIBELLE_SERVICE[g.service]}, ${c.heure}`}>
                         <EnteteCreneau g={c} forme={forme} />
@@ -586,20 +606,20 @@ export function Cahier() {
                   </React.Fragment>
                 ))}
                 {/* Au bas de la liste, à toutes les tailles : la barre du haut est pleine sur iPad et sur téléphone */}
-                {!chargement && !trouvees && (lignesService.length > 0 || donnees.modifiable) && (
+                {!chargement && !trouvees && (lignesService.length > 0 || (!bureau && donnees.modifiable)) && (
                   <div style={{ padding: 12, display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "center" }}>
-                    {lignesService.length > 0 && <button type="button" style={{ ...BTN, minHeight: 44, padding: "0 16px", display: "inline-flex", alignItems: "center", gap: 8 }} onClick={imprimer}><Printer size={18} aria-hidden="true" />Imprimer la feuille de service</button>}
-                    {donnees.modifiable && <Link href="/reservations/statistiques" style={{ ...BTN, minHeight: 44, boxSizing: "border-box", padding: "0 16px", display: "inline-flex", alignItems: "center", gap: 8, textDecoration: "none" }}><ChartColumn size={18} aria-hidden="true" />Statistiques</Link>}
+                    {lignesService.length > 0 && <button type="button" style={{ ...BTN, minHeight: 44, padding: "0 16px", display: "inline-flex", alignItems: "center", gap: 8 }} onClick={imprimer}><Printer size={18} aria-hidden="true" />{entier ? "Imprimer la journée" : "Imprimer la feuille de service"}</button>}
+                    {!bureau && donnees.modifiable && <Link href="/reservations/statistiques" style={{ ...BTN, minHeight: 44, boxSizing: "border-box", padding: "0 16px", display: "inline-flex", alignItems: "center", gap: 8, textDecoration: "none" }}><ChartColumn size={18} aria-hidden="true" />Statistiques</Link>}
                   </div>
                 )}
               </>
             )}
           </VoletListe>
-          {deuxVolets && <section aria-label="Plan de salle" style={{ ...CADRE, minWidth: 0, minHeight: 0 }}>{!chargement && planVu}</section>}
+          {deuxVolets && <section aria-label="Plan de salle" style={{ ...CADRE, minWidth: 0, minHeight: 0 }}>{!chargement && (entier ? <div style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}><div style={{ flex: "none", display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, padding: "8px 10px 0", fontSize: 13, color: MUTED }}><span>Plan du</span>{choixPlan}</div><div style={{ flex: 1, minHeight: 0 }}>{planVu}</div></div> : planVu)}</section>}
         </div>
       </div>
       {!deuxVolets && planOuvert && (
-        <PlanPleinEcran fermer={fermerPlan} tete={<><b style={{ fontSize: 14, minWidth: 0, flex: 1, textAlign: bureau ? "left" : "center" }}>{jourEnBref(jour)}</b>{choixService}</>}>
+        <PlanPleinEcran fermer={fermerPlan} tete={<><b style={{ fontSize: 14, minWidth: 0, flex: 1, textAlign: bureau ? "left" : "center" }}>{jourEnBref(jour)}</b>{choixPlan}</>}>
           {erreur && <div role="alert" style={{ ...message(MAUVAIS), margin: 10 }}>{erreur}</div>}
           <div style={{ flex: 1, minHeight: 0 }}>{chargement ? <div style={{ textAlign: "center", color: MUTED, padding: 40 }}>Chargement…</div> : planVu}</div>
         </PlanPleinEcran>
@@ -610,7 +630,7 @@ export function Cahier() {
           fermer={() => setFiche(null)} enrichie={donnees.enrichie} catalogueResa={donnees.catalogueResa} manager={donnees.modifiable} heureActuelle={heureActuelle} relire={charger} lienSuivi={donnees.lienSuivi}
           echanger={(quoi) => { const r = fiche.resa; if (!r) return; if (quoi === "retirer") void retirerProposition(r); else setEchange({ id: r.id, quoi }); }} enregistree={(r, retiree, courriel, accords, place) => { fichesLues.current.clear(); setFiche(null); direCourriel(courriel, r); if (accords || place) dire([place?.texte ?? "Réservation enregistrée.", courriel === "non_envoye" ? "E-mail de confirmation non envoyé." : courriel === "envoye" ? `E-mail de confirmation envoyé à ${r?.email ?? "l'adresse du client"}.` : null, accords].filter(Boolean).join(" "), accords || place?.alerte || courriel === "non_envoye" ? ATTENTION : BON); appliquer(r, retiree);
             // La réservation enregistrée reste sous les yeux : son jour, son service, et tout le service si l'onglet la cachait
-            if (r) { if (r.jour !== jour) setJour(r.jour); if (r.jour !== jour || r.service !== svc) choisirService(r.service); else if (!dansOnglet(r.statut, onglet)) choisirOnglet("total");
+            if (r) { if (r.jour !== jour) setJour(r.jour); if (r.jour !== jour || r.service !== svc) choisirPlan(r.service); if ((entier || (r.jour === jour && r.service === svc)) && !dansOnglet(r.statut, onglet)) choisirOnglet("total");
               // Une recherche en cours la cacherait : elle se ferme, sauf si elle trouve justement cette réservation
               if (recherche != null && chercherResas([avecPrenomFiche(r, fiches)], recherche).length === 0) setRecherche(null); } }} />
       )}
@@ -645,7 +665,7 @@ export function Cahier() {
         lire={lireFiche} retenir={retenirBulle} quitter={quitterBulle} fermer={fermerBulle} lignes={lignesMenu(r, bulle.retour)} partir={partir} />;
     })()}
     {deplacement.fenetres}
-    {feuille && !chargement && <FeuilleService feuille={feuilleService({ duJour, service: svc, instant, vip: donnees.vip })} etabNom={etab.nom ?? ""} jour={jour} service={svc} edite={instant} lu={donnees.lu} />}
+    {feuille && !chargement && feuillesDe(vue, duJour).map((s, i, l) => <FeuilleService key={`${l.join("-")}|${s}`} suite={i > 0} feuille={feuilleService({ duJour, service: s, instant, vip: donnees.vip })} etabNom={etab.nom ?? ""} jour={jour} service={s} edite={instant} lu={donnees.lu} />)}
     {clientVu && <FicheClientCahier key={clientVu.id ?? clientVu.tel} id={clientVu.id} nom={clientVu.nom} telephone={clientVu.tel} fermer={fermerClient}
       nouvelleReservation={(c) => { setClientVu(null); setFiche({ resa: null, modele: modeleClient(c) }); }} />}
     {(() => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { reglagesDefaut, type Reservation } from "@/lib/reservations";
-import { chercherResas, choixTient, dansOnglet, decalerMois, groupesCreneaux, horsTotal, joursDuMois, serviceDuJour, sortieOnglet } from "@/lib/reservationsCahier";
+import { chercherResas, choixTient, dansOnglet, decalerMois, groupesCreneaux, horsTotal, joursDuMois, serviceDuJour, servicesVus, sortieOnglet } from "@/lib/reservationsCahier";
 import { compteursService } from "@/lib/reservationsPrise";
 
 const JOUR = "2026-12-26"; // un samedi
@@ -94,6 +94,8 @@ describe("l'en-tête d'un créneau", () => {
     expect(g[0].lignes).toHaveLength(1);
   });
 });
+
+it("« Total » montre midi puis soir", () => { expect(servicesVus("jour")).toEqual(["midi", "soir"]); expect(servicesVus("soir")).toEqual(["soir"]); });
 
 describe("le mois du calendrier", () => {
   it("des semaines entières, du lundi au dimanche", () => {

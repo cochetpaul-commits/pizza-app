@@ -135,11 +135,11 @@ export type CompteursService = Record<Compteur | "total", Compte>;
  * Réservations et couverts d'un service. Total = à venir + en salle + terminées + en attente, les mêmes réservations que
  * les couverts du service (`compte`). Sous option : comptée à son état. Un état inconnu n'est compté nulle part.
  */
-export function compteursService(liste: readonly Pick<Reservation, "service" | "statut" | "couverts">[], service: ServiceResa): CompteursService {
+export function compteursService(liste: readonly Pick<Reservation, "service" | "statut" | "couverts">[], /** null : la journée entière */ service: ServiceResa | null): CompteursService {
   const zero = (): Compte => ({ reservations: 0, couverts: 0 });
   const c: CompteursService = { total: zero(), aVenir: zero(), enSalle: zero(), terminees: zero(), enAttente: zero() };
   for (const r of liste) {
-    const cle = r.service === service && STATUTS.includes(r.statut) ? COMPTEUR_DE[r.statut] : null;
+    const cle = (service === null || r.service === service) && STATUTS.includes(r.statut) ? COMPTEUR_DE[r.statut] : null;
     if (!cle) continue;
     for (const x of [c.total, c[cle]]) { x.reservations += 1; x.couverts += r.couverts; }
   }

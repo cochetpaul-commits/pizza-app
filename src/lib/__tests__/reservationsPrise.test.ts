@@ -117,6 +117,11 @@ describe("compteurs du service", () => {
     const c = compteursService([r("confirmee", 4), r("confirmee", 6, "midi"), r("autre" as StatutResa, 9)], "soir");
     expect(c.total).toEqual({ reservations: 1, couverts: 4 });
   });
+  it("« Total » : la journée entière, midi et soir, sans les annulées", () => {
+    const c = compteursService([r("confirmee", 4), r("terminee", 6, "midi"), r("annulee", 9, "midi")], null);
+    expect(c.total).toEqual({ reservations: 2, couverts: 10 });
+    expect(c.terminees).toEqual({ reservations: 1, couverts: 6 });
+  });
 });
 
 describe("adresse de la fiche client remplacée à l'enregistrement", () => {

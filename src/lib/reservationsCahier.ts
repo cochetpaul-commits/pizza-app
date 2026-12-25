@@ -30,6 +30,11 @@ export function serviceDuJour(jour: string, instant: Maintenant, duJour: readonl
 export const choixTient = (choisiAu: string, moment: string, jour: string, aujourdhui: string): boolean =>
   choisiAu === moment || (jour !== aujourdhui && choisiAu.startsWith(`${aujourdhui}|`));
 
+/** Ce que montre la liste : un service, ou la journée entière (« Total », demande de Paul du 25/12/2026) */
+export type Vue = ServiceResa | "jour";
+/** Les services à l'écran, dans l'ordre où la liste les montre */
+export const servicesVus = (vue: Vue): ServiceResa[] => (vue === "jour" ? ["midi", "soir"] : [vue]);
+
 /** Les onglets de la liste ; « total » : tout le service, annulées et liste d'attente comprises (elles sont hors du compte) */
 export type Onglet = "total" | Compteur;
 export const ONGLETS: { cle: Onglet; libelle: string }[] = [

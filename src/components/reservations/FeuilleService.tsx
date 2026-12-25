@@ -11,13 +11,15 @@ import { LIGNES_VIDES, dateFeuille, editionFeuille, totalFeuille, type Feuille, 
  * côté de l'appli et non dedans : l'impression masque tout le reste d'un coup (menu, barres, fenêtres, voiles), et la feuille
  * n'est ni « fixed » ni dans un cadre à hauteur fixe, donc elle court sur autant de pages qu'il faut.
  */
-export function FeuilleService({ feuille, etabNom, jour, service, edite, lu }: {
+export function FeuilleService({ feuille, etabNom, jour, service, edite, lu, suite }: {
+  /** Une autre feuille est déjà sortie : celle-ci commence une page */
+  suite?: boolean;
   feuille: Feuille; etabNom: string; jour: string; service: ServiceResa;
   /** L'heure qu'il est, et celle de la dernière lecture réussie du cahier */
   edite: { jour: string; heure: string }; lu: { jour: string; heure: string } | null;
 }) {
   return createPortal(
-    <div className="resa-feuille">
+    <div className={`resa-feuille${suite ? " rf-suite" : ""}`}>
       <style>{STYLE}</style>
       <div className="rf-titre">{etabNom}</div>
       <div className="rf-date">{dateFeuille(jour)}, {LIBELLE_SERVICE[service]}</div>
@@ -65,6 +67,7 @@ const STYLE = `
 html,body{background:#fff!important;height:auto!important;min-height:0!important;overflow:visible!important}
 body>*:not(.resa-feuille){display:none!important}
 .resa-feuille{display:block;color:#000;background:#fff;font-size:10.5pt;line-height:1.3;font-weight:400}
+.rf-suite{break-before:page;page-break-before:always}
 .resa-feuille p{margin:4mm 0}
 .rf-titre{font-size:17pt;font-weight:700}
 .rf-date{font-size:13pt;font-weight:700;margin-top:1mm}
