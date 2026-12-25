@@ -11,6 +11,7 @@ import { Tuile } from "@/components/ui/Tuile";
 import { ACCENT, BON, BORD, BTN, CADRE, FAIBLE, MAUVAIS, MUTED, OSWALD, SOMBRE, alpha, filtre, h1, messageEtat } from "@/components/ui/charte";
 import { useProfile } from "@/lib/ProfileContext";
 import { useGlisserCase } from "@/hooks/useGlisserCase";
+import { correspondRecherche } from "@/lib/planning/recherche";
 import { gereesDuCompte, peutGerer } from "@/lib/planning/equipesGerees";
 import { CLE_HORAIRES, joursFermes, normaliserHoraires } from "@/lib/planning/config";
 import { libelleAbsence } from "@/lib/planning/absences";
@@ -34,7 +35,7 @@ const aujourdhui = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Pa
 
 /** Le planning sur un mois : une ligne par personne, une colonne par jour. Lecture seule ; un jour ouvre sa semaine. */
 /** Dans le planning (bouton de vue) : `selecteur` remplace le lien « Vue semaine », `onOuvrirJour` ouvre la semaine sans changer de page. */
-export function PlanningMois({ selecteur, moisInitial, onOuvrirJour }: { selecteur?: ReactNode; moisInitial?: string; onOuvrirJour?: (jour: string) => void } = {}) {
+export function PlanningMois({ selecteur, moisInitial, onOuvrirJour, recherche = "" }: { selecteur?: ReactNode; moisInitial?: string; onOuvrirJour?: (jour: string) => void; /** texte cherché : ne filtre que les lignes affichées, pas les totaux */ recherche?: string } = {}) {
   const { current: etab } = useEtablissement();
   const etabId = etab?.id ?? null;
   const fermeture = etab?.jours_fermeture;
@@ -101,6 +102,7 @@ export function PlanningMois({ selecteur, moisInitial, onOuvrirJour }: { selecte
   }, [employes, postes, equipes, shifts, absences, jours]);
 
   const lignes = groupes.flatMap((g) => g.lignes);
+  const groupesVus = recherche.trim() ? groupes.map((g) => ({ ...g, lignes: g.lignes.filter((l) => correspondRecherche(l.nom, recherche)) })).filter((g) => g.lignes.length > 0) : groupes;
   /** Glisser la case d'un jour : tous ses services passent au jour, et à la personne, de la case d'arrivée */
   const deplacer = async (origine: string, cible: string) => {
     const [deId, deJour] = origine.split(SEP), [versId, versJour] = cible.split(SEP);
@@ -156,6 +158,7 @@ export function PlanningMois({ selecteur, moisInitial, onOuvrirJour }: { selecte
 
       {chargement ? <p style={{ textAlign: "center", color: MUTED, padding: 30 }}>Chargement du mois…</p>
         : lignes.length === 0 ? <div style={{ ...CADRE, padding: 28, textAlign: "center", color: MUTED }}>Aucun service ni absence ce mois-ci.</div>
+        : groupesVus.length === 0 ? <div style={{ ...CADRE, padding: 28, textAlign: "center", color: MUTED, fontSize: 14 }}>Personne ne correspond à « {recherche.trim()} ».</div>
         : (
           <div style={{ ...CADRE, padding: 0, overflow: "hidden" }}>
             {glisse && (
@@ -182,7 +185,7 @@ export function PlanningMois({ selecteur, moisInitial, onOuvrirJour }: { selecte
                   </tr>
                 </thead>
                 <tbody>
-                  {groupes.map((g) => [
+                  {groupesVus.map((g) => [
                     <tr key={`g-${g.nom}`}>
                       <th scope="row" style={{ ...NOM, height: 28, fontFamily: OSWALD, fontWeight: 700, fontSize: 12.5, textTransform: "uppercase", letterSpacing: "0.04em", color: SOMBRE, borderTop: `1px solid ${BORD}` }}><span aria-hidden style={{ display: "inline-block", width: 8, height: 8, borderRadius: 4, background: g.couleur, marginRight: 7 }} />{g.nom}</th>
                       <td colSpan={jours.length + 2} style={{ borderTop: `1px solid ${BORD}`, background: alpha(g.couleur, 0.08) }} />

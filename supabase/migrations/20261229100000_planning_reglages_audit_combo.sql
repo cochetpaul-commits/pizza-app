@@ -7,8 +7,8 @@
 --
 -- 1. Alertes du planning (aucune n'est bloquante, comme dans Combo)
 --    Bello Mio : 6 jours d'affilée au lieu de 5 (E1 sexies). Le reste de ses alertes ne bouge pas.
---    Piccola Mia : aucun réglage enregistré jusqu'ici. 10 h par jour (E1 bis) ; jours d'affilée à 7, le plus haut que
---    l'appli sache contrôler (Combo : 8, la grille ne voit que la semaine et le dimanche d'avant).
+--    Piccola Mia : aucun réglage enregistré jusqu'ici. 10 h par jour (E1 bis) ; jours d'affilée à 8, comme dans Combo
+--    (l'appli sait compter jusque-là depuis le 25/12/2026 : elle regarde huit jours avant le lundi).
 -- 2. Pause par défaut : Piccola Mia n'en a pas dans Combo (D1). Bello Mio est déjà à 30 minutes dès 3 h.
 -- 3. Étiquettes de service qui manquent, avec les couleurs de Combo (C2). Les étiquettes déjà là ne sont ni renommées
 --    ni retirées (« Chaud », « Pizza », « Floor » restent, des services les portent).
@@ -26,7 +26,7 @@ insert into public.etablissement_params (etablissement_id, cle, valeur)
 select e.id, 'planning_alertes', '{
   "amplitude":   {"actif": true, "seuil": 13, "bloquante": false},
   "prevenance":  {"actif": true, "seuil": 7,  "bloquante": false},
-  "consecutifs": {"actif": true, "seuil": 7,  "bloquante": false},
+  "consecutifs": {"actif": true, "seuil": 8,  "bloquante": false},
   "journee":     {"actif": true, "seuil": 10, "bloquante": false},
   "pause":       {"actif": true, "seuil": 6,  "bloquante": false},
   "repos":       {"actif": true, "seuil": 11, "bloquante": false},
