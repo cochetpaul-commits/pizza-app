@@ -155,7 +155,7 @@ Demande de Paul : en tapant un numéro, un nom ou un prénom, voir le client pro
 
 Remplacement de Zenchef, points 3 et 4 de l'ordre validé par Paul. Règles pures dans `src/lib/reservationsPrise.ts`.
 
-**Attend la migration `reservations_etiquettes_couleur_option` (écrite, non appliquée).** D'ici là le cahier marche comme avant : `avecProposition` relit sans ces colonnes, le GET rend `enrichie: false`, la fiche dit « bientôt disponible », et un envoi qui contient l'un de ces champs reçoit 409 avant toute écriture.
+**Migration `reservations_etiquettes_couleur_option` appliquée en production le 25/12/2026** (sauvegarde faite par Paul, son accord pour ces quatre colonnes : `etiquettes`, `couleur`, `option_jusqu_au`, `zone_souhaitee` ; 11 réservations avant et après, inchangées). Premier enregistrement réel de ces champs à confirmer. **Sur une base qui ne l'a pas**, le cahier marche comme avant : `avecProposition` relit sans ces colonnes, le GET rend `enrichie: false`, la fiche dit « bientôt disponible », et un envoi qui contient l'un de ces champs reçoit 409 avant toute écriture.
 
 - **Étiquettes de réservation** : 10 au plus, colonne `reservations.etiquettes`. Seconde famille du catalogue (clé `reservations` à côté de `categories`), départ « Type d'événement » (`DEPART_RESERVATIONS`). Un catalogue enregistré sans elle reçoit celle de départ ; une famille vidée exprès reste vide. Un même nom peut exister dans les deux familles. Le rôle s'applique comme pour les clients : tout passe par `pourCahier`, qui filtre et pose `etiquettes_masquees`.
 - **Couleur** : une teinte de la palette ou rien. Fond de la ligne légèrement teinté, la pastille restant à la couleur de l'état ; un point sur la table du plan.
