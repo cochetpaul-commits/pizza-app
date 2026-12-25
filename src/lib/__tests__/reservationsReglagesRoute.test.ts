@@ -4,14 +4,14 @@ import { lireReglages, type ReglagesResa } from "@/lib/reservations";
 import { PLAN_BELLO_MIO } from "@/lib/reservationsPlan";
 
 /** La route des réglages, avec une fausse base : ce qu'elle garde, refuse et nettoie pour l'ordre et les heures des tables. */
-const base = vi.hoisted(() => ({ reglages: null as unknown, ecrit: null as unknown }));
+const base = vi.hoisted(() => ({ reglages: null as unknown, ecrit: null as unknown, direction: false }));
 vi.mock("@/lib/supabaseAdmin", () => {
   const chaine = (): unknown => new Proxy({}, { get: (_, cle: string) => (cle === "then" ? (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error: null }).then(ok) : () => chaine()) });
   return { supabaseAdmin: { from: () => chaine() } };
 });
 vi.mock("@/app/api/reservations/acces", async (original) => ({
   ...(await original<object>()),
-  accesReservations: async () => ({ etabId: "00000000-0000-4000-8000-000000000001", userId: "u", manager: true, direction: false }),
+  accesReservations: async () => ({ etabId: "00000000-0000-4000-8000-000000000001", userId: "u", manager: true, direction: base.direction }),
   lireReglagesVersion: async () => ({ reglages: base.reglages, version: "v1" }),
   lireCapacites: async () => ({ salle: 40, pergolas: 20, jardin: null }),
   lirePlanEtab: async () => ({ plan: PLAN_BELLO_MIO, enregistre: true, version: "p1" }),
@@ -25,7 +25,7 @@ const envoyer = async (reglages: Record<string, unknown>, cadre?: string) => {
   return { status: r.status, corps: (await r.json()) as { error?: string; reglages?: ReglagesResa } };
 };
 const avant = lireReglages({ ordreZones: ["pergolas", "salle"], regrouperServices: false, heuresTables: [regle(["salle-50", "partie"])] });
-beforeEach(() => { base.reglages = avant; base.ecrit = null; });
+beforeEach(() => { base.reglages = avant; base.ecrit = null; base.direction = false; });
 
 describe("réglages : ordre des zones, deuxième service, heures des tables", () => {
   it("une page restée sur l'ancienne version n'en parle pas : tout est gardé", async () => {
@@ -70,5 +70,45 @@ describe("réglages : fermetures au service près", () => {
     const r = await envoyer({ fermetures: [{ du: demie.du, duService: "soir", au: demie.du, auService: "midi", motif: "" }] }, "fermetures");
     expect([r.status, r.corps.error]).toEqual([400, "Une fermeture exceptionnelle finit avant de commencer : le même jour, elle ne peut pas aller du soir au midi. Rien n'est enregistré."]);
     expect(base.ecrit).toBeNull();
+  });
+});
+
+describe("réglages : données des clients", () => {
+  const complet = { responsable: "Société d'essai", contact: "donnees@exemple.fr" };
+  it("un manager ne les change pas ; la direction oui, et le cadre est daté", async () => {
+    expect((await envoyer({ donnees: { purge: true } }, "donnees")).status).toBe(403);
+    expect(base.ecrit).toBeNull();
+    base.direction = true;
+    const r = await envoyer({ donnees: { ...complet, dureeMois: 48, purge: true } }, "donnees");
+    expect(r.corps.reglages?.donnees).toEqual({ ...complet, dureeMois: 48, purge: true });
+    expect(r.corps.reglages?.modifs.donnees?.le).toBeTruthy();
+  });
+  it("adresse ou durée de travers : refusé, rien n'est écrit", async () => {
+    base.direction = true;
+    for (const d of [{ contact: "pas une adresse" }, { dureeMois: 2 }]) expect((await envoyer({ donnees: d }, "donnees")).status).toBe(400);
+    expect(base.ecrit).toBeNull();
+  });
+  it("la réservation en ligne ne s'ouvre pas sans la société et l'adresse", async () => {
+    const r = await envoyer({ enLigne: { ouvert: true } }, "regles-en-ligne");
+    expect(r.status).toBe(409);
+    expect(r.corps.error).toContain("société responsable");
+    expect(base.ecrit).toBeNull();
+    base.reglages = lireReglages({ donnees: complet });
+    expect((await envoyer({ enLigne: { ouvert: true } }, "regles-en-ligne")).corps.reglages?.enLigne.ouvert).toBe(true);
+  });
+  it("ouverte : l'information ne se vide plus, mais les autres cadres s'enregistrent toujours", async () => {
+    base.direction = true;
+    base.reglages = lireReglages({ donnees: complet, enLigne: { ouvert: true } });
+    expect((await envoyer({ donnees: { contact: "" } }, "donnees")).status).toBe(409);
+    expect((await envoyer({ pas: 30 })).status).toBe(200);
+    // Déjà ouverte sans information (ouverte avant cette règle) : rien n'est bloqué, le cadre reste à remplir
+    base.reglages = lireReglages({ enLigne: { ouvert: true } });
+    expect((await envoyer({ pas: 30 })).status).toBe(200);
+    expect((await envoyer({ donnees: { responsable: "Société d'essai" } }, "donnees")).status).toBe(200);
+  });
+  it("une page restée sur une version d'avant n'éteint ni ne change rien", async () => {
+    base.reglages = lireReglages({ donnees: { ...complet, purge: true, dureeMois: 60 } });
+    await envoyer({ pas: 30 });
+    expect((base.ecrit as ReglagesResa).donnees).toEqual({ ...complet, purge: true, dureeMois: 60 });
   });
 });

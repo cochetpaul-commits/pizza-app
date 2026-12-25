@@ -25,8 +25,8 @@ import { ChoixPlats, ChoixTables, ListePlats, type SalleChoix } from "@/componen
  * Étiquettes : tout le monde, dans le catalogue que le serveur lui rend ; une étiquette libre, managers et direction.
  * Tout passe par /api/reservations/clients ; le numéro ne se change pas, c'est lui qui désigne la fiche.
  */
-type Lecture = { client: ClientConnu | null; etiquettes: string[]; catalogue: CatalogueEtiquettes; salles: SalleChoix[] | null; reserve: boolean; niveaux: NiveauHabitue[] };
-type Cle = "etiquettes" | "tables" | "plats" | "note" | "coordonnees" | "accords" | "bloque";
+type Lecture = { client: ClientConnu | null; etiquettes: string[]; catalogue: CatalogueEtiquettes; salles: SalleChoix[] | null; reserve: boolean; /** Direction : effacer la fiche à la demande du client */ effacer: boolean; niveaux: NiveauHabitue[] };
+type Cle = "etiquettes" | "tables" | "plats" | "note" | "coordonnees" | "accords" | "bloque" | "effacer";
 type Ecrire = (cle: Cle, corps: Record<string, unknown>) => Promise<boolean>;
 type Onglet = "details" | "reservations";
 const LIBELLE_ONGLET: Record<Onglet, string> = { details: "Détails", reservations: "Réservations" };
@@ -63,10 +63,10 @@ export function FicheClientCahier({ nom, telephone, id, fermer, surEnregistremen
     let annule = false;
     (async () => {
       const res = await fetchApi(`/api/reservations/clients?${id ? `id=${encodeURIComponent(id)}` : `telephone=${encodeURIComponent(telephone)}`}`).catch(() => null);
-      const j = res && res.ok ? ((await res.json().catch(() => null)) as { client: ClientConnu | null; etiquettes?: string[]; catalogueEtiquettes?: CatalogueEtiquettes; salles?: SalleChoix[] | null; niveaux?: unknown; droits?: { reserve?: boolean } } | null) : null;
+      const j = res && res.ok ? ((await res.json().catch(() => null)) as { client: ClientConnu | null; etiquettes?: string[]; catalogueEtiquettes?: CatalogueEtiquettes; salles?: SalleChoix[] | null; niveaux?: unknown; droits?: { reserve?: boolean; effacer?: boolean } } | null) : null;
       if (annule) return;
       if (!j) { setLue("panne"); return; }
-      setLue({ client: j.client ?? null, etiquettes: Array.isArray(j.etiquettes) ? j.etiquettes : [], catalogue: j.catalogueEtiquettes ?? { categories: [] }, salles: Array.isArray(j.salles) ? j.salles : null, reserve: j.droits?.reserve === true, niveaux: lireNiveaux(j.niveaux) });
+      setLue({ client: j.client ?? null, etiquettes: Array.isArray(j.etiquettes) ? j.etiquettes : [], catalogue: j.catalogueEtiquettes ?? { categories: [] }, salles: Array.isArray(j.salles) ? j.salles : null, reserve: j.droits?.reserve === true, effacer: j.droits?.effacer === true, niveaux: lireNiveaux(j.niveaux) });
     })();
     return () => { annule = true; };
   }, [telephone, id]);
@@ -87,6 +87,17 @@ export function FicheClientCahier({ nom, telephone, id, fermer, surEnregistremen
   const signaler = useCallback((cle: Cle, modifie: boolean) => setModifies((m) => (!!m[cle] === modifie ? m : { ...m, [cle]: modifie })), []);
 
   /** Écrit ces champs, et eux seuls ; le cadre se referme sur la fiche relue par le serveur. Faux : rien n'est enregistré, l'erreur est dans le cadre */
+  /** Le client demande l'effacement de ses données : la fiche se ferme, le cahier se relit */
+  const effacer = async () => {
+    if (!client || envoi) return;
+    setEnvoi("effacer"); setEtat(null);
+    const res = await fetchApi(`/api/reservations/clients?id=${encodeURIComponent(client.id)}`, { method: "DELETE" }).catch(() => null);
+    const erreur = !res ? "Connexion perdue : l'effacement n'est pas confirmé. Rouvrez la fiche pour vérifier." : !res.ok ? await lireErreur(res) : null;
+    setEnvoi(null);
+    if (erreur) { setEtat({ cle: "effacer", erreur }); return; }
+    surEnregistrement?.();
+    fermer();
+  };
   const ecrire: Ecrire = async (cle, corps) => {
     if (!client || envoi) return false;
     setEnvoi(cle); setEtat(null);
@@ -234,6 +245,21 @@ export function FicheClientCahier({ nom, telephone, id, fermer, surEnregistremen
                         </div>
                       }>
                       <span style={{ fontSize: 14, fontWeight: 600, color: client.bloque ? MAUVAIS : SOMBRE }}>{client.bloque ? "Oui" : "Non"}</span>
+                    </CadreFiche>
+                  )}
+
+                  {lecture.effacer && (
+                    <CadreFiche {...cadre("effacer")} titre="Effacer ce client" libelleBouton="Effacer"
+                      saisie={
+                        <div role="group" aria-label="Effacer ce client" style={{ display: "grid", gap: 10 }}>
+                          <span style={{ fontSize: 14, lineHeight: 1.45 }}>Effacer {titre} ? Sa fiche disparaît, et ses réservations passées restent au cahier sans nom, sans numéro, sans adresse et sans note. Cela ne se défait pas.</span>
+                          <span style={{ ...RANGEE, justifyContent: "flex-end" }}>
+                            <button type="button" style={{ ...BTN, minHeight: 44 }} disabled={envoi !== null} onClick={() => refermer("effacer")}>Non, ne rien effacer</button>
+                            <button type="button" style={{ ...plein(MAUVAIS), minHeight: 44 }} disabled={envoi !== null} onClick={() => void effacer()}>{envoi === "effacer" ? "Effacement…" : "Oui, effacer"}</button>
+                          </span>
+                        </div>
+                      }>
+                      <span style={{ fontSize: 13, color: MUTED, lineHeight: 1.45 }}>À la demande du client seulement. Refusé s&apos;il a une réservation à venir.</span>
                     </CadreFiche>
                   )}
                 </div>

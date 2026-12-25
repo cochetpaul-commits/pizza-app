@@ -9,6 +9,7 @@ import { lirePlanEtab, lireReglagesEtab } from "../../../reservations/acces";
 import { absentEnBase, envoyerSuivi, noterGeste, retirerDuJournal } from "../../../reservations/courriel";
 import { compterEssais } from "../essais";
 
+import { informationDe } from "../../../reservations/conservation";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -82,13 +83,12 @@ export async function GET(req: NextRequest) {
     if (!resa || lienPerime(resa.jour, maintenant.jour)) return json({ error: INCONNU }, 404);
     if (await tropDEssaisSuivi(resa.etablissement_id, req)) return json({ error: TROP }, 429);
     // Le téléphone du restaurant accompagne la page s'il est réglé ; des réglages illisibles ne cassent pas le suivi
-    const [nom, telephone] = await Promise.all([
-      nomEtablissement(resa.etablissement_id),
-      lireReglagesEtab(resa.etablissement_id).then((r) => r.telephoneRestaurant || null, () => null),
-    ]);
+    const [nom, reglages] = await Promise.all([nomEtablissement(resa.etablissement_id), lireReglagesEtab(resa.etablissement_id).catch(() => null)]);
+    const telephone = reglages?.telephoneRestaurant || null;
+    const information = reglages ? await informationDe(resa.etablissement_id, reglages.donnees).catch(() => null) : null;
     const quand = { statut: resa.statut, jour: resa.jour, heure: resa.heure, maintenant };
     return json({
-      etablissement: { nom, telephone }, prenom: prenomPourCourriel(resa.prenom), jour: resa.jour, heure: resa.heure, couverts: resa.couverts,
+      etablissement: { nom, telephone }, information, prenom: prenomPourCourriel(resa.prenom), jour: resa.jour, heure: resa.heure, couverts: resa.couverts,
       // Sous option : « en attente de confirmation », et rien à reconfirmer. La limite ne sort pas d'ici.
       etat: etatSuivi({ ...quand, option: resa.option_jusqu_au }), ...actionsSuivi(quand), ...(sousOption(resa) ? { reconfirmable: false } : {}), proposition: propositionEnAttente(resa, maintenant),
     });

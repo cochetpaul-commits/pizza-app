@@ -5,6 +5,8 @@ import { decalerJour, fermetureDu, serviceDe, type Fermeture } from "@/lib/reser
 import { doitRappeler, lienSuivi, maintenantParis, prenomPourCourriel, texteRappel } from "@/lib/reservationsPublic";
 import { lireReglagesEtab } from "../../reservations/acces";
 import { menageAppels } from "../../reservations/telephone";
+import { purger } from "../../reservations/conservation";
+import { jourLimite } from "@/lib/reservationsDonnees";
 import { envoyerSuites } from "./suites";
 import { absentEnBase, envoyerSuivi, jetonDe, origineSuivi, rappelParti } from "../../reservations/courriel";
 
@@ -49,7 +51,7 @@ export async function GET(req: NextRequest) {
   // En premier : les numéros s'effacent à la date dite, même si la suite s'arrête en route
   await menageAppels(new Date(depart));
   const origine = origineSuivi();
-  const compte = { jour: demain, etablissements: 0, envoyes: 0, ignores: 0, echecs: 0, restants: 0, motif: null as string | null, suites: { envoyes: 0, ignores: 0, echecs: 0, restants: 0 } };
+  const compte = { jour: demain, etablissements: 0, envoyes: 0, ignores: 0, echecs: 0, restants: 0, motif: null as string | null, suites: { envoyes: 0, ignores: 0, echecs: 0, restants: 0 }, effaces: { reservations: 0, fiches: 0, echecs: 0 } };
   // Dit en dernier, si rien d'autre n'est à dire : une fermeture ne cache pas une panne
   let surFermeture = false;
   const ETAT_NON_CHANGE = "Un rappel au moins est parti sans que l'état de la réservation ait pu être changé.";
@@ -105,6 +107,17 @@ export async function GET(req: NextRequest) {
     if (!suites) { compte.suites.echecs++; continue; }
     const fait = await envoyerSuites({ etabId: etab.id as string, etabNom: String(etab.nom ?? ""), suites, aujourdhui: maintenant.jour, tempsEpuise: () => Date.now() - depart > BUDGET_MS });
     for (const k of ["envoyes", "ignores", "echecs", "restants"] as const) compte.suites[k] += fait[k];
+  }
+  // Les données trop anciennes, en dernier et s'il reste du temps (les rappels passent avant) : seulement là où la direction
+  // a allumé l'effacement automatique, et pas plus qu'une part bornée par nuit
+  for (const etab of etabs ?? []) {
+    if (Date.now() - depart > BUDGET_MS) break;
+    try {
+      const { donnees } = await lireReglagesEtab(etab.id as string);
+      if (!donnees.purge) continue;
+      const fait = await purger(etab.id as string, jourLimite(maintenant.jour, donnees.dureeMois));
+      compte.effaces.reservations += fait.reservations; compte.effaces.fiches += fait.fiches;
+    } catch { compte.effaces.echecs++; console.error("[donnees] effacement de la nuit interrompu"); }
   }
   if (surFermeture) compte.motif ??= "Des réservations de demain tombent sur une fermeture exceptionnelle : aucun rappel pour elles, voyez le cahier.";
   return NextResponse.json(compte, { headers: { "Cache-Control": "no-store" } });

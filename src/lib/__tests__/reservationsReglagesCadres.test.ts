@@ -158,7 +158,7 @@ describe("page des réglages du cahier : qui a changé quoi", () => {
 
   it("aucun nom d'ancien cadre n'est celui d'un cadre d'aujourd'hui, et chaque cadre découpé sait d'où il vient", () => {
     for (const a of ANCIENS_CADRES) expect((CADRES_REGLAGES as readonly string[]).includes(a), a).toBe(false);
-    expect(Object.keys(CADRE_D_AVANT).sort()).toEqual(CADRES_REGLAGES.filter((c) => !["zones", "prise", "telephone", "habitues", "ordre-zones", "deuxieme-service", "heures-tables", "raccourcis", "suites"].includes(c)).sort());
+    expect(Object.keys(CADRE_D_AVANT).sort()).toEqual(CADRES_REGLAGES.filter((c) => !["zones", "prise", "telephone", "habitues", "ordre-zones", "deuxieme-service", "heures-tables", "raccourcis", "suites", "donnees"].includes(c)).sort());
     for (const a of Object.values(CADRE_D_AVANT)) expect(ANCIENS_CADRES).toContain(a);
   });
 

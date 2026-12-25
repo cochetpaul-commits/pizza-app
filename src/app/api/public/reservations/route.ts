@@ -8,6 +8,7 @@ import {
 } from "@/lib/reservationsPublic";
 import { lirePlanEtab, lirePrevisions, lireReglagesEtab } from "../../reservations/acces";
 import { clientConnu } from "../../reservations/clients";
+import { informationDe } from "../../reservations/conservation";
 import { absentEnBase, envoyerConfirmation, nouveauJeton, origineSuivi, type Suivi } from "../../reservations/courriel";
 import { compterEssais } from "./essais";
 import { avecVerrou, BAIL_JOURNEE, VerrouOccupe } from "./verrou";
@@ -21,7 +22,8 @@ export const maxDuration = 30;
  * intégrée au site. FERMÉES par défaut : tant que le réglage « ouvert » n'est pas activé dans le cahier, la lecture
  * répond { ouvert: false } et rien d'autre, et aucune demande n'est acceptée.
  * GET ?etab=<slug>&jour=AAAA-MM-JJ&couverts=N : les jours proposables et les horaires libres, et le téléphone du
- *   restaurant s'il est réglé dans le cahier (`etablissement.telephone`, null sinon). Jamais une réservation,
+ *   restaurant s'il est réglé dans le cahier (`etablissement.telephone`, null sinon), et l'information sur les données
+ *   (`information` : société responsable, adresse de contact, durée de conservation). Jamais une réservation,
  *   un nom, une table, un plan ni un nombre de couverts pris : seulement des horaires.
  * POST { etab, jour, heure, couverts, nom, prenom, telephone, email, civilite?, jardin_souhaite?, message?, site? } :
  *   une demande. Contrôlée, comptée (essais par adresse de connexion, numéro et e-mail), puis décidée et enregistrée
@@ -84,7 +86,7 @@ export async function GET(req: NextRequest) {
     // (lirePrevisions ne lève jamais d'erreur : la lancer sans l'attendre est sans risque). Lue en même temps que le plan et les réservations.
     const previsionsP = lirePrevisions(jourJardin, jourJardin);
     const chercher = estJour(jour) && Number.isInteger(couverts) && couverts >= 1 && couverts <= couvertsMax;
-    const [previsions, planEtListe] = await Promise.all([previsionsP, chercher ? Promise.all([lirePlanEtab(o.etabId), reservationsDuJour(o.etabId, jour, false)]) : null]);
+    const [previsions, planEtListe, information] = await Promise.all([previsionsP, chercher ? Promise.all([lirePlanEtab(o.etabId), reservationsDuJour(o.etabId, jour, false)]) : null, informationDe(o.etabId, o.reglages.donnees).catch(() => null)]);
     const reglages: ReglagesResa = { ...o.reglages, previsions };
     const jardinParService = { midi: jardinDu(jourJardin, "midi", reglages).ouvert, soir: jardinDu(jourJardin, "soir", reglages).ouvert };
     if (planEtListe && estJour(jour)) {
@@ -94,6 +96,8 @@ export async function GET(req: NextRequest) {
     }
     return json({
       ouvert: true, etablissement: { nom: o.nom, telephone: o.reglages.telephoneRestaurant || null }, couvertsMax, jours: joursProposables(o.reglages, maintenant), creneaux,
+      // Qui garde les données du client, combien de temps, où écrire : la page l'affiche sous son bouton
+      information,
       // Le jardin sert-il ce jour-là ? La page ne pose la question du jardin que pour un service où il est ouvert
       // (`jardinPropose` : sur un service ouvert au moins, pour une page restée sur une version d'avant)
       jardinPropose: (["midi", "soir"] as ServiceResa[]).some((s) => jardinParService[s] && ouverture(jourJardin, s, reglages).ouvert), jardinParService,

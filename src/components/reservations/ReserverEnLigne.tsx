@@ -4,6 +4,8 @@ import React, { useEffect, useRef, useState, type CSSProperties, type FormEvent 
 import { useSearchParams } from "next/navigation";
 import { ACCENT, BORD, CHAMP, FAIBLE, INTERTITRE, MAUVAIS, MUTED, OSWALD, SOMBRE } from "@/components/ui/charte";
 import type { CiviliteResa, ServiceResa } from "@/lib/reservations";
+import { INFORMATION_COURTE, lireInformation, type InformationPublique } from "@/lib/reservationsDonnees";
+import { InformationDonnees } from "@/components/reservations/InformationDonnees";
 import { ADRESSE_CONTACT, NOM_MAX, avecTelephone, heureEnClair, jourEnClair, telephonePublic } from "@/lib/reservationsPublic";
 
 /**
@@ -20,7 +22,7 @@ const PANNE = "La réservation en ligne ne répond pas pour le moment. Réessaye
 const BOUTONS_MAX = 10;
 
 type Creneau = { service: ServiceResa; heure: string; statut: "confirmee" | "en_attente" };
-type Ouverte = { etablissement: { nom: string; /** Le téléphone du restaurant, s'il est réglé dans le cahier */ telephone?: string | null }; couvertsMax: number; jours: string[]; creneaux: Creneau[]; jardinPropose: boolean; jardinParService: Record<ServiceResa, boolean> | null };
+type Ouverte = { etablissement: { nom: string; /** Le téléphone du restaurant, s'il est réglé dans le cahier */ telephone?: string | null }; couvertsMax: number; jours: string[]; creneaux: Creneau[]; jardinPropose: boolean; jardinParService: Record<ServiceResa, boolean> | null; /** Qui garde les données, combien de temps, où écrire ; null tant que ce n'est pas réglé */ information: InformationPublique | null };
 type Lecture = { etat: "ferme" } | { etat: "panne"; message: string } | ({ etat: "ouvert" } & Ouverte);
 type Etape = "choix" | "coordonnees" | "recap" | "fait";
 
@@ -34,6 +36,7 @@ async function lire(etab: string, jour?: string | null, couverts?: number | null
   return {
     etat: "ouvert", etablissement: { nom: String(j.etablissement?.nom ?? ""), telephone: typeof j.etablissement?.telephone === "string" ? j.etablissement.telephone : null }, couvertsMax: Number(j.couvertsMax) || 1,
     jours: Array.isArray(j.jours) ? j.jours : [], creneaux: Array.isArray(j.creneaux) ? j.creneaux : [], jardinPropose: j.jardinPropose === true, jardinParService: j.jardinParService && typeof j.jardinParService === "object" ? { midi: j.jardinParService.midi === true, soir: j.jardinParService.soir === true } : null,
+    information: lireInformation(j.information),
   };
 }
 
@@ -319,7 +322,8 @@ export function ReserverEnLigne() {
           </div>
           {erreur && <p ref={alerte} role="alert" style={ERREUR}>{dire(erreur)}</p>}
           <button type="submit" style={PRINCIPAL}>Continuer</button>
-          <p style={{ margin: 0, color: MUTED, fontSize: 12.5 }}>Vos coordonnées servent à gérer votre réservation et, parfois, à vous écrire après votre visite.</p>
+          <p style={{ margin: 0, color: MUTED, fontSize: 12.5 }}>{INFORMATION_COURTE}</p>
+          <InformationDonnees etabNom={lecture.etablissement.nom} information={lecture.information} />
         </form>
       )}
 

@@ -9,6 +9,8 @@ import { ligneCreation, validerCreationClient } from "@/lib/reservationsFichier"
 import { accesReservations, lirePlanEtab, lireReglagesEtab } from "../acces";
 import { lireCarteEtab } from "../carte";
 import { absentEnBase } from "../courriel";
+import { effacerClient } from "../conservation";
+import { maintenantParis } from "@/lib/reservationsPublic";
 import { COLONNES_PREFERENCES, MIGRATION_PREFERENCES_ABSENTE, lireFicheClient } from "../clients";
 import { lireCatalogueEtab } from "../etiquettes";
 import { UUID } from "../lignes";
@@ -32,6 +34,7 @@ export const runtime = "nodejs";
  *   étiquette hors catalogue : ni dans `client.etiquettes`, ni dans `etiquettes`, ni dans `catalogueEtiquettes`.
  *   `client.etiquettes_masquees` dit seulement qu'il en existe, pour que l'écran n'affirme pas « aucune ».
  *   `droits.reserve` : vrai pour un manager ou la direction (bloquer, débloquer, toutes les étiquettes, étiquette libre).
+ *   `droits.effacer` : vrai pour la direction seulement (effacer la fiche à la demande du client, voir DELETE).
  *   `droits.etiquettes` : vrai pour tous ; un équipier ne pose et ne retire que des étiquettes de `catalogueEtiquettes`.
  * PATCH { id, nom?, prenom?, civilite?, email?, notes?, langue?, etiquettes?, etiquettes_depart?, bloque?, optin_email?, optin_sms?, tables_preferees?, plats_habituels? } :
  *   seuls les champs envoyés sont contrôlés (validerFicheClient) et écrits (ecritureFicheClient). Le numéro de téléphone ne se change pas ici.
@@ -86,7 +89,7 @@ export async function GET(req: NextRequest) {
   // Sans catalogue lu, on ne sait pas ce qu'un équipier a le droit de voir : rien n'est rendu
   const catalogue = await lireCatalogueEtab(a.etabId).then((c) => c.catalogue, () => null);
   if (!catalogue) return non(CATALOGUE_ILLISIBLE, 500);
-  const communs = { catalogueEtiquettes: catalogueVisible(catalogue, a.manager), droits: { reserve: a.manager, etiquettes: true } };
+  const communs = { catalogueEtiquettes: catalogueVisible(catalogue, a.manager), droits: { reserve: a.manager, etiquettes: true, effacer: a.direction } };
   if (id == null && !telephone) return NextResponse.json({ client: null, etiquettes: [], niveaux: [], ...communs });
   const [client, etiquettes, niveaux, salles] = await Promise.all([lireFicheClient(a.etabId, id != null ? { id } : { telephone: telephone as string }, { manager: a.manager, catalogue }), lireEtiquettes(a.etabId, catalogue, a.manager),
     lireReglagesEtab(a.etabId).then((r) => r.habitues, () => []),
@@ -201,4 +204,19 @@ export async function POST(req: NextRequest) {
   const client = catalogue ? await lireFicheClient(a.etabId, { id: cree.id as string }, { manager: true, catalogue }) : "panne";
   if (client === "panne" || !client) return non("La fiche est créée, mais n'a pas pu être relue. Cherchez le client dans la liste.", 500);
   return NextResponse.json({ client }, { status: 201 });
+}
+
+/**
+ * DELETE ?id=… : un client demande l'effacement de ses données (25/12/2026). Direction seulement. Sa fiche et ses appels
+ * notés sont effacés, toutes ses réservations perdent nom, numéro, adresse et notes (la ligne reste, pour les
+ * statistiques). 409 s'il a une réservation aujourd'hui ou à venir. Ne se défait pas, sauf par une sauvegarde.
+ */
+export async function DELETE(req: NextRequest) {
+  const a = await accesReservations(req);
+  if ("erreur" in a) return a.erreur;
+  if (!a.direction) return non("Effacer un client est réservé à la direction.", 403);
+  const id = req.nextUrl.searchParams.get("id");
+  if (!id || !UUID.test(id)) return non("Fiche introuvable.", 400);
+  const fait = await effacerClient(a.etabId, id, maintenantParis(new Date()).jour);
+  return "erreur" in fait ? non(fait.erreur, fait.status) : NextResponse.json(fait);
 }

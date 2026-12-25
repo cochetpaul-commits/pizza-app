@@ -3,6 +3,7 @@
  * Pas d'accès à la base ici, seulement du calcul (testé dans __tests__/reservations.test.ts).
  */
 import { lireSuites, suitesDefaut, type SuitesVisite } from "@/lib/reservationsSuites";
+import { donneesDefaut, lireDonnees, type DonneesClients } from "@/lib/reservationsDonnees";
 import { cleEtiquette, type TeinteEtiquette } from "@/lib/reservationsEtiquettes";
 import { NIVEAUX_DEPART, lireNiveaux, type NiveauHabitue } from "@/lib/reservationsNiveaux";
 import { lireHeuresTables, lireOrdreZones, type RegleHeures } from "@/lib/reservationsHeures";
@@ -265,6 +266,8 @@ export type ReglagesResa = {
   retardMinutes: number | null;
   /** Après la visite : message à qui n'est pas venu, demande d'avis Google (reservationsSuites.ts) */
   suites: SuitesVisite;
+  /** Les données des clients : qui en répond, durée de conservation, effacement automatique (reservationsDonnees.ts) */
+  donnees: DonneesClients;
   /** Les états proposés en glissant une ligne de la liste du jour, dans l'ordre des boutons ; trois au plus, aucun = pas de glissement */
   raccourcis: StatutResa[];
   /** Réglages propres à un créneau, par service puis par heure ; ce qui manque suit le service */
@@ -295,7 +298,7 @@ export type ReglagesResa = {
  * trace dans `modifs`. Ils sont rangés par sous-menu dans SUJETS_REGLAGES (src/lib/reservationsReglages.ts) : c'est la
  * clé du sous-menu, pas celle du cadre, que porte `?reglage=`.
  */
-export const CADRES_REGLAGES = ["heures", "ouverture", "ecart", "durees", "par-creneau", "capacites", "jardin", "zones", "prise", "exceptions-service", "fermetures", "regles-en-ligne", "emails", "telephone", "habitues", "ordre-zones", "deuxieme-service", "heures-tables", "raccourcis", "suites"] as const;
+export const CADRES_REGLAGES = ["heures", "ouverture", "ecart", "durees", "par-creneau", "capacites", "jardin", "zones", "prise", "exceptions-service", "fermetures", "regles-en-ligne", "emails", "telephone", "habitues", "ordre-zones", "deuxieme-service", "heures-tables", "raccourcis", "suites", "donnees"] as const;
 export type CadreReglages = (typeof CADRES_REGLAGES)[number];
 /**
  * Les cadres d'avant les sous-menus (24/12/2026), découpés depuis : leurs traces restent en base sous leur ancien nom.
@@ -360,6 +363,7 @@ const contenuCadre = (r: ReglagesResa, c: Capacites): Record<CadreReglages, unkn
   "deuxieme-service": r.regrouperServices,
   raccourcis: r.raccourcis,
   suites: [r.suites.absence, r.suites.avis, r.suites.lienAvis],
+  donnees: [r.donnees.responsable, r.donnees.contact, r.donnees.dureeMois, r.donnees.purge],
   "heures-tables": r.heuresTables.map((x) => [x.zone, x.tables, x.service, x.plages.map((p) => [p.debut, p.fin]), x.jours]),
 });
 /**
@@ -588,7 +592,7 @@ export function reglagesDefaut(joursFermeture: number[] = []): ReglagesResa {
     horaires: { midi: { ...HORAIRES.midi }, soir: { ...HORAIRES.soir } },
     ouverture: Array.from({ length: 7 }, (_, j) => ({ midi: !joursFermeture.includes(j), soir: !joursFermeture.includes(j) })),
     pas: PAS_MINUTES, maxParCreneau: null, groupeMax: null, fermetures: [], exceptions: [], placesPergolas: null,
-    obligatoires: { ...OBLIGATOIRES_DEFAUT }, jardin: jardinDefaut(), durees: [...DUREES_DEFAUT], maxParReservation: null, retardMinutes: 15, raccourcis: [...RACCOURCIS_DEPART], suites: suitesDefaut(), creneaux: { midi: {}, soir: {} }, enLigne: enLigneDefaut(), telephoneRestaurant: "", habitues: NIVEAUX_DEPART.map((x) => ({ ...x })), ordreZones: lireOrdreZones(null), regrouperServices: true, heuresTables: [], modifs: {},
+    obligatoires: { ...OBLIGATOIRES_DEFAUT }, jardin: jardinDefaut(), durees: [...DUREES_DEFAUT], maxParReservation: null, retardMinutes: 15, raccourcis: [...RACCOURCIS_DEPART], suites: suitesDefaut(), donnees: donneesDefaut(), creneaux: { midi: {}, soir: {} }, enLigne: enLigneDefaut(), telephoneRestaurant: "", habitues: NIVEAUX_DEPART.map((x) => ({ ...x })), ordreZones: lireOrdreZones(null), regrouperServices: true, heuresTables: [], modifs: {},
   };
 }
 
@@ -699,6 +703,7 @@ export function lireReglages(brut: unknown, joursFermeture: number[] = []): Regl
   if (b.retardMinutes !== undefined) d.retardMinutes = entierOuNul(b.retardMinutes, 1, 180);
   d.raccourcis = lireRaccourcis(b.raccourcis);
   d.suites = lireSuites(b.suites);
+  d.donnees = lireDonnees(b.donnees);
   if (b.enLigne && typeof b.enLigne === "object") {
     const e = b.enLigne as Record<string, unknown>, z = (e.zones ?? {}) as Record<string, Record<string, unknown> | undefined>;
     for (const s of ["midi", "soir"] as ServiceResa[]) for (const zone of ZONES) { const v = z[s]?.[zone]; if (ETATS_ZONE.includes(v as EtatZone)) d.enLigne.zones[s][zone] = v as EtatZone; }

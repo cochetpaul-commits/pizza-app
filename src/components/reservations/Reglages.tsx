@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
-import { ACCENT, ATTENTION, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, MAUVAIS, MUTED, OSWALD, SOMBRE, TD, TH, filtre, h1, messageEtat, surligne } from "@/components/ui/charte";
+import { ACCENT, ATTENTION, BORD, BORD_LIGNE, BTN, CADRE, CHAMP, INFO, MAUVAIS, MUTED, OSWALD, SOMBRE, TD, TH, filtre, h1, messageEtat, surligne } from "@/components/ui/charte";
 import { EtatVide } from "@/components/ui/EtatVide";
 import { Bloc, CadreReglage, Ligne, Rangee, type EtatCadre } from "@/components/reservations/CadreReglage";
 import { HeuresTables } from "@/components/reservations/HeuresTables";
@@ -31,6 +31,7 @@ import { RENOUVELLEMENT_MINUTES, lirePlan, ordreParZone, planAvec, reperesDe, ty
 import { FREQUENCES, REGLE_FREQUENCE } from "@/lib/reservationsFrequence";
 import { BORNES_NIVEAUX, LIBELLE_TEINTE_NIVEAU, TEINTES_NIVEAU, visageDuNiveau, type TeinteNiveau } from "@/lib/reservationsNiveaux";
 import { gardePosee, peutSortir, poserGarde } from "@/lib/sortieGardee";
+import { dureeLisible, type ComptePurge, type DonneesClients } from "@/lib/reservationsDonnees";
 
 /**
  * Réglages du cahier de réservations (24/12/2026), managers et direction : des sous-menus par sujet (une colonne à
@@ -411,6 +412,8 @@ function Cadres({ donnees, slug, direction, sujet, nomme, relire, enregistres, p
       case "etiquettes": return <ReglagesEtiquettes etabId={etabId} />;
       case "habitues": return <CadreReglage titre="Statut selon le nombre de visites" sous="Un visage à côté du nom du client, posé tout seul par le cahier, sans rien écrire sur sa fiche." {...commun("habitues")}><CadreHabitues {...passe("habitues")} /></CadreReglage>;
       case "clients": return (
+        <>
+        <CadreReglage titre="Données des clients" sous="Ce que la page de réservation dit aux clients sur leurs données, et combien de temps elles sont gardées. La réservation en ligne ne s'ouvre pas tant que la société et l'adresse ne sont pas enregistrées." {...commun("donnees")}><CadreDonnees {...passe("donnees")} etabId={etabId} enregistre={reglages.donnees} /></CadreReglage>
         <CadreReglage id="clients" titre="Fichier clients"
           sous="Voir, chercher et créer les fiches des clients. L'import reprend dans le cahier les clients enregistrés dans Zenchef : une fiche par numéro de téléphone, avec ses étiquettes, ses notes et ses venues passées."
           action={
@@ -419,6 +422,7 @@ function Cadres({ donnees, slug, direction, sujet, nomme, relire, enregistres, p
               <Link href="/reservations/import-clients" style={{ ...BTN, textDecoration: "none" }}>Importer depuis Zenchef</Link>
             </span>
           } />
+        </>
       );
     }
   };
@@ -993,6 +997,54 @@ function CadreSuites({ b, poser }: PropsCadre<"suites">) {
     </>
   );
 }
+/** Ce que l'effacement retirerait aujourd'hui avec la durée ENREGISTRÉE : relu à chaque enregistrement du cadre */
+function CadreDonnees({ b, poser, etabId, enregistre }: PropsCadre<"donnees"> & { etabId: string; enregistre: DonneesClients }) {
+  const [compte, setCompte] = useState<(ComptePurge & { cle: string }) | "panne" | null>(null);
+  const cle = `${etabId}:${enregistre.dureeMois}:${enregistre.purge}`;
+  useEffect(() => {
+    let annule = false;
+    void fetchApi("/api/reservations/conservation", { headers: entetes(etabId) }).then(async (res) => {
+      const j = res.ok ? ((await res.json().catch(() => null)) as ComptePurge | null) : null;
+      if (!annule) setCompte(j && typeof j.reservations === "number" ? { ...j, cle } : "panne");
+    }).catch(() => { if (!annule) setCompte("panne"); });
+    return () => { annule = true; };
+  }, [etabId, cle]);
+  const lu = compte && compte !== "panne" && compte.cle === cle ? compte : null;
+  const large: CSSProperties = { ...CHAMP, width: 300, maxWidth: "100%", boxSizing: "border-box" };
+  return (
+    <>
+      <Ligne libelle="Société responsable des données" aide="Le nom de la société qui exploite le restaurant, tel qu'il figure sur vos factures. Les clients le lisent sous le bouton de réservation.">
+        <input type="text" autoComplete="off" value={b.responsable} onChange={(e) => poser({ ...b, responsable: e.target.value })} maxLength={120} style={large} aria-label="Société responsable des données" />
+      </Ligne>
+      <Ligne libelle="Adresse où les clients peuvent écrire" aide="Pour demander à voir, corriger ou effacer leurs données. Une adresse lue régulièrement : la réponse est due dans le mois.">
+        <input type="email" inputMode="email" autoComplete="off" value={b.contact} onChange={(e) => poser({ ...b, contact: e.target.value })} maxLength={120} style={large} aria-label="Adresse de contact pour les données" />
+      </Ligne>
+      <Ligne libelle="Durée de conservation" aide="Comptée depuis la dernière réservation du client. Trois ans est la durée habituelle pour un fichier de clients. Elle est écrite aux clients sur la page de réservation.">
+        <Rangee gap={6}>
+          <input type="text" inputMode="numeric" value={b.ans} onChange={(e) => poser({ ...b, ans: e.target.value })} maxLength={2} style={{ ...CHAMP, width: 64, textAlign: "center" }} aria-label="Durée de conservation, en années" />
+          <span style={{ fontSize: 13 }}>ans</span>
+        </Rangee>
+      </Ligne>
+      <Ligne libelle="Effacement automatique" aide="Oui : chaque nuit, les réservations plus anciennes que cette durée perdent leur nom, leur numéro, leur adresse et leurs notes (la ligne reste pour les statistiques), et les fiches des clients qui ne sont pas revenus depuis sont effacées. 500 au plus par nuit. Ce qui est effacé ne revient que par une sauvegarde.">
+        <OuiNon libelle="Effacement automatique" valeur={b.purge} changer={(v) => poser({ ...b, purge: v })} />
+      </Ligne>
+      <Bloc>
+        {compte === "panne" && <div style={{ fontSize: 13, color: MUTED }}>Le compte de ce qui serait effacé n&apos;a pas pu être fait.</div>}
+        {compte !== "panne" && !lu && <div style={{ fontSize: 13, color: MUTED }}>Compte en cours…</div>}
+        {lu && (
+          <div style={messageEtat(lu.reservations + lu.fiches > 0 ? ATTENTION : INFO)}>
+            Avec la durée enregistrée ({dureeLisible(enregistre.dureeMois)}), tout ce qui date d&apos;avant le {jourCourt(lu.limite)} est concerné :{" "}
+            <b>{lu.reservations} réservation{lu.reservations > 1 ? "s" : ""}</b> perdrai{lu.reservations > 1 ? "ent" : "t"} son identité et{" "}
+            <b>{lu.fiches}{lu.reste ? " ou plus" : ""} fiche{lu.fiches > 1 ? "s" : ""}</b> serai{lu.fiches > 1 ? "ent" : "t"} effacée{lu.fiches > 1 ? "s" : ""}.{" "}
+            {enregistre.purge ? "L'effacement automatique est allumé : c'est ce qui partira cette nuit et les suivantes." : "L'effacement automatique est éteint : rien ne s'efface."}
+          </div>
+        )}
+        {!enregistre.purge && <div style={{ fontSize: 13, color: MUTED, lineHeight: 1.45 }}>Tant qu&apos;il est éteint, la durée annoncée aux clients n&apos;est pas appliquée par l&apos;application.</div>}
+      </Bloc>
+    </>
+  );
+}
+const jourCourt = (j: string) => j.split("-").reverse().join("/");
 function CadreTelephone({ b, poser }: PropsCadre<"telephone">) {
   return (
     <Ligne libelle="Numéro du restaurant"

@@ -1,3 +1,4 @@
+import { CONTACT_REFUSE, DUREE_MAX_MOIS, DUREE_MIN_MOIS, DUREE_REFUSEE, type DonneesClients } from "@/lib/reservationsDonnees";
 import { LIEN_MANQUANT, LIEN_REFUSE, lireLienAvis, type SuitesVisite } from "@/lib/reservationsSuites";
 import {
   CADRES_REGLAGES, DUREES_DEFAUT, PLAFOND, afficherTelephone, creneaux, estJourMois, lireHeure, normaliserTelephone, verifierFermetures,
@@ -67,6 +68,8 @@ export type Brouillons = {
   "heures-tables": { regles: RegleHeures[] };
   raccourcis: { etats: StatutResa[] };
   suites: SuitesVisite;
+  /** La durée se saisit en années entières */
+  donnees: Omit<DonneesClients, "dureeMois"> & { ans: string };
 };
 /** Les réglages enregistrés et les places : ce que les cadres lisent des autres cadres vient toujours d'ici, jamais d'un brouillon voisin */
 export type ContexteReglages = { reglages: ReglagesResa; capacites: Capacites };
@@ -96,6 +99,7 @@ export function brouillonsDe({ reglages: r, capacites: c }: ContexteReglages): B
     "heures-tables": { regles: r.heuresTables },
     raccourcis: { etats: r.raccourcis },
     suites: r.suites,
+    donnees: { responsable: r.donnees.responsable, contact: r.donnees.contact, purge: r.donnees.purge, ans: String(Math.round(r.donnees.dureeMois / 12)) },
   };
 }
 
@@ -332,6 +336,11 @@ const CONTROLES: { [C in CadreReglages]: (b: Brouillons[C], ctx: ContexteReglage
   "heures-tables": (b) => { const v = validerHeuresTables(b.regles); return "erreur" in v ? v.erreur : null; },
   raccourcis: () => null,
   suites: (b) => (b.lienAvis.trim() && !lireLienAvis(b.lienAvis) ? LIEN_REFUSE : b.avis && !b.lienAvis.trim() ? LIEN_MANQUANT : null),
+  donnees: (b) => {
+    if (b.contact.trim() && !/^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']{2,}$/.test(b.contact.trim())) return CONTACT_REFUSE;
+    if (!entier(b.ans) || Number(b.ans) * 12 < DUREE_MIN_MOIS || Number(b.ans) * 12 > DUREE_MAX_MOIS) return DUREE_REFUSEE;
+    return null;
+  },
 };
 export function controlerCadre<C extends CadreReglages>(cadre: C, b: Brouillons[C], ctx: ContexteReglages): string | null {
   return CONTROLES[cadre](b, ctx);
@@ -379,6 +388,7 @@ const CORPS: { [C in CadreReglages]: (b: Brouillons[C], ctx: ContexteReglages) =
   "heures-tables": (b) => ({ reglages: { heuresTables: b.regles } }),
   suites: (b) => ({ reglages: { suites: { ...b, lienAvis: b.lienAvis.trim() } } }),
   raccourcis: (b) => ({ reglages: { raccourcis: b.etats } }),
+  donnees: (b) => ({ reglages: { donnees: { responsable: b.responsable.trim(), contact: b.contact.trim(), dureeMois: Number(b.ans) * 12, purge: b.purge } } }),
 };
 export function corpsCadre<C extends CadreReglages>(cadre: C, b: Brouillons[C], ctx: ContexteReglages): CorpsCadre {
   return CORPS[cadre](b, ctx);
@@ -407,7 +417,7 @@ export const SUJETS_REGLAGES: readonly SujetReglages[] = [
   // Le catalogue des étiquettes du fichier clients : ses cadres ne sont pas des réglages du cahier, ils ont leur propre route
   { cle: "etiquettes", titre: "Étiquettes", cadres: [] },
   { cle: "habitues", titre: "Statut des clients", cadres: ["habitues"] },
-  { cle: "clients", titre: "Fichier clients", cadres: [], direction: true },
+  { cle: "clients", titre: "Fichier clients", cadres: ["donnees"], direction: true },
 ];
 export const estAncreReglages = (v: unknown): v is AncreReglages => ANCRES_REGLAGES.includes(v as AncreReglages);
 /** Les sous-menus que la personne voit : « Fichier clients » est réservé à la direction */
