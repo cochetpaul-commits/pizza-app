@@ -165,7 +165,7 @@ Demande de Paul : garder le no-show sur le client jusqu'à ce qu'il revienne, av
 
 ## Après la visite : no-show et avis Google (25/12/2026)
 
-Demande de Paul. Écrit, pas encore en ligne ; **migration `20261228100000_reservations_suites_visite.sql` préparée, pas appliquée** (sauvegarde, relecture Sécurité et accord de Paul d'abord).
+Demande de Paul. Mise en ligne acceptée le 25/12/2026, **envois éteints** ; **migration `20261228100000_reservations_suites_visite.sql` préparée, pas appliquée** (sauvegarde, relecture Sécurité et accord de Paul d'abord).
 
 - Deux e-mails, **éteints au départ** (Réglages, « Réservation en ligne », cadre « Après la visite » ; `suites` dans les réglages, `reservationsSuites.ts`). Textes : `reservationsSuitesCourriels.ts`.
 - **Après un no-show** : un mot bienveillant, le lendemain, seulement si l'état n'a pas été corrigé et si le client n'est pas revenu.
@@ -183,6 +183,8 @@ Page `/reservations/statistiques` (lien au bas de la liste du jour), route GET `
 - **Remplissage** : couverts à l'abri face aux places à l'abri des zones ouvertes (même règle que le cahier, `placesOuvertes`), par service ouvert depuis la première réservation du cahier. Le jardin est à part : la météo passée n'est pas gardée. **Piège** : ce sont les places et les horaires réglés aujourd'hui, même pour les mois passés.
 - **No-show** : parmi les réservations venues ou pas venues, sans les annulées. **Annulations** : parmi toutes celles qui ont été prises. La liste d'attente est hors de tout.
 - **Nouveau client** : aucune visite avant la période, ni dans le cahier ni dans l'ancien outil. Compté une fois. Une réservation sans fiche est dite à part.
+
+**Vos clients** (25/12/2026, demande de Paul ; écrit, pas encore en ligne), sous les statistiques : 30 meilleurs clients par nombre de visites (une ligne ouvre la fiche, les bloqués n'y sont pas), clients par statut et par fréquence, étiquettes posées par l'équipe. Tout le fichier, sans la période : les visites reprises de l'ancien outil n'ont pas de date. Route GET `/api/reservations/statistiques/clients` (managers et direction ; noms et numéros des 30 premiers, comme le fichier clients), règles pures `reservationsStatsClients.ts`. Accès à faire relire par la discussion Sécurité.
 
 ## Les deux tags automatiques d'un client (25/12/2026)
 
