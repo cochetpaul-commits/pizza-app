@@ -63,15 +63,16 @@ Règles de `etablissement_params` lues le 25/12/2026 :
 
 - **Code secret dans l'adresse** : acceptable. Refaire l'adresse quand une personne qui a accès à Vercel ou au compte
   Ubefone s'en va. Décision de Paul.
-- **Bandeau en mode tablette** : avis, le cahier seulement. Sur les autres pages d'une tablette partagée, il affiche
-  nom, numéro, allergies et « client bloqué » à qui passe devant. Décision de Paul.
+- **Bandeau en mode tablette** : **décidé par Paul le 25/12/2026 : le cahier seulement.** En mode tablette, le bandeau
+  ne s'affiche que sur la page du cahier (`/reservations`), sur aucune autre page. À faire par la discussion
+  Réservations dans `src/components/reservations/BandeauAppel.tsx` avant la fusion, et à écrire dans la fiche du domaine 4.
 - **Sauvegardes** : le texte public promet que les copies « suivent avec quelques semaines de retard »
   (`src/lib/reservationsDonnees.ts:118`). Aujourd'hui rien n'efface les anciennes sauvegardes. Soit Paul fixe une durée
   de garde et le script la respecte, soit la phrase est retirée. Décision de Paul, à trancher avant l'ouverture au public.
 
 ### Ordre de mise en ligne confirmé
 
-1. Décisions de Paul ci-dessus (tablette, sauvegardes, code dans l'adresse).
+1. Décisions de Paul ci-dessus (sauvegardes, code dans l'adresse ; la tablette est tranchée : le cahier seulement, à coder).
 2. Refusionner `main` dans la branche, relancer les contrôles.
 3. Accord de Paul, sauvegarde lancée par Paul.
 4. Migration `20261228120000` (appels). La `20261228140000` (historique) peut suivre ou attendre : le code tolère son absence.
