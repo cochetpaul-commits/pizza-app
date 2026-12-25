@@ -44,6 +44,19 @@ Verdicts : **bon**, **à corriger** (fichier et ligne), **décision de Paul**.
 | 7 | Routes publiques de réservation et de suivi | **Bon.** Seuls sortent la société, l'adresse de contact, la durée et « téléphone branché ou non ». Rien d'un client. |
 | 8 | Canal de réveil Realtime | **Bon, risque accepté.** Signal vide, nom au hasard rendu aux seuls comptes du cahier et renouvelé chaque nuit. Vérifié en vraie base : aucune règle Realtime, aucune table de réservation publiée. Qui tient le nom du jour peut faire relire les écrans (une fois par seconde au plus), sans rien apprendre. |
 
+### Point 9 : le test des accès (`gardesRoutes.test.ts`)
+
+La route `public/appels/route.ts` est **acceptée** par la Sécurité (point 1). Le test échoue parce qu'elle n'est pas dans
+sa liste des routes ouvertes : c'est voulu, une route ouverte se déclare. À ajouter **sur la branche Réservations**, avec
+la route (dans `main`, la ligne ferait échouer le test tant que la route n'y est pas). La liste est comparée dans l'ordre
+alphabétique : la ligne se place entre `client-error` et `public/reservations` :
+
+```ts
+  "public/appels/route.ts", // appels envoyés par Ubefone : code secret de 256 bits dans l'adresse, écriture seule, 404 tant que la table manque
+```
+
+L'accord de Paul pour la mise en ligne reste à donner, comme prévu dans l'ordre ci-dessous.
+
 ### Point 6 : ce que dit la vraie base
 
 Règles de `etablissement_params` lues le 25/12/2026 :
