@@ -47,7 +47,7 @@ import {
  * Cahier de réservations (23/12/2026), Bello Mio. Un service à l'écran : qui vient, à quelle heure,
  * combien, où. Sur ordinateur et iPad couché, la liste à gauche et le plan de salle à droite, chacun défilant de son côté ;
  * sur iPad debout et téléphone, la liste, et le plan en plein écran d'un appui. Les réservations se prennent ici au téléphone ou sur place ; un numéro déjà
- * connu ramène le nom du client, ses venues et sa note. L'écran se rafraîchit seul toutes les 30 secondes
+ * connu ramène le nom du client, ses venues et sa note. L'écran se rafraîchit seul toutes les 15 secondes
  * pour que l'iPad de l'accueil et le bureau voient la même chose.
  */
 type Donnees = { cle: string; /** Quand le serveur a répondu pour la dernière fois */ lu: { jour: string; heure: string } | null; liste: Reservation[]; /** Venues par client, pour son niveau d'habitué */ venues: Record<string, number>; /** Ses venues d'avant la semaine, pour reconnaître un nouveau client ; null : pas lues */ avant: Record<string, number> | null; vip: Record<string, EtiquetteTeintee[]>; /** Nom et prénom des fiches, pour une réservation sans prénom */ fiches: Record<string, { nom: string | null; prenom: string; civilite?: string | null }>; /** La base porte étiquettes, couleur et option */ enrichie: boolean; /** Les étiquettes « pour les réservations » que cette personne voit ; null : pas lues */ catalogueResa: CatalogueEtiquettes | null; lienSuivi: boolean; capacites: Capacites; reglages: ReglagesResa | null; equipe: string[]; plan: Plan; planDispose: boolean; planVersion: string | null; planIllisible: boolean; modifiable: boolean };
@@ -154,7 +154,7 @@ export function Cahier() {
   const lundi = semaine[0];
   const cle = `${etabId}|${lundi}`;
 
-  // Relecture : à l'ouverture, au changement de semaine, toutes les 30 secondes et au retour sur l'onglet
+  // Relecture : à l'ouverture, au changement de semaine, toutes les 15 secondes (deux postes se voient vite), au retour sur l'onglet et dès que la connexion revient
   const [tic, setTic] = useState(0);
   // L'heure qu'il est, rafraîchie à chaque relecture du cahier : elle sert à signaler les retards
   const [heureActuelle, setHeureActuelle] = useState(maintenant);
@@ -184,9 +184,10 @@ export function Cahier() {
   }, [etabId, lundi, piccola, tic]);
   useEffect(() => {
     const relire = () => { if (document.visibilityState === "visible") setTic((t) => t + 1); };
-    const minuteur = setInterval(relire, 30000);
+    const minuteur = setInterval(relire, 15000);
     document.addEventListener("visibilitychange", relire);
-    return () => { clearInterval(minuteur); document.removeEventListener("visibilitychange", relire); };
+    window.addEventListener("online", relire);
+    return () => { clearInterval(minuteur); document.removeEventListener("visibilitychange", relire); window.removeEventListener("online", relire); };
   }, []);
 
   const chargement = donnees.cle !== cle;

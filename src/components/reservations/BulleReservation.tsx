@@ -160,7 +160,7 @@ export function BulleReservation({ bulle, r, ou, retard, instant, vip, venues, n
   };
 
   const fiche = lu && lu.id === clientId ? lu : null, client = fiche?.client ?? null;
-  // Le compte de la liste d'abord : relue toutes les 30 secondes, elle suit un état changé ici ou sur un autre poste, pas la fiche gardée une minute
+  // Le compte de la liste d'abord : relue toutes les 15 secondes, elle suit un état changé ici ou sur un autre poste, pas la fiche gardée une minute
   const venu = VENUS.includes(r.statut), nVenues = venues ?? (client ? venuesHorsVisite(client.visites, venu) : null);
   // La dernière venue d'avant cette réservation : celle du jour même n'apprend rien
   const derniere = (client?.reservations ?? []).find((x) => (VENUS as string[]).includes(x.statut) && x.jour < r.jour)?.jour ?? null;

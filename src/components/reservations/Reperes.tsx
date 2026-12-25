@@ -49,12 +49,12 @@ export function InfosResa({ r, reprise, fin }: { r: Reservation; reprise?: React
   const prise = r.created_at ? new Date(r.created_at) : null, date = prise && !Number.isNaN(prise.getTime()) ? QUAND.format(prise).replace(",", "") : null;
   const souhait = r.zone_souhaitee ?? null, demandee = !!r.zone && (souhait ?? (r.jardin_souhaite ? "jardin" : null)) === r.zone, ton = r.zone && COULEUR_ZONE[r.zone];
   const info = (cle: string, Picto: typeof MapPin, titre: string, lu: string, texte: string, style: CSSProperties = {}) => (
-    <span key={cle} title={titre} style={{ display: "inline-flex", alignItems: "center", gap: 6, minWidth: 0, maxWidth: "100%", boxSizing: "border-box", minHeight: 19, ...style }}>
+    <span key={cle} title={titre} style={{ display: "inline-flex", alignItems: "center", gap: 4, minWidth: 0, maxWidth: "100%", boxSizing: "border-box", minHeight: 19, ...style }}>
       <Picto size={14} aria-hidden="true" style={{ flex: "none" }} /><span className="resa-lu">{lu}</span><span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{texte}</span>
     </span>
   );
   return (
-    <span style={{ position: "relative", display: "flex", minWidth: 0, color: MUTED, fontSize: 12.5, lineHeight: 1.35, fontVariantNumeric: "tabular-nums", flexWrap: "wrap", alignItems: "center", gap: "2px 12px" }}>
+    <span style={{ position: "relative", display: "flex", minWidth: 0, color: MUTED, fontSize: 12.5, lineHeight: 1.35, fontVariantNumeric: "tabular-nums", flexWrap: "wrap", alignItems: "center", gap: "2px 9px" }}>
       {/* Le fond déborde à gauche : le picto reste aligné sous le nom */}
       {r.zone && ton && info("zone", MapPin, `${LIBELLE_ZONE[r.zone]}${demandee ? ", demandée par le client" : r.zone_souhaitee === null && !r.jardin_souhaite ? ", sans préférence du client" : ""}`, demandee ? "Zone demandée par le client : " : "Zone : ", LIBELLE_ZONE[r.zone],
         demandee ? { background: alpha(ton, 0.16), color: foncee(ton), fontWeight: 600, borderRadius: 6, padding: "0 6px", marginLeft: -6 } : {})}

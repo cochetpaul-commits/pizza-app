@@ -33,7 +33,7 @@ Le détail de chaque domaine est dans `docs/domaines/`. Les demandes jamais term
 | 4 | Le quiz calcule encore les allergènes à l'ancienne | Un produit non renseigné y passe pour « sans allergène » : l'équipe apprend une réponse fausse | Cave et quiz |
 | 5 | Corbeille des fiches : la fiche supprimée serait gardée sans ses ingrédients **(à vérifier)** | Une fiche supprimée par erreur ne serait pas récupérable en entier | Cuisine |
 | 6 | Code tablette : un responsable peut viser un salarié d'un autre établissement **(à vérifier)** | Changement du code d'une personne qui n'est pas de son équipe | Socle |
-| 7 | Supprimer une réservation est permis à toute personne qui a le cahier. **Correction écrite le 24/12, pas encore en ligne** : managers et direction seulement, les autres ont « Annulé » | Suppression par erreur, sans trace de responsable, tant que ce n'est pas en ligne | Réservations |
+| 7 | Supprimer une réservation était permis à toute personne qui a le cahier. **Corrigé, en ligne le 24/12/2026** : managers et direction seulement, les autres ont « Annulé » | Aucune, à relire par la discussion Sécurité | Réservations |
 | 8 | Les aperçus Vercel et les postes de développement utilisent la vraie base | Un essai « hors production » écrit dans les vraies données | Socle |
 | 9 | Page Événements : les responsables la voient au menu mais seraient refusés **(à vérifier)** | Écran inutilisable pour eux | Événementiel |
 | 10 | Fichier SILAE de Piccola Mia : libellés en clair chez Combo, codes dans l'appli | Fichier refusé par le cabinet à la première vraie paie | Planning et paie |
