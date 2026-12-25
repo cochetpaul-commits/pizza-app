@@ -9,7 +9,7 @@ import { filtresProposition, type ChampPropose, type ClientPropose } from "@/lib
 import type { NiveauHabitue } from "@/lib/reservationsNiveaux";
 import { venuesEnClair } from "@/lib/reservationsImport";
 import { PiluleEtiquette } from "@/components/reservations/PiluleEtiquette";
-import { TagFrequence, TagStatut } from "@/components/reservations/TagsClient";
+import { TagAbsence, TagFrequence, TagStatut } from "@/components/reservations/TagsClient";
 
 /**
  * Les clients proposés sous le numéro, le nom ou le prénom de la fiche de réservation (24/12/2026). Une aide seulement :
@@ -137,6 +137,7 @@ export function usePropositions({ actif, type, texte, sauf, niveaux, choisir, qu
                   {c.bloque && <span style={pastille(MAUVAIS)}>Bloqué</span>}
                   <TagStatut niveaux={niveaux} venues={c.visites} />
                   <TagFrequence frequence={c.frequence} />
+                  <TagAbsence absence={c.absence} />
                   {c.etiquettes.map((e) => <PiluleEtiquette key={e.nom} nom={e.nom} couleur={COULEUR_TEINTE[e.couleur]} />)}
                 </span>
                 <span style={{ color: MUTED, fontSize: 13, overflowWrap: "anywhere" }}>{[afficherTelephone(c.telephone), c.email, venuesEnClair(c.visites, 0)].filter(Boolean).join(" · ")}</span>

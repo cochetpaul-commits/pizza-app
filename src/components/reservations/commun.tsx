@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { ACCENT, ATTENTION, BON, BORD, BTN, FOND_SURVOL, INFO, INTERTITRE, MAUVAIS, MUTED, OCRE_FONCE, OSWALD, SOMBRE, messageEtat, pastille } from "@/components/ui/charte";
+import { ACCENT, ATTENTION, BON, BORD, BTN, FOND_SURVOL, INFO, INTERTITRE, MAUVAIS, MUTED, OCRE_FONCE, OSWALD, SOMBRE, foncee, messageEtat, pastille } from "@/components/ui/charte";
 import { fetchApi } from "@/lib/fetchApi";
+import { absenceEnClair, type Absence } from "@/lib/reservationsAbsence";
 import { getParisDate } from "@/lib/dateHelpers";
 import { langueEnClair, venuesEnBref } from "@/lib/reservationsImport";
 import { COULEUR_TEINTE, ID_ALLERGIES, ID_VIP, etiquettesDe, type CatalogueEtiquettes } from "@/lib/reservationsEtiquettes";
@@ -12,7 +13,7 @@ import type { PlatHabituelLu } from "@/lib/reservationsPreferences";
 import { afficherTelephone, nomComplet, type ServiceResa } from "@/lib/reservations";
 import { useBureau } from "@/hooks/useBureau";
 import { ListeEtiquettes, PiluleEtiquette } from "@/components/reservations/PiluleEtiquette";
-import { TagFrequence, TagStatut } from "@/components/reservations/TagsClient";
+import { TagAbsence, TagFrequence, TagStatut } from "@/components/reservations/TagsClient";
 
 /**
  * Ce que le cahier et ses fenêtres (fiche client, message, nouvel horaire) ont en commun : quelques styles de la
@@ -174,7 +175,7 @@ export type ClientConnu = {
   /** Réservations annulées dans le cahier */
   annulations?: number;
   /** Ce que l'import du fichier clients a repris (absent tant que la base ne le porte pas) */
-  prenom?: string | null; civilite?: string | null; visites_importees?: number; /** Son tag de fréquence ; null : pas encore calculable */ frequence?: CleFrequence | null; absence_importee?: boolean; bloque?: boolean; etiquettes?: string[]; langue?: string | null; optin_email?: boolean; optin_email_le?: string | null;
+  prenom?: string | null; civilite?: string | null; visites_importees?: number; /** Son tag de fréquence ; null : pas encore calculable */ frequence?: CleFrequence | null; /** Son dernier no-show, tant qu'il n'est pas revenu */ absence?: Absence | null; absence_importee?: boolean; bloque?: boolean; etiquettes?: string[]; langue?: string | null; optin_email?: boolean; optin_email_le?: string | null;
   optin_sms?: boolean; optin_sms_le?: string | null;
   /** Vrai : la fiche porte des étiquettes que cette personne n'a pas le droit de lire */
   etiquettes_masquees?: boolean;
@@ -207,7 +208,7 @@ export async function lireClient(par: { telephone: string } | { id: string }): P
 }
 
 /** Les pilules d'un client, à la suite : VIP, statut et fréquence d'abord, allergies, puis les autres étiquettes. Rend un fragment. */
-export function PilulesClient({ noms, catalogue, niveaux, venues, frequence }: { noms: readonly string[]; /** Pour les couleurs ; sans lui, tout est en gris */ catalogue: CatalogueEtiquettes | null; niveaux: readonly NiveauHabitue[]; venues: number | null; frequence: CleFrequence | null | undefined }) {
+export function PilulesClient({ noms, catalogue, niveaux, venues, frequence, absence }: { absence?: Absence | null; noms: readonly string[]; /** Pour les couleurs ; sans lui, tout est en gris */ catalogue: CatalogueEtiquettes | null; niveaux: readonly NiveauHabitue[]; venues: number | null; frequence: CleFrequence | null | undefined }) {
   const de = (id: string) => (catalogue ? etiquettesDe(catalogue, noms, [id]) : []);
   const vip = de(ID_VIP), allergies = de(ID_ALLERGIES), vues = new Set([...vip, ...allergies].map((e) => e.nom));
   return (
@@ -215,6 +216,7 @@ export function PilulesClient({ noms, catalogue, niveaux, venues, frequence }: {
       {vip.map((e) => <PiluleEtiquette key={e.nom} nom={e.nom} couleur={COULEUR_TEINTE[e.couleur]} choisie />)}
       <TagStatut niveaux={niveaux} venues={venues} />
       <TagFrequence frequence={frequence} />
+      <TagAbsence absence={absence} />
       {allergies.map((e) => <PiluleEtiquette key={e.nom} nom={e.nom} couleur={COULEUR_TEINTE[e.couleur]} />)}
       <ListeEtiquettes catalogue={catalogue} noms={noms.filter((e) => !vues.has(e))} />
     </>
@@ -226,18 +228,19 @@ export const absencesEnBref = (c: Pick<ClientConnu, "absences" | "absence_import
   (c.absences > 0 ? `${c.absences} absence${c.absences > 1 ? "s" : ""}` : c.absence_importee ? "déjà pas venu" : null);
 
 /** Un client reconnu, en bref : nom, étiquettes, numéro et e-mail, venues et absences. L'accord pour les e-mails se lit sur sa fiche et dans les cases de la prise. */
-export function ResumeClient({ client, catalogue, niveaux }: { client: ClientConnu; /** Les niveaux d'habitués réglés ; vide : seul le nombre de venues se montre */ niveaux: readonly NiveauHabitue[]; catalogue: CatalogueEtiquettes | null }) {
+export function ResumeClient({ client, catalogue, niveaux, absence }: { /** Le no-show à rappeler pour cette réservation ; null : aucun */ absence: Absence | null; client: ClientConnu; /** Les niveaux d'habitués réglés ; vide : seul le nombre de venues se montre */ niveaux: readonly NiveauHabitue[]; catalogue: CatalogueEtiquettes | null }) {
   const absences = absencesEnBref(client), langue = langueEnClair(client.langue);
   const PETIT: CSSProperties = { fontSize: 13, color: MUTED, overflowWrap: "anywhere" };
   return (
     <div role="group" aria-label="Client connu" style={{ ...message(client.bloque ? MAUVAIS : absences ? ATTENTION : BON), padding: "8px 12px", display: "grid", gap: 3 }}>
       <span style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
         <b style={{ fontSize: 15.5, lineHeight: 1.25, color: SOMBRE, overflowWrap: "anywhere" }}>{nomComplet(client) || "Sans nom"}</b>
-        <PilulesClient noms={client.etiquettes ?? []} catalogue={catalogue} niveaux={niveaux} venues={client.visites} frequence={client.frequence} />
+        <PilulesClient noms={client.etiquettes ?? []} catalogue={catalogue} niveaux={niveaux} venues={client.visites} frequence={client.frequence} absence={absence} />
         {langue && <span style={pastille(INFO)}>Langue : {langue}</span>}
       </span>
       <span style={PETIT}>{[afficherTelephone(client.telephone), client.email].filter(Boolean).join(" · ")}</span>
       <span style={PETIT}>{venuesEnBref(client.visites, client.derniere, getParisDate())}{absences && <b style={{ color: OCRE_FONCE }}> · {absences}</b>}</span>
+      {absence && <span role="alert" style={{ fontWeight: 700, color: foncee(MAUVAIS) }}>{absenceEnClair(absence, getParisDate())} Vérifiez son numéro et sa venue avec lui.</span>}
       {client.etiquettes_masquees && <span style={{ fontWeight: 600 }}>{ETIQUETTES_MASQUEES}</span>}
     </div>
   );

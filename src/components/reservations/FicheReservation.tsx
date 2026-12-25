@@ -26,6 +26,7 @@ import {
   type Capacites, type CiviliteResa, type OrigineResa, type PrevisionsJardin, type ReglagesResa, type Remplissage, type Reservation, type ServiceResa, type StatutResa, type ZoneResa,
   jourFerme,
 } from "@/lib/reservations";
+import { absenceAvant } from "@/lib/reservationsAbsence";
 import { decalerMois } from "@/lib/reservationsCahier";
 import { CalendrierMois } from "@/components/reservations/CalendrierMois";
 
@@ -874,7 +875,7 @@ export function FicheReservation({ resa, modele, jour, semaine, service, passage
           <span>Ce numéro est bloqué dans le fichier clients. Vous pouvez quand même enregistrer la réservation.</span>
         </div>
       )}
-      {client && <ResumeClient client={client} catalogue={catalogue} niveaux={reglagesCahier.habitues} />}
+      {client && <ResumeClient client={client} absence={!resa ? client.absence ?? null : ATTENDUS.includes(resa.statut) ? absenceAvant(client.absence, resa) : null} catalogue={catalogue} niveaux={reglagesCahier.habitues} />}
       <div style={{ display: "grid", gridTemplateColumns: champsCoteACote ? "repeat(2, minmax(0, 1fr))" : "minmax(0, 1fr)", gap: 14 }}>
         <label>{etiquette("Nom", !passage)}<input {...propositions.proprietes("nom")} id={idDe("nom")} aria-required="true" value={nom} onChange={(e) => { nomVu.current = e.target.value; setNom(e.target.value); setTapes({ ...tapes, nom: e.target.value }); setEnSaisie("nom"); }} onBlur={quitterChamp} autoComplete="off" style={{ ...SAISIE, ...enErreur("nom") }} /></label>
         {!champsCoteACote && enSaisie === "nom" && <div>{propositions.liste("nom")}</div>}

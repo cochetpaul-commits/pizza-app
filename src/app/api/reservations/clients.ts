@@ -7,6 +7,7 @@ import { ecritureFicheClient, type FicheClientEnBase } from "@/lib/reservationsE
 import type { AccordsPrise } from "@/lib/reservationsPrise";
 import { venuesDuClient } from "@/lib/reservationsNiveaux";
 import { frequenceClient, moisAvant, type CleFrequence } from "@/lib/reservationsFrequence";
+import { absenceDe, absenceEnCours, type Absence } from "@/lib/reservationsAbsence";
 import { maintenantParis } from "@/lib/reservationsPublic";
 import { absentEnBase } from "./courriel";
 import { lirePlanEtab } from "./acces";
@@ -35,6 +36,8 @@ export type FicheClientLue = {
   visites: number; visites_importees: number; derniere: string | null; absences: number;
   /** Son tag de fréquence (reservationsFrequence.ts) ; null : pas encore calculable */
   frequence: CleFrequence | null;
+  /** Son dernier no-show du cahier, tant qu'il n'est pas revenu */
+  absence: Absence | null;
   /** Réservations annulées, comptées dans le cahier seulement (l'ancien outil n'en a rien transmis) */
   annulations: number;
   prenom: string | null; civilite: string | null; absence_importee: boolean; bloque: boolean; etiquettes: string[]; langue: string | null;
@@ -97,7 +100,7 @@ export async function lireFicheClient(etabId: string, par: { telephone: string }
     id: client.id, nom: client.nom, telephone: client.telephone, email: client.email, notes: client.notes,
     visites: venues.length + importees, visites_importees: importees, derniere: venues[0]?.jour ?? null,
     frequence: frequenceClient({ jours: venues.map((r) => r.jour), importees, importeLe: client.importe_le, aujourdhui: maintenantParis(new Date()).jour }),
-    absences: toutes.filter((r) => r.statut === "no_show").length, annulations: toutes.filter((r) => r.statut === "annulee").length,
+    absence: absenceDe(toutes, maintenantParis(new Date()).jour), absences: toutes.filter((r) => r.statut === "no_show").length, annulations: toutes.filter((r) => r.statut === "annulee").length,
     prenom: client.prenom ?? null, civilite: client.civilite ?? null, absence_importee: client.absence_importee === true, bloque: client.bloque === true,
     etiquettes: etiquettesVisibles(vue.catalogue, client.etiquettes, vue.manager), etiquettes_masquees: etiquettesMasquees(vue.catalogue, client.etiquettes, vue.manager), langue: client.langue ?? null,
     optin_email: client.optin_email === true, optin_email_le: client.optin_email_le ?? null,
@@ -119,6 +122,8 @@ export type ClientsPeriode = {
   avant: Record<string, number> | null;
   /** Son tag de fréquence, à la date d'aujourd'hui ; absent quand il n'est pas encore calculable */
   frequences: Record<string, CleFrequence>;
+  /** Son dernier no-show, tant qu'il n'est pas revenu */
+  absences: Record<string, Absence>;
   /** Ses étiquettes VIP, celles que cette personne a le droit de voir */
   vip: Record<string, EtiquetteTeintee[]>;
   /** Nom, prénom et civilité de chaque fiche qui porte un prénom, pour le montrer sur une réservation qui n'en a pas */
@@ -133,11 +138,13 @@ export type ClientsPeriode = {
 export async function lireClientsPeriode(etabId: string, du: string, au: string, vue: VueFiche | null): Promise<ClientsPeriode> {
   const aujourdhui = maintenantParis(new Date()).jour, unAn = moisAvant(aujourdhui, 12);
   const { data, error } = await supabaseAdmin.from("reservation_clients")
-    .select("id, nom, prenom, civilite, visites_importees, importe_le, etiquettes, periode:reservations!inner(id), venues:reservations(count), avant:reservations(count), annee:reservations(jour), anciennes:reservations(count)").eq("etablissement_id", etabId)
+    .select("id, nom, prenom, civilite, visites_importees, importe_le, etiquettes, periode:reservations!inner(id), venues:reservations(count), avant:reservations(count), annee:reservations(jour), anciennes:reservations(count), absences:reservations(jour, heure), dernieres:reservations(jour, heure)").eq("etablissement_id", etabId)
     .gte("periode.jour", du).lte("periode.jour", au).in("venues.statut", VENUS).in("avant.statut", VENUS).lt("avant.jour", du)
-    .in("annee.statut", VENUS).gt("annee.jour", unAn).lt("annee.jour", aujourdhui).in("anciennes.statut", VENUS).lte("anciennes.jour", unAn).limit(1000);
-  if (error) { console.error("[reservations] clients de la période :", error.code ?? "erreur"); return { venues: {}, avant: null, frequences: {}, vip: {}, fiches: {} }; }
-  const clients = (data ?? []) as unknown as { id: string; nom: string | null; prenom: string | null; civilite: string | null; visites_importees: number | null; importe_le: string | null; etiquettes: unknown[] | null; venues: { count: number }[]; avant: { count: number }[]; annee: { jour: string }[] | null; anciennes: { count: number }[] | null }[];
+    .in("annee.statut", VENUS).gt("annee.jour", unAn).lt("annee.jour", aujourdhui).in("anciennes.statut", VENUS).lte("anciennes.jour", unAn)
+    .eq("absences.statut", "no_show").lte("absences.jour", aujourdhui).order("jour", { referencedTable: "absences", ascending: false }).order("heure", { referencedTable: "absences", ascending: false }).limit(1, { referencedTable: "absences" })
+    .in("dernieres.statut", VENUS).order("jour", { referencedTable: "dernieres", ascending: false }).order("heure", { referencedTable: "dernieres", ascending: false }).limit(1, { referencedTable: "dernieres" }).limit(1000);
+  if (error) { console.error("[reservations] clients de la période :", error.code ?? "erreur"); return { venues: {}, avant: null, frequences: {}, absences: {}, vip: {}, fiches: {} }; }
+  const clients = (data ?? []) as unknown as { id: string; nom: string | null; prenom: string | null; civilite: string | null; visites_importees: number | null; importe_le: string | null; etiquettes: unknown[] | null; venues: { count: number }[]; avant: { count: number }[]; absences: Absence[] | null; dernieres: Absence[] | null; annee: { jour: string }[] | null; anciennes: { count: number }[] | null }[];
   const vip = (e: unknown[] | null) => (vue ? etiquettesDe(vue.catalogue, etiquettesVisibles(vue.catalogue, e, vue.manager), [ID_VIP]) : []);
   return {
     venues: Object.fromEntries(clients.map((c) => [c.id, venuesDuClient(c.venues[0]?.count ?? 0, c.visites_importees)])),
@@ -146,6 +153,7 @@ export async function lireClientsPeriode(etabId: string, du: string, au: string,
       const f = frequenceClient({ jours: (c.annee ?? []).map((r) => r.jour), avant: (c.anciennes?.[0]?.count ?? 0) > 0, importees: c.visites_importees, importeLe: c.importe_le, aujourdhui });
       return f ? [[c.id, f] as const] : [];
     })),
+    absences: Object.fromEntries(clients.flatMap((c) => { const x = absenceEnCours(c.absences ?? [], c.dernieres ?? [], aujourdhui); return x ? [[c.id, x] as const] : []; })),
     vip: Object.fromEntries(clients.map((c) => [c.id, vip(c.etiquettes)] as const).filter(([, v]) => v.length > 0)),
     fiches: Object.fromEntries(clients.flatMap((c) => (c.prenom?.trim() ? [[c.id, { nom: c.nom, prenom: c.prenom.trim(), civilite: c.civilite ?? null }]] : []))),
   };

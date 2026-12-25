@@ -4,6 +4,7 @@ import { VENUS, type CiviliteResa } from "@/lib/reservations";
 import { ID_ALLERGIES, ID_VIP, etiquettesDe, etiquettesVisibles } from "@/lib/reservationsEtiquettes";
 import { RESERVE_PROPOSITIONS, filtresProposition, plusVenus, type ClientPropose } from "@/lib/reservationsFichier";
 import { frequenceClient } from "@/lib/reservationsFrequence";
+import { absenceDe } from "@/lib/reservationsAbsence";
 import { maintenantParis } from "@/lib/reservationsPublic";
 import { accesReservations } from "../../acces";
 import { absentEnBase } from "../../courriel";
@@ -59,12 +60,13 @@ export async function POST(req: NextRequest) {
   if (brutes.length === 0) return NextResponse.json({ clients: [] });
 
   // Un nombre de venues faux ferait dire « Pas encore venu » d'un habitué : illisible ou incomplet, plutôt rien
-  const jours = new Map<string, string[]>(), ids = brutes.map((b) => b.id);
+  const jours = new Map<string, string[]>(), passe = new Map<string, { jour: string; heure: string; statut: string }[]>(), ids = brutes.map((b) => b.id);
   for (let debut = 0; ; debut += TRANCHE) {
     if (debut >= VENUES_MAX) return echec("trop de venues");
-    const { data: venues, error: e2 } = await supabaseAdmin.from("reservations").select("client_id, jour").eq("etablissement_id", a.etabId).in("client_id", ids).in("statut", VENUS).order("id").range(debut, debut + TRANCHE - 1);
+    const { data: venues, error: e2 } = await supabaseAdmin.from("reservations").select("client_id, jour, heure, statut").eq("etablissement_id", a.etabId).in("client_id", ids).in("statut", [...VENUS, "no_show"]).order("id").range(debut, debut + TRANCHE - 1);
     if (e2) return echec("venues", e2);
-    for (const v of venues ?? []) jours.set(v.client_id as string, [...(jours.get(v.client_id as string) ?? []), v.jour as string]);
+    for (const v of venues ?? []) passe.set(v.client_id as string, [...(passe.get(v.client_id as string) ?? []), v as unknown as { jour: string; heure: string; statut: string }]);
+    for (const v of venues ?? []) if (v.statut !== "no_show") jours.set(v.client_id as string, [...(jours.get(v.client_id as string) ?? []), v.jour as string]);
     if ((venues ?? []).length < TRANCHE) break;
   }
 
@@ -72,7 +74,7 @@ export async function POST(req: NextRequest) {
   const clients: ClientPropose[] = plusVenus(brutes, new Map([...jours].map(([id, l]) => [id, l.length]))).map((b) => ({
     id: b.id, nom: b.nom ?? "", prenom: b.prenom, civilite: b.civilite as CiviliteResa | null, telephone: b.telephone, email: b.email,
     visites: b.visites, frequence: frequenceClient({ jours: jours.get(b.id) ?? [], importees: b.visites_importees, importeLe: b.importe_le, aujourdhui }),
-    etiquettes: etiquettesDe(catalogue, etiquettesVisibles(catalogue, b.etiquettes, a.manager), [ID_VIP, ID_ALLERGIES]), bloque: b.bloque === true,
+    etiquettes: etiquettesDe(catalogue, etiquettesVisibles(catalogue, b.etiquettes, a.manager), [ID_VIP, ID_ALLERGIES]), bloque: b.bloque === true, absence: absenceDe(passe.get(b.id) ?? [], aujourdhui),
   }));
   return NextResponse.json({ clients });
 }

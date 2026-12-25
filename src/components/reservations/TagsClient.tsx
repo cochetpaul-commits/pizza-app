@@ -1,8 +1,10 @@
 "use client";
 
 import React, { type CSSProperties } from "react";
-import { Clock, Heart, House, Moon, Repeat, Sparkles, Undo2, type LucideIcon } from "lucide-react";
-import { alpha } from "@/components/ui/charte";
+import { Clock, Heart, House, Moon, Repeat, Sparkles, Undo2, UserX, type LucideIcon } from "lucide-react";
+import { MAUVAIS, alpha, foncee } from "@/components/ui/charte";
+import { absenceEnClair, jourCourt, type Absence } from "@/lib/reservationsAbsence";
+import { getParisDate } from "@/lib/dateHelpers";
 import { LIBELLE_FREQUENCE, REGLE_FREQUENCE, estFrequence, type CleFrequence } from "@/lib/reservationsFrequence";
 import { CLIENT_NORMAL, COULEUR_NIVEAU, FOND_NIVEAU, niveauClient, niveauxActuels, visageDuNiveau, type NiveauHabitue, type TeinteNiveau, type Visage } from "@/lib/reservationsNiveaux";
 
@@ -55,4 +57,14 @@ export function TagFrequence({ frequence, court = false }: { frequence: CleFrequ
   return court
     ? <span role="img" aria-label={`Fréquence : ${nom}`} title={titre} style={{ ...DESSIN_SEUL, ...fond, width: 22, alignItems: "center", justifyContent: "center" }}><P size={14} aria-hidden="true" /></span>
     : <span title={titre} style={{ ...TAG, ...fond, padding: "0 8px 0 6px", whiteSpace: "nowrap" }}><P size={14} aria-hidden="true" style={{ flex: "none" }} />{nom}</span>;
+}
+
+/** « No-show le 12/12 » (daté, pour ne pas se lire comme l'état de la réservation du jour) : le client n'est pas venu la dernière fois, et n'est pas revenu depuis. `court` : le dessin seul, pour la liste. */
+export function TagAbsence({ absence, court = false }: { absence: Absence | null | undefined; court?: boolean }) {
+  if (!absence) return null;
+  const dit = absenceEnClair(absence, getParisDate()), c = foncee(MAUVAIS);
+  const fond: CSSProperties = { background: alpha(MAUVAIS, 0.13), color: c, borderRadius: 8, boxSizing: "border-box", height: 22 };
+  return court
+    ? <span role="img" aria-label={dit} title={dit} style={{ ...DESSIN_SEUL, ...fond, width: 22, alignItems: "center", justifyContent: "center" }}><UserX size={14} aria-hidden="true" /></span>
+    : <span role="img" aria-label={dit} title={dit} style={{ ...TAG, ...fond, padding: "0 8px 0 6px", whiteSpace: "nowrap" }}><UserX size={14} aria-hidden="true" style={{ flex: "none" }} />No-show le {jourCourt(absence)}</span>;
 }
