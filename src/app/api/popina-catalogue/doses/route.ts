@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { permissionRefusee } from "@/lib/permissionServeur";
 
 const sb = () =>
   createClient(
@@ -8,7 +9,10 @@ const sb = () =>
   );
 
 /** GET — liste tous les mappings dose avec noms */
-export async function GET() {
+export async function GET(req: NextRequest) {
+  // Doses et prix des touches (25/12/2026) : droit de modifier les fiches, comme les écritures
+  const refus = await permissionRefusee(req, "operations.edit_recettes");
+  if (refus) return refus;
   const supabase = sb();
 
   const { data, error } = await supabase
@@ -30,6 +34,8 @@ export async function GET() {
 
 /** POST — créer un mapping dose */
 export async function POST(req: NextRequest) {
+  const refus = await permissionRefusee(req, "operations.edit_recettes");
+  if (refus) return refus;
   const { popina_product_id, ingredient_id, dose, dose_unit } = await req.json();
 
   if (!popina_product_id || !ingredient_id || !dose || !dose_unit) {
@@ -53,6 +59,8 @@ export async function POST(req: NextRequest) {
 
 /** DELETE — supprimer un mapping dose */
 export async function DELETE(req: NextRequest) {
+  const refus = await permissionRefusee(req, "operations.edit_recettes");
+  if (refus) return refus;
   const { id } = await req.json();
   if (!id) return NextResponse.json({ error: "id requis" }, { status: 400 });
 

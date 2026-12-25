@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { pdfToText } from "@/lib/pdfToText";
 import { detectInvoice } from "@/lib/invoices/invoiceDetector";
+import { adminAppelant } from "@/lib/getEtablissement";
 
 export const runtime = "nodejs";
 
@@ -9,6 +10,9 @@ export const runtime = "nodejs";
  * Accept a PDF file, extract text, and detect supplier + establishment.
  */
 export async function POST(req: Request) {
+  // Comme la page Factures (25/12/2026) : administrateurs seulement
+  const admin = await adminAppelant(req);
+  if (admin instanceof NextResponse) return admin;
   try {
     const form = await req.formData();
     const file = form.get("file") as File | null;
