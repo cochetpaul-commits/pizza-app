@@ -9,7 +9,7 @@ Tout ce qui concerne les salariés : leur fiche, le planning de la semaine, le p
 | Adresse | À quoi elle sert | Qui y a accès (vérifié dans la page ou `src/lib/rbac.ts`) |
 |---|---|---|
 | `/rh/planning` | Grille de la semaine : services, absences, alertes légales, publication, vue Jour en frise, budget et conseil d'effectif, recopie et comparaison Combo | Administrateurs et responsables |
-| `/rh/planning/mois` | Vue du mois : heures jour par jour et totaux par personne | Administrateurs et responsables |
+| `/rh/planning/mois` | Redirige vers `/rh/planning?vue=mois` : le Mois est une des quatre vues du planning (bouton Jour, Semaine, Mois, Étiquettes, 25/12/2026, sur la branche de travail) | Administrateurs et responsables |
 | `/rh/planning/configuration` | Ouverture, équipes, étiquettes, services favoris, alertes, pointeuse, position du restaurant | Administrateurs seulement |
 | `/rh/controle` | Contrôle du jour : prévu, pointé, heures réelles proposées, validation groupée | Administrateurs et responsables |
 | `/rh/paie` | Variables de paie d'une période, fichier SILAE, export comptable Excel, export nuit et dimanches, repos compensateur, onglet pourboires | Administrateurs et responsables |
