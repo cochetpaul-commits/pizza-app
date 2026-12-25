@@ -95,8 +95,8 @@ complète en double avant.
 
 **Reste à faire**
 1. Règle des baisses de prix : **tranché par Paul le 25/12/2026, le seuil de 20 % est gardé.** Reste à passer en revue les 100 baisses en attente dans Lignes en attente (la plus ancienne du 03/10/2026 ; 14 décidées depuis octobre).
-2. Allergènes à la création d'un produit (priorité 3) : code corrigé, en ligne le 25/12/2026. Reste à traiter les 379 listes déjà en base (changement de la vraie base : discussion Sécurité, sauvegarde, accord de Paul).
-   La fiche produit ne sait pas enregistrer « vérifié, aucun allergène » (une liste vide est écrite comme « non renseigné ») et ne propose pas les allergènes devinés : à reprendre.
+2. Allergènes à la création d'un produit (priorité 3) : code corrigé, en ligne le 25/12/2026. Liste des 379 listes déjà en base : `docs/allergenes-en-base-2026-12-25.md`. Paul a choisi de remettre à « non renseigné » les 93 cas faux ou incomplets seulement : script `20261230100000_allergenes_devines_remis_a_verifier.sql` prêt, essayé en local, **pas lancé**. Reste à traiter ces 93 listes (changement de la vraie base : discussion Sécurité, sauvegarde, accord de Paul).
+   Fiche produit : case « Vérifié sur l'étiquette : aucun allergène », pastille d'état et rappel des allergènes devinés d'après le nom. **Prêt sur la branche `claude/adoring-fermat-bc52u5` le 25/12/2026, pas encore en ligne.** Le classeur Excel écrit « aucun » pour une liste vide.
 3. Tests sur le moteur d'import.
 4. Ménage du code mort (ancien import par e-mail, anciens analyseurs).
 
@@ -113,12 +113,17 @@ complète en double avant.
 - Parcours réel d'une commande : brouillon, (validée), envoyée, reçue. L'ancien `CLAUDE.md` en décrivait un autre.
 - Les conditionnements se règlent sur la fiche produit, pas sur l'article du bon.
 - Franco en bouteilles : pas de blocage côté serveur trouvé **(à vérifier)**.
-- Trois routes du stock ne vérifient que l'établissement, pas le rôle **(à vérifier)**.
+- Droits des routes du stock : vérifié le 25/12/2026, quatre routes trop ouvertes (doses, recalcul des sorties,
+  ajustement manuel, prix dans la proposition de commande). Correction prête sur la branche
+  `claude/optimistic-fermi-xytu27`, **pas en ligne** : à relire par la discussion Sécurité, puis accord de Paul.
 - Deux modes d'inventaire coexistent ; on ne sait pas lequel sert.
 - Le garde-fou d'envoi ne couvre pas le partage par messagerie.
 
 **Reste à faire**
-1. Relire les bons de commande avec les factures de la nouvelle carte.
+1. Relire les bons de commande avec les factures de la nouvelle carte (servie depuis le 17/12/2026). Fait le 25/12 pour
+   Maël à Bello Mio (facture du 18/12) : trois articles remis sur le bon (brocoli, pois gourmand, jambon rôti entier),
+   appliqué en base le 25/12 après sauvegarde. Reste : Piccola Mia, Pomona / Terre Azur, Metro, Carniato, Cozigou
+   (aucune facture depuis le 17/12 dans la base), l'huile pimentée Maël sans fiche, 14 articles du bon Maël plus achetés.
 2. Vérifier les droits des routes du stock.
 3. Choisir un seul mode d'inventaire.
 
@@ -227,7 +232,7 @@ complète en double avant.
 
 **Reste à faire**
 1. Renseigner les allergènes des produits utilisés dans les fiches (Paul, avec les étiquettes) pour que le quiz repose des questions d'allergènes.
-2. Décider si chaque vin doit être relié à un produit de la base (question reposée à Paul le 25/12/2026 : 15 vins reliés, 29 retrouvés par le nom de la touche de caisse, 12 sans produit sur 56).
+2. Relier chaque vin de la carte à son produit (décidé par Paul le 25/12/2026). Fait pour 23 vins le 25/12/2026 (`supabase/migrations/20261230100000_cave_vins_liaison_produit.sql`, relu « bon » par la discussion Sécurité, appliqué sans sauvegarde à la demande expresse de Paul ; retour arrière prêt). 38 vins sur 56 sont maintenant reliés directement. Restent 18 vins en attente de ses réponses (6 liaisons douteuses, 7 produits en double ou désactivés, 5 sans produit).
 3. Passage de synchronisation avec Popina pour la nouvelle carte, annoncé et pas fait.
 
 ### 8. Événementiel, devis et factures clients

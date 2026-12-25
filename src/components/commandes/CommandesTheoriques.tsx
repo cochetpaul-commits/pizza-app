@@ -17,7 +17,7 @@ import { useVoirMontants } from "@/lib/useVoirMontants";
  */
 
 type OrderLine = { ingredient_id: string; name: string; category: string | null; unit: string; current_stock: number; avg_daily: number; stock_objectif: number; days_until_delivery: number; stock_at_delivery: number; qty_to_order: number; pack_label: string | null; pack_price: number | null; estimated_cost: number | null; urgent: boolean };
-type SupplierOrder = { supplier_id: string; supplier_name: string; supplier_color: string | null; delivery_days: string[] | null; next_delivery_in: number; franco_minimum: number | null; lines: OrderLine[]; total_estimated: number };
+type SupplierOrder = { supplier_id: string; supplier_name: string; supplier_color: string | null; delivery_days: string[] | null; next_delivery_in: number; franco_minimum: number | null; franco_atteint?: boolean | null; lines: OrderLine[]; total_estimated: number };
 
 const BORD = "#ddd6c8";
 const MUTED = "#6f6a61";
@@ -79,7 +79,7 @@ export function CommandesTheoriques({ bureau }: { bureau: boolean }) {
         const texte = couleurTexteSur(couleur);
         const ouvert = ouverts.has(o.supplier_id);
         const nbUrgents = o.lines.filter((l) => l.urgent).length;
-        const franco = o.franco_minimum != null && o.franco_minimum > 0 ? (o.total_estimated >= o.franco_minimum ? "franco atteint" : voirMontants ? `franco ${euros(o.franco_minimum)} : il manque ${euros(o.franco_minimum - o.total_estimated)}` : "franco non atteint") : null;
+        const franco = o.franco_minimum != null && o.franco_minimum > 0 ? ((o.franco_atteint ?? o.total_estimated >= o.franco_minimum) ? "franco atteint" : voirMontants && o.total_estimated > 0 ? `franco ${euros(o.franco_minimum)} : il manque ${euros(o.franco_minimum - o.total_estimated)}` : "franco non atteint") : null;
         return (
           <div key={o.supplier_id}>
             <button type="button" aria-expanded={ouvert} onClick={() => basculer(o.supplier_id)} className={`barre-categorie${ouvert ? " ouverte" : ""}`}

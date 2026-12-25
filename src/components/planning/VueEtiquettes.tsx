@@ -1,14 +1,19 @@
 "use client";
 
 import type { CSSProperties } from "react";
-import { BORD, BORD_LIGNE, CADRE, FAIBLE, MUTED, OSWALD, SOMBRE, alpha } from "@/components/ui/charte";
+import { useGlisserCase } from "@/hooks/useGlisserCase";
+import { ACCENT, BORD, BORD_LIGNE, CADRE, FAIBLE, MUTED, OSWALD, SOMBRE, alpha } from "@/components/ui/charte";
 import { jourSemaine } from "@/lib/planning/semaine";
 import type { BlocEtiquettes, LigneEtiquette, ServiceEtiquette } from "@/lib/planning/vueEtiquettes";
 
 /**
  * Vue Étiquettes (25/12/2026) : qui tient quel poste, jour par jour. Une ligne par étiquette utilisée dans la semaine,
  * par équipe, le midi au-dessus et le soir en dessous. Toucher une carte ouvre le service. Les absences n'y figurent pas.
+ * Glisser une carte vers une autre ligne change son étiquette, vers une autre colonne son jour. À la souris, le geste
+ * part dès qu'on tire la carte ; au doigt, après un appui maintenu, pour laisser le défilement de la page tranquille.
  */
+export type CibleEtiquette = { equipe: string; moment: "midi" | "soir"; etiquetteId: string | null; date: string };
+const cleCase = (equipe: string, moment: string, cle: string, jour: string) => [equipe, moment, cle, jour].join("\u0001");
 export type ServiceVue = ServiceEtiquette & { statut?: string | null };
 
 const JOURS_COURTS = ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."];
@@ -17,7 +22,7 @@ const hCourt = (t: string) => { const [h, m] = t.split(":"); return `${Number(h)
 const PREMIERE: CSSProperties = { position: "sticky", left: 0, zIndex: 1, background: "#fff", textAlign: "left", verticalAlign: "top", padding: "8px 10px 8px 14px", borderRight: `1px solid ${BORD}`, borderTop: `1px solid ${BORD_LIGNE}`, fontSize: 13, fontWeight: 600, color: SOMBRE };
 const CASE: CSSProperties = { verticalAlign: "top", padding: 4, borderLeft: `1px solid ${BORD_LIGNE}`, borderTop: `1px solid ${BORD_LIGNE}` };
 
-export function VueEtiquettes<S extends ServiceVue>({ blocs, jours, aujourdhui, fermes, debutSoir, etroit, nomDe, couleurEquipe, onOuvrir }: {
+export function VueEtiquettes<S extends ServiceVue>({ blocs, jours, aujourdhui, fermes, debutSoir, etroit, nomDe, couleurEquipe, onOuvrir, onDeplacer }: {
   blocs: BlocEtiquettes<S>[];
   jours: string[];
   aujourdhui: string;
@@ -28,7 +33,13 @@ export function VueEtiquettes<S extends ServiceVue>({ blocs, jours, aujourdhui, 
   nomDe: (s: S) => string;
   couleurEquipe: (equipe: string) => string;
   onOuvrir: (s: S) => void;
+  /** absent : la vue est en lecture seule, rien ne se glisse */
+  onDeplacer?: (s: S, cible: CibleEtiquette) => void;
 }) {
+  const { glisse, poignee, clicAvale } = useGlisserCase<S>(onDeplacer ? (s, cible) => {
+    const [equipe, moment, cle, date] = cible.split("\u0001");
+    onDeplacer(s, { equipe, moment: moment === "soir" ? "soir" : "midi", etiquetteId: cle || null, date });
+  } : undefined);
   if (blocs.length === 0) return <div style={{ ...CADRE, padding: 28, textAlign: "center", color: MUTED, fontSize: 14 }}>Aucun service cette semaine.</div>;
   const largeurNom = etroit ? 104 : 170;
 
@@ -43,14 +54,15 @@ export function VueEtiquettes<S extends ServiceVue>({ blocs, jours, aujourdhui, 
           </span>
         </th>
         {jours.map((j) => (
-          <td key={j} style={{ ...CASE, background: fermes.has(jourSemaine(j)) ? "#f6f2ea" : undefined }}>
+          <td key={j} data-depot={cleCase(equipe, moment, l.cle, j)} style={{ ...CASE, background: glisse?.cible === cleCase(equipe, moment, l.cle, j) ? alpha(ACCENT, 0.16) : fermes.has(jourSemaine(j)) ? "#f6f2ea" : undefined, outline: glisse?.cible === cleCase(equipe, moment, l.cle, j) ? `1px solid ${ACCENT}` : undefined, outlineOffset: -1 }}>
             <div style={{ display: "grid", gap: 4 }}>
               {(l.parJour.get(j) ?? []).map((s) => {
                 const brouillon = s.statut === "brouillon", valide = s.statut === "validé";
                 return (
-                  <button key={s.id} type="button" className="case-planning" onClick={() => onOuvrir(s)}
+                  <button key={s.id} type="button" className="case-planning" onClick={() => { if (!clicAvale()) onOuvrir(s); }}
+                    {...poignee(s, cleCase(equipe, moment, l.cle, j))}
                     aria-label={`${nomDe(s)}, ${l.nom}, ${hCourt(s.heure_debut)} à ${hCourt(s.heure_fin)}${brouillon ? ", brouillon" : valide ? ", validé" : ""}`}
-                    style={{ display: "grid", gap: 1, width: "100%", minWidth: 0, boxSizing: "border-box", padding: "5px 7px", borderRadius: 3, border: `1px ${brouillon ? "dashed" : "solid"} ${valide ? SOMBRE : brouillon ? FAIBLE : alpha(couleur, 0.85)}`, background: alpha(couleur, 0.22), fontFamily: "inherit", textAlign: "left", color: SOMBRE, cursor: "pointer" }}>
+                    style={{ display: "grid", gap: 1, width: "100%", minWidth: 0, boxSizing: "border-box", padding: "5px 7px", borderRadius: 3, border: `1px ${brouillon ? "dashed" : "solid"} ${valide ? SOMBRE : brouillon ? FAIBLE : alpha(couleur, 0.85)}`, background: alpha(couleur, 0.22), fontFamily: "inherit", textAlign: "left", color: SOMBRE, cursor: onDeplacer ? "grab" : "pointer", opacity: glisse?.objet.id === s.id ? 0.4 : 1, userSelect: "none", WebkitUserSelect: "none", WebkitTouchCallout: "none" }}>
                     <span style={{ fontSize: 12, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{nomDe(s)}</span>
                     <span style={{ fontSize: 11, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{hCourt(s.heure_debut)}–{hCourt(s.heure_fin)}</span>
                   </button>
@@ -65,6 +77,12 @@ export function VueEtiquettes<S extends ServiceVue>({ blocs, jours, aujourdhui, 
 
   return (
     <div style={{ ...CADRE, padding: 0, overflow: "hidden" }}>
+      {glisse && (
+        <div aria-hidden style={{ position: "fixed", left: glisse.x + 10, top: glisse.y + 10, zIndex: 80, pointerEvents: "none", display: "grid", gap: 1, padding: "5px 9px", borderRadius: 3, border: `1px solid ${ACCENT}`, background: "#fff", boxShadow: "0 6px 16px rgba(0,0,0,.18)", fontSize: 12, color: SOMBRE }}>
+          <b>{nomDe(glisse.objet)}</b>
+          <span style={{ fontSize: 11 }}>{hCourt(glisse.objet.heure_debut)}–{hCourt(glisse.objet.heure_fin)}</span>
+        </div>
+      )}
       <div style={{ overflowX: "auto" }}>
         <table style={{ borderCollapse: "collapse", width: "100%", tableLayout: "fixed", minWidth: largeurNom + 7 * (etroit ? 96 : 110), fontFamily: "inherit" }}>
           <thead>

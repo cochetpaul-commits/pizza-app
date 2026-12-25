@@ -8,18 +8,23 @@ import { useEtablissement } from "@/lib/EtablissementContext";
 import { useBureau } from "@/hooks/useBureau";
 import { loadEtabParam } from "@/lib/etabParams";
 import { Tuile } from "@/components/ui/Tuile";
-import { BORD, BTN, CADRE, FAIBLE, MAUVAIS, MUTED, OSWALD, SOMBRE, alpha, filtre, h1 } from "@/components/ui/charte";
+import { ACCENT, BON, BORD, BTN, CADRE, FAIBLE, MAUVAIS, MUTED, OSWALD, SOMBRE, alpha, filtre, h1, messageEtat } from "@/components/ui/charte";
+import { useProfile } from "@/lib/ProfileContext";
+import { useGlisserCase } from "@/hooks/useGlisserCase";
+import { gereesDuCompte, peutGerer } from "@/lib/planning/equipesGerees";
 import { CLE_HORAIRES, joursFermes, normaliserHoraires } from "@/lib/planning/config";
 import { libelleAbsence } from "@/lib/planning/absences";
 import { nomComplet } from "@/lib/planning/affichage";
 import { formatDuree, jourSemaine, lundiDe, type ShiftPlan } from "@/lib/planning/semaine";
-import { ajouterMois, heuresCase, joursDuMois, ligneMois, moisDe, sigleAbsence, titreMois, type AbsenceMois } from "@/lib/planning/mois";
+import { ajouterMois, heuresCase, joursDuMois, ligneMois, moisDe, refusDeplacementMois, sigleAbsence, titreMois, type AbsenceMois } from "@/lib/planning/mois";
 
 type Employe = { id: string; prenom: string; nom: string; poste_id: string | null; equipes_access: string[] | null; affichage_planning: boolean | null };
 type Poste = { id: string; equipe: string };
 type Equipe = { nom: string; couleur: string | null; ordre: number };
 
 const INITIALES = ["D", "L", "M", "M", "J", "V", "S"];
+const JOURS_LONGS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
+const SEP = "\u0001";
 const COULEUR_DEFAUT = "#6667AB";
 const SHIFT = "id, employe_id, poste_id, date, heure_debut, heure_fin, pause_minutes, note, statut, heures_reelles_debut, heures_reelles_fin, pause_reelle_minutes";
 const LARGEUR = 34;
@@ -44,6 +49,18 @@ export function PlanningMois({ selecteur, moisInitial, onOuvrirJour }: { selecte
   const [absences, setAbsences] = useState<AbsenceMois[]>([]);
   const [fermes, setFermes] = useState<Set<number>>(new Set());
   const [erreur, setErreur] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
+  const [occupe, setOccupe] = useState(false);
+  // Équipes que ce responsable gère (null = toutes) ; la base applique la même limite
+  const { isGroupAdmin } = useProfile();
+  const [gerees, setGerees] = useState<string[] | null>(null);
+  useEffect(() => { (async () => {
+    if (isGroupAdmin) { setGerees(null); return; }
+    const { data: u } = await supabase.auth.getUser();
+    if (!u.user) return;
+    const { data } = await supabase.from("employes").select("equipes_gerees").eq("auth_user_id", u.user.id);
+    setGerees(gereesDuCompte((data ?? []) as { equipes_gerees?: unknown }[]));
+  })(); }, [isGroupAdmin]);
   const jours = useMemo(() => joursDuMois(mois), [mois]);
 
   const charger = useCallback(async () => {
@@ -83,8 +100,28 @@ export function PlanningMois({ selecteur, moisInitial, onOuvrirJour }: { selecte
       .map((nom) => ({ nom, couleur: equipes.find((x) => x.nom === nom)?.couleur ?? COULEUR_DEFAUT, lignes: lignes.filter((l) => l.equipe === nom).sort((a, b) => a.nom.localeCompare(b.nom, "fr")) }));
   }, [employes, postes, equipes, shifts, absences, jours]);
 
-  if (!etab) return <p style={{ textAlign: "center", color: MUTED, padding: 40 }}>Choisis un établissement pour voir son planning.</p>;
   const lignes = groupes.flatMap((g) => g.lignes);
+  /** Glisser la case d'un jour : tous ses services passent au jour, et à la personne, de la case d'arrivée */
+  const deplacer = async (origine: string, cible: string) => {
+    const [deId, deJour] = origine.split(SEP), [versId, versJour] = cible.split(SEP);
+    const de = lignes.find((l) => l.e.id === deId), vers = lignes.find((l) => l.e.id === versId);
+    if (!de || !vers || !versJour) return;
+    setInfo(null);
+    if (!peutGerer(gerees, de.equipe) || !peutGerer(gerees, vers.equipe)) { setErreur("Cette personne n'est pas dans une équipe que tu gères : son planning est en lecture seule pour toi."); return; }
+    const aDeplacer = shifts.filter((x) => x.employe_id === deId && x.date === deJour);
+    const refus = refusDeplacementMois(aDeplacer, versId, versJour, shifts);
+    if (refus) { setErreur(refus); return; }
+    setOccupe(true); setErreur(null);
+    const r = await supabase.from("shifts").update({ employe_id: versId, date: versJour, statut: "brouillon" }).in("id", aDeplacer.map((x) => x.id)).select("id");
+    await charger();
+    setOccupe(false);
+    if (r.error || (r.data ?? []).length !== aDeplacer.length) { setErreur("Le déplacement n'a pas pu être enregistré en entier : vérifie la case de départ et celle d'arrivée."); return; }
+    const n = aDeplacer.length, republier = aDeplacer.some((x) => x.statut === "publié");
+    setInfo(`${n > 1 ? `${n} services` : "Service"} de ${de.nom} ${n > 1 ? "déplacés" : "déplacé"} au ${JOURS_LONGS[jourSemaine(versJour)]} ${Number(versJour.slice(8))}${versId === deId ? "" : `, pour ${vers.nom}`}${republier ? ` : ${n > 1 ? "ils repassent" : "il repasse"} en brouillon, à republier` : ""}.`);
+  };
+  const { glisse, poignee } = useGlisserCase<{ origine: string; nom: string; heures: number }>(occupe ? undefined : (o, cible) => { void deplacer(o.origine, cible); });
+
+  if (!etab) return <p style={{ textAlign: "center", color: MUTED, padding: 40 }}>Choisis un établissement pour voir son planning.</p>;
   const totalHeures = lignes.reduce((t, l) => t + l.heures, 0);
   const brouillons = shifts.filter((s) => s.statut === "brouillon").length;
   const presents = jours.map((j) => lignes.filter((l) => (l.cases.get(j)?.services ?? 0) > 0).length);
@@ -108,7 +145,8 @@ export function PlanningMois({ selecteur, moisInitial, onOuvrirJour }: { selecte
         <span style={{ flex: 1 }} />
         {!selecteur && <Link href="/rh/planning" style={{ ...BTN, textDecoration: "none", color: SOMBRE }}>Vue semaine</Link>}
       </div>
-      {erreur && <div role="alert" style={{ ...CADRE, boxShadow: `inset 6px 0 0 ${MAUVAIS}`, padding: "10px 14px 10px 18px", fontSize: 13 }}>{erreur}</div>}
+      {erreur && <div role="alert" style={{ ...messageEtat(MAUVAIS), display: "flex", justifyContent: "space-between", gap: 10 }}><span>{erreur}</span><button type="button" onClick={() => setErreur(null)} style={{ border: "none", background: "none", color: MUTED, cursor: "pointer", fontFamily: "inherit" }}>Fermer</button></div>}
+      {info && <div role="status" style={{ ...messageEtat(BON), display: "flex", justifyContent: "space-between", gap: 10 }}><span>{info}</span><button type="button" onClick={() => setInfo(null)} style={{ border: "none", background: "none", color: MUTED, cursor: "pointer", fontFamily: "inherit" }}>Fermer</button></div>}
       <div style={{ display: "grid", gridTemplateColumns: bureau ? "repeat(4, minmax(0, 1fr))" : "repeat(2, minmax(0, 1fr))", gap: bureau ? 12 : 8 }}>
         <Tuile libelle="Heures du mois" valeur={formatDuree(totalHeures)} couleur={SOMBRE} compacte={!bureau} />
         <Tuile libelle="Personnes planifiées" valeur={lignes.filter((l) => l.jours > 0).length} couleur={SOMBRE} compacte={!bureau} />
@@ -120,6 +158,12 @@ export function PlanningMois({ selecteur, moisInitial, onOuvrirJour }: { selecte
         : lignes.length === 0 ? <div style={{ ...CADRE, padding: 28, textAlign: "center", color: MUTED }}>Aucun service ni absence ce mois-ci.</div>
         : (
           <div style={{ ...CADRE, padding: 0, overflow: "hidden" }}>
+            {glisse && (
+              <div aria-hidden style={{ position: "fixed", left: glisse.x + 10, top: glisse.y + 10, zIndex: 80, pointerEvents: "none", display: "grid", gap: 1, padding: "5px 9px", borderRadius: 3, border: `1px solid ${ACCENT}`, background: "#fff", boxShadow: "0 6px 16px rgba(0,0,0,.18)", fontSize: 12, color: SOMBRE }}>
+                <b>{glisse.objet.nom}</b>
+                <span style={{ fontSize: 11 }}>{formatDuree(glisse.objet.heures)}</span>
+              </div>
+            )}
             <div style={{ overflowX: "auto" }}>
               <table style={{ borderCollapse: "collapse", fontFamily: "inherit" }}>
                 <thead>
@@ -147,10 +191,11 @@ export function PlanningMois({ selecteur, moisInitial, onOuvrirJour }: { selecte
                       <tr key={l.e.id}>
                         <th scope="row" style={{ ...NOM, fontWeight: 600, color: SOMBRE, borderTop: `1px solid ${BORD}` }}>{l.nom}</th>
                         {jours.map((j) => {
-                          const c = l.cases.get(j);
-                          if (!c) return <td key={j} style={{ ...CASE, background: fond(j) }} />;
-                          if (c.services === 0 && c.absence) return <td key={j} title={`${libelleAbsence(c.absence.type)}${c.absence.statut === "valide" ? "" : " (en attente)"}`} style={{ ...CASE, background: "repeating-linear-gradient(135deg, #f1ece2 0 5px, #faf7f1 5px 10px)", color: MUTED, fontSize: 10, fontWeight: 700 }}>{sigleAbsence(c.absence.type)}</td>;
-                          return <td key={j} title={`${formatDuree(c.heures)}${c.services > 1 ? `, ${c.services} services` : ""}${c.brouillon ? ", brouillon" : ""}${c.absence ? `, ${libelleAbsence(c.absence.type)}` : ""}`} style={{ ...CASE, background: alpha(g.couleur, c.brouillon ? 0.1 : 0.22), color: SOMBRE, fontWeight: 600, boxShadow: c.brouillon ? `inset 0 0 0 1px ${alpha(g.couleur, 0.7)}` : undefined, fontStyle: c.brouillon ? "italic" : undefined }}>{heuresCase(c.heures)}</td>;
+                          const c = l.cases.get(j), cle = `${l.e.id}${SEP}${j}`, visee = glisse?.cible === cle && glisse.objet.origine !== cle;
+                          const depot: CSSProperties = visee ? { background: alpha(ACCENT, 0.2), boxShadow: `inset 0 0 0 1px ${ACCENT}` } : {};
+                          if (!c) return <td key={j} data-depot={cle} style={{ ...CASE, background: fond(j), ...depot }} />;
+                          if (c.services === 0 && c.absence) return <td key={j} data-depot={cle} title={`${libelleAbsence(c.absence.type)}${c.absence.statut === "valide" ? "" : " (en attente)"}`} style={{ ...CASE, background: "repeating-linear-gradient(135deg, #f1ece2 0 5px, #faf7f1 5px 10px)", color: MUTED, fontSize: 10, fontWeight: 700, ...depot }}>{sigleAbsence(c.absence.type)}</td>;
+                          return <td key={j} data-depot={cle} {...poignee({ origine: cle, nom: l.nom, heures: c.heures }, cle)} title={`${formatDuree(c.heures)}${c.services > 1 ? `, ${c.services} services` : ""}${c.brouillon ? ", brouillon" : ""}${c.absence ? `, ${libelleAbsence(c.absence.type)}` : ""}`} style={{ ...CASE, background: alpha(g.couleur, c.brouillon ? 0.1 : 0.22), color: SOMBRE, fontWeight: 600, boxShadow: c.brouillon ? `inset 0 0 0 1px ${alpha(g.couleur, 0.7)}` : undefined, fontStyle: c.brouillon ? "italic" : undefined, cursor: "grab", opacity: glisse?.objet.origine === cle ? 0.4 : 1, userSelect: "none", WebkitUserSelect: "none", WebkitTouchCallout: "none", touchAction: "manipulation", ...depot }}>{heuresCase(c.heures)}</td>;
                         })}
                         <td style={{ ...CASE, width: 64, minWidth: 64, fontWeight: 700, color: SOMBRE, whiteSpace: "nowrap" }}>{formatDuree(l.heures)}</td>
                         <td style={{ ...CASE, width: 44, minWidth: 44, color: MUTED }}>{l.jours}</td>
@@ -170,7 +215,7 @@ export function PlanningMois({ selecteur, moisInitial, onOuvrirJour }: { selecte
         )}
       {!chargement && lignes.length > 0 && (
         <p style={{ margin: 0, fontSize: 12, color: MUTED, lineHeight: 1.6 }}>
-          Chaque case donne les heures de la journée, pauses déduites. Case en italique cerclée : brouillon, pas encore publié. Case hachurée : absence (CP congé payé, MAL maladie, ÉC école, RC repos compensateur, ABS autre). Toucher un jour ouvre sa semaine.
+          Chaque case donne les heures de la journée, pauses déduites. Case en italique cerclée : brouillon, pas encore publié. Case hachurée : absence (CP congé payé, MAL maladie, ÉC école, RC repos compensateur, ABS autre). Toucher un jour ouvre sa semaine. Glisser une case d&apos;heures vers un autre jour, ou vers une autre personne, déplace les services de cette journée ; au doigt, garder l&apos;appui un instant avant de glisser.
         </p>
       )}
     </div>

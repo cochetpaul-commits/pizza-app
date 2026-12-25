@@ -31,7 +31,7 @@ import { EchangesAValider } from "@/components/planning/Echanges";
 import { EffectifsJour, type GroupeEffectifs } from "@/components/planning/EffectifsJour";
 import { FriseJour, type GroupeFrise } from "@/components/planning/FriseJour";
 import { PlanningMois } from "@/components/planning/PlanningMois";
-import { VueEtiquettes } from "@/components/planning/VueEtiquettes";
+import { VueEtiquettes, type CibleEtiquette } from "@/components/planning/VueEtiquettes";
 import { vueEtiquettes } from "@/lib/planning/vueEtiquettes";
 import { bornesService, pausesApres, type ModeGlisse } from "@/lib/planning/frise";
 import { estHebdo, ALERTES_DEFAUT, CLE_ALERTES, normaliserAlertes, type ReglesAlertes } from "@/lib/planning/alertes";
@@ -876,6 +876,22 @@ export function Planning() {
     </select>
   );
   const ligneDe = new Map(visibles.map((l) => [l.employe.id, l]));
+  /** Vue Étiquettes : une carte glissée sur une autre ligne change d'étiquette, sur une autre colonne change de jour */
+  const deplacerEtiquette = (s: ShiftPlan, c: CibleEtiquette) => {
+    const l = ligneDe.get(s.employe_id);
+    if (!l) return;
+    if (!gerable(s.employe_id)) { refusEquipe(); return; }
+    if (s.statut === "validé") { setInfo(null); setErreur("Ce service est validé : dévalide-le avant de le déplacer."); return; }
+    if (c.equipe !== l.equipe) { setInfo(null); setErreur(`${l.nom} est dans l'équipe ${l.equipe} : son service ne se glisse pas dans une ligne de l'équipe ${c.equipe}.`); return; }
+    const actuelle = etiquetteDe(s) ? s.poste_id : null;
+    const memeEtiquette = actuelle === c.etiquetteId, memeJour = s.date === c.date;
+    if (memeEtiquette && memeJour) { setErreur(null); setInfo("Le midi ou le soir dépend de l'heure de début du service : change ses horaires pour le passer de l'un à l'autre."); return; }
+    if (!memeJour && shiftsSemaine.some((x) => x.id !== s.id && x.employe_id === s.employe_id && x.date === c.date && seChevauchent(x, s))) { setInfo(null); setErreur("Ce service chevauche un autre service de la même personne ce jour-là."); return; }
+    const nom = c.etiquetteId ? sansEmoji(posteDe.get(c.etiquetteId)?.nom ?? "") : "";
+    const quoi = [memeEtiquette ? null : c.etiquetteId ? `à l'étiquette « ${nom} »` : "sans étiquette", memeJour ? null : `au ${JOURS_LONGS[jourSemaine(c.date)]} ${numeroJour(c.date)}`].filter(Boolean).join(", ");
+    void agir(() => supabase.from("shifts").update({ date: c.date, poste_id: memeEtiquette ? s.poste_id : c.etiquetteId, statut: "brouillon" }).eq("id", s.id), "Le service n'a pas pu être déplacé.")
+      .then((ok) => { if (ok) setInfo(`Service de ${l.nom} passé ${quoi}${s.statut === "publié" ? " : il repasse en brouillon, à republier" : ""}.`); });
+  };
   const blocEtiquettes = (
     <VueEtiquettes
       blocs={vueEtiquettes(shiftsSemaine.filter((s) => ligneDe.has(s.employe_id)), (s) => {
@@ -884,7 +900,7 @@ export function Planning() {
       }, debutSoir, equipes)}
       jours={jours} aujourdhui={aujourdhui()} fermes={fermes} debutSoir={debutSoir} etroit={!large}
       nomDe={(s) => ligneDe.get(s.employe_id)?.nom ?? ""} couleurEquipe={couleurEquipe}
-      onOuvrir={(s) => setEdition({ shift: s, employe_id: s.employe_id, date: s.date })} />
+      onOuvrir={(s) => setEdition({ shift: s, employe_id: s.employe_id, date: s.date })} onDeplacer={occupe ? undefined : deplacerEtiquette} />
   );
 
   const vueJour = (
@@ -1153,7 +1169,7 @@ export function Planning() {
 
       {!chargement && visibles.length > 0 && (
         <p style={{ margin: 0, fontSize: 12, color: MUTED, lineHeight: 1.6 }}>
-          Contour en pointillé : shift en brouillon, pas encore publié. La pastille à côté du nom donne l’écart au contrat (planifié + absence − contrat).{large && vue === "semaine" ? " Glisser un shift pour le déplacer, avec la touche Alt pour le copier." : ""}{large && vue === "jour" ? " Dans la frise, tirer un bord pour changer les horaires." : ""}{vue === "etiquettes" ? " Un service est rangé au midi ou au soir d'après son heure de début ; les absences ne figurent pas dans cette vue." : ""}
+          Contour en pointillé : shift en brouillon, pas encore publié. La pastille à côté du nom donne l’écart au contrat (planifié + absence − contrat).{large && vue === "semaine" ? " Glisser un shift pour le déplacer, avec la touche Alt pour le copier." : ""}{large && vue === "jour" ? " Dans la frise, tirer un bord pour changer les horaires." : ""}{vue === "etiquettes" ? " Un service est rangé au midi ou au soir d'après son heure de début ; les absences ne figurent pas dans cette vue. Glisser une carte vers une autre ligne pour changer son étiquette, vers une autre colonne pour changer son jour ; au doigt, garder l'appui un instant avant de glisser." : ""}
         </p>
       )}
 

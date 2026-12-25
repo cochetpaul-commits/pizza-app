@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { toutesLesPages } from "@/lib/supabaseChunks";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { getEtablissement, EtabError } from "@/lib/getEtablissement";
+import { montantsAutorises } from "@/lib/montantsServeur";
 import { calculerStock, chargerFichesStock } from "@/lib/stock/calculStock";
 import { libelleUniteStock, versUniteStock } from "@/lib/stock/unites";
 
@@ -135,6 +136,8 @@ export async function GET(req: NextRequest) {
     delivery_days: string[] | null;
     next_delivery_in: number;
     franco_minimum: number | null;
+    /** calculé ici, pour que l'écran sans montants sache dire « franco atteint » sans recevoir le total */
+    franco_atteint: boolean | null;
     lines: OrderLine[];
     total_estimated: number;
   };
@@ -195,6 +198,7 @@ export async function GET(req: NextRequest) {
         delivery_days: supplier.delivery_days,
         next_delivery_in: daysUntil,
         franco_minimum: supplier.franco_minimum ? Number(supplier.franco_minimum) : null,
+        franco_atteint: null,
         lines: [],
         total_estimated: 0,
       });
@@ -209,13 +213,20 @@ export async function GET(req: NextRequest) {
   }
 
   // Sort lines by urgency, then by name
+  // Prix d'achat et coûts : direction et managers seulement, jamais la tablette partagée (règle du 05/11/2026)
+  const voirMontants = await montantsAutorises(req);
   const result = [...ordersBySupplier.values()]
     .filter(o => o.lines.length > 0)
-    .map(o => ({
-      ...o,
-      total_estimated: Math.round(o.total_estimated * 100) / 100,
-      lines: o.lines.sort((a, b) => (b.urgent ? 1 : 0) - (a.urgent ? 1 : 0) || a.name.localeCompare(b.name, "fr")),
-    }))
+    .map(o => {
+      const total = Math.round(o.total_estimated * 100) / 100;
+      const lignes = o.lines.sort((a, b) => (b.urgent ? 1 : 0) - (a.urgent ? 1 : 0) || a.name.localeCompare(b.name, "fr"));
+      return {
+        ...o,
+        franco_atteint: o.franco_minimum != null && o.franco_minimum > 0 ? total >= o.franco_minimum : null,
+        total_estimated: voirMontants ? total : 0,
+        lines: voirMontants ? lignes : lignes.map((l) => ({ ...l, pack_price: null, estimated_cost: null })),
+      };
+    })
     .sort((a, b) => a.next_delivery_in - b.next_delivery_in || a.supplier_name.localeCompare(b.supplier_name));
 
   return NextResponse.json({

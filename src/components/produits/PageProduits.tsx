@@ -42,6 +42,7 @@ import { extractVolumeFromName, extractWeightGFromName, detectUnitFromName } fro
 import { detectCategoryFromName } from "@/lib/invoices/categoryDetector";
 import { PriceAlertsPanel } from "@/components/PriceAlertsPanel";
 import { parseAllergens } from "@/lib/allergens";
+import { lireAllergenesProduit } from "@/lib/fiche/allergenesFiche";
 import { IngredientRow, type EditState, type IngredientRowProps, type StorageZoneOption } from "@/components/IngredientRow";
 import { BaseProduits, VoletDroit } from "@/components/produits/BaseProduits";
 import { BlocStock } from "@/components/produits/BlocStock";
@@ -804,6 +805,7 @@ export function PageProduits({ volet }: { volet?: VoletProduit }) {
       pricePerBaseUnit, pricePerConditionnement, pricePerKgOrL,
       priceSource,
       allergens: parseAllergens(x.allergens),
+      allergensAucun: lireAllergenesProduit(x.allergens)?.length === 0,
       orderUnitLabel: x.order_unit_label || guessOrderUnit(off),
       orderQuantity: x.order_quantity != null ? String(x.order_quantity) : "",
       orderElement: x.order_element ?? "",
@@ -989,7 +991,8 @@ export function PageProduits({ volet }: { volet?: VoletProduit }) {
       piece_volume_ml: pieceVolumeMl,
       piece_weight_g: pieceWeightG,
       purchase_unit_label: purchaseUnitLabel,
-      allergens: edit.allergens.length ? edit.allergens : null,
+      // Liste vide = « vérifié, aucun allergène » ; null = non renseigné (les fiches affichent « à vérifier »)
+      allergens: edit.allergens.length ? edit.allergens : edit.allergensAucun ? [] : null,
       order_unit_label: orderLabel || null,
       order_quantity: orderQuantity,
       order_element: edit.orderElement || null,
