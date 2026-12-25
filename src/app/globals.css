@@ -285,6 +285,14 @@ body {
   background: var(--creme) !important;
 }
 
+/* Essai du 25/12/2026 (demande de Paul) : iPadOS pose un voile flou en haut de l'écran sur l'application installée, et
+   une page web ne peut pas le retirer. La barre du haut descend donc de 32 px : le voile tombe sur une bande vide, et le
+   menu, la recherche et la cloche restent nets. Seulement sur iPad et iPhone, application installée. */
+@media (min-width: 768px) {
+  html.ios-installe { --topbar-desktop-height: 88px; }
+  html.ios-installe .topbar-desktop { padding-top: 32px !important; }
+}
+
 /* Mobile bottom tab bar — hidden on desktop */
 @media (max-width: 767px) {
   :root { --topbar-desktop-height: 0px; }

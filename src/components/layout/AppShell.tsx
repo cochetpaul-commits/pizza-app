@@ -60,6 +60,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     if (!loading && !role && !excluded && pathname !== "/") router.replace("/login");
   }, [loading, role, excluded, pathname, router]);
 
+  // iPad et iPhone, application posée sur l'écran d'accueil : le système floute le haut de l'écran (voir globals.css, .ios-installe)
+  useEffect(() => {
+    if ((navigator as Navigator & { standalone?: boolean }).standalone === true) document.documentElement.classList.add("ios-installe");
+  }, []);
+
   if (excluded || loading || !role) {
     // La même limite que plus bas : une page qui lit l'adresse (useSearchParams) en a besoin dès le rendu statique
     return <Suspense fallback={null}>{children}</Suspense>;
