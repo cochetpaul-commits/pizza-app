@@ -291,6 +291,8 @@ body {
 @media (min-width: 768px) {
   html.ios-installe { --topbar-desktop-height: 88px; }
   html.ios-installe .topbar-desktop { padding-top: 32px !important; }
+  /* Le menu de gauche descend d'autant, pour que son logo sorte du voile */
+  html.ios-installe .sidebar-desktop { margin-top: 40px; height: calc(100dvh - 48px) !important; }
 }
 
 /* Mobile bottom tab bar — hidden on desktop */
