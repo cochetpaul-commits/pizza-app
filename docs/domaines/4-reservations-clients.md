@@ -146,7 +146,7 @@ Demande de Paul : en tapant un numéro, un nom ou un prénom, voir le client pro
 
 ## Statistiques (25/12/2026)
 
-Page `/reservations/statistiques` (lien au bas de la liste du jour), route GET `/api/reservations/statistiques?du&au`, managers et direction. Règles pures : `reservationsStatistiques.ts`. Écrit le 25/12/2026, pas encore en ligne.
+Page `/reservations/statistiques` (lien au bas de la liste du jour), route GET `/api/reservations/statistiques?du&au`, managers et direction. Règles pures : `reservationsStatistiques.ts`.
 
 - La route ne rend que des nombres : aucun nom, numéro ni identifiant de client. Elle ne fait que lire. Une lecture en échec est dite, jamais un total partiel. À faire relire par la discussion Sécurité (nouvelle route).
 - La journée en cours n'est jamais comptée. Un an au plus. Comparaison avec la période d'avant de même longueur, seulement si le cahier était déjà tenu à son premier jour.
