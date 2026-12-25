@@ -59,7 +59,7 @@ complète en double avant.
 - Recettes de la carte d'hiver : plusieurs fiches attendent leur recette de la cuisine, leurs étapes ou leur produit pivot.
 
 **Bugs et fragilités connus**
-- Corbeille incomplète, confirmé le 25/12/2026 : la fiche supprimée depuis le formulaire y arrivait sans ses ingrédients. Correction prête sur la branche `claude/epic-franklin-8pftcs` (essayée sur une base locale), en attente de l'accord de Paul pour la fusion.
+- Corbeille incomplète, confirmé le 25/12/2026 : la fiche supprimée depuis le formulaire y arrivait sans ses ingrédients. Corrigé et fusionné dans `main` le 25/12/2026 avec l'accord de Paul (essayé sur une base locale, pas encore dans l'appli). Les fiches déjà en corbeille sans ingrédients ne sont pas récupérables.
 - L'enregistrement d'une fiche supprime puis réécrit ses lignes sans filet : une coupure au milieu peut la laisser vide **(à vérifier)**.
 - Les PDF de fiches n'affichent aucun allergène ; d'anciennes routes PDF gardent l'ancien calcul mais ne sont plus appelées.
 - Lecture plafonnée à 5 000 lignes de fiches pour les allergènes et le quiz.
