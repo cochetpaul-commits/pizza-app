@@ -229,7 +229,7 @@ complète en double avant.
 
 **Reste à faire**
 1. Renseigner les allergènes des produits utilisés dans les fiches (Paul, avec les étiquettes) pour que le quiz repose des questions d'allergènes.
-2. Décider si chaque vin doit être relié à un produit de la base (question reposée à Paul le 25/12/2026 : 15 vins reliés, 29 retrouvés par le nom de la touche de caisse, 12 sans produit sur 56).
+2. Relier chaque vin de la carte à son produit (décidé par Paul le 25/12/2026). Prêt, pas appliqué : `supabase/migrations/20261230100000_cave_vins_liaison_produit.sql` pour 23 vins, avec son retour arrière ; attend la relecture de la discussion Sécurité, la sauvegarde et l'accord de Paul. Restent 18 vins en attente de ses réponses (6 liaisons douteuses, 7 produits en double ou désactivés, 5 sans produit).
 3. Passage de synchronisation avec Popina pour la nouvelle carte, annoncé et pas fait.
 
 ### 8. Événementiel, devis et factures clients
