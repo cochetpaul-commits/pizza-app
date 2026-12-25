@@ -319,7 +319,7 @@ export function ReserverEnLigne() {
           </div>
           {erreur && <p ref={alerte} role="alert" style={ERREUR}>{dire(erreur)}</p>}
           <button type="submit" style={PRINCIPAL}>Continuer</button>
-          <p style={{ margin: 0, color: MUTED, fontSize: 12.5 }}>Vos coordonnées servent à gérer votre réservation.</p>
+          <p style={{ margin: 0, color: MUTED, fontSize: 12.5 }}>Vos coordonnées servent à gérer votre réservation et, parfois, à vous écrire après votre visite.</p>
         </form>
       )}
 

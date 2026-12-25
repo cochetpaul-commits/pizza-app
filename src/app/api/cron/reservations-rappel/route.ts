@@ -4,6 +4,7 @@ import { cronUnauthorized } from "@/lib/cronAuth";
 import { decalerJour, fermetureDu, serviceDe, type Fermeture } from "@/lib/reservations";
 import { doitRappeler, lienSuivi, maintenantParis, prenomPourCourriel, texteRappel } from "@/lib/reservationsPublic";
 import { lireReglagesEtab } from "../../reservations/acces";
+import { envoyerSuites } from "./suites";
 import { absentEnBase, envoyerSuivi, jetonDe, origineSuivi, rappelParti } from "../../reservations/courriel";
 
 export const runtime = "nodejs";
@@ -13,7 +14,7 @@ export const maxDuration = 120;
 const BUDGET_MS = maxDuration * 800;
 
 /**
- * Rappel de la veille (24/12/2026), une fois par jour en fin de matinée (cron Vercel, 09:00 UTC). Pour chaque
+ * Rappel de la veille (24/12/2026), puis messages d'après la visite (suites.ts, 25/12/2026), une fois par jour en fin de matinée (cron Vercel, 09:00 UTC). Pour chaque
  * établissement dont le réglage « rappel » est actif, les réservations confirmées du lendemain (à Paris) qui ont une
  * adresse reçoivent un e-mail avec le lien de suivi, puis passent « à reconfirmer » : le client confirme ou annule
  * d'un appui. Un seul rappel par réservation : l'envoi se réserve au journal (index unique), et sans journal rien ne part.
@@ -45,7 +46,7 @@ export async function GET(req: NextRequest) {
   const maintenant = maintenantParis(new Date(depart));
   const demain = decalerJour(maintenant.jour, 1);
   const origine = origineSuivi();
-  const compte = { jour: demain, etablissements: 0, envoyes: 0, ignores: 0, echecs: 0, restants: 0, motif: null as string | null };
+  const compte = { jour: demain, etablissements: 0, envoyes: 0, ignores: 0, echecs: 0, restants: 0, motif: null as string | null, suites: { envoyes: 0, ignores: 0, echecs: 0, restants: 0 } };
   // Dit en dernier, si rien d'autre n'est à dire : une fermeture ne cache pas une panne
   let surFermeture = false;
   const ETAT_NON_CHANGE = "Un rappel au moins est parti sans que l'état de la réservation ait pu être changé.";
@@ -94,6 +95,13 @@ export async function GET(req: NextRequest) {
       compte.envoyes++;
       if (!(await demanderReconfirmation(r.id))) compte.motif ??= ETAT_NON_CHANGE;
     }
+  }
+  // Après tous les rappels, qui ont une heure à tenir : les messages d'après la visite, avec le temps qui reste
+  for (const etab of etabs ?? []) {
+    const suites = await lireReglagesEtab(etab.id as string).then((r) => r.suites, () => null);
+    if (!suites) { compte.suites.echecs++; continue; }
+    const fait = await envoyerSuites({ etabId: etab.id as string, etabNom: String(etab.nom ?? ""), suites, aujourdhui: maintenant.jour, tempsEpuise: () => Date.now() - depart > BUDGET_MS });
+    for (const k of ["envoyes", "ignores", "echecs", "restants"] as const) compte.suites[k] += fait[k];
   }
   if (surFermeture) compte.motif ??= "Des réservations de demain tombent sur une fermeture exceptionnelle : aucun rappel pour elles, voyez le cahier.";
   return NextResponse.json(compte, { headers: { "Cache-Control": "no-store" } });

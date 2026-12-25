@@ -157,12 +157,21 @@ Demande de Paul, mise en ligne acceptée le 25/12/2026.
 
 ## Alerte après un no-show (25/12/2026)
 
-Demande de Paul : garder le no-show sur le client jusqu'à ce qu'il revienne, avec une alerte à sa prochaine réservation. Écrit, pas encore en ligne.
+Demande de Paul : garder le no-show sur le client jusqu'à ce qu'il revienne, avec une alerte à sa prochaine réservation. Mise en ligne acceptée le 25/12/2026.
 
 - `src/lib/reservationsAbsence.ts` : le dernier no-show du cahier, tant qu'aucune venue ne le suit. Calculé à chaque lecture, **rien n'est écrit sur la fiche** : corriger l'erreur ou asseoir le client suffit à l'effacer. Réserver à nouveau n'est pas revenir.
 - Pastille « No-show le 12/12 » (`TagAbsence`), seulement sur une réservation d'après, ni annulée ni manquée elle-même (`absenceAvant`) : liste, pop-up, fiche client, propositions. Phrase d'alerte dans le bandeau du client pendant la prise.
 - Les absences de l'ancien outil n'ont pas de date : elles gardent « Déjà pas venu », sans cette alerte.
-- À faire, avec un changement de base (types de `reservation_journal`) : message bienveillant après un no-show, demande d'avis Google après la première visite puis cinq visites plus tard.
+
+## Après la visite : no-show et avis Google (25/12/2026)
+
+Demande de Paul. Écrit, pas encore en ligne ; **migration `20261228100000_reservations_suites_visite.sql` préparée, pas appliquée** (sauvegarde, relecture Sécurité et accord de Paul d'abord).
+
+- Deux e-mails, **éteints au départ** (Réglages, « Réservation en ligne », cadre « Après la visite » ; `suites` dans les réglages, `reservationsSuites.ts`). Textes : `reservationsSuitesCourriels.ts`.
+- **Après un no-show** : un mot bienveillant, le lendemain, seulement si l'état n'a pas été corrigé et si le client n'est pas revenu.
+- **Avis Google** : après la prochaine visite de chaque client, habitués importés compris, puis une seconde et dernière fois cinq visites plus tard. Google n'accepte pas d'avis écrit dans un e-mail : les étoiles ouvrent la fiche. Demande identique pour tous, sans trier les clients contents (règle de Google).
+- **Refus** : un client bloqué, ou l'étiquette « Pas d'e-mail après visite » sur sa fiche (`refuseSuites`). Passé, demandes et refus se cherchent par fiche, par adresse et par numéro.
+- Envoi par la tâche du rappel (`cron/reservations-rappel/suites.ts`), une seule fois par réservation grâce au journal. Sans la migration, l'activation est refusée et rien ne part.
 
 ## Statistiques (25/12/2026)
 

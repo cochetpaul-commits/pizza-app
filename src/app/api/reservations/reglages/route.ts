@@ -1,3 +1,4 @@
+import { fusionnerSuites } from "@/lib/reservationsSuites";
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { CADRES_REGLAGES, PLAFOND, POSITIONS_JARDIN, TYPES_PLUIE, ancienCadreDepasse, cadresChanges, estAncienCadre, estJourMois, fermeturesElargies, fusionnerTelephoneRestaurant, lireJardin, lireReglages, type CadreReglages, type Capacites, type ModifsReglages, type PositionJardin, type ReglagesResa, type TypePluie, verifierFermetures } from "@/lib/reservations";
@@ -167,6 +168,14 @@ export async function PUT(req: NextRequest) {
         return { reponse: refus("Le rappel de la veille ne peut pas encore être activé : l'adresse publique de l'application n'est pas réglée, le lien de confirmation ne peut pas être fabriqué. Rien n'est enregistré.", 409) };
       }
     }
+    // Les e-mails d'après la visite s'appuient sur deux types du journal : la base dit si elle les connaît. L'essai vise une
+    // réservation qui n'existe pas, rien ne s'écrit dans aucun cas (type refusé, 23514 ; ou réservation inconnue, 23503)
+    const suites = fusionnerSuites(avant.suites, (recus as { suites?: unknown }).suites);
+    if ("erreur" in suites) return { reponse: refus(suites.erreur, 400) };
+    if ((suites.valeur.absence && !avant.suites.absence) || (suites.valeur.avis && !avant.suites.avis)) {
+      const { error } = await supabaseAdmin.from("reservation_journal").insert({ reservation_id: "00000000-0000-4000-8000-000000000000", etablissement_id: a.etabId, type: "avis", issue: "en_cours" });
+      if (error?.code !== "23503") return { reponse: refus("Ces e-mails ne peuvent pas encore être activés : la base n'est pas prête (migration « reservations_suites_visite » à appliquer). Rien n'est enregistré.", 409) };
+    }
     for (const sv of ["midi", "soir"] as const) for (const zone of ["salle", "pergolas", "jardin"] as const) if (!["en_ligne", "main", "fermee"].includes(z[sv]?.[zone] as string)) fusion.zones[sv][zone] = enLigne.zones[sv][zone];
     // Le jardin : ce que l'écran n'envoie pas garde sa valeur (une page restée sur une version d'avant n'envoie que
     // l'ancien « jardinOuvert », qui ne change alors rien). « Selon la saison » ne s'enregistre qu'avec ses deux dates :
@@ -200,7 +209,7 @@ export async function PUT(req: NextRequest) {
     }
     // Tout part des réglages de la base : horaires, jours d'ouverture, écart, limites et fermetures compris, qu'un
     // cadre qui ne les porte pas ne remet donc pas à leur valeur de départ. Les traces `modifs` ne viennent jamais de l'écran.
-    return { reglages: lireReglages({ ...avant, ...recus, jardin, heuresTables, enLigne: fusion, placesPergolas: pergolas, telephoneRestaurant: tel.valeur, modifs: avant.modifs }, joursFermeture), places };
+    return { reglages: lireReglages({ ...avant, ...recus, jardin, heuresTables, enLigne: fusion, placesPergolas: pergolas, telephoneRestaurant: tel.valeur, suites: suites.valeur, modifs: avant.modifs }, joursFermeture), places };
   };
 
   // On n'écrit que si les réglages n'ont pas changé depuis leur lecture. Changés entre-temps (« Ouvrir quand même »

@@ -373,6 +373,7 @@ function Cadres({ donnees, slug, direction, sujet, nomme, relire, enregistres, p
         <>
           <CadreReglage titre="Ouverture et règles" {...commun("regles-en-ligne")}><CadreReglesEnLigne {...passe("regles-en-ligne")} /></CadreReglage>
           <CadreReglage titre="E-mails et rappel" {...commun("emails")}><CadreEmails {...passe("emails")} lienSuivi={donnees.lienSuivi} /></CadreReglage>
+          <CadreReglage titre="Après la visite" sous="Ces e-mails partent le lendemain en fin de matinée, pour vous laisser le temps de corriger un état." {...commun("suites")}><CadreSuites {...passe("suites")} /></CadreReglage>
           <CadreLien slug={slug} />
         </>
       );
@@ -976,6 +977,21 @@ function CadreHabitues({ b, poser }: PropsCadre<"habitues">) {
   );
 }
 
+function CadreSuites({ b, poser }: PropsCadre<"suites">) {
+  return (
+    <>
+      <Ligne libelle="Prendre des nouvelles après un no-show" aide="Oui : un e-mail bienveillant part à chaque client noté « No-show » qui a une adresse e-mail. Il peut répondre en un appui. Rien ne part si l'état a été corrigé, ou si le client est revenu entre-temps.">
+        <OuiNon libelle="Message après un no-show" valeur={b.absence} changer={(v) => poser({ ...b, absence: v })} />
+      </Ligne>
+      <Ligne libelle="Lien « Demander des avis » de Google" aide="Sur votre fiche Google, « Demander des avis » donne un lien à copier ici. Le client note et publie lui-même sur Google : un avis ne peut pas s'écrire depuis un e-mail.">
+        <input type="url" inputMode="url" autoComplete="off" value={b.lienAvis} onChange={(e) => poser({ ...b, lienAvis: e.target.value, ...(e.target.value.trim() ? {} : { avis: false }) })} placeholder="https://g.page/r/…" maxLength={500} style={{ ...CHAMP, width: 340, maxWidth: "100%", boxSizing: "border-box" }} aria-label="Lien d'avis Google" />
+      </Ligne>
+      <Ligne libelle="Demander un avis Google" aide="Oui : un e-mail de remerciement avec le lien, après la prochaine visite de chaque client, habitués compris, puis une seconde et dernière fois cinq visites plus tard. Il part à tous de la même façon, contents ou non : Google interdit de trier. N'en reçoivent pas : les clients bloqués, et ceux qui portent l'étiquette « Pas d'e-mail après visite » sur leur fiche.">
+        <OuiNon libelle="Demande d'avis Google" valeur={b.avis} changer={(v) => poser({ ...b, avis: v })} ouiInactif={!b.lienAvis.trim() && !b.avis} />
+      </Ligne>
+    </>
+  );
+}
 function CadreTelephone({ b, poser }: PropsCadre<"telephone">) {
   return (
     <Ligne libelle="Numéro du restaurant"

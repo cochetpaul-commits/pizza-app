@@ -17,12 +17,12 @@ import { messageDeTrop, messageDeTropEtab } from "@/lib/reservationsEchanges";
  * « reservations_suivi » non appliquée), l'envoi se fait comme avant, sans trace ; seul le rappel l'exige.
  */
 export type IssueCourriel = "envoye" | "non_envoye";
-/** Ce qui part au client ; les trois premiers ne partent qu'une fois par réservation */
-export type TypeEnvoi = "demande" | "confirmation" | "rappel" | "annulation" | "proposition";
+/** Ce qui part au client ; demande, confirmation, rappel, absence et avis ne partent qu'une fois par réservation */
+export type TypeEnvoi = "demande" | "confirmation" | "rappel" | "annulation" | "proposition" | "absence" | "avis";
 /** Ce qui s'écrit au journal sans e-mail : les gestes du client depuis son lien */
 export type TypeGeste = "annulation_client" | "reconfirmation_client" | "proposition_acceptee" | "proposition_refusee";
 export type Suivi = { reservationId: string; etabId: string };
-const UNIQUES: TypeEnvoi[] = ["demande", "confirmation", "rappel"];
+const UNIQUES: TypeEnvoi[] = ["demande", "confirmation", "rappel", "absence", "avis"];
 const FROM_EMAIL = process.env.RESEND_FROM ?? "commande@bellomio.fr";
 /** Une ligne « en_cours » plus vieille que cela vient d'un envoi interrompu : elle ne bloque plus */
 const EN_COURS_PERIME_MS = 15 * 60 * 1000;

@@ -224,7 +224,7 @@ export function doitConfirmer(c: {
  * libellé puis l'adresse dans le texte brut). `ton` : le geste attendu est plein, l'autre est au trait, l'annulation en rouge.
  */
 export type TonBouton = "plein" | "trait" | "annuler";
-export type LigneCourriel = string | { info: string; valeur: string } | { lien: string; bouton: string; ton?: TonBouton };
+export type LigneCourriel = string | { info: string; valeur: string } | { lien: string; bouton: string; ton?: TonBouton; /** Cinq étoiles au-dessus du bouton, vers la même page */ etoiles?: boolean };
 export type Courriel = { objet: string; texte: string; html: string };
 export const SIGNATURE: LigneCourriel[] = ["A presto,", "Pierre & Paul, et toute la squadra di Bello Mio"];
 export const salut = (prenom: string | null | undefined): LigneCourriel[] => { const p = (prenom ?? "").trim(); return [p ? `Bonjour ${p},` : "Bonjour,"]; };
@@ -235,7 +235,7 @@ export const rendezVous = (c: { jour: string; heure: string; couverts: number })
  * le nom du restaurant en tête, un titre qui dit tout, la réservation dans un cadre, de gros boutons. En tableaux, avec les
  * largeurs et les fonds en attributs et les styles écrits sur chaque balise : Outlook sur ordinateur ignore le reste (il montre des coins droits). Aucune image : rien à « afficher », rien de suivi.
  */
-const C = { creme: "#f2ede4", texte: "#1a1a1a", gris: "#6b6257", bord: "#ddd6c8", accent: "#D4775A", rouge: "#a8322a" };
+const C = { creme: "#f2ede4", texte: "#1a1a1a", gris: "#6b6257", bord: "#ddd6c8", accent: "#D4775A", rouge: "#a8322a", or: "#e0a21b" };
 const POLICE = "'DM Sans', Arial, Helvetica, sans-serif", TITRE = "Oswald, 'Arial Narrow', Arial, Helvetica, sans-serif";
 const TONS: Record<TonBouton, { fond: string; texte: string; bord: string }> = {
   plein: { fond: C.accent, texte: "#ffffff", bord: C.accent },
@@ -245,7 +245,7 @@ const TONS: Record<TonBouton, { fond: string; texte: string; bord: string }> = {
 /** Met en page des blocs de lignes : texte brut et html, où tout est échappé (le prénom vient d'un inconnu). `titre` : la grande ligne du haut */
 export function composer(objet: string, blocs: LigneCourriel[][], habillage: { etabNom: string; titre: string }): Courriel {
   const e = echapperHtml;
-  const enTexte = (l: LigneCourriel) => (typeof l === "string" ? l : "info" in l ? `${l.info} : ${l.valeur}` : `${l.bouton} : ${l.lien}`);
+  const enTexte = (l: LigneCourriel) => (typeof l === "string" ? l : "info" in l ? `${l.info} : ${l.valeur}` : `${l.bouton} : ${l.lien.replace(/^mailto:([^?]*).*$/, "$1")}`);
   const bloc = (b: LigneCourriel[]): string => {
     const texte = b.filter((l) => typeof l === "string"), infos = b.filter((l) => typeof l === "object" && "info" in l), boutons = b.filter((l) => typeof l === "object" && "lien" in l);
     return [
@@ -253,7 +253,8 @@ export function composer(objet: string, blocs: LigneCourriel[][], habillage: { e
       infos.length ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin: 0 0 20px; background: ${C.creme}; border-radius: 12px;"><tr><td style="padding: 14px 18px;">${infos.map((l) => `<p style="margin: 3px 0; font-size: 17px;"><span style="color: ${C.gris}; font-size: 14px;">${e(l.info)} : </span><b>${e(l.valeur)}</b></p>`).join("")}</td></tr></table>` : "",
       ...boutons.map((l) => {
         const t = TONS[l.ton ?? "trait"];
-        return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin: 0 0 12px; border-collapse: separate;"><tr><td align="center" bgcolor="${t.fond}" style="background: ${t.fond}; border: 2px solid ${t.bord}; border-radius: 28px; padding: 0;"><a href="${e(l.lien)}" style="display: block; padding: 14px 18px; font-size: 17px; line-height: 22px; font-weight: bold; text-align: center; text-decoration: none; color: ${t.texte};">${e(l.bouton)}</a></td></tr></table>`;
+        const etoiles = l.etoiles ? `<p style="margin: 0 0 12px; text-align: center; font-size: 38px; line-height: 44px;"><a href="${e(l.lien)}" aria-label="${e(l.bouton)}" style="color: ${C.or}; text-decoration: none; letter-spacing: 6px;"><span aria-hidden="true">&#9733;&#9733;&#9733;&#9733;&#9733;</span></a></p>` : "";
+        return `${etoiles}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin: 0 0 12px; border-collapse: separate;"><tr><td align="center" bgcolor="${t.fond}" style="background: ${t.fond}; border: 2px solid ${t.bord}; border-radius: 28px; padding: 0;"><a href="${e(l.lien)}" style="display: block; padding: 14px 18px; font-size: 17px; line-height: 22px; font-weight: bold; text-align: center; text-decoration: none; color: ${t.texte};">${e(l.bouton)}</a></td></tr></table>`;
       }),
     ].join("");
   };

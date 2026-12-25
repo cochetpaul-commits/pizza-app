@@ -2,6 +2,7 @@
  * Cahier de réservations (23/12/2026) : les règles partagées par l'écran et l'API.
  * Pas d'accès à la base ici, seulement du calcul (testé dans __tests__/reservations.test.ts).
  */
+import { lireSuites, suitesDefaut, type SuitesVisite } from "@/lib/reservationsSuites";
 import { cleEtiquette, type TeinteEtiquette } from "@/lib/reservationsEtiquettes";
 import { NIVEAUX_DEPART, lireNiveaux, type NiveauHabitue } from "@/lib/reservationsNiveaux";
 import { lireHeuresTables, lireOrdreZones, type RegleHeures } from "@/lib/reservationsHeures";
@@ -72,7 +73,7 @@ export type Reservation = {
  * Ce que le journal d'une réservation garde. Les six premiers : le suivi par le client (24/12/2026). Les quatre
  * derniers (25/12/2026) : un message libre envoyé par l'équipe, un nouvel horaire proposé, et la réponse du client.
  */
-export const TYPES_JOURNAL = ["demande", "confirmation", "rappel", "annulation", "annulation_client", "reconfirmation_client", "message", "proposition", "proposition_acceptee", "proposition_refusee"] as const;
+export const TYPES_JOURNAL = ["demande", "confirmation", "rappel", "annulation", "annulation_client", "reconfirmation_client", "message", "proposition", "proposition_acceptee", "proposition_refusee", "absence", "avis"] as const;
 export type TypeJournalResa = (typeof TYPES_JOURNAL)[number];
 /** Une ligne du journal d'une réservation, telle que /api/reservations la rend */
 export type LigneJournalResa = {
@@ -103,6 +104,8 @@ export function journalEnClair(l: LigneJournalResa): string | null {
     case "proposition": return rate ? `Nouvel horaire : e-mail non envoyé${quand}` : `Nouvel horaire proposé${quand}`;
     case "proposition_acceptee": return `Nouvel horaire accepté par le client${quand}`;
     case "proposition_refusee": return `Nouvel horaire refusé par le client${quand}`;
+    case "absence": return `Message après l'absence ${rate ? "non envoyé" : "envoyé"}${quand}`;
+    case "avis": return `Demande d'avis Google ${rate ? "non envoyée" : "envoyée"}${quand}`;
     default: return null;
   }
 }
@@ -260,6 +263,8 @@ export type ReglagesResa = {
   maxParReservation: number | null;
   /** Une réservation attendue est signalée en retard après ce délai, en minutes ; null = pas de signal */
   retardMinutes: number | null;
+  /** Après la visite : message à qui n'est pas venu, demande d'avis Google (reservationsSuites.ts) */
+  suites: SuitesVisite;
   /** Les états proposés en glissant une ligne de la liste du jour, dans l'ordre des boutons ; trois au plus, aucun = pas de glissement */
   raccourcis: StatutResa[];
   /** Réglages propres à un créneau, par service puis par heure ; ce qui manque suit le service */
@@ -290,7 +295,7 @@ export type ReglagesResa = {
  * trace dans `modifs`. Ils sont rangés par sous-menu dans SUJETS_REGLAGES (src/lib/reservationsReglages.ts) : c'est la
  * clé du sous-menu, pas celle du cadre, que porte `?reglage=`.
  */
-export const CADRES_REGLAGES = ["heures", "ouverture", "ecart", "durees", "par-creneau", "capacites", "jardin", "zones", "prise", "exceptions-service", "fermetures", "regles-en-ligne", "emails", "telephone", "habitues", "ordre-zones", "deuxieme-service", "heures-tables", "raccourcis"] as const;
+export const CADRES_REGLAGES = ["heures", "ouverture", "ecart", "durees", "par-creneau", "capacites", "jardin", "zones", "prise", "exceptions-service", "fermetures", "regles-en-ligne", "emails", "telephone", "habitues", "ordre-zones", "deuxieme-service", "heures-tables", "raccourcis", "suites"] as const;
 export type CadreReglages = (typeof CADRES_REGLAGES)[number];
 /**
  * Les cadres d'avant les sous-menus (24/12/2026), découpés depuis : leurs traces restent en base sous leur ancien nom.
@@ -354,6 +359,7 @@ const contenuCadre = (r: ReglagesResa, c: Capacites): Record<CadreReglages, unkn
   "ordre-zones": r.ordreZones,
   "deuxieme-service": r.regrouperServices,
   raccourcis: r.raccourcis,
+  suites: [r.suites.absence, r.suites.avis, r.suites.lienAvis],
   "heures-tables": r.heuresTables.map((x) => [x.zone, x.tables, x.service, x.plages.map((p) => [p.debut, p.fin]), x.jours]),
 });
 /**
@@ -582,7 +588,7 @@ export function reglagesDefaut(joursFermeture: number[] = []): ReglagesResa {
     horaires: { midi: { ...HORAIRES.midi }, soir: { ...HORAIRES.soir } },
     ouverture: Array.from({ length: 7 }, (_, j) => ({ midi: !joursFermeture.includes(j), soir: !joursFermeture.includes(j) })),
     pas: PAS_MINUTES, maxParCreneau: null, groupeMax: null, fermetures: [], exceptions: [], placesPergolas: null,
-    obligatoires: { ...OBLIGATOIRES_DEFAUT }, jardin: jardinDefaut(), durees: [...DUREES_DEFAUT], maxParReservation: null, retardMinutes: 15, raccourcis: [...RACCOURCIS_DEPART], creneaux: { midi: {}, soir: {} }, enLigne: enLigneDefaut(), telephoneRestaurant: "", habitues: NIVEAUX_DEPART.map((x) => ({ ...x })), ordreZones: lireOrdreZones(null), regrouperServices: true, heuresTables: [], modifs: {},
+    obligatoires: { ...OBLIGATOIRES_DEFAUT }, jardin: jardinDefaut(), durees: [...DUREES_DEFAUT], maxParReservation: null, retardMinutes: 15, raccourcis: [...RACCOURCIS_DEPART], suites: suitesDefaut(), creneaux: { midi: {}, soir: {} }, enLigne: enLigneDefaut(), telephoneRestaurant: "", habitues: NIVEAUX_DEPART.map((x) => ({ ...x })), ordreZones: lireOrdreZones(null), regrouperServices: true, heuresTables: [], modifs: {},
   };
 }
 
@@ -692,6 +698,7 @@ export function lireReglages(brut: unknown, joursFermeture: number[] = []): Regl
   // Absent = le quart d'heure habituel ; null ou 0 = pas de signal de retard
   if (b.retardMinutes !== undefined) d.retardMinutes = entierOuNul(b.retardMinutes, 1, 180);
   d.raccourcis = lireRaccourcis(b.raccourcis);
+  d.suites = lireSuites(b.suites);
   if (b.enLigne && typeof b.enLigne === "object") {
     const e = b.enLigne as Record<string, unknown>, z = (e.zones ?? {}) as Record<string, Record<string, unknown> | undefined>;
     for (const s of ["midi", "soir"] as ServiceResa[]) for (const zone of ZONES) { const v = z[s]?.[zone]; if (ETATS_ZONE.includes(v as EtatZone)) d.enLigne.zones[s][zone] = v as EtatZone; }

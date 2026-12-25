@@ -1,3 +1,4 @@
+import { LIEN_MANQUANT, LIEN_REFUSE, lireLienAvis, type SuitesVisite } from "@/lib/reservationsSuites";
 import {
   CADRES_REGLAGES, DUREES_DEFAUT, PLAFOND, afficherTelephone, creneaux, estJourMois, lireHeure, normaliserTelephone, verifierFermetures,
   type CadreReglages, type Capacites, type EtatZone, type ExceptionResa, type Fermeture, type Obligatoires, type PositionJardin,
@@ -65,6 +66,7 @@ export type Brouillons = {
   "deuxieme-service": { regrouper: boolean };
   "heures-tables": { regles: RegleHeures[] };
   raccourcis: { etats: StatutResa[] };
+  suites: SuitesVisite;
 };
 /** Les réglages enregistrés et les places : ce que les cadres lisent des autres cadres vient toujours d'ici, jamais d'un brouillon voisin */
 export type ContexteReglages = { reglages: ReglagesResa; capacites: Capacites };
@@ -93,6 +95,7 @@ export function brouillonsDe({ reglages: r, capacites: c }: ContexteReglages): B
     "deuxieme-service": { regrouper: r.regrouperServices },
     "heures-tables": { regles: r.heuresTables },
     raccourcis: { etats: r.raccourcis },
+    suites: r.suites,
   };
 }
 
@@ -328,6 +331,7 @@ const CONTROLES: { [C in CadreReglages]: (b: Brouillons[C], ctx: ContexteReglage
   "deuxieme-service": () => null,
   "heures-tables": (b) => { const v = validerHeuresTables(b.regles); return "erreur" in v ? v.erreur : null; },
   raccourcis: () => null,
+  suites: (b) => (b.lienAvis.trim() && !lireLienAvis(b.lienAvis) ? LIEN_REFUSE : b.avis && !b.lienAvis.trim() ? LIEN_MANQUANT : null),
 };
 export function controlerCadre<C extends CadreReglages>(cadre: C, b: Brouillons[C], ctx: ContexteReglages): string | null {
   return CONTROLES[cadre](b, ctx);
@@ -373,6 +377,7 @@ const CORPS: { [C in CadreReglages]: (b: Brouillons[C], ctx: ContexteReglages) =
   "ordre-zones": (b) => ({ reglages: { ordreZones: b.ordreZones } }),
   "deuxieme-service": (b) => ({ reglages: { regrouperServices: b.regrouper } }),
   "heures-tables": (b) => ({ reglages: { heuresTables: b.regles } }),
+  suites: (b) => ({ reglages: { suites: { ...b, lienAvis: b.lienAvis.trim() } } }),
   raccourcis: (b) => ({ reglages: { raccourcis: b.etats } }),
 };
 export function corpsCadre<C extends CadreReglages>(cadre: C, b: Brouillons[C], ctx: ContexteReglages): CorpsCadre {
@@ -395,7 +400,7 @@ export const SUJETS_REGLAGES: readonly SujetReglages[] = [
   { cle: "zones", titre: "Zones par service", cadres: ["zones"] },
   { cle: "prise", titre: "Prise de réservation", cadres: ["prise", "raccourcis"] },
   { cle: "exceptions", titre: "Exceptions et fermetures", cadres: ["exceptions-service", "fermetures"] },
-  { cle: "en-ligne", titre: "Réservation en ligne", cadres: ["regles-en-ligne", "emails"] },
+  { cle: "en-ligne", titre: "Réservation en ligne", cadres: ["regles-en-ligne", "emails", "suites"] },
   { cle: "telephone", titre: "Téléphone", cadres: ["telephone"] },
   // L'ordre des tables y a aussi son cadre : il part avec les plans (/api/reservations/plan), pas avec les réglages
   { cle: "plans", titre: "Plans de salle", cadres: ["ordre-zones", "deuxieme-service", "heures-tables"] },
