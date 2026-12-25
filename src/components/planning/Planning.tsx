@@ -208,6 +208,8 @@ export function Planning() {
 
   const jours = useMemo(() => joursSemaine(lundi), [lundi]);
   const veille = ajouterJours(lundi, -1);
+  // Huit jours avant le lundi : assez pour compter jusqu'à 9 jours travaillés d'affilée (plafond réglable jusqu'à 8)
+  const debutAvant = ajouterJours(lundi, -8);
   const dimanche = jours[6];
   const etabId = etab?.id ?? null;
 
@@ -266,14 +268,14 @@ export function Planning() {
   const chargerSemaine = useCallback(async () => {
     if (!etabId) return;
     const [s, a] = await Promise.all([
-      supabase.from("shifts").select(SHIFT_COLONNES).eq("etablissement_id", etabId).gte("date", veille).lte("date", dimanche).order("heure_debut"),
+      supabase.from("shifts").select(SHIFT_COLONNES).eq("etablissement_id", etabId).gte("date", debutAvant).lte("date", dimanche).order("heure_debut"),
       supabase.from("absences").select("id, employe_id, type, date_debut, date_fin, statut, heures, note, source").eq("etablissement_id", etabId).in("statut", ["valide", "en_attente"]).lte("date_debut", dimanche).gte("date_fin", lundi),
     ]);
     if (s.error) setErreur("Impossible de charger les shifts de la semaine.");
     setShifts((s.data ?? []) as ShiftPlan[]);
     setAbsences((a.data ?? []) as Absence[]);
     setSemaineChargee(`${etabId}|${lundi}`);
-  }, [etabId, veille, dimanche, lundi]);
+  }, [etabId, debutAvant, dimanche, lundi]);
 
   useEffect(() => { (async () => { await chargerSemaine(); })(); }, [chargerSemaine]);
   const chargement = semaineChargee !== `${etabId}|${lundi}`;
@@ -298,10 +300,10 @@ export function Planning() {
     const poste = employe.poste_id ? posteDe.get(employe.poste_id) ?? null : null;
     const contrat = contrats.filter((c) => c.employe_id === employe.id).sort((a, b) => b.date_debut.localeCompare(a.date_debut))[0];
     const siens = shiftsSemaine.filter((s) => s.employe_id === employe.id);
-    const avant = shifts.filter((s) => s.employe_id === employe.id && s.date === veille);
+    const avant = shifts.filter((s) => s.employe_id === employe.id && s.date < lundi);
     const bilan = bilanPersonne(siens, avant, { type: contrat?.type ?? "CDI", heures_semaine: contrat?.heures_semaine ?? 35, convention }, employe.id, regles, aujourdhui());
     return { renfort: renfort?.origine, employe, nom: nomComplet(employe.prenom, employe.nom), poste, equipe: renfort?.equipeIci ?? poste?.equipe ?? employe.equipes_access?.[0] ?? "Autres", contratHeures: contrat?.mesure_temps === "forfait_jour" ? null : contrat?.heures_semaine ?? null, forfait: contrat?.mesure_temps === "forfait_jour", joursContrat: contrat?.jours_semaine ?? null, heures: bilan.heures, alertes: bilan.alertes, shifts: siens };
-  }), [employes, renforts, posteDe, contrats, shiftsSemaine, shifts, veille, convention, regles]);
+  }), [employes, renforts, posteDe, contrats, shiftsSemaine, shifts, lundi, convention, regles]);
 
   const gerable = (employeId: string) => gerees === null || !employeId || peutGerer(gerees, lignes.find((l) => l.employe.id === employeId)?.equipe);
   const refusEquipe = () => { setInfo(null); setErreur("Cette personne n'est pas dans une équipe que tu gères : son planning est en lecture seule pour toi."); };
@@ -466,7 +468,7 @@ export function Planning() {
   // Combo n'est plus lu tout seul (20/12/2026) : ce bouton recopie sa semaine à la demande, pour comparer les exports.
   const recopierCombo = async () => {
     if (!etabId) return;
-    const saisis = shifts.filter((s) => s.source !== "combo" && s.statut !== "brouillon").length;
+    const saisis = shiftsSemaine.filter((s) => s.source !== "combo" && s.statut !== "brouillon").length;
     if (saisis > 0 && !window.confirm(`Cette semaine contient déjà ${saisis} service${saisis > 1 ? "s" : ""} saisi${saisis > 1 ? "s" : ""} dans l'appli. La recopie ajoutera ceux de Combo à côté : les heures seront comptées deux fois. Continuer ?`)) return;
     setOccupe(true); setErreur(null); setInfo(null);
     try {
