@@ -79,11 +79,13 @@ Aucune. Rien dans `vercel.json` ni dans `src/app/api/cron` ne concerne la Cave o
 - 21/12/2026 : carte Inverno 27 (hiver 2026-2027). Accords refaits plat par plat, typés verre ou bouteille (source `inverno27`). Les accords de la carte précédente (source `hiver27`) sont déplacés dans `vins_accords_archives`, pas perdus. Colonnes `en_rupture` et `remplacant_id` : le remplaçant est conseillé à la place du vin en rupture. Une copie de `vins` est gardée avant la mise à jour. Aucun produit ni prix d'achat n'est touché.
 - 21/12/2026 : neuf vins absents de la carte finale sont archivés à la demande du gérant (`sur_carte = false`, `statut = 'archive'`) ; les fiches restent.
 - 21/12/2026 : la « fiche salle » imprimable des accords, livrée le matin, est retirée le jour même à la demande du gérant (déjà imprimée par ailleurs). La page `/cave/fiche-salle` et `FicheSalle.tsx` sont supprimés et aucun lien n'y mène plus sur la branche principale.
+- 25/12/2026 : le quiz carte passe sur le calcul commun des allergènes (celui de la Carte et du formulaire). Toutes les sous-préparations sont suivies ; un produit sans allergènes renseignés rend la fiche incomplète. Sur une fiche incomplète, plus de question « quel allergène dans ce plat », et la fiche n'est jamais proposée comme plat « sans » un allergène ; l'explication dit « Allergènes connus : … Allergènes à vérifier avec la cuisine ». Les lignes de fiches sont lues par pages de 1 000. Sur la branche `claude/magical-fermi-96kjqq`, pas encore en ligne.
 - Règle de travail : pour la Cave, on ne modifie pas la base des produits fournisseurs ; on archive, on ne supprime pas.
 
 ## Pièges à éviter
 
-- Le quiz carte calcule ses allergènes avec son propre code, dans `src/app/api/quiz/route.ts` (`allergenesDe`), et non avec la règle commune `src/lib/fiche/allergenesFiche.ts` utilisée par la Carte et le formulaire depuis le 23/12/2026. Différences : si plusieurs fiches produisent le même ingrédient, le quiz n'en suit qu'une ; un produit dont les allergènes ne sont pas renseignés compte comme « sans allergène » ; pas de notion de fiche incomplète. Le commentaire du fichier dit « comme dans la Carte » : ce n'est plus exact. Le risque est limité par la règle « seulement des allergènes présents », mais le quiz peut oublier un allergène que la Carte affiche.
+- Allergènes du quiz carte : ils viennent du calcul commun `src/lib/fiche/allergenesFiche.ts` (branche du 25/12/2026, voir Décisions). Ne pas réécrire un calcul à part dans la route. Une mauvaise réponse dit « cet allergène n'y est pas » : elle ne doit jamais venir d'une fiche incomplète ni d'un allergène « à vérifier » (`peutContenir` dans `quizCarte.ts`).
+- Au 25/12/2026, 75 plats sur 76 ont une fiche incomplète (297 des 408 produits utilisés dans les fiches n'ont pas leurs allergènes renseignés). Tant que les produits ne sont pas renseignés, le quiz ne pose donc presque aucune question d'allergène ; les allergènes connus restent rappelés dans l'explication, avec la mention « à vérifier avec la cuisine ».
 - `DELETE /api/cave?accord=` supprime vraiment la ligne. L'archivage n'existe que dans la migration du changement de carte. La règle « on archive, on ne supprime pas » n'est donc pas garantie par l'écran.
 - `ORDRE_ANCIENNE_CARTE = 10` est défini deux fois (`accords.ts` et la route du quiz). Le mécanisme « anciens accords gardés derrière, ordre 10 et plus » date du 17/12 ; depuis le 21/12 les anciens accords sont partis en archive. Les deux mécanismes coexistent dans le code.
 - La migration Inverno 27 retrouve les vins par leur nom et les plats par le nom de la touche de caisse. Renommer un vin ou une touche peut casser une liaison ; les neuf vins archivés le sont par identifiant.
@@ -111,9 +113,9 @@ Aucune. Rien dans `vercel.json` ni dans `src/app/api/cron` ne concerne la Cave o
 
 ## À vérifier (ce dont tu n'es pas sûr)
 
-- Liaison vin et produit systématique : question du gérant restée ouverte. Rien dans le code ne l'impose ; `ingredient_id` reste facultatif. Je n'ai trouvé aucune trace écrite de cette question dans le dépôt (elle vient de la discussion).
+- Liaison vin et produit systématique : question du gérant restée ouverte, reposée à Paul le 25/12/2026 avec les chiffres ci-dessous. Rien dans le code ne l'impose ; `ingredient_id` reste facultatif.
 - Les migrations de la Cave ont-elles toutes été appliquées en production ? Non vérifié (base non consultée).
-- État réel des données : nombre de vins à la carte, fiches encore « à valider », vins sans produit relié, vins toujours marqués en rupture. Non vérifié.
+- État réel des données, lu en base le 25/12/2026 : 56 vins à la carte, dont 27 encore « à valider », aucun en rupture ; 15 reliés directement à un produit, 29 retrouvés par le nom de la touche de caisse, 12 sans produit (dont 9 sans touche de caisse non plus) ; 66 fiches hors carte.
 - Réglage `grille_vins` : aucun écran ne l'écrit. S'il existe en base, il a été posé à la main ; sinon la grille par défaut du code s'applique.
 - La branche `claude/accords-cave-inverno27` existe encore sur le dépôt distant et contient toujours la fiche salle ; son contenu utile est dans la branche principale. À classer « fusionnée par reprise », sans la supprimer.
 - La table `vins_sauvegarde_20261221` peut-elle être supprimée un jour ? Décision du gérant, rien n'est prévu.

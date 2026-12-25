@@ -3,12 +3,12 @@ import { classementMois, genererQuizCarte, ingredientsMarquants, jourParis, lund
 
 const alea = (() => { let s = 11; return () => { s = (s * 9301 + 49297) % 233280; return s / 233280; }; })();
 const PLATS: PlatQuiz[] = [
-  { id: "p1", nom: "CRUDO", categorie: "PIZZE", ingredients: ["MOZZARELLA LAIT 100 %", "ROQUETTE ITALIE C1 1 KG", "PARMESAN REGGIANO BLOC 24 MOIS", "PARME 24 MOIS DOLCEVALLE ~8.5 KG", "TOMATE SAN MARZANO PELEE 3/1", "HUILE D OLIVE 1 L"], allergenes: ["Gluten", "Lait", "Sulfites"] },
-  { id: "p2", nom: "POLPO", categorie: "PIZZE", ingredients: ["MOZZARELLA LAIT 100 %", "POMME DE TERRE CHAIR FERME BRETONNE 10 KG", "OLIVE TAGGIASHE", "TENTACULES DE POULPE CUITS (~600 G)", "AIL BLANC (FILET 3 TÊTES)"], allergenes: ["Gluten", "Lait", "Mollusques"] },
-  { id: "p3", nom: "QUATTRO FORMAGGI", categorie: "PIZZE", ingredients: ["MOZZARELLA LAIT 100 %", "GORGONZOLA DE VACHE 1/8 DOP ~1,5 KG", "TALEGGIO DE VACHE ARTISANAL ~2,2 KG", "PARMESAN REGGIANO BLOC 24 MOIS", "POIVRE NOIR ENTIER 1 KG"], allergenes: ["Gluten", "Lait"] },
-  { id: "p4", nom: "TARTUFO", categorie: "PIZZE", ingredients: ["CREME TRUFFE PIZZA", "JAMBON ROTI AUX HERBES 1/2", "MOZZARELLA LAIT 100 %", "CHAMPIGNON DE PARIS BRUN (COLIS 3 KG)"], allergenes: ["Gluten", "Lait"] },
-  { id: "p5", nom: "Piatto di salumi", categorie: "ANTIPASTI", ingredients: ["PARME 24 MOIS DOLCEVALLE ~8.5 KG", "MORTADELLE PISTACHE Ø 22 CM", "BRESAOLA 100% BOEUF DI PUNTA D'ANCA IGP", "SPIANATA DE CALABRE ~2 KG"], allergenes: ["Fruits à coque"] },
-  { id: "p6", nom: "Tiramisu", categorie: "DOLCI", ingredients: [], allergenes: [] },
+  { id: "p1", nom: "CRUDO", categorie: "PIZZE", ingredients: ["MOZZARELLA LAIT 100 %", "ROQUETTE ITALIE C1 1 KG", "PARMESAN REGGIANO BLOC 24 MOIS", "PARME 24 MOIS DOLCEVALLE ~8.5 KG", "TOMATE SAN MARZANO PELEE 3/1", "HUILE D OLIVE 1 L"], allergenes: ["Gluten", "Lait", "Sulfites"], allergenesAVerifier: [], allergenesIncomplets: false },
+  { id: "p2", nom: "POLPO", categorie: "PIZZE", ingredients: ["MOZZARELLA LAIT 100 %", "POMME DE TERRE CHAIR FERME BRETONNE 10 KG", "OLIVE TAGGIASHE", "TENTACULES DE POULPE CUITS (~600 G)", "AIL BLANC (FILET 3 TÊTES)"], allergenes: ["Gluten", "Lait", "Mollusques"], allergenesAVerifier: [], allergenesIncomplets: false },
+  { id: "p3", nom: "QUATTRO FORMAGGI", categorie: "PIZZE", ingredients: ["MOZZARELLA LAIT 100 %", "GORGONZOLA DE VACHE 1/8 DOP ~1,5 KG", "TALEGGIO DE VACHE ARTISANAL ~2,2 KG", "PARMESAN REGGIANO BLOC 24 MOIS", "POIVRE NOIR ENTIER 1 KG"], allergenes: ["Gluten", "Lait"], allergenesAVerifier: [], allergenesIncomplets: false },
+  { id: "p4", nom: "TARTUFO", categorie: "PIZZE", ingredients: ["CREME TRUFFE PIZZA", "JAMBON ROTI AUX HERBES 1/2", "MOZZARELLA LAIT 100 %", "CHAMPIGNON DE PARIS BRUN (COLIS 3 KG)"], allergenes: ["Gluten", "Lait"], allergenesAVerifier: [], allergenesIncomplets: false },
+  { id: "p5", nom: "Piatto di salumi", categorie: "ANTIPASTI", ingredients: ["PARME 24 MOIS DOLCEVALLE ~8.5 KG", "MORTADELLE PISTACHE Ø 22 CM", "BRESAOLA 100% BOEUF DI PUNTA D'ANCA IGP", "SPIANATA DE CALABRE ~2 KG"], allergenes: ["Fruits à coque"], allergenesAVerifier: [], allergenesIncomplets: false },
+  { id: "p6", nom: "Tiramisu", categorie: "DOLCI", ingredients: [], allergenes: [], allergenesAVerifier: [], allergenesIncomplets: false },
 ];
 
 describe("quiz carte", () => {
@@ -60,8 +60,29 @@ describe("quiz carte", () => {
     // Une fiche sans allergène ne donne aucune question d'allergène
     expect(questionsPourPlat(PLATS[5], PLATS, alea)).toEqual([]);
   });
+  it("fiche incomplète ou allergène à vérifier : jamais donné comme absent", () => {
+    // La Tartufo a un produit sans allergènes renseignés : on ne sait pas ce qu'elle ne contient pas
+    const incomplete = PLATS.map((p) => (p.id === "p4" ? { ...p, allergenesIncomplets: true } : p));
+    const tartufo = incomplete[3];
+    for (let k = 0; k < 20; k++) {
+      const qs = questionsPourPlat(tartufo, incomplete, alea);
+      expect(qs.some((q) => q.type === "allergene_dans")).toBe(false);
+      for (const q of qs) expect(q.explication).toContain("Allergènes connus : Gluten, Lait. Allergènes à vérifier avec la cuisine.");
+      // Elle n'est jamais proposée comme « plat sans mollusques »
+      for (const q of questionsPourPlat(incomplete[1], incomplete, alea)) if (q.type === "plat_allergene") expect(q.options).not.toContain("TARTUFO");
+    }
+    // Sulfites « à vérifier » sur la Quattro formaggi : ni mauvaise réponse sur sa fiche, ni plat « sans sulfites »
+    const devine = PLATS.map((p) => (p.id === "p3" ? { ...p, allergenesAVerifier: ["Sulfites"] } : p));
+    for (let k = 0; k < 20; k++) {
+      for (const q of questionsPourPlat(devine[2], devine, alea)) {
+        if (q.type === "allergene_dans") expect(q.options).not.toContain("Sulfites");
+        expect(q.explication).toContain("Allergènes à vérifier avec la cuisine");
+      }
+      for (const q of questionsPourPlat(devine[0], devine, alea)) if (q.type === "plat_allergene" && q.question.includes("sulfites")) expect(q.options).not.toContain("QUATTRO FORMAGGI");
+    }
+  });
   it("une préparation maison se compare aux préparations", () => {
-    const prep = (id: string, nom: string, ingredients: string[]): PlatQuiz => ({ id, nom, categorie: "PREPARATIONS", preparation: true, ingredients, allergenes: [] });
+    const prep = (id: string, nom: string, ingredients: string[]): PlatQuiz => ({ id, nom, categorie: "PREPARATIONS", preparation: true, ingredients, allergenes: [], allergenesAVerifier: [], allergenesIncomplets: false });
     const tout = [...PLATS, prep("r1", "Pesto rosso", ["TOMATE SECHE CONFITE A L'HUILE 1 KG", "PIGNON DE PIN 1 KG", "PARMESAN REGGIANO BLOC 24 MOIS"]), prep("r2", "Sauce tonnato", ["THON", "CAPRE CAPUCINE 1,7 KG", "ANCHOIS"]), prep("r3", "Salsa verde", ["CORNICHON", "CAPRE CAPUCINE 1,7 KG", "ANCHOIS"]), prep("r4", "Crème parmesan", ["PARMESAN REGGIANO BLOC 24 MOIS", "MASCARPONE DE VACHE 41% 500 G", "RICOTTA DI BUFALA 400 G"])];
     const q = questionsPourPlat(tout[6], tout, alea).find((x) => x.type === "plat_compo")!;
     expect(q.question).toContain("Quelle préparation maison");
