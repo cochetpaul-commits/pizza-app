@@ -96,7 +96,7 @@ complète en double avant.
 **Reste à faire**
 1. Règle des baisses de prix : **tranché par Paul le 25/12/2026, le seuil de 20 % est gardé.** Reste à passer en revue les 100 baisses en attente dans Lignes en attente (la plus ancienne du 03/10/2026 ; 14 décidées depuis octobre).
 2. Allergènes à la création d'un produit (priorité 3) : code corrigé, en ligne le 25/12/2026. Liste des 379 listes déjà en base : `docs/allergenes-en-base-2026-12-25.md`. Paul a choisi de remettre à « non renseigné » les 93 cas faux ou incomplets seulement : script `20261230100000_allergenes_devines_remis_a_verifier.sql` prêt, essayé en local, **pas lancé**. Reste à traiter ces 93 listes (changement de la vraie base : discussion Sécurité, sauvegarde, accord de Paul).
-   Fiche produit : case « Vérifié sur l'étiquette : aucun allergène », pastille d'état et rappel des allergènes devinés d'après le nom. **Prêt sur la branche `claude/adoring-fermat-bc52u5` le 25/12/2026, pas encore en ligne.** Le classeur Excel écrit « aucun » pour une liste vide.
+   Fiche produit : case « Vérifié sur l'étiquette : aucun allergène », pastille d'état et rappel des allergènes devinés d'après le nom. **Fusionné dans main le 25/12/2026.** Premier essai réel à faire par Paul sur un produit. Le classeur Excel écrit « aucun » pour une liste vide.
 3. Tests sur le moteur d'import.
 4. Ménage du code mort (ancien import par e-mail, anciens analyseurs).
 
