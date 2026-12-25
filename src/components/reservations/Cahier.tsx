@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ACCENT, ATTENTION, BON, BORD, BTN, CADRE, INTERTITRE, MAUVAIS, MUTED, SOMBRE, foncee, pastille } from "@/components/ui/charte";
-import { Bolt, BookOpen, ChevronLeft, LayoutGrid, Printer, UserPlus } from "lucide-react";
+import { ChartColumn, Bolt, BookOpen, ChevronLeft, LayoutGrid, Printer, UserPlus } from "lucide-react";
 import { EtatVide } from "@/components/ui/EtatVide";
 import { MenuFlottant, ancreDe, type LigneMenu } from "@/components/ui/MenuFlottant";
 import type { AncreMenu } from "@/lib/menuFlottant";
@@ -575,9 +575,10 @@ export function Cahier() {
                   </React.Fragment>
                 ))}
                 {/* Au bas de la liste, à toutes les tailles : la barre du haut est pleine sur iPad et sur téléphone */}
-                {!chargement && !trouvees && lignesService.length > 0 && (
-                  <div style={{ padding: 12, display: "flex", justifyContent: "center" }}>
-                    <button type="button" style={{ ...BTN, minHeight: 44, padding: "0 16px", display: "inline-flex", alignItems: "center", gap: 8 }} onClick={imprimer}><Printer size={18} aria-hidden="true" />Imprimer la feuille de service</button>
+                {!chargement && !trouvees && (lignesService.length > 0 || donnees.modifiable) && (
+                  <div style={{ padding: 12, display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "center" }}>
+                    {lignesService.length > 0 && <button type="button" style={{ ...BTN, minHeight: 44, padding: "0 16px", display: "inline-flex", alignItems: "center", gap: 8 }} onClick={imprimer}><Printer size={18} aria-hidden="true" />Imprimer la feuille de service</button>}
+                    {donnees.modifiable && <Link href="/reservations/statistiques" style={{ ...BTN, minHeight: 44, boxSizing: "border-box", padding: "0 16px", display: "inline-flex", alignItems: "center", gap: 8, textDecoration: "none" }}><ChartColumn size={18} aria-hidden="true" />Statistiques</Link>}
                   </div>
                 )}
               </>
