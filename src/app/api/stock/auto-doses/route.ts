@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { responsableStock } from "@/lib/stock/accesServeur";
 
 /**
  * GET /api/stock/auto-doses
@@ -8,7 +9,20 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
  * POST /api/stock/auto-doses
  * Applies suggested doses (inserts into popina_dose_map).
  * Body: { entries: [{ popina_product_id, ingredient_id, dose, dose_unit }] }
+ *
+ * Direction et managers seulement, et seulement pour les produits de leur établissement : les touches de caisse
+ * n'ont pas d'établissement, c'est la fiche produit liée qui le porte.
  */
+
+/** Parmi ces fiches produits, celles de l'établissement. */
+async function fichesDeLEtablissement(etabId: string, ids: string[]): Promise<Map<string, string>> {
+  const noms = new Map<string, string>();
+  for (let i = 0; i < ids.length; i += 150) {
+    const { data } = await supabaseAdmin.from("ingredients").select("id, name").eq("etablissement_id", etabId).in("id", ids.slice(i, i + 150));
+    for (const f of data ?? []) noms.set(f.id as string, f.name as string);
+  }
+  return noms;
+}
 
 type Suggestion = {
   popina_product_id: string;
@@ -66,7 +80,10 @@ function inferDose(name: string, category: string): { dose: number; unit: string
   return null;
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const acces = await responsableStock(req);
+  if (acces instanceof NextResponse) return acces;
+
   // Get linked products without dose_map
   const { data: linked } = await supabaseAdmin
     .from("popina_products")
@@ -81,19 +98,14 @@ export async function GET() {
   const existingSet = new Set((existingDoses ?? []).map((d) => d.popina_product_id));
 
   // Get ingredient names
-  const ingIds = [...new Set((linked ?? []).map((l) => l.ingredient_id).filter(Boolean))];
-  const { data: ingredients } = await supabaseAdmin
-    .from("ingredients")
-    .select("id, name")
-    .in("id", ingIds.length > 0 ? ingIds : ["__none__"]);
-
-  const ingMap = new Map((ingredients ?? []).map((i) => [i.id, i.name]));
+  const ingIds = [...new Set((linked ?? []).map((l) => l.ingredient_id as string).filter(Boolean))];
+  const ingMap = await fichesDeLEtablissement(acces.etabId, ingIds);
 
   const suggestions: Suggestion[] = [];
 
   for (const p of linked ?? []) {
     if (existingSet.has(p.id)) continue;
-    if (!p.ingredient_id) continue;
+    if (!p.ingredient_id || !ingMap.has(p.ingredient_id)) continue;
 
     const inferred = inferDose(p.name, p.category);
     if (!inferred) continue;
@@ -116,12 +128,22 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
-  const { entries } = await req.json() as {
-    entries: { popina_product_id: string; ingredient_id: string; dose: number; dose_unit: string }[];
+  const acces = await responsableStock(req);
+  if (acces instanceof NextResponse) return acces;
+
+  const { entries } = (await req.json().catch(() => ({}))) as {
+    entries?: { popina_product_id: string; ingredient_id: string; dose: number; dose_unit: string }[];
   };
 
-  if (!entries || entries.length === 0) {
+  if (!Array.isArray(entries) || entries.length === 0) {
     return NextResponse.json({ error: "entries requis" }, { status: 400 });
+  }
+  if (entries.some((e) => !e?.popina_product_id || !e?.ingredient_id || !Number.isFinite(Number(e.dose)) || Number(e.dose) <= 0 || !e.dose_unit)) {
+    return NextResponse.json({ error: "Dose illisible" }, { status: 400 });
+  }
+  const fiches = await fichesDeLEtablissement(acces.etabId, [...new Set(entries.map((e) => String(e.ingredient_id)))]);
+  if (entries.some((e) => !fiches.has(String(e.ingredient_id)))) {
+    return NextResponse.json({ error: "Produit introuvable dans cet établissement" }, { status: 403 });
   }
 
   const rows = entries.map((e) => ({
