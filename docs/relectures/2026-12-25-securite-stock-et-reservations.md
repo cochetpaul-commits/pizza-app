@@ -88,13 +88,20 @@ Règles de `etablissement_params` lues le 25/12/2026 :
     tablette. Décidé par Paul le 25/12/2026 : elle porte **le nom et le numéro** de qui appelle, rien d'autre (ni
     allergie, ni « client bloqué », ni étiquette, ni nombre de venues). Envoyée seulement aux appareils d'un compte qui a le cahier, de l'établissement appelé.
     Aucun nom ni numéro dans les journaux.
-- **Sauvegardes** : le texte public promet que les copies « suivent avec quelques semaines de retard »
-  (`src/lib/reservationsDonnees.ts:118`). Aujourd'hui rien n'efface les anciennes sauvegardes. Soit Paul fixe une durée
-  de garde et le script la respecte, soit la phrase est retirée. Décision de Paul, à trancher avant l'ouverture au public.
+- **Sauvegardes** : **décidé par Paul le 25/12/2026 : les sauvegardes se gardent 7 jours, puis s'effacent.**
+  Trois suites, aucune faite à ce jour :
+  - Le script de sauvegarde est sur le Mac de Paul (`~/sauvegarde-supabase/`), hors du dépôt : il n'efface rien
+    aujourd'hui. Il faut y ajouter l'effacement des sauvegardes de plus de 7 jours. Aucune session ne peut le faire à
+    distance : commande à donner à Paul, ou script à relire avec lui.
+  - Le texte public (`src/lib/reservationsDonnees.ts:118`) dit « quelques semaines de retard » : à remplacer par
+    « quelques jours » sur la branche Réservations.
+  - Non vérifié : les sauvegardes que garde Supabase de son côté, et leur durée.
+  - À savoir : avec 7 jours, une erreur dans la base découverte plus d'une semaine après ne peut plus être réparée par
+    une sauvegarde. Une sauvegarde lancée avant un changement de base reste donc à garder le temps de vérifier ce changement.
 
 ### Ordre de mise en ligne confirmé
 
-1. Décisions de Paul ci-dessus (sauvegardes, code dans l'adresse ; la tablette est tranchée : bandeau partout, notification à préparer à part).
+1. Décisions de Paul ci-dessus (code dans l'adresse ; sauvegardes : 7 jours, décidé ; la tablette est tranchée : bandeau partout, notification à préparer à part).
 2. Refusionner `main` dans la branche, relancer les contrôles.
 3. Accord de Paul, sauvegarde lancée par Paul.
 4. Migration `20261228120000` (appels). La `20261228140000` (historique) peut suivre ou attendre : le code tolère son absence.
