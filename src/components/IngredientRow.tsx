@@ -26,6 +26,8 @@ import { couleurTexte, styleBarreCategorie, styleChevronBarre, styleTitreCategor
 import { BoutonCrayon, BoutonCroix, Conditionnement, TuileProduit, cadreTuile } from "@/components/TuileProduit";
 import { articleDeFiche, type FicheConditionnement } from "@/lib/inventaire";
 import { ALLERGENS, ALLERGEN_SHORT, parseAllergens } from "@/lib/allergens";
+import { allergenesDevines } from "@/lib/fiche/allergenesFiche";
+import { BON, ATTENTION, MUTED, pastille } from "@/components/ui/charte";
 import type { PriceAlert } from "@/lib/priceAlerts";
 import { useVoirMontants } from "@/lib/useVoirMontants";
 
@@ -250,6 +252,8 @@ export type EditState = {
   pricePerKgOrL: string;       // "10.00"
   priceSource: "base" | "cond" | "kgL" | null;
   allergens: string[];
+  /** Vérifié avec l'étiquette : aucun allergène (liste vide enregistrée). Sans objet dès qu'un allergène est coché. */
+  allergensAucun: boolean;
   orderUnitLabel: string;
   orderQuantity: string;
   orderElement: string;        // élément contenu (bouteille, pot, filet…) quand Qté > 1 ; "" = type de pièce du prix
@@ -872,7 +876,14 @@ export const IngredientRow = React.memo(function IngredientRow({
           </label>
 
           {/* Allergens */}
-          <div style={fieldLabel}>Allergènes</div>
+          <div style={{ ...fieldLabel, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            Allergènes
+            {edit.allergens.length > 0
+              ? <span style={pastille(BON)}>Renseignés</span>
+              : edit.allergensAucun
+                ? <span style={pastille(BON)}>Vérifié : aucun</span>
+                : <span style={pastille(ATTENTION)}>Non renseignés</span>}
+          </div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 3 }}>
             {ALLERGENS.map(a => {
               const checked = edit.allergens.includes(a);
@@ -886,6 +897,20 @@ export const IngredientRow = React.memo(function IngredientRow({
             })}
           </div>
           {edit.allergens.length > 0 && <div style={{ fontSize: 9, color: "#999", marginTop: 3 }}>{edit.allergens.join(" · ")}</div>}
+          {/* Sans allergène coché : soit « non renseigné » (les fiches techniques affichent « à vérifier »), soit « vérifié, aucun » */}
+          {edit.allergens.length === 0 && (<>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 6, marginTop: 8, fontSize: 12.5, fontWeight: 600, cursor: "pointer" }}>
+              <input type="checkbox" checked={edit.allergensAucun} onChange={(e) => onEditChange({ ...edit, allergensAucun: e.target.checked })} style={{ margin: 0, accentColor: BON }} />
+              Vérifié sur l&apos;étiquette : aucun allergène
+            </label>
+            {!edit.allergensAucun && (() => {
+              const devines = allergenesDevines(edit.name);
+              return <div style={{ fontSize: 12, color: MUTED, marginTop: 4, lineHeight: 1.4 }}>
+                {devines.length > 0 ? <>D&apos;après le nom, à vérifier sur l&apos;étiquette : <strong>{devines.join(", ")}</strong>. </> : null}
+                Tant que rien n&apos;est enregistré, les fiches qui utilisent ce produit affichent « Allergènes à vérifier avec la cuisine ».
+              </div>;
+            })()}
+          </>)}
         </>);
 
         // Champs d'identité, communs aux trois mises en page (bureau, téléphone, volet)

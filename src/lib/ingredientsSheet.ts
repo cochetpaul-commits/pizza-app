@@ -95,12 +95,14 @@ export function estabsIn(v: unknown): string[] | undefined | "invalide" {
 export function allergensOut(v: unknown): string {
   try {
     const arr = typeof v === "string" ? JSON.parse(v) : v;
-    return Array.isArray(arr) ? arr.join(" ; ") : "";
+    // Liste vide enregistrée = « vérifié, aucun allergène » : on l'écrit en toutes lettres pour qu'elle survive à la réimportation
+    return Array.isArray(arr) ? (arr.length ? arr.join(" ; ") : "aucun") : "";
   } catch { return typeof v === "string" ? v : ""; }
 }
 export function allergensIn(v: unknown): string | null {
   const s = String(v ?? "").trim();
   if (!s) return null;
+  if (/^aucun$/i.test(s)) return "[]";
   const arr = s.split(/[;,/|]/).map((x) => x.trim()).filter(Boolean);
   return JSON.stringify(arr);
 }
