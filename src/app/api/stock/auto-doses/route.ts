@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { responsableStock } from "@/lib/stock/accesServeur";
+import { fichesReglables, responsableStock } from "@/lib/stock/accesServeur";
 
 /**
  * GET /api/stock/auto-doses
@@ -10,19 +10,9 @@ import { responsableStock } from "@/lib/stock/accesServeur";
  * Applies suggested doses (inserts into popina_dose_map).
  * Body: { entries: [{ popina_product_id, ingredient_id, dose, dose_unit }] }
  *
- * Direction et managers seulement, et seulement pour les produits de leur établissement : les touches de caisse
- * n'ont pas d'établissement, c'est la fiche produit liée qui le porte.
+ * Direction et managers seulement, et seulement pour les produits de leur établissement ou partagés avec lui :
+ * les touches de caisse n'ont pas d'établissement, c'est la fiche produit liée qui le porte.
  */
-
-/** Parmi ces fiches produits, celles de l'établissement. */
-async function fichesDeLEtablissement(etabId: string, ids: string[]): Promise<Map<string, string>> {
-  const noms = new Map<string, string>();
-  for (let i = 0; i < ids.length; i += 150) {
-    const { data } = await supabaseAdmin.from("ingredients").select("id, name").eq("etablissement_id", etabId).in("id", ids.slice(i, i + 150));
-    for (const f of data ?? []) noms.set(f.id as string, f.name as string);
-  }
-  return noms;
-}
 
 type Suggestion = {
   popina_product_id: string;
@@ -99,7 +89,7 @@ export async function GET(req: NextRequest) {
 
   // Get ingredient names
   const ingIds = [...new Set((linked ?? []).map((l) => l.ingredient_id as string).filter(Boolean))];
-  const ingMap = await fichesDeLEtablissement(acces.etabId, ingIds);
+  const ingMap = await fichesReglables(acces.etabId, ingIds);
 
   const suggestions: Suggestion[] = [];
 
@@ -141,7 +131,7 @@ export async function POST(req: NextRequest) {
   if (entries.some((e) => !e?.popina_product_id || !e?.ingredient_id || !Number.isFinite(Number(e.dose)) || Number(e.dose) <= 0 || !e.dose_unit)) {
     return NextResponse.json({ error: "Dose illisible" }, { status: 400 });
   }
-  const fiches = await fichesDeLEtablissement(acces.etabId, [...new Set(entries.map((e) => String(e.ingredient_id)))]);
+  const fiches = await fichesReglables(acces.etabId, [...new Set(entries.map((e) => String(e.ingredient_id)))]);
   if (entries.some((e) => !fiches.has(String(e.ingredient_id)))) {
     return NextResponse.json({ error: "Produit introuvable dans cet établissement" }, { status: 403 });
   }

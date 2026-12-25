@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { getEtablissement, EtabError } from "@/lib/getEtablissement";
-import { responsableStock } from "@/lib/stock/accesServeur";
+import { fichesReglables, responsableStock } from "@/lib/stock/accesServeur";
 
 /**
  * GET /api/stock/movements?ingredient_id=xxx&limit=50
@@ -49,9 +49,9 @@ export async function POST(req: NextRequest) {
   if (!ingredient_id || quantity == null || !Number.isFinite(Number(quantity))) {
     return NextResponse.json({ error: "ingredient_id et quantity requis" }, { status: 400 });
   }
-  // Le produit doit être une fiche de l'établissement courant
-  const { data: fiche } = await supabaseAdmin.from("ingredients").select("id").eq("id", String(ingredient_id)).eq("etablissement_id", etabId).maybeSingle();
-  if (!fiche) return NextResponse.json({ error: "Produit introuvable dans cet établissement" }, { status: 404 });
+  // Le produit doit être une fiche de l'établissement courant, ou partagée avec lui
+  const fiches = await fichesReglables(etabId, [String(ingredient_id)]);
+  if (fiches.size === 0) return NextResponse.json({ error: "Produit introuvable dans cet établissement" }, { status: 404 });
 
   const { error } = await supabaseAdmin
     .from("stock_movements")

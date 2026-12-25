@@ -1,8 +1,12 @@
 import { NextResponse } from "next/server";
 import { pdfToText } from "@/lib/pdfToText";
 import { parseInvoice } from "@/lib/parsers";
+import { adminAppelant } from "@/lib/getEtablissement";
 
 export async function POST(req: Request) {
+  // Lecture d'une facture (25/12/2026) : administrateurs seulement, comme la page Factures. Aucun écran ne l'appelle plus.
+  const admin = await adminAppelant(req);
+  if (admin instanceof NextResponse) return admin;
   try {
     const form = await req.formData();
     const file = form.get("file") as File | null;

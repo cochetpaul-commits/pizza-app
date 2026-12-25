@@ -3,7 +3,6 @@ import { toutesLesPages } from "@/lib/supabaseChunks";
 import { createClient } from "@supabase/supabase-js";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { detectCategoryFromName } from "@/lib/invoices/categoryDetector";
-import { detectAllergensFromName } from "@/lib/invoices/allergenDetector";
 import { extractVolumeFromName, extractWeightGFromName, detectUnitFromName } from "@/lib/invoices/utils";
 import type { Category } from "@/types/ingredients";
 
@@ -93,14 +92,14 @@ export async function POST(req: NextRequest) {
     const volMl = extractVolumeFromName(nm);
     const unitFromLine = (last?.unit as string) ?? null;
     const unit = unitFromLine === "kg" || unitFromLine === "l" || unitFromLine === "pc" ? unitFromLine : detectUnitFromName(nm);
-    const allergens = detectAllergensFromName(nm);
 
     const { data: ins, error: insErr } = await supabaseAdmin.from("ingredients").insert({
       user_id: userId,
       name: nm,
       import_name: nm,
       category: cat,
-      allergens: allergens.length ? allergens : null,
+      // Allergènes : jamais devinés à l'enregistrement (seul Paul les enregistre). Les fiches techniques proposent déjà les devinés « à vérifier ».
+      allergens: null,
       is_active: true,
       default_unit: unit === "kg" ? "g" : "pc",
       supplier: sup?.name ?? null,

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { montantsAutorises } from "@/lib/montantsServeur";
 
 const sb = () =>
   createClient(
@@ -18,7 +19,9 @@ type RecipeItem = {
 };
 
 /** GET — liste toutes les recettes et ingrédients avec leur statut de lien Popina */
-export async function GET() {
+export async function GET(req: Request) {
+  // Liens et prix des touches (25/12/2026) : qui voit les montants, jamais la tablette. Aucun écran ne l'appelle plus.
+  if (!(await montantsAutorises(req))) return NextResponse.json({ error: "Réservé aux responsables" }, { status: 403 });
   const supabase = sb();
 
   const [kitchens, ingredients, popinaProducts] = await Promise.all([
