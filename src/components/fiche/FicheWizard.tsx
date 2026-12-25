@@ -1242,8 +1242,10 @@ export default function FicheWizard({ recipeId, recipeType, initialCategorie, in
           {fiche.id && canWrite && (
             <button type="button" onClick={async () => {
               if (!confirm(`Supprimer la fiche « ${fiche.nom} » ?`)) return;
-              await supabase.from("kitchen_recipe_lines").delete().eq("recipe_id", fiche.id!);
-              await supabase.from("kitchen_recipes").delete().eq("id", fiche.id!);
+              // On supprime la fiche seule : la corbeille copie la fiche AVEC ses lignes au moment où elle part,
+              // puis la base efface les lignes d'elle-même. Effacer les lignes d'abord vidait la copie de la corbeille.
+              const { error: errSuppr } = await supabase.from("kitchen_recipes").delete().eq("id", fiche.id!);
+              if (errSuppr) { showToast("Suppression impossible : " + errSuppr.message); return; }
               invaliderReferentielFiche(etabSlug);
               clearDraft(); retourCarte();
             }} style={{ border: "none", background: "transparent", color: "#b4443a", fontWeight: 600, fontSize: 14, cursor: "pointer", fontFamily: "inherit", padding: 0, marginRight: "auto" }}>Supprimer</button>

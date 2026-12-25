@@ -59,7 +59,7 @@ complète en double avant.
 - Recettes de la carte d'hiver : plusieurs fiches attendent leur recette de la cuisine, leurs étapes ou leur produit pivot.
 
 **Bugs et fragilités connus**
-- Corbeille probablement incomplète (voir priorité 5).
+- Corbeille incomplète, confirmé le 25/12/2026 : la fiche supprimée depuis le formulaire y arrivait sans ses ingrédients. Corrigé et fusionné dans `main` le 25/12/2026 avec l'accord de Paul (essayé sur une base locale, pas encore dans l'appli). Les fiches déjà en corbeille sans ingrédients ne sont pas récupérables.
 - L'enregistrement d'une fiche supprime puis réécrit ses lignes sans filet : une coupure au milieu peut la laisser vide **(à vérifier)**.
 - Les PDF de fiches n'affichent aucun allergène ; d'anciennes routes PDF gardent l'ancien calcul mais ne sont plus appelées.
 - Lecture plafonnée à 5 000 lignes de fiches pour les allergènes et le quiz.
@@ -69,7 +69,7 @@ complète en double avant.
 
 **Reste à faire, par priorité**
 1. Vérifier et corriger la corbeille.
-2. Savoir si la fiche produit peut enregistrer « aucun allergène, vérifié » ; sinon l'ajouter.
+2. Ajouter « aucun allergène, vérifié » sur la fiche produit : vérifié le 25/12/2026, c'est impossible aujourd'hui (aucune case cochée enregistre « non renseigné » ; 1 325 produits actifs sur 1 704 non renseignés, aucun « vérifié, aucun »).
 3. Mettre les allergènes dans le PDF de fiche, avec le calcul commun.
 4. Retirer le code des anciens formulaires qui ne sert plus.
 
