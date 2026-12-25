@@ -52,6 +52,26 @@ describe("planning : alertes réglables", () => {
     expect(types(a)).toEqual(["consecutifs"]);
     expect(a[0].date).toBe("2027-01-09");
   });
+  it("compte une série commencée avant le lundi, jusqu'à un plafond de 8 jours", () => {
+    const regles = normaliserAlertes({ consecutifs: { seuil: 8 } });
+    expect(regles.consecutifs.seuil).toBe(8);
+    const avant = ["27", "28", "29", "30", "31"].map((j) => s(`2026-12-${j}`, "10:00", "15:00")).concat(["01", "02", "03"].map((j) => s(`2027-01-${j}`, "10:00", "15:00")));
+    // 8 jours avant le lundi : le lundi est le 9e jour d'affilée
+    const a = alertesPersonne([s("2027-01-04", "10:00", "15:00"), s("2027-01-05", "10:00", "15:00")], avant, regles);
+    expect(types(a)).toEqual(["consecutifs"]);
+    expect(a[0].date).toBe("2027-01-04");
+    expect(a[0].libelle).toBe("9e jour d'affilée");
+    // 7 jours avant : le lundi est le 8e, encore permis ; le mardi est le 9e
+    const b = alertesPersonne([s("2027-01-04", "10:00", "15:00"), s("2027-01-05", "10:00", "15:00")], avant.slice(1), regles);
+    expect(b.map((x) => x.date)).toEqual(["2027-01-05"]);
+    // un jour de repos casse la série
+    expect(alertesPersonne([s("2027-01-04", "10:00", "15:00")], avant.filter((x) => x.date !== "2027-01-02"), regles)).toEqual([]);
+  });
+  it("signale une série déjà trop longue avant le lundi, une seule fois", () => {
+    const avant = ["28", "29", "30", "31"].map((j) => s(`2026-12-${j}`, "10:00", "15:00")).concat(["01", "02", "03"].map((j) => s(`2027-01-${j}`, "10:00", "15:00")));
+    const a = alertesPersonne([s("2027-01-04", "10:00", "15:00"), s("2027-01-05", "10:00", "15:00")], avant);
+    expect(a.map((x) => [x.type, x.date, x.libelle])).toEqual([["consecutifs", "2027-01-04", "8e jour d'affilée"]]);
+  });
   it("signale un brouillon à moins du délai de prévenance, jamais un service publié ni passé", () => {
     const b = (date: string, statut: string) => ({ ...s(date, "10:00", "14:30"), statut });
     const sem = [b("2027-01-04", "brouillon"), b("2027-01-06", "brouillon"), b("2027-01-07", "publié"), b("2027-01-08", "brouillon")];

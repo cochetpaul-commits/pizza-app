@@ -31,6 +31,7 @@ import { EchangesAValider } from "@/components/planning/Echanges";
 import { EffectifsJour, type GroupeEffectifs } from "@/components/planning/EffectifsJour";
 import { FriseJour, type GroupeFrise } from "@/components/planning/FriseJour";
 import { PlanningMois } from "@/components/planning/PlanningMois";
+import { correspondRecherche } from "@/lib/planning/recherche";
 import { VueEtiquettes, type CibleEtiquette } from "@/components/planning/VueEtiquettes";
 import { vueEtiquettes } from "@/lib/planning/vueEtiquettes";
 import { bornesService, pausesApres, type ModeGlisse } from "@/lib/planning/frise";
@@ -109,6 +110,7 @@ export function Planning() {
   const [lundi, setLundi] = useState(() => lundiDe(aujourdhui()));
   const [jour, setJour] = useState(() => aujourdhui());
   const [equipe, setEquipe] = useState<string | null>(null);
+  const [recherche, setRecherche] = useState("");
   // Ordre des personnes choisi par le responsable, et personnes d'un autre établissement ajoutées en renfort
   const [ordre, setOrdre] = useState<string[]>([]);
   const [modeOrdre, setModeOrdre] = useState(false);
@@ -206,6 +208,8 @@ export function Planning() {
 
   const jours = useMemo(() => joursSemaine(lundi), [lundi]);
   const veille = ajouterJours(lundi, -1);
+  // Huit jours avant le lundi : assez pour compter jusqu'à 9 jours travaillés d'affilée (plafond réglable jusqu'à 8)
+  const debutAvant = ajouterJours(lundi, -8);
   const dimanche = jours[6];
   const etabId = etab?.id ?? null;
 
@@ -264,14 +268,14 @@ export function Planning() {
   const chargerSemaine = useCallback(async () => {
     if (!etabId) return;
     const [s, a] = await Promise.all([
-      supabase.from("shifts").select(SHIFT_COLONNES).eq("etablissement_id", etabId).gte("date", veille).lte("date", dimanche).order("heure_debut"),
+      supabase.from("shifts").select(SHIFT_COLONNES).eq("etablissement_id", etabId).gte("date", debutAvant).lte("date", dimanche).order("heure_debut"),
       supabase.from("absences").select("id, employe_id, type, date_debut, date_fin, statut, heures, note, source").eq("etablissement_id", etabId).in("statut", ["valide", "en_attente"]).lte("date_debut", dimanche).gte("date_fin", lundi),
     ]);
     if (s.error) setErreur("Impossible de charger les shifts de la semaine.");
     setShifts((s.data ?? []) as ShiftPlan[]);
     setAbsences((a.data ?? []) as Absence[]);
     setSemaineChargee(`${etabId}|${lundi}`);
-  }, [etabId, veille, dimanche, lundi]);
+  }, [etabId, debutAvant, dimanche, lundi]);
 
   useEffect(() => { (async () => { await chargerSemaine(); })(); }, [chargerSemaine]);
   const chargement = semaineChargee !== `${etabId}|${lundi}`;
@@ -296,10 +300,10 @@ export function Planning() {
     const poste = employe.poste_id ? posteDe.get(employe.poste_id) ?? null : null;
     const contrat = contrats.filter((c) => c.employe_id === employe.id).sort((a, b) => b.date_debut.localeCompare(a.date_debut))[0];
     const siens = shiftsSemaine.filter((s) => s.employe_id === employe.id);
-    const avant = shifts.filter((s) => s.employe_id === employe.id && s.date === veille);
+    const avant = shifts.filter((s) => s.employe_id === employe.id && s.date < lundi);
     const bilan = bilanPersonne(siens, avant, { type: contrat?.type ?? "CDI", heures_semaine: contrat?.heures_semaine ?? 35, convention }, employe.id, regles, aujourdhui());
     return { renfort: renfort?.origine, employe, nom: nomComplet(employe.prenom, employe.nom), poste, equipe: renfort?.equipeIci ?? poste?.equipe ?? employe.equipes_access?.[0] ?? "Autres", contratHeures: contrat?.mesure_temps === "forfait_jour" ? null : contrat?.heures_semaine ?? null, forfait: contrat?.mesure_temps === "forfait_jour", joursContrat: contrat?.jours_semaine ?? null, heures: bilan.heures, alertes: bilan.alertes, shifts: siens };
-  }), [employes, renforts, posteDe, contrats, shiftsSemaine, shifts, veille, convention, regles]);
+  }), [employes, renforts, posteDe, contrats, shiftsSemaine, shifts, lundi, convention, regles]);
 
   const gerable = (employeId: string) => gerees === null || !employeId || peutGerer(gerees, lignes.find((l) => l.employe.id === employeId)?.equipe);
   const refusEquipe = () => { setInfo(null); setErreur("Cette personne n'est pas dans une équipe que tu gères : son planning est en lecture seule pour toi."); };
@@ -313,6 +317,9 @@ export function Planning() {
   }, [lignes, equipesConfig]);
   const groupes = useMemo(() => equipes.filter((n) => !equipe || n === equipe).map((nom) => ({ nom, lignes: trierSelonOrdre(lignes.filter((l) => l.equipe === nom).map((l) => ({ ...l, id: l.employe.id })), ordre) as Ligne[] })), [equipes, equipe, lignes, ordre]);
   const visibles = useMemo(() => groupes.flatMap((g) => g.lignes), [groupes]);
+  // Recherche d'une personne : elle ne filtre que l'affichage ; les totaux, les alertes et les listes des volets restent ceux de toute l'équipe
+  const groupesVus = useMemo(() => recherche.trim() ? groupes.map((g) => ({ ...g, lignes: g.lignes.filter((l) => correspondRecherche(l.nom, recherche)) })).filter((g) => g.lignes.length > 0) : groupes, [groupes, recherche]);
+  const vus = useMemo(() => groupesVus.flatMap((g) => g.lignes), [groupesVus]);
 
   const totalHeures = visibles.reduce((t, l) => t + l.heures, 0);
   const totalContrat = visibles.reduce((t, l) => t + (l.contratHeures ?? 0), 0);
@@ -461,7 +468,7 @@ export function Planning() {
   // Combo n'est plus lu tout seul (20/12/2026) : ce bouton recopie sa semaine à la demande, pour comparer les exports.
   const recopierCombo = async () => {
     if (!etabId) return;
-    const saisis = shifts.filter((s) => s.source !== "combo" && s.statut !== "brouillon").length;
+    const saisis = shiftsSemaine.filter((s) => s.source !== "combo" && s.statut !== "brouillon").length;
     if (saisis > 0 && !window.confirm(`Cette semaine contient déjà ${saisis} service${saisis > 1 ? "s" : ""} saisi${saisis > 1 ? "s" : ""} dans l'appli. La recopie ajoutera ceux de Combo à côté : les heures seront comptées deux fois. Continuer ?`)) return;
     setOccupe(true); setErreur(null); setInfo(null);
     try {
@@ -705,7 +712,7 @@ export function Planning() {
         </thead>
         <tbody>
           {etabId && <tr><td colSpan={8} style={{ padding: 0, borderBottom: `1px solid ${BORD}` }}><NotesJour etablissementId={etabId} semaine={jours} jours={jours} aligne /></td></tr>}
-          {groupes.map((g) => [
+          {groupesVus.map((g) => [
             <tr key={`b-${g.nom}`}><td colSpan={8} style={{ padding: 0 }}>{barreEquipeGrille(g.nom, g.lignes)}</td></tr>,
             ...g.lignes.map((l, rang) => { const segments = segmentsAbsence(absences, l.employe.id, jours); return (
               <tr key={l.employe.id}>
@@ -842,12 +849,12 @@ export function Planning() {
 
   /* ── Effectifs par demi-heure du jour choisi (brouillons compris) ── */
   const jourEffectifs = jours.includes(jour) ? jour : jours[0];
-  const groupesEffectifs: GroupeEffectifs[] = groupes.map((g) => ({
+  const groupesEffectifs: GroupeEffectifs[] = groupesVus.map((g) => ({
     nom: g.nom, couleur: couleurEquipe(g.nom),
     personnes: g.lignes.map((l) => ({ nom: l.nom, services: l.shifts.filter((s) => s.date === jourEffectifs).map((s) => ({ heure_debut: s.heure_debut, heure_fin: s.heure_fin, pauses: normaliserPauses(s.pauses), couleur: couleurShift(s, l), brouillon: s.statut === "brouillon" })) })),
   }));
   /** Frise du jour (ordinateur) : services à déplacer ou à étirer sur l'axe des heures */
-  const groupesFrise: GroupeFrise[] = groupes.map((g) => ({
+  const groupesFrise: GroupeFrise[] = groupesVus.map((g) => ({
     nom: g.nom, couleur: couleurEquipe(g.nom),
     personnes: g.lignes.map((l) => ({ id: l.employe.id, nom: l.nom, modifiable: peutGerer(gerees, l.equipe), services: l.shifts.filter((s) => s.date === jourEffectifs).map((s) => ({ id: s.id, heure_debut: s.heure_debut, heure_fin: s.heure_fin, pauses: normaliserPauses(s.pauses), couleur: couleurShift(s, l), brouillon: s.statut === "brouillon", valide: s.statut === "validé", libelle: (s.poste_id ? posteDe.get(s.poste_id)?.nom : null) ?? "" })) })),
   }));
@@ -871,11 +878,18 @@ export function Planning() {
   );
 
   const selecteurVue = (
-    <select aria-label="Vue du planning" value={vue} onChange={(e) => { if (estVue(e.target.value)) choisirVue(e.target.value); }} style={{ ...BTN, height: 34, borderColor: ACCENT, background: "#f5e9e2", fontWeight: 700 }}>
-      {VUES.map((v) => <option key={v.cle} value={v.cle}>{v.libelle}</option>)}
-    </select>
+    <>
+      <select aria-label="Vue du planning" value={vue} onChange={(e) => { if (estVue(e.target.value)) choisirVue(e.target.value); }} style={{ ...BTN, height: 34, borderColor: ACCENT, background: "#f5e9e2", fontWeight: 700 }}>
+        {VUES.map((v) => <option key={v.cle} value={v.cle}>{v.libelle}</option>)}
+      </select>
+      <span style={{ position: "relative", display: "inline-flex", flex: bureau ? "0 0 210px" : "1 1 150px", minWidth: 0 }}>
+        <input type="text" enterKeyHint="search" autoComplete="off" aria-label="Rechercher une personne" placeholder="Rechercher une personne" value={recherche} onChange={(e) => setRecherche(e.target.value)}
+          style={{ ...CHAMP, width: "100%", borderRadius: 999, padding: "7px 30px 7px 14px", borderColor: recherche.trim() ? ACCENT : BORD }} />
+        {recherche && <button type="button" aria-label="Effacer la recherche" onClick={() => setRecherche("")} style={{ position: "absolute", right: 4, top: 4, width: 28, height: 28, border: "none", background: "none", color: MUTED, cursor: "pointer", fontSize: 16, lineHeight: 1, fontFamily: "inherit" }}>×</button>}
+      </span>
+    </>
   );
-  const ligneDe = new Map(visibles.map((l) => [l.employe.id, l]));
+  const ligneDe = new Map(vus.map((l) => [l.employe.id, l]));
   /** Vue Étiquettes : une carte glissée sur une autre ligne change d'étiquette, sur une autre colonne change de jour */
   const deplacerEtiquette = (s: ShiftPlan, c: CibleEtiquette) => {
     const l = ligneDe.get(s.employe_id);
@@ -905,7 +919,7 @@ export function Planning() {
 
   const vueJour = (
     <div style={{ display: "grid", gap: 12 }}>
-      {(options.grouper ? groupes : [{ nom: "Toute l'équipe", lignes: visibles }]).map((g) => {
+      {(options.grouper ? groupesVus : [{ nom: "Toute l'équipe", lignes: vus }]).map((g) => {
         const cartes = trierCartes(g.lignes.flatMap((l) => {
           const duJour = l.shifts.filter((s) => s.date === jour);
           return duJour.map((s, i) => ({ s, l, premier: i === 0, debut: hhmm(s.heure_debut), nom: l.nom, etiquette: etiquetteDe(s) }));
@@ -934,7 +948,7 @@ export function Planning() {
   /* ── La semaine par personne (téléphone, tablette) : contrat, planifié, absence et écart ── */
   const vueSemaine = (
     <div style={{ display: "grid", gap: 12 }}>
-      {groupes.map((g) => (
+      {groupesVus.map((g) => (
         <div key={g.nom} style={{ display: "grid", gap: 8 }}>
           {barreEquipe(g.nom, g.lignes, true)}
           <div style={{ ...CADRE, borderRadius: 18, overflow: "hidden" }}>
@@ -986,7 +1000,7 @@ export function Planning() {
     </div>
   );
 
-  if (vue === "mois") return <PlanningMois selecteur={selecteurVue} moisInitial={lundi.slice(0, 7)} onOuvrirJour={(j) => { setLundi(lundiDe(j)); setJour(j); choisirVue("semaine"); }} />;
+  if (vue === "mois") return <PlanningMois selecteur={selecteurVue} recherche={recherche} moisInitial={lundi.slice(0, 7)} onOuvrirJour={(j) => { setLundi(lundiDe(j)); setJour(j); choisirVue("semaine"); }} />;
 
   return (
     <div style={{ maxWidth: 1400, margin: "0 auto", padding: bureau ? "18px 28px 40px" : "12px 14px 32px", paddingBottom: vue === "jour" || vue === "etiquettes" ? 96 : undefined, display: "grid", gap: bureau ? 16 : 12 }}>
@@ -1161,6 +1175,7 @@ export function Planning() {
 
       {chargement ? <p style={{ textAlign: "center", color: MUTED, padding: 30 }}>Chargement du planning…</p>
         : visibles.length === 0 ? <div style={CADRE}><EtatVide titre="Personne à planifier" texte="Aucun employé actif n'est rattaché à cet établissement, ou tous sont masqués du planning." /></div>
+        : vus.length === 0 ? <div style={{ ...CADRE, padding: 28, textAlign: "center", color: MUTED, fontSize: 14 }}>Personne ne correspond à « {recherche.trim()} ». <button type="button" onClick={() => setRecherche("")} style={{ border: "none", background: "none", color: ACCENT, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", fontSize: 14 }}>Effacer la recherche</button></div>
         : vue === "etiquettes" ? blocEtiquettes
         : large ? (vue === "jour" ? blocFrise : grille)
         : vue === "semaine" ? vueSemaine : vueJour}

@@ -11,7 +11,7 @@ export const CLE_ALERTES = "planning_alertes";
 export const DESCRIPTION_ALERTES: { code: CodeAlerte; libelle: string; unite: string; aide: string; min: number; max: number; defaut: number }[] = [
   { code: "amplitude", libelle: "Amplitude de la journée", unite: "h maximum", aide: "Du début du premier service à la fin du dernier.", min: 8, max: 16, defaut: 13 },
   { code: "prevenance", libelle: "Délai de prévenance", unite: "jours minimum", aide: "Un service encore en brouillon, nouveau ou modifié, à moins de ce délai de sa date.", min: 1, max: 15, defaut: 7 },
-  { code: "consecutifs", libelle: "Jours travaillés d'affilée", unite: "jours maximum", aide: "Compte aussi le dimanche de la semaine précédente.", min: 3, max: 7, defaut: 6 },
+  { code: "consecutifs", libelle: "Jours travaillés d'affilée", unite: "jours maximum", aide: "Compte aussi les jours travaillés juste avant la semaine.", min: 3, max: 8, defaut: 6 },
   { code: "journee", libelle: "Travail dans la journée", unite: "h maximum", aide: "Heures travaillées, pauses déduites.", min: 6, max: 14, defaut: 11 },
   { code: "pause", libelle: "Service sans pause", unite: "h maximum", aide: "Un service de cette durée sans pause prévue.", min: 3, max: 10, defaut: 6 },
   { code: "repos", libelle: "Repos entre deux journées", unite: "h minimum", aide: "De la fin du dernier service au début du premier du lendemain.", min: 8, max: 14, defaut: 11 },
@@ -40,7 +40,8 @@ const fr = (j: string) => `${j.slice(8, 10)}/${j.slice(5, 7)}`;
 
 /**
  * Alertes d'une personne sur la semaine. `shifts` : ses services du lundi au dimanche ;
- * `veille` : ceux du dimanche précédent (repos de la nuit de dimanche à lundi, jours d'affilée).
+ * `veille` : ceux des jours d'avant le lundi, au moins le dimanche (repos de la nuit de dimanche à lundi) et jusqu'à
+ * huit jours en arrière pour les jours d'affilée (27/12/2026 : le plafond peut aller jusqu'à 8, comme dans Combo).
  */
 const joursEntre = (a: string, b: string) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 86400000);
 
@@ -82,10 +83,13 @@ export function alertesPersonne(shifts: ServiceAlerte[], veille: ServiceAlerte[]
     if (total >= DUREE_LEGALE * 60) poser("partiel", dernier, `Temps partiel à ${duree(total)}`, `${duree(total)} dans la semaine pour un contrat à temps partiel de ${duree(contrat)} : un temps partiel doit rester sous ${DUREE_LEGALE} h.`);
     else if (total > plafond) poser("partiel", dernier, `Temps partiel +${duree(total - contrat)}`, `${duree(total)} dans la semaine pour un contrat de ${duree(contrat)}, soit ${duree(total - contrat)} d'heures complémentaires : ${regles.partiel.seuil} % du contrat au plus (${duree(plafond - contrat)}).`);
   }
-  let suite = 0;
+  let suite = 0, signalee = false;
   for (let i = 0; i < jours.length; i++) {
-    suite = i > 0 && lendemain(jours[i - 1]) === jours[i] ? suite + 1 : 1;
-    if (suite === regles.consecutifs.seuil + 1 && semaine.has(jours[i])) poser("consecutifs", jours[i], `${suite}e jour d'affilée`, `${suite} jours travaillés d'affilée au ${fr(jours[i])}, pour ${regles.consecutifs.seuil} au plus.`);
+    const continue_ = i > 0 && lendemain(jours[i - 1]) === jours[i];
+    suite = continue_ ? suite + 1 : 1;
+    if (!continue_) signalee = false;
+    // Une alerte par série, sur le premier jour de la semaine qui dépasse : une série commencée avant le lundi compte aussi
+    if (suite > regles.consecutifs.seuil && semaine.has(jours[i]) && !signalee && (signalee = true)) poser("consecutifs", jours[i], `${suite}e jour d'affilée`, `${suite} jours travaillés d'affilée au ${fr(jours[i])}, pour ${regles.consecutifs.seuil} au plus.`);
   }
   if (aujourdhui) {
     for (const j of [...new Set(shifts.filter((s) => s.statut === "brouillon").map((s) => s.date))].sort()) {
