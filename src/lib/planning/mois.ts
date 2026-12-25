@@ -2,7 +2,7 @@
  * Vue mois du planning (19/12/2026) : pour chaque personne, ses heures jour par jour, ses absences et ses totaux.
  * Logique pure. Un mois s'écrit « AAAA-MM ».
  */
-import { heuresComptees, type ShiftPlan } from "@/lib/planning/semaine";
+import { heuresComptees, seChevauchent, type ShiftPlan } from "@/lib/planning/semaine";
 
 export const moisDe = (jour: string) => jour.slice(0, 7);
 export const estMois = (v: unknown): v is string => typeof v === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(v);
@@ -55,3 +55,16 @@ export function ligneMois(employeId: string, shifts: ShiftPlan[], absences: Abse
 
 /** 7.5 → « 7,5 », 8 → « 8 », 4.75 → « 4,8 » : les heures d'une case, au plus court. */
 export const heuresCase = (h: number) => String(Math.round(h * 10) / 10).replace(".", ",");
+
+/**
+ * Vue Mois : glisser la case d'un jour vers un autre jour ou une autre personne déplace tous les services de cette
+ * case. Rend la raison du refus, ou null si le déplacement est possible.
+ */
+export function refusDeplacementMois(aDeplacer: ShiftPlan[], versEmploye: string, versJour: string, tous: ShiftPlan[]): string | null {
+  if (aDeplacer.length === 0) return "Il n'y a aucun service à déplacer dans cette case.";
+  if (aDeplacer.some((s) => s.statut === "validé")) return "Un service validé ne se déplace pas : dévalide-le d'abord.";
+  const ids = new Set(aDeplacer.map((s) => s.id));
+  const dejaLa = tous.filter((x) => !ids.has(x.id) && x.employe_id === versEmploye && x.date === versJour);
+  if (aDeplacer.some((s) => dejaLa.some((x) => seChevauchent(x, s)))) return "Ces horaires chevauchent un service déjà prévu ce jour-là pour cette personne.";
+  return null;
+}

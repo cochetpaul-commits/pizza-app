@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ajouterMois, estMois, heuresCase, joursDuMois, ligneMois, moisDe, sigleAbsence, titreMois } from "@/lib/planning/mois";
+import { ajouterMois, estMois, heuresCase, joursDuMois, ligneMois, moisDe, refusDeplacementMois, sigleAbsence, titreMois } from "@/lib/planning/mois";
 import type { ShiftPlan } from "@/lib/planning/semaine";
 
 const s = (e: string, date: string, debut: string, fin: string, statut = "publié"): ShiftPlan => ({ id: `${e}${date}${debut}`, employe_id: e, poste_id: null, date, heure_debut: `${debut}:00`, heure_fin: `${fin}:00`, pause_minutes: 30, note: null, statut } as ShiftPlan);
@@ -37,5 +37,15 @@ describe("planning : vue mois", () => {
     expect(sigleAbsence("CP")).toBe("CP");
     expect(sigleAbsence("formation")).toBe("ÉC");
     expect(sigleAbsence("conge_special")).toBe("ABS");
+  });
+  it("déplace une case du mois seulement si rien n'est validé et que rien ne se chevauche", () => {
+    const midi = { ...s("e1", "2027-01-05", "10:00", "14:30"), id: "a" }, soir = { ...s("e1", "2027-01-05", "18:00", "23:00"), id: "b" };
+    const autre = { ...s("e2", "2027-01-06", "12:00", "16:00"), id: "c" };
+    const tous = [midi, soir, autre];
+    expect(refusDeplacementMois([], "e1", "2027-01-07", tous)).toMatch(/aucun service/);
+    expect(refusDeplacementMois([midi, soir], "e1", "2027-01-07", tous)).toBeNull();
+    expect(refusDeplacementMois([midi, soir], "e2", "2027-01-06", tous)).toMatch(/chevauchent/);
+    expect(refusDeplacementMois([soir], "e2", "2027-01-06", tous)).toBeNull();
+    expect(refusDeplacementMois([{ ...midi, statut: "validé" }, soir], "e1", "2027-01-07", tous)).toMatch(/validé/);
   });
 });
