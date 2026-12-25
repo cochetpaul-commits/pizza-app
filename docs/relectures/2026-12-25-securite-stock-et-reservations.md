@@ -1,0 +1,84 @@
+# Relecture Sécurité : stock et réservations (25/12/2026)
+
+Par la discussion Sécurité (domaine 9). Lecture seule : rien n'a été fusionné, aucune migration appliquée, la vraie base
+a seulement été lue (droits, règles d'accès, comptages ; aucun contenu de client).
+
+Verdicts : **bon**, **à corriger** (fichier et ligne), **décision de Paul**.
+
+## A. Stock : branche `claude/optimistic-fermi-xytu27` (tête `a13dfe14`)
+
+| Point | Verdict |
+|---|---|
+| `src/lib/stock/accesServeur.ts` (`responsableStock`) | **Bon.** Compte actif, établissement vérifié, puis direction ou manager. |
+| `stock/sync-ventes` | **Bon.** |
+| `stock/movements` (POST) | **Bon pour l'accès** (aucun écran n'appelle l'écriture, pas de régression). Voir le point 1. |
+| `stock/commandes-theoriques` | **Bon.** Prix du colis, coût et total masqués côté serveur à qui ne voit pas les montants. Le seuil de franco reste rendu : mineur, accepté. |
+| `stock/auto-doses` | **À corriger**, points 1, 2 et 3. |
+| Migration `20261229100000_commande_articles_remis_sur_le_bon.sql` | **Bon**, mais voir le point 4. |
+
+À corriger avant fusion :
+
+1. `src/app/api/stock/auto-doses/route.ts:18` et `src/app/api/stock/movements/route.ts:53` : la fiche produit est cherchée
+   par `etablissement_id` seul. En vraie base, 309 produits sont partagés entre les deux établissements (colonne
+   `establishments`) et 21 touches de caisse actives sont liées à un produit dont l'établissement est Piccola Mia, alors
+   que la caisse Popina est celle de Bello Mio. Avec la règle de la branche, un manager de Bello Mio ne peut plus doser
+   ces 21 touches ni ajuster un produit partagé. Accepter aussi un produit dont `establishments` contient l'établissement courant.
+2. `src/app/api/stock/auto-doses/route.ts` : conflit de fusion avec `main` (la route y a reçu un `roleDenied` le
+   25/12). Refusionner `main` et garder `responsableStock`, plus strict.
+3. `src/lib/__tests__/gardesRoutes.test.ts` (dans `main`) : ajouter `responsableStock` à la liste `GARDE`, sinon le test
+   échoue pour `auto-doses` et `sync-ventes`.
+4. Migration des trois articles : en vraie base, les trois lignes sont déjà à `hors_bon = false` (lu le 25/12). La
+   migration ne changerait donc rien. À confirmer avec la discussion Commandes : déjà appliquée, ou devenue inutile ?
+   Le script de retour, lui, les retirerait du bon : ne pas le lancer sans savoir.
+
+## B. Réservations : branche `claude/bold-babbage-hxekuh` (tête `bf78b46f`)
+
+| # | Point | Verdict |
+|---|---|---|
+| 1 | Route ouverte `POST /api/public/appels` | **Bon.** Chemin exact et POST seulement dans le filtre ; code de 256 bits, empreinte seule en base ; 404 identique pour code mal formé, inconnu ou table absente ; écriture seule ; établissement tiré du code ; heure future refusée ; 60 appels nouveaux par minute au plus ; aucun numéro au journal. |
+| 2 | Migration `20261228120000` | **Bon.** Transaction ; protection par ligne active sans règle ; droits retirés aux visiteurs et aux comptes connectés ; fonction à chemin fixé, exécutable par le serveur seul ; retour arrière correct. Non relancée par moi (essayée en local par Réservations). |
+| 3 | Migration `20261228140000` | **Bon.** Table fermée (serveur : lecture et ajout seulement) ; le déclencheur n'écrit jamais le contenu du nom, du numéro, de l'adresse, de la note ni des étiquettes ; une erreur du déclencheur n'empêche pas d'enregistrer une réservation. `reservation_journal` n'a aucun droit pour visiteurs ni comptes connectés en vraie base : les deux colonnes ajoutées restent au serveur. |
+| 4 | `GET /conservation`, `DELETE /clients?id=` | **Bon.** Direction seulement, bornés à l'établissement, des nombres seulement pour la première ; refus s'il reste une réservation à venir ; reprise possible après une panne. |
+| 5 | Effacement de nuit | **Bon.** Toutes les requêtes sont bornées à l'établissement ; plancher de douze mois tenu à la lecture (`reservationsDonnees.ts:21` et `:69`), donc même si le réglage est écrit hors de la route ; éteint tant que `purge` n'est pas exactement vrai. Mineur : la nuit où les réservations anciennes sont finies, jusqu'à 500 réservations et 500 fiches peuvent partir (1 000 lignes, pas 500). |
+| 6 | Cadre « donnees » de `etablissement_params` | **À corriger (base), voir ci-dessous.** |
+| 7 | Routes publiques de réservation et de suivi | **Bon.** Seuls sortent la société, l'adresse de contact, la durée et « téléphone branché ou non ». Rien d'un client. |
+| 8 | Canal de réveil Realtime | **Bon, risque accepté.** Signal vide, nom au hasard rendu aux seuls comptes du cahier et renouvelé chaque nuit. Vérifié en vraie base : aucune règle Realtime, aucune table de réservation publiée. Qui tient le nom du jour peut faire relire les écrans (une fois par seconde au plus), sans rien apprendre. |
+
+### Point 6 : ce que dit la vraie base
+
+Règles de `etablissement_params` lues le 25/12/2026 :
+
+- Lecture : tout compte connecté qui a l'établissement, toutes clés confondues.
+- Écriture : managers et administrateurs de l'établissement, toutes clés (sauf quatre clés du planning, administrateurs).
+- Un équipier ne peut donc pas écrire la clé `reservations` depuis le navigateur. **Un manager le peut**, en contournant
+  la route : il peut allumer l'effacement automatique et ramener la durée à douze mois, alors que la route le réserve à
+  la direction. Le plancher de douze mois et la limite par nuit tiennent quand même.
+- Correction proposée (changement de base, donc sauvegarde et accord de Paul) : une règle restrictive qui réserve au
+  serveur l'écriture des clés `reservations%`, sur le modèle des clés du planning. À vérifier d'abord : aucun écran ne
+  doit écrire ces clés directement. En attendant, risque limité aux managers.
+- Hors sujet mais vu au passage : la clé `ms_salaires_simules` de cette table est lisible par tout compte connecté de
+  l'établissement, équipier compris. Contenu non lu. À traiter par la discussion Sécurité (règle 11).
+
+### Avis sur les risques
+
+- **Code secret dans l'adresse** : acceptable. Refaire l'adresse quand une personne qui a accès à Vercel ou au compte
+  Ubefone s'en va. Décision de Paul.
+- **Bandeau en mode tablette** : avis, le cahier seulement. Sur les autres pages d'une tablette partagée, il affiche
+  nom, numéro, allergies et « client bloqué » à qui passe devant. Décision de Paul.
+- **Sauvegardes** : le texte public promet que les copies « suivent avec quelques semaines de retard »
+  (`src/lib/reservationsDonnees.ts:118`). Aujourd'hui rien n'efface les anciennes sauvegardes. Soit Paul fixe une durée
+  de garde et le script la respecte, soit la phrase est retirée. Décision de Paul, à trancher avant l'ouverture au public.
+
+### Ordre de mise en ligne confirmé
+
+1. Décisions de Paul ci-dessus (tablette, sauvegardes, code dans l'adresse).
+2. Refusionner `main` dans la branche, relancer les contrôles.
+3. Accord de Paul, sauvegarde lancée par Paul.
+4. Migration `20261228120000` (appels). La `20261228140000` (historique) peut suivre ou attendre : le code tolère son absence.
+5. Fusion.
+6. Avant de coller l'adresse chez Ubefone : relever de vrais messages (appel décroché puis raccroché, appel manqué, transfert).
+
+### Non vérifié par cette relecture
+
+Aucune migration relancée, aucun écran ouvert, aucun vrai appel. Les routes internes des appels, de la téléphonie et de
+l'historique ont été lues (accès et bornes corrects) mais pas leurs écrans. Les tests de la branche n'ont pas été relancés ici.
