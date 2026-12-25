@@ -72,8 +72,8 @@ Règles de `etablissement_params` lues le 25/12/2026 :
     secondes de retard et ne disparaît pas seule à la fin de l'appel. Travail nouveau pour la discussion Réservations,
     à relire par la Sécurité avant mise en ligne.
   - Conditions de la Sécurité pour cette notification : elle s'affiche sur l'écran verrouillé, avant le code de la
-    tablette. Elle ne doit donc porter ni allergie, ni « client bloqué », ni étiquette ; au plus le nom et le numéro
-    (à confirmer par Paul). Envoyée seulement aux appareils d'un compte qui a le cahier, de l'établissement appelé.
+    tablette. Décidé par Paul le 25/12/2026 : elle porte **le nom et le numéro** de qui appelle, rien d'autre (ni
+    allergie, ni « client bloqué », ni étiquette, ni nombre de venues). Envoyée seulement aux appareils d'un compte qui a le cahier, de l'établissement appelé.
     Aucun nom ni numéro dans les journaux.
 - **Sauvegardes** : le texte public promet que les copies « suivent avec quelques semaines de retard »
   (`src/lib/reservationsDonnees.ts:118`). Aujourd'hui rien n'efface les anciennes sauvegardes. Soit Paul fixe une durée
