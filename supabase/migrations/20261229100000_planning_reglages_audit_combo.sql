@@ -1,3 +1,4 @@
+-- APPLIQUÉ à la vraie base le 26/12/2026 (accord de Paul, sauvegarde faite par lui juste avant), sans passer par l'historique des migrations.
 -- Planning : réglages recalés sur Combo d'après l'audit du 25/12/2026 (docs/briefs/RAPPORT-AUDIT-COMBO-2026-12-25.md).
 -- PAS ENCORE APPLIQUÉE EN PRODUCTION : attend la sauvegarde et l'accord de Paul pour cette action précise.
 -- Retour arrière : supabase/retour-arriere/20261229100000_planning_reglages_audit_combo_RETOUR.sql.
