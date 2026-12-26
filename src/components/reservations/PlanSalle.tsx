@@ -1,5 +1,6 @@
 "use client";
 
+import { PencilRuler } from "lucide-react";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { BORD_LIGNE, BTN, CADRE, CHAMP, FAIBLE, INTERTITRE, MUTED, SOMBRE, filtre } from "@/components/ui/charte";
 import { tempsATable } from "@/lib/reservationsAssises";
@@ -201,7 +202,7 @@ export function PlanSalle({ plan, dispose, modifiable, liste, jour, reglages, in
           </label>
         )}
         <span style={{ flex: 1 }} />
-        {modifiable && !choix && <button type="button" style={{ ...BTN, minHeight: 44 }} onClick={ouvrirAtelier}>Modifier les plans</button>}
+        {modifiable && !choix && <button type="button" title="Modifier les plans" aria-label="Modifier les plans" style={{ ...BTN, boxSizing: "border-box", width: 44, height: 44, padding: 0, borderRadius: 12, display: "inline-flex", alignItems: "center", justifyContent: "center", flex: "none" }} onClick={ouvrirAtelier}><PencilRuler size={22} aria-hidden="true" /></button>}
       </div>
       {choix && (
         <div role="status" style={{ flex: "none", display: "flex", alignItems: "center", gap: 10, padding: "8px 10px", borderBottom: `1px solid ${BORD_LIGNE}`, background: "#f5e9e2", fontSize: 13.5, lineHeight: 1.35 }}>
@@ -229,7 +230,7 @@ export function PlanSalle({ plan, dispose, modifiable, liste, jour, reglages, in
       {!dispose && (
         <div style={{ fontSize: 13, color: MUTED }}>
           Les tables sont rangées en lignes : la salle n&apos;a pas encore été dessinée.
-          {modifiable ? " « Modifier les plans » ouvre l'atelier : taille de la salle, tables rondes, carrées ou rectangles, à placer." : " Un manager peut la dessiner dans les réglages."}
+          {modifiable ? " Le bouton au crayon et à la règle, en haut à droite, ouvre l'atelier : taille de la salle, tables rondes, carrées ou rectangles, à placer." : " Un manager peut la dessiner dans les réglages."}
         </div>
       )}
 
