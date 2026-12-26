@@ -718,7 +718,7 @@ export function Planning() {
               <tr key={l.employe.id}>
                 <td style={{ padding: "10px 12px", borderBottom: `1px solid ${BORD_LIGNE}`, verticalAlign: "top" }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                    <div title={l.nom} style={{ flex: 1, minWidth: 0, fontWeight: 700, fontSize: 14, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{l.nom}</div>
+                    <Link href={`/rh/employe/${l.employe.id}`} className="lien-nom" title={`Ouvrir la fiche de ${l.nom}`} style={{ flex: 1, minWidth: 0, fontWeight: 700, fontSize: 14, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: SOMBRE, textDecoration: "none" }}>{l.nom}</Link>
                     {modeOrdre && [-1, 1].map((sens) => { const bout = sens === -1 ? rang === 0 : rang === g.lignes.length - 1; return (
                       <button key={sens} type="button" className="bouton-rond" disabled={bout} aria-label={`${sens === -1 ? "Monter" : "Descendre"} ${l.nom}`} onClick={() => bouger(g, l.employe.id, sens as -1 | 1)} style={{ width: 24, height: 24, padding: 0, flexShrink: 0, display: "grid", placeItems: "center", border: `1px solid ${BORD}`, background: "#fff", color: SOMBRE, cursor: bout ? "default" : "pointer", opacity: bout ? 0.3 : 1 }}>{sens === -1 ? <ChevronUp size={14} /> : <ChevronDown size={14} />}</button>
                     ); })}
@@ -972,6 +972,7 @@ export function Planning() {
                       {l.alertes.map((a, k) => <div key={k} style={{ boxShadow: `inset 3px 0 0 ${a.bloquante ? MAUVAIS : ATTENTION}`, paddingLeft: 9 }}><b style={{ display: "block" }}>{a.libelle}{a.bloquante ? " · bloquante" : ""}</b>{a.detail}</div>)}
                     </div>
                   )}
+                  {deplie && <div style={{ padding: "0 14px 8px", background: "#faf7f1" }}><Link href={`/rh/employe/${l.employe.id}`} style={{ fontSize: 13, fontWeight: 700, color: ACCENT, textDecoration: "none" }}>Ouvrir la fiche de {l.employe.prenom}</Link></div>}
                   {deplie && (
                     <div style={{ display: "grid", gap: 6, padding: "4px 14px 14px", background: "#faf7f1" }}>
                       {jours.map((j) => {
