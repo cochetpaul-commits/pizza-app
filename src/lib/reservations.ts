@@ -199,8 +199,17 @@ export const ETATS_MENU: StatutResa[] = ["arrivee", "assise", "addition", "termi
  * personne n'est encore là : seulement « Confirmer » (demande en attente) et « Annulé ». Une réservation en liste
  * d'attente ne se sort de la liste que par la fiche, qui montre les alertes de places : le menu ne propose que « Annulé ».
  * Un client de passage (pris sur place, déjà là : estPassage) n'a pas réservé : ni « Arrivé » ni « No-show » pour lui.
+ * Une réservation terminée est verrouillée : aucun état proposé.
  */
+/**
+ * Une réservation terminée est verrouillée (26/12/2026, demande de Paul) : elle reste en mémoire, mais ni son état, ni sa
+ * fiche, ni sa table ne se changent plus. Seul « Annuler », proposé huit secondes après le geste, revient en arrière.
+ * Dupliquer, écrire au client, voir sa fiche et l'historique restent possibles. C'est un verrou d'écran : le serveur ne refuse rien.
+ */
+export const verrouillee = (r: Pick<Reservation, "statut">): boolean => r.statut === "terminee";
+export const RAISON_VERROU = "Terminée : elle ne se modifie plus";
 export function etatsProposes(r: Pick<Reservation, "statut" | "jour"> & { origine?: OrigineResa | null }, aujourdhui: string): EtatPropose[] {
+  if (verrouillee(r)) return [];
   const confirmer: EtatPropose[] = r.statut === "en_attente" ? [{ vers: "confirmee", libelle: "Confirmer" }] : [];
   const passage = r.origine === "sur_place" && VENUS.includes(r.statut);
   const possibles = r.jour > aujourdhui || r.statut === "liste_attente" ? (["annulee"] as StatutResa[]) : ETATS_MENU;

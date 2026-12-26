@@ -236,6 +236,23 @@ Demande de Paul d’après une vidéo de l’application Zenchef. **Écrit, pas 
 - **Dessin d’une étiquette** (`IconesEtiquettes.tsx`) : trouvé d’après son nom, rien n’est enregistré.
 - **Touches d’état** (`TuileEtat`) : fond teinté, contour, picto et texte de la même couleur en plus foncé (demande de Paul du 25/12/2026).
 
+## Réservation terminée : verrouillée (26/12/2026)
+
+Demande de Paul : une réservation passée à « Terminé » reste en mémoire mais ne se touche plus, une fois passé le délai
+du bouton « Annuler » (huit secondes).
+
+- `verrouillee(r)` dans `src/lib/reservations.ts` : vrai pour l'état « terminée ». `etatsProposes` ne rend alors plus rien :
+  plus de boutons d'état en glissant vers la gauche, plus de tuiles d'état dans le menu ni sur la page.
+- « Modifier la réservation » est grisé avec la raison ; les tuiles date, heure, couverts de la page ne s'ouvrent plus ;
+  les étiquettes de la réservation ne se changent plus ; l'historique ne propose plus de revenir en arrière.
+- La table ne se déplaçait déjà plus (`deplacable`).
+- Restent possibles : dupliquer, écrire au client, voir sa fiche, l'historique, l'appeler (les gestes de gauche et « Plus »).
+- **C'est un verrou d'écran** : la route `/api/reservations` ne refuse rien. Le « Annuler » des huit secondes passe par elle.
+- Les autres états d'un jour passé (confirmée restée telle quelle, no-show, annulée) ne sont pas verrouillés : il faut
+  pouvoir les corriger après coup.
+- **Aucun moyen de rouvrir une réservation terminée par erreur après les huit secondes** : c'est voulu par la demande,
+  à revoir si l'équipe en a besoin.
+
 ## Statistiques (25/12/2026)
 
 Page `/reservations/statistiques` (picto en haut du cahier ; au téléphone, lien au bas de la liste), route GET `/api/reservations/statistiques?du&au`, managers et direction. Règles pures : `reservationsStatistiques.ts`.

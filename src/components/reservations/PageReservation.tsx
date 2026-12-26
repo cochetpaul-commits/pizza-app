@@ -5,7 +5,7 @@ import { AlertTriangle, AtSign, CalendarDays, CalendarPlus, ChevronDown, Chevron
 import { ACCENT, BON, BORD, BORD_LIGNE, BTN, CADRE, FAIBLE, FOND_SURVOL, INFO, INTERTITRE, MAUVAIS, MUTED, OCRE_FONCE, OSWALD, SOMBRE, alpha, foncee, pastille, teinte } from "@/components/ui/charte";
 import { CasePicto, DELAI_ARME_MS, GRILLE_TUILES, STYLE_TUILES, TuileEtat, type LigneMenu } from "@/components/ui/MenuFlottant";
 import { fetchApi } from "@/lib/fetchApi";
-import { LIBELLE_ORIGINE, LIBELLE_STATUT, LIBELLE_ZONE, VENUS, afficherTelephone, dureeTexte, journalEnClair, nomComplet, reglesCreneau, trancheDe, type ReglagesResa, type Reservation } from "@/lib/reservations";
+import { LIBELLE_ORIGINE, LIBELLE_STATUT, LIBELLE_ZONE, RAISON_VERROU, VENUS, afficherTelephone, dureeTexte, journalEnClair, nomComplet, reglesCreneau, trancheDe, type ReglagesResa, type Reservation } from "@/lib/reservations";
 import { accordEnClair, venuesEnBref } from "@/lib/reservationsImport";
 import { tempsATable } from "@/lib/reservationsAssises";
 import type { Absence } from "@/lib/reservationsAbsence";
@@ -58,7 +58,7 @@ export function PageReservation({ r, retard, instant, duJour, reglages, niveaux,
   lire: (clientId: string) => Promise<ClientLu>;
   /** Les changements d'état possibles, et les autres gestes, les mêmes que dans le menu de la liste */
   etats: LigneMenu[]; actions: LigneMenu[];
-  modifier: () => void; /** Absent : elle ne se déplace pas */ choisirTable?: () => void; voirClient: () => void;
+  /** Absent : réservation terminée, verrouillée (ni fiche, ni étiquettes, ni retour en arrière depuis l'historique) */ modifier?: () => void; /** Absent : elle ne se déplace pas */ choisirTable?: () => void; voirClient: () => void;
   /** « Envoyer un message » ; `inactif` dit pourquoi ce n'est pas possible */
   ecrire: LigneMenu | null;
   voirService: () => void;
@@ -134,7 +134,7 @@ export function PageReservation({ r, retard, instant, duJour, reglages, niveaux,
   const pied = onglet === "contexte" ? { texte: `Voir le ${LIBELLE_SERVICE[r.service].toLowerCase()}`, action: voirService }
     : onglet === "client" ? (r.telephone || clientId ? { texte: "Voir la fiche client", action: voirClient } : null)
       : onglet === "historique" ? (ecrire ? { texte: ecrire.libelle, action: ecrire.action, inactif: ecrire.inactif } : null)
-        : { texte: "Modifier la réservation", action: modifier };
+        : modifier ? { texte: "Modifier la réservation", action: modifier } : { texte: "Modifier la réservation", action: undefined, inactif: RAISON_VERROU };
 
   return (
     <div style={{ display: "contents" }} onClickCapture={(e) => { if (!arme.current && e.detail > 0) { e.preventDefault(); e.stopPropagation(); } }}>
@@ -161,7 +161,7 @@ export function PageReservation({ r, retard, instant, duJour, reglages, niveaux,
               {note && <div style={{ ...message(OCRE_FONCE), fontWeight: 600 }}>{note}</div>}
               {clientId && fiche && !client && <div role="status" style={message(OCRE_FONCE)}>La fiche du client n&apos;a pas pu être lue : allergies et notes ne sont pas affichées.</div>}
               {enrichie && (
-                <button type="button" onClick={() => { setRefus(null); setChoix(true); }} style={{ ...GROUPE, width: "100%", boxSizing: "border-box", minHeight: 52, padding: "8px 14px", font: "inherit", color: SOMBRE, textAlign: "left", cursor: "pointer", display: "flex", alignItems: "center", gap: 10 }}>
+                <button type="button" disabled={!modifier} onClick={() => { setRefus(null); setChoix(true); }} style={{ ...GROUPE, width: "100%", boxSizing: "border-box", minHeight: 52, padding: "8px 14px", font: "inherit", color: SOMBRE, textAlign: "left", cursor: "pointer", display: "flex", alignItems: "center", gap: 10 }}>
                   <span style={{ flex: 1, minWidth: 0, display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
                     {(r.etiquettes ?? []).length > 0 ? <EtiquettesResa r={r} catalogue={catalogueResa} /> : <span style={{ fontSize: 14.5, color: MUTED }}>Étiquettes de la réservation</span>}
                     <PastilleOption r={r} instant={instant} />
@@ -225,7 +225,7 @@ export function PageReservation({ r, retard, instant, duJour, reglages, niveaux,
                     </div>
                   </>
                 ))}
-          {onglet === "historique" && <Historique r={r} tables={tables} reprendre={reprendre} />}
+          {onglet === "historique" && <Historique r={r} tables={tables} reprendre={reprendre} verrou={!modifier} />}
         </div>
       </Fenetre>
       {choix && <SelecteurEtiquettes pourResa max={MAX_ETIQUETTES_RESA} qui={nomComplet(r)} catalogue={catalogueResa ?? { categories: [] }} depart={r.etiquettes ?? []} libre={manager} bouton="Enregistrer" envoi={envoi} erreur={refus} valider={(noms) => void poserEtiquettes(noms)} fermer={() => setChoix(false)} />}
@@ -274,7 +274,7 @@ function Contexte({ r, duJour, reglages }: { r: Reservation; duJour: Reservation
 }
 
 /** Tout ce qui est arrivé à la réservation, le plus récent en haut : les changements de l'équipe et du client, et les e-mails */
-function Historique({ r, tables, reprendre }: { r: Reservation; tables: ReadonlySet<string>; reprendre: (x: Reprise) => Promise<void> | void }) {
+function Historique({ r, tables, reprendre, verrou }: { r: Reservation; tables: ReadonlySet<string>; reprendre: (x: Reprise) => Promise<void> | void; /** Réservation terminée : plus de retour en arrière */ verrou: boolean }) {
   const [lu, setLu] = useState<ReponseHistorique | null>(null), [erreur, setErreur] = useState<string | null>(null), [envoi, setEnvoi] = useState(false), [essai, setEssai] = useState(0);
   const vivant = useRef(true);
   useEffect(() => { vivant.current = true; return () => { vivant.current = false; }; }, []);
@@ -294,7 +294,7 @@ function Historique({ r, tables, reprendre }: { r: Reservation; tables: Readonly
   if (!lu) return erreur
     ? <div role="alert" style={{ ...message(MAUVAIS), display: "grid", gap: 10, justifyItems: "start" }}>{erreur}<button type="button" style={{ ...BTN, minHeight: 44 }} onClick={() => setEssai(essai + 1)}>Réessayer</button></div>
     : <div role="status" style={{ textAlign: "center", color: MUTED, padding: 30 }}>Lecture de l&apos;historique…</div>;
-  const evenements = fil(lu), reprise = reprisePossible(lu.changements, r, tables);
+  const evenements = fil(lu), reprise = verrou ? null : reprisePossible(lu.changements, r, tables);
   const defaire = async () => { if (!reprise || envoi) return; setEnvoi(true); await reprendre(reprise); if (vivant.current) { setEnvoi(false); setEssai((n) => n + 1); } };
   return (
     <>

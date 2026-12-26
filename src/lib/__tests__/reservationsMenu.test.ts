@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LIBELLE_STATUT, STATUTS, etatsProposes, fusionnerTelephoneRestaurant, lireReglages, reglagesDefaut, type StatutResa } from "@/lib/reservations";
+import { LIBELLE_STATUT, STATUTS, etatsProposes, verrouillee, fusionnerTelephoneRestaurant, lireReglages, reglagesDefaut, type StatutResa } from "@/lib/reservations";
 import { ADRESSE_CONTACT, ERREUR_GENERIQUE, avecTelephone, telephonePublic, texteAnnulation, texteConfirmation, texteRappel } from "@/lib/reservationsPublic";
 import { BORD_ECRAN, ECART_MENU, LARGEUR_MENU, LIGNE_MENU, hauteurMenu, placerMenu } from "@/lib/menuFlottant";
 import { MODULES_PARAMETRES, chercherReglages } from "@/lib/parametres";
@@ -38,10 +38,17 @@ describe("etatsProposes : les états du menu de la pastille", () => {
   });
   it("un client de passage n'a pas réservé : ni Arrivé ni No-show", () => {
     expect(etatsProposes({ statut: "assise", jour: AUJOURDHUI, origine: "sur_place" }, AUJOURDHUI).map((e) => e.vers)).toEqual(["addition", "terminee", "annulee"]);
-    expect(etatsProposes({ statut: "terminee", jour: AUJOURDHUI, origine: "sur_place" }, AUJOURDHUI).map((e) => e.vers)).toEqual(["assise", "addition", "annulee"]);
+    expect(etatsProposes({ statut: "terminee", jour: AUJOURDHUI, origine: "sur_place" }, AUJOURDHUI).map((e) => e.vers)).toEqual([]);
     // Une réservation prise sur place et pas encore là reste une réservation ; une réservation par téléphone, assise, aussi
     expect(etatsProposes({ statut: "confirmee", jour: AUJOURDHUI, origine: "sur_place" }, AUJOURDHUI).map((e) => e.vers)).toEqual(vers("confirmee"));
     expect(etatsProposes({ statut: "assise", jour: AUJOURDHUI, origine: "telephone" }, AUJOURDHUI).map((e) => e.vers)).toEqual(vers("assise"));
+  });
+  it("une réservation terminée est verrouillée : aucun état proposé, aujourd'hui comme un autre jour", () => {
+    expect(vers("terminee")).toEqual([]);
+    expect(vers("terminee", DEMAIN)).toEqual([]);
+    expect(etatsProposes({ statut: "terminee", jour: AUJOURDHUI, origine: "telephone" }, AUJOURDHUI)).toEqual([]);
+    expect(verrouillee({ statut: "terminee" })).toBe(true);
+    for (const statut of STATUTS) if (statut !== "terminee") expect(verrouillee({ statut })).toBe(false);
   });
   it("chaque ligne porte le nom de l'état, sauf « Confirmer »", () => {
     for (const statut of STATUTS) for (const e of etatsProposes({ statut, jour: AUJOURDHUI }, AUJOURDHUI)) {

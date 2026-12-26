@@ -47,7 +47,7 @@ import { FicheClientCahier } from "@/components/reservations/FicheClientCahier";
 import { FenetreHoraire, FenetreMessage, noteEchange } from "@/components/reservations/FenetresEchanges";
 import {
   LIBELLE_STATUT, VENUS, afficherTelephone, avecPrenomFiche, compte, fermetureDu, fermetureDuJour,
-  jardinDu, meteoManquante, sansPrevisionsPassees, texteZone, jourFerme, etatsProposes, estPassage, sousOption, nomComplet, ouEnBref, enRetard, occupation, reglagesDefaut, reglesDu, semaineDe, serviceDe, totalService, trier,
+  jardinDu, meteoManquante, sansPrevisionsPassees, texteZone, jourFerme, etatsProposes, verrouillee, RAISON_VERROU, estPassage, sousOption, nomComplet, ouEnBref, enRetard, occupation, reglagesDefaut, reglesDu, semaineDe, serviceDe, totalService, trier,
   type Capacites, type ReglagesResa, type Reservation, type ServiceResa, type StatutResa,
 } from "@/lib/reservations";
 
@@ -485,7 +485,7 @@ export function Cahier() {
     return [
       ...(sousOption(r) && r.statut !== "en_attente" ? [{ cle: "option", libelle: "Lever l'option (confirmer)", icone: PICTO_ACTION.option, couleur: BON, action: () => void leverOption(r) }] : []),
       ...etats,
-      { cle: "modifier", libelle: "Modifier la réservation", icone: PICTO_ACTION.modifier, separe: true, action: () => setFiche({ resa: r }) },
+      { cle: "modifier", libelle: "Modifier la réservation", icone: PICTO_ACTION.modifier, separe: true, ...(verrouillee(r) ? { inactif: RAISON_VERROU } : { action: () => setFiche({ resa: r }) }) },
       ...(deplacable(r) ? [{ cle: "table", libelle: r.table_label ? "Changer de table" : "Choisir une table", icone: PICTO_ACTION.table, action: () => deplacement.ouvrirChoix(r, retour) }] : []),
       ...(estPassage(r.origine, r.statut) ? [] : [{ cle: "dupliquer", libelle: "Dupliquer la réservation", icone: PICTO_ACTION.dupliquer, action: () => setFiche({ resa: null, modele: r }) }]),
       // Écrire au client : grisé, avec la raison, quand la réservation n'a pas d'adresse ou que les e-mails sont éteints
@@ -744,7 +744,7 @@ export function Cahier() {
         return <PageReservation key={r.id} r={r} onglet={page.onglet} retard={enRetard(r, aujourdhui, heureActuelle, reglages)} instant={instant} duJour={service} reglages={reglages} niveaux={reglages.habitues} catalogueResa={donnees.catalogueResa} enrichie={donnees.enrichie} manager={donnees.modifiable}
           venues={r.client_id ? venuesHorsVisite(donnees.venues[r.client_id], VENUS.includes(r.statut)) : null} frequence={r.client_id ? donnees.frequences[r.client_id] ?? null : null} absence={absencePour(r)} note={noteEchange(r, instant)} lire={lireFiche}
           etats={lignes.filter((l) => l.tuile)} actions={lignes.filter((l) => !l.tuile && !faites.includes(l.cle))} ecrire={lignes.find((l) => l.cle === "message") ?? null}
-          modifier={() => setFiche({ resa: r })} choisirTable={deplacable(r) && r.jour === jour ? () => choisirTable(r) : undefined} voirClient={() => voirClient(r)}
+          modifier={verrouillee(r) ? undefined : () => setFiche({ resa: r })} choisirTable={deplacable(r) && r.jour === jour ? () => choisirTable(r) : undefined} voirClient={() => voirClient(r)}
           tables={new Set(donnees.plan.salles.flatMap((s) => s.tables.map((t) => cleNom(t.nom))))} version={versionFiche}
           voirService={() => { setPage(null); setRecherche(null); setPlanOuvert(false); setJour(r.jour); choisirPlan(r.service); choisirOnglet("total"); }} reprendre={(x) => reprendre(r, x)} appliquer={appliquer} fermer={fermerPage} />;
       })()}
