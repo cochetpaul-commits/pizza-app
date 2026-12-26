@@ -116,7 +116,9 @@ function BoutonEtat({ r, retard, ouvrirMenu, menuOuvert }: { r: Reservation; ret
 export type GestesLigne = Required<Pick<React.HTMLAttributes<HTMLElement>, "onClick" | "onPointerEnter" | "onPointerMove" | "onPointerLeave">>;
 /** Selon la largeur du volet : l'heure et la table en colonnes, ou tout sous le nom avec les tables à droite (téléphone, iPad couché) */
 export type FormeLigne = "large" | "serree";
-export const formeLigne = (largeur: number): FormeLigne => (largeur >= 440 ? "large" : "serree");
+/** Écran bas (téléphone couché, moins de 560 px de haut) : la ligne garde sa forme de téléphone, demande de Paul du 26/12/2026 */
+export const ECRAN_BAS = 560;
+export const formeLigne = (largeur: number, hauteurEcran = typeof window === "undefined" ? ECRAN_BAS : window.innerHeight): FormeLigne => (largeur >= 440 && hauteurEcran >= ECRAN_BAS ? "large" : "serree");
 const GRILLES: Record<FormeLigne, CSSProperties> = {
   large: { gridTemplateColumns: "32px 42px minmax(0, 1fr) 40px 58px", gridTemplateAreas: '"etat heure nom couverts table" "etat . detail detail table"' },
   serree: { gridTemplateColumns: "minmax(0, 1fr) 54px" },
