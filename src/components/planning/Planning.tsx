@@ -32,6 +32,7 @@ import { EffectifsJour, type GroupeEffectifs } from "@/components/planning/Effec
 import { FriseJour, type GroupeFrise } from "@/components/planning/FriseJour";
 import { PlanningMois } from "@/components/planning/PlanningMois";
 import { correspondRecherche } from "@/lib/planning/recherche";
+import { CLE_EQUIPES_PERSONNES, equipeDansEtablissement, hachures, normaliserEquipesPersonnes, type EquipesPersonnes } from "@/lib/planning/equipesPersonnes";
 import { VueEtiquettes, type CibleEtiquette } from "@/components/planning/VueEtiquettes";
 import { vueEtiquettes } from "@/lib/planning/vueEtiquettes";
 import { bornesService, pausesApres, type ModeGlisse } from "@/lib/planning/frise";
@@ -111,6 +112,9 @@ export function Planning() {
   const [jour, setJour] = useState(() => aujourdhui());
   const [equipe, setEquipe] = useState<string | null>(null);
   const [recherche, setRecherche] = useState("");
+  // Équipe choisie pour chacun dans cet établissement, et services faits dans un autre établissement (affichés hachurés)
+  const [equipesPersonnes, setEquipesPersonnes] = useState<EquipesPersonnes>({});
+  const [ailleursServices, setAilleursServices] = useState<{ id: string; employe_id: string; date: string; heure_debut: string; heure_fin: string; etab: string; couleur: string }[]>([]);
   // Ordre des personnes choisi par le responsable, et personnes d'un autre établissement ajoutées en renfort
   const [ordre, setOrdre] = useState<string[]>([]);
   const [modeOrdre, setModeOrdre] = useState(false);
@@ -246,6 +250,7 @@ export function Planning() {
       setRepasDefaut(pointeuse.repasDefaut);
       setDebutSoir(pointeuse.debutSoir);
       setOrdre(normaliserOrdre(await loadEtabParam<unknown>(etabId, CLE_ORDRE)));
+      setEquipesPersonnes(normaliserEquipesPersonnes(await loadEtabParam<unknown>(etabId, CLE_EQUIPES_PERSONNES)));
       // Les personnes des autres établissements, qu'on peut ajouter en renfort sur une semaine
       const [autres, noms] = await Promise.all([
         supabase.from("employes").select("id, prenom, nom, poste_id, equipes_access, affichage_planning, etablissement_id, postes(equipe)").eq("actif", true).not("etablissements_ids", "cs", `{${etabId}}`).order("prenom"),
@@ -278,6 +283,46 @@ export function Planning() {
   }, [etabId, debutAvant, dimanche, lundi]);
 
   useEffect(() => { (async () => { await chargerSemaine(); })(); }, [chargerSemaine]);
+
+  // Les services que les personnes d'ici font dans un autre établissement, avec la couleur de leur équipe là-bas.
+  // Lecture seule : si le compte n'a pas le droit de les lire, la liste reste vide.
+  useEffect(() => {
+    if (!etabId || employes.length === 0) return;
+    let annule = false;
+    (async () => {
+      const ids = employes.map((e) => e.id);
+      const s = await supabase.from("shifts").select("id, employe_id, date, heure_debut, heure_fin, etablissement_id").in("employe_id", ids).neq("etablissement_id", etabId).gte("date", lundi).lte("date", dimanche).order("heure_debut");
+      const lus = (s.data ?? []) as { id: string; employe_id: string; date: string; heure_debut: string; heure_fin: string; etablissement_id: string }[];
+      if (lus.length === 0) { if (!annule) setAilleursServices([]); return; }
+      const etabs = [...new Set(lus.map((x) => x.etablissement_id))];
+      const [n, q, p, c] = await Promise.all([
+        supabase.from("etablissements").select("id, nom").in("id", etabs),
+        supabase.from("equipes").select("etablissement_id, nom, couleur").in("etablissement_id", etabs).eq("actif", true),
+        supabase.from("postes").select("id, equipe, etablissement_id").in("etablissement_id", etabs).eq("type", "metier"),
+        supabase.from("etablissement_params").select("etablissement_id, valeur").in("etablissement_id", etabs).eq("cle", CLE_EQUIPES_PERSONNES),
+      ]);
+      const nom = new Map(((n.data ?? []) as { id: string; nom: string }[]).map((x) => [x.id, x.nom]));
+      const eq = (q.data ?? []) as { etablissement_id: string; nom: string; couleur: string | null }[];
+      const metier = new Map(((p.data ?? []) as { id: string; equipe: string | null; etablissement_id: string }[]).map((x) => [x.id, x]));
+      const choix = new Map(((c.data ?? []) as { etablissement_id: string; valeur: unknown }[]).map((x) => [x.etablissement_id, normaliserEquipesPersonnes(x.valeur)]));
+      const fiche = new Map(employes.map((e) => [e.id, e]));
+      if (annule) return;
+      setAilleursServices(lus.map((x) => {
+        const e = fiche.get(x.employe_id), m = e?.poste_id ? metier.get(e.poste_id) : null, la = eq.filter((y) => y.etablissement_id === x.etablissement_id);
+        const equipeLa = e ? equipeDansEtablissement({ id: e.id, equipeMetier: m && m.etablissement_id === x.etablissement_id ? m.equipe : null, equipesAccess: e.equipes_access }, choix.get(x.etablissement_id) ?? {}, la.map((y) => y.nom)) : null;
+        return { id: x.id, employe_id: x.employe_id, date: x.date, heure_debut: x.heure_debut, heure_fin: x.heure_fin, etab: nom.get(x.etablissement_id) ?? "autre établissement", couleur: la.find((y) => y.nom === equipeLa)?.couleur ?? COULEUR_EQUIPE_DEFAUT };
+      }));
+    })();
+    return () => { annule = true; };
+  }, [etabId, employes, lundi, dimanche]);
+  /** Présence dans un autre établissement : hachurée dans la couleur de l'équipe de là-bas, non modifiable */
+  const presencesAilleurs = (employeId: string, j: string, compact: boolean) => ailleursServices.filter((x) => x.employe_id === employeId && x.date === j).map((x) => (
+    <div key={x.id} onClick={(e) => e.stopPropagation()} title={`${x.etab}, ${hCourt(x.heure_debut)} à ${hCourt(x.heure_fin)} : service prévu dans l'autre établissement, à modifier là-bas`}
+      style={{ display: "grid", gap: 1, padding: compact ? "3px 6px" : "6px 10px", borderRadius: 3, border: `1px solid ${x.couleur}`, background: hachures(x.couleur), color: SOMBRE, fontSize: compact ? 11 : 13, lineHeight: 1.25, cursor: "default", minWidth: 0 }}>
+      <b style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{x.etab}</b>
+      <span style={{ whiteSpace: "nowrap" }}>{hCourt(x.heure_debut)}–{hCourt(x.heure_fin)}</span>
+    </div>
+  ));
   const chargement = semaineChargee !== `${etabId}|${lundi}`;
 
   /* ── Calculs ── */
@@ -302,8 +347,8 @@ export function Planning() {
     const siens = shiftsSemaine.filter((s) => s.employe_id === employe.id);
     const avant = shifts.filter((s) => s.employe_id === employe.id && s.date < lundi);
     const bilan = bilanPersonne(siens, avant, { type: contrat?.type ?? "CDI", heures_semaine: contrat?.heures_semaine ?? 35, convention }, employe.id, regles, aujourdhui());
-    return { renfort: renfort?.origine, employe, nom: nomComplet(employe.prenom, employe.nom), poste, equipe: renfort?.equipeIci ?? poste?.equipe ?? employe.equipes_access?.[0] ?? "Autres", contratHeures: contrat?.mesure_temps === "forfait_jour" ? null : contrat?.heures_semaine ?? null, forfait: contrat?.mesure_temps === "forfait_jour", joursContrat: contrat?.jours_semaine ?? null, heures: bilan.heures, alertes: bilan.alertes, shifts: siens };
-  }), [employes, renforts, posteDe, contrats, shiftsSemaine, shifts, lundi, convention, regles]);
+    return { renfort: renfort?.origine, employe, nom: nomComplet(employe.prenom, employe.nom), poste, equipe: renfort?.equipeIci ?? equipeDansEtablissement({ id: employe.id, equipeMetier: poste?.equipe ?? null, equipesAccess: employe.equipes_access }, equipesPersonnes, equipesConfig.map((q) => q.nom)) ?? "Autres", contratHeures: contrat?.mesure_temps === "forfait_jour" ? null : contrat?.heures_semaine ?? null, forfait: contrat?.mesure_temps === "forfait_jour", joursContrat: contrat?.jours_semaine ?? null, heures: bilan.heures, alertes: bilan.alertes, shifts: siens };
+  }), [employes, renforts, posteDe, contrats, shiftsSemaine, shifts, lundi, convention, regles, equipesPersonnes, equipesConfig]);
 
   const gerable = (employeId: string) => gerees === null || !employeId || peutGerer(gerees, lignes.find((l) => l.employe.id === employeId)?.equipe);
   const refusEquipe = () => { setInfo(null); setErreur("Cette personne n'est pas dans une équipe que tu gères : son planning est en lecture seule pour toi."); };
@@ -752,6 +797,7 @@ export function Planning() {
                     >
                       <div style={{ display: "grid", gap: 4, gridTemplateColumns: "minmax(0, 1fr)" }}>
                         {duJour.map((s) => etiquette(s, l, true))}
+                        {presencesAilleurs(l.employe.id, j, true)}
                         {!absence && indisposDuJour(indispos, l.employe.id, j).map((i) => <span key={i.id} title={`Indisponible ${plageIndispo(i)}${i.note ? ` : ${i.note}` : ""}`} style={{ ...pastille(MUTED), alignSelf: "flex-start", justifySelf: "start", fontSize: 10.5, padding: "2px 6px", whiteSpace: "normal" }}>Indispo{i.heure_debut ? ` ${plageIndispo(i)}` : ""}</span>)}
                         {glisse && survol === cle && !duJour.some((x) => x.id === glisse) && (
                           <div style={{ position: "absolute", inset: 2, zIndex: 6, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 3 }}>
@@ -984,7 +1030,8 @@ export function Planning() {
                             <div style={{ display: "grid", gap: 4, gridTemplateColumns: "minmax(0, 1fr)" }}>
                               {absence && celluleAbsence(absence)}
                               {duJour.map((s) => etiquette(s, l, false))}
-                              {duJour.length === 0 && !absence && <span style={{ fontSize: 12.5, color: FAIBLE, paddingTop: 7 }}>{fermes.has(jourSemaine(j)) ? "Fermé" : "Repos"}</span>}
+                              {presencesAilleurs(l.employe.id, j, false)}
+                              {duJour.length === 0 && !absence && !ailleursServices.some((x) => x.employe_id === l.employe.id && x.date === j) && <span style={{ fontSize: 12.5, color: FAIBLE, paddingTop: 7 }}>{fermes.has(jourSemaine(j)) ? "Fermé" : "Repos"}</span>}
                             </div>
                             {absence?.statut !== "valide" && <button type="button" aria-label={`Ajouter un shift à ${l.nom} ${JOURS_LONGS[jourSemaine(j)]}`} onClick={() => setEdition({ shift: null, employe_id: l.employe.id, date: j })} style={{ ...BTN, borderStyle: "dashed", color: MUTED, padding: 0, width: 34, height: 30, textAlign: "center" }}>+</button>}
                           </div>
@@ -1185,7 +1232,7 @@ export function Planning() {
 
       {!chargement && visibles.length > 0 && (
         <p style={{ margin: 0, fontSize: 12, color: MUTED, lineHeight: 1.6 }}>
-          Contour en pointillé : shift en brouillon, pas encore publié. La pastille à côté du nom donne l’écart au contrat (planifié + absence − contrat).{large && vue === "semaine" ? " Glisser un shift pour le déplacer, avec la touche Alt pour le copier." : ""}{large && vue === "jour" ? " Dans la frise, tirer un bord pour changer les horaires." : ""}{vue === "etiquettes" ? " Un service est rangé au midi ou au soir d'après son heure de début ; les absences ne figurent pas dans cette vue. Glisser une carte vers une autre ligne pour changer son étiquette, vers une autre colonne pour changer son jour ; au doigt, garder l'appui un instant avant de glisser." : ""}
+          Contour en pointillé : shift en brouillon, pas encore publié. Case hachurée : service prévu dans l’autre établissement, dans la couleur de son équipe là-bas. La pastille à côté du nom donne l’écart au contrat (planifié + absence − contrat).{large && vue === "semaine" ? " Glisser un shift pour le déplacer, avec la touche Alt pour le copier." : ""}{large && vue === "jour" ? " Dans la frise, tirer un bord pour changer les horaires." : ""}{vue === "etiquettes" ? " Un service est rangé au midi ou au soir d'après son heure de début ; les absences ne figurent pas dans cette vue. Glisser une carte vers une autre ligne pour changer son étiquette, vers une autre colonne pour changer son jour ; au doigt, garder l'appui un instant avant de glisser." : ""}
         </p>
       )}
 

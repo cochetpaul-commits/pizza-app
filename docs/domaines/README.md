@@ -14,6 +14,7 @@ tâches automatiques, fichiers clés, décisions et leur raison, pièges, liens 
 | `7-cave-quiz-salle.md` | Cave, accords, quiz |
 | `8-evenementiel-devis.md` | Événementiel, devis, factures clients |
 | `9-socle-acces-securite.md` | Comptes, accès, sécurité, paramètres, tablette |
+| `11-employes.md` | Fiches des salariés et liste de l'équipe (créé le 26/12/2026, détaché du domaine 5 ; le 10 est la carte de fidélité, projet à part) |
 
 Comment elles ont été faites : une relecture du code et de l'historique par domaine, sans accès à la base ;
 puis un contrôle en lecture seule de la base pour les points restés ouverts (dernière rubrique des fiches concernées).

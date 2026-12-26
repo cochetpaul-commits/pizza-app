@@ -12,6 +12,7 @@ import { ACCENT, BON, BORD, BTN, CADRE, FAIBLE, MAUVAIS, MUTED, OSWALD, SOMBRE, 
 import { useProfile } from "@/lib/ProfileContext";
 import { useGlisserCase } from "@/hooks/useGlisserCase";
 import { correspondRecherche } from "@/lib/planning/recherche";
+import { CLE_EQUIPES_PERSONNES, equipeDansEtablissement, normaliserEquipesPersonnes, type EquipesPersonnes } from "@/lib/planning/equipesPersonnes";
 import { gereesDuCompte, peutGerer } from "@/lib/planning/equipesGerees";
 import { CLE_HORAIRES, joursFermes, normaliserHoraires } from "@/lib/planning/config";
 import { libelleAbsence } from "@/lib/planning/absences";
@@ -52,6 +53,7 @@ export function PlanningMois({ selecteur, moisInitial, onOuvrirJour, recherche =
   const [erreur, setErreur] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [occupe, setOccupe] = useState(false);
+  const [equipesPersonnes, setEquipesPersonnes] = useState<EquipesPersonnes>({});
   // Équipes que ce responsable gère (null = toutes) ; la base applique la même limite
   const { isGroupAdmin } = useProfile();
   const [gerees, setGerees] = useState<string[] | null>(null);
@@ -85,6 +87,7 @@ export function PlanningMois({ selecteur, moisInitial, onOuvrirJour, recherche =
     setEmployes(((e.data ?? []) as Employe[]).filter((x) => x.affichage_planning !== false));
     setPostes((p.data ?? []) as Poste[]);
     setEquipes((q.data ?? []) as Equipe[]);
+    setEquipesPersonnes(normaliserEquipesPersonnes(await loadEtabParam<unknown>(etabId, CLE_EQUIPES_PERSONNES)));
     setFermes(new Set(h ? joursFermes(normaliserHoraires(h, [])) : fermeture ?? []));
     setAbsences((a.data ?? []) as AbsenceMois[]);
     setShifts(tous);
@@ -94,12 +97,12 @@ export function PlanningMois({ selecteur, moisInitial, onOuvrirJour, recherche =
 
   const groupes = useMemo(() => {
     const equipeDe = new Map(postes.map((p) => [p.id, p.equipe]));
-    const lignes = employes.map((e) => ({ e, nom: nomComplet(e.prenom, e.nom), equipe: (e.poste_id ? equipeDe.get(e.poste_id) : null) ?? e.equipes_access?.[0] ?? "Autres", ...ligneMois(e.id, shifts, absences, jours) }))
+    const lignes = employes.map((e) => ({ e, nom: nomComplet(e.prenom, e.nom), equipe: equipeDansEtablissement({ id: e.id, equipeMetier: (e.poste_id ? equipeDe.get(e.poste_id) : null) ?? null, equipesAccess: e.equipes_access }, equipesPersonnes, equipes.map((x) => x.nom)) ?? "Autres", ...ligneMois(e.id, shifts, absences, jours) }))
       .filter((l) => l.cases.size > 0);
     const rang = (nom: string) => equipes.find((x) => x.nom === nom)?.ordre ?? 99;
     return [...new Set(lignes.map((l) => l.equipe))].sort((a, b) => rang(a) - rang(b) || a.localeCompare(b, "fr"))
       .map((nom) => ({ nom, couleur: equipes.find((x) => x.nom === nom)?.couleur ?? COULEUR_DEFAUT, lignes: lignes.filter((l) => l.equipe === nom).sort((a, b) => a.nom.localeCompare(b.nom, "fr")) }));
-  }, [employes, postes, equipes, shifts, absences, jours]);
+  }, [employes, postes, equipes, shifts, absences, jours, equipesPersonnes]);
 
   const lignes = groupes.flatMap((g) => g.lignes);
   const groupesVus = recherche.trim() ? groupes.map((g) => ({ ...g, lignes: g.lignes.filter((l) => correspondRecherche(l.nom, recherche)) })).filter((g) => g.lignes.length > 0) : groupes;

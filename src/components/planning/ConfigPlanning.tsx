@@ -28,6 +28,7 @@ type Poste = { id: string; nom: string; equipe: string; couleur: string; type: "
 type Employe = { id: string; prenom: string; nom: string; poste_id: string | null; equipes_access: string[] | null };
 
 const PRIMAIRE: CSSProperties = { ...BTN, background: ACCENT, borderColor: ACCENT, color: "#fff", fontWeight: 700 };
+import { CLE_EQUIPES_PERSONNES, equipeSelonFiche, normaliserEquipesPersonnes, type EquipesPersonnes } from "@/lib/planning/equipesPersonnes";
 const champ = (largeur: number | string): CSSProperties => ({ ...CHAMP, width: largeur, boxSizing: "border-box" });
 const LIEN_DANGER: CSSProperties = { border: "none", background: "none", color: MAUVAIS, fontWeight: 700, fontSize: 12.5, cursor: "pointer", fontFamily: "inherit", padding: "4px 2px" };
 
@@ -67,6 +68,9 @@ export function ConfigPlanning() {
   const etabId = etab?.id ?? null;
   const [pret, setPret] = useState<string | null>(null);
   const [message, setMessage] = useState<{ texte: string; ok: boolean } | null>(null);
+  // Équipe choisie pour chacun dans cet établissement (personnes de plusieurs établissements, ou sans métier ici)
+  const [equipesPers, setEquipesPers] = useState<EquipesPersonnes>({});
+  const [equipesPersModif, setEquipesPersModif] = useState(false);
   const [horaires, setHoraires] = useState<Horaires | null>(null);
   const [horairesModifies, setHorairesModifies] = useState(false);
   const [types, setTypes] = useState<ShiftType[]>([]);
@@ -106,6 +110,8 @@ export function ConfigPlanning() {
     setEquipes((e.data ?? []) as Equipe[]);
     setPostes((p.data ?? []) as Poste[]);
     setEmployes(liste);
+    setEquipesPers(normaliserEquipesPersonnes(await loadEtabParam<unknown>(etabId, CLE_EQUIPES_PERSONNES)));
+    setEquipesPersModif(false);
     if (liste.length > 0) {
       const c = await supabase.from("contrats").select("employe_id").in("employe_id", liste.map((x) => x.id)).eq("actif", true);
       const avec = new Set(((c.data ?? []) as { employe_id: string }[]).map((x) => x.employe_id));
@@ -324,6 +330,27 @@ export function ConfigPlanning() {
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <input value={nouvelleEquipe} onChange={(e) => setNouvelleEquipe(e.target.value)} placeholder="Nouvelle équipe" maxLength={30} style={champ(bureau ? 220 : "100%")} />
           <button type="button" style={{ ...BTN, opacity: nouvelleEquipe.trim() ? 1 : 0.5 }} disabled={!nouvelleEquipe.trim()} onClick={() => void ajouterEquipe()}>Ajouter l’équipe</button>
+        </div>
+      </Bloc>
+
+      <Bloc id="equipes-personnes" titre="Équipe de chacun dans cet établissement" aide="L'équipe vient d'abord du métier inscrit sur la fiche. Choisis-la ici pour une personne qui travaille dans plusieurs établissements ou qui n'a pas de métier ici, un administrateur par exemple : elle apparaîtra dans cette équipe sur le planning de cet établissement seulement."
+        action={<button type="button" style={{ ...BTN, background: equipesPersModif ? ACCENT : "#fff", color: equipesPersModif ? "#fff" : SOMBRE, borderColor: equipesPersModif ? ACCENT : BORD, opacity: equipesPersModif ? 1 : 0.5 }} disabled={!equipesPersModif || !etabId}
+          onClick={() => { if (!etabId) return; const valides = Object.fromEntries(Object.entries(equipesPers).filter(([id, q]) => employes.some((x) => x.id === id) && equipes.some((x) => x.nom === q))); void ecrire(supabase.from("etablissement_params").upsert({ etablissement_id: etabId, cle: CLE_EQUIPES_PERSONNES, valeur: valides, updated_at: new Date().toISOString() }, { onConflict: "etablissement_id,cle" }), "Équipes de chacun enregistrées."); }}>Enregistrer</button>}>
+        <div style={{ display: "grid" }}>
+          {[...employes].sort((a, b) => `${a.prenom} ${a.nom}`.localeCompare(`${b.prenom} ${b.nom}`, "fr")).map((e, i) => {
+            const fiche = equipeSelonFiche({ id: e.id, equipeMetier: postes.find((p) => p.id === e.poste_id)?.equipe ?? null, equipesAccess: e.equipes_access }, equipes.map((x) => x.nom));
+            const connue = fiche && equipes.some((x) => x.nom === fiche);
+            return (
+              <div key={e.id} style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", padding: "8px 0", borderTop: i ? `1px solid ${BORD_LIGNE}` : "none" }}>
+                <span style={{ flex: "1 1 160px", minWidth: 0, fontWeight: 600, fontSize: 14 }}>{e.prenom} {e.nom}</span>
+                <select aria-label={`Équipe de ${e.prenom} ${e.nom} dans cet établissement`} value={equipesPers[e.id] ?? ""} style={champ(bureau ? 250 : "100%")}
+                  onChange={(ev) => { const v = ev.target.value; setEquipesPers((o) => { const n = { ...o }; if (v) n[e.id] = v; else delete n[e.id]; return n; }); setEquipesPersModif(true); }}>
+                  <option value="">{fiche ? `Selon la fiche : ${fiche}${connue ? "" : " (inconnue ici)"}` : "Selon la fiche : aucune équipe"}</option>
+                  {equipes.map((q) => <option key={q.id} value={q.nom}>{q.nom}</option>)}
+                </select>
+              </div>
+            );
+          })}
         </div>
       </Bloc>
 
