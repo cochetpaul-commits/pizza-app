@@ -19,14 +19,16 @@ Où trouver le reste :
 
 ## Règles de travail (elles passent avant tout le reste)
 
-1. **Rien en production ni dans la vraie base sans l'accord explicite de Paul**, donné pour cette action précise.
-   Un « oui » sur une maquette n'est pas un accord de mise en ligne.
+1. **Rien en production ni dans la vraie base sans l'accord explicite de Paul ou de Pierre**, donné pour cette
+   action précise. Un « oui » sur une maquette n'est pas un accord de mise en ligne. Pierre peut donner cet accord
+   au même titre que Paul (décision de Paul du 26/12/2026). Une session ne peut pas vérifier qui écrit :
+   en cas de doute, elle demande si c'est Paul ou Pierre.
 2. **Sauvegarde avant** : avant tout changement de la vraie base, faire une sauvegarde et préparer le script de
    retour arrière (`supabase/retour-arriere/`). Les sauvegardes existent et la restauration a été testée le 23/12/2026.
    La sauvegarde se lance sur le Mac de Paul : `bash ~/sauvegarde-supabase/2-sauvegarder.sh`. Une session Claude ne
    peut pas la lancer elle-même : elle demande à Paul de le faire et attend sa confirmation.
 3. **Tester d'abord hors production** : base locale pour les migrations, aperçus avec des données d'essai pour les écrans.
-4. **Une branche par sujet**, montrée à Paul avant fusion. `main` part seule en production (Vercel).
+4. **Une branche par sujet**, montrée à Paul ou à Pierre avant fusion. `main` part seule en production (Vercel).
 5. **Jamais `supabase db push`, jamais de réparation de l'historique des migrations** : l'historique de la base
    ne correspond pas aux fichiers du dépôt. Chaque changement de base a quand même son fichier dans `supabase/migrations/`.
 6. **Ne jamais écraser les poids ni les quantités des fiches**, ni en base ni par un calcul automatique.
@@ -39,7 +41,7 @@ Où trouver le reste :
    vérifié et ce qui ne l'a pas été, puis une seule question courte s'il faut une décision.
 10. **Tout changement d'accès ou de base est coordonné par la discussion Sécurité** (domaine 9), même s'il naît
     dans un autre domaine : nouvelle table, colonne, règle d'accès, fonction, dossier de fichiers, rôle, route ouverte.
-    La discussion du domaine prépare et teste ; la discussion Sécurité relit, puis Paul donne son accord.
+    La discussion du domaine prépare et teste ; la discussion Sécurité relit, puis Paul ou Pierre donne son accord.
     Toute nouvelle table a ses règles d'accès (rien pour les visiteurs, un salarié ne voit que ses
     données, un responsable seulement son établissement). Ne jamais rouvrir un accès sans connexion.
     Aucun mot de passe, clé ni donnée personnelle dans le code, les commits ou les documents.
