@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { BORD_LIGNE, BTN, CADRE, CHAMP, FAIBLE, INTERTITRE, MUTED, SOMBRE, filtre } from "@/components/ui/charte";
 import { tempsATable } from "@/lib/reservationsAssises";
 import { LIBELLE_STATUT, compte, creneaux, nomComplet, ouEnBref, type ReglagesResa, type Reservation, type ServiceResa } from "@/lib/reservations";
@@ -28,6 +28,8 @@ const LIBELLE_SERVICE: Record<ServiceResa, string> = { midi: "Midi", soir: "Soir
 const PX_PAR_METRE_MIN = 72;
 /** Un peu plus serrée, elle est montrée en entier : mieux vaut un nom un peu petit que quelques centimètres cachés */
 const PX_PAR_METRE_ENTIERE = 54;
+/** La salle tient en entier dans le volet, en largeur et en hauteur (26/12/2026, demande de Paul : plus de salle coupée), jusqu'à cette taille ; en dessous (téléphone), les tables ne se toucheraient plus du doigt : elle garde une taille lisible et défile */
+const PX_PAR_METRE_TIENT = 38;
 const places = (t: TablePlan) => (t.min === t.max ? `${t.max} p` : `${t.min}-${t.max} p`);
 
 /** La largeur d'un cadre en pixels, suivie quand la fenêtre change : sert à dessiner la salle à l'échelle */
@@ -103,6 +105,22 @@ export function PlanSalle({ plan, dispose, modifiable, liste, jour, reglages, in
 }) {
   const [detail, setDetail] = useState<string | null>(null);
   const [cadre, largeurPx] = useLargeur<HTMLDivElement>();
+  // La hauteur qui reste à la salle dans le volet, sous ce qui est écrit au-dessus d'elle
+  const defile = useRef<HTMLDivElement>(null);
+  const [hauteurPx, setHauteurPx] = useState(0);
+  useLayoutEffect(() => {
+    const d = defile.current, c = cadre.current;
+    if (!d || !c) return;
+    const mesurer = () => {
+      const bas = parseFloat(getComputedStyle(d).paddingBottom) || 0, bords = c.offsetHeight - c.clientHeight;
+      const reste = Math.floor(d.clientHeight - (c.getBoundingClientRect().top - d.getBoundingClientRect().top + d.scrollTop) - bas - bords - 26);
+      setHauteurPx((h) => (Math.abs(h - reste) > 1 ? reste : h));
+    };
+    mesurer();
+    const o = new ResizeObserver(mesurer);
+    o.observe(d);
+    return () => o.disconnect();
+  });
   // La liste d'une table (« +1 ») s'ouvre sous la salle : on l'amène à l'écran
   const listeTable = useRef<HTMLDivElement>(null);
   useEffect(() => { if (detail) listeTable.current?.scrollIntoView({ block: "nearest" }); }, [detail]);
@@ -158,7 +176,9 @@ export function PlanSalle({ plan, dispose, modifiable, liste, jour, reglages, in
   }, () => cadre.current);
 
   if (!salle) return null;
-  const entiere = largeurPx / salle.largeur, pxParMetre = entiere >= PX_PAR_METRE_ENTIERE ? entiere : PX_PAR_METRE_MIN;
+  // Toute la salle à l'écran, en largeur comme en hauteur, tant que les noms restent lisibles ; sinon la largeur d'abord
+  const entiere = largeurPx / salle.largeur, haute = hauteurPx > 0 ? hauteurPx / salle.profondeur : entiere, tient = Math.min(entiere, haute);
+  const pxParMetre = tient >= PX_PAR_METRE_TIENT ? tient : entiere >= PX_PAR_METRE_ENTIERE ? entiere : PX_PAR_METRE_MIN;
   const tableDetail = detail && !choix ? salle.tables.find((t) => t.id === detail) ?? null : null;
   const resasDetail = tableDetail ? occupees.get(cleNom(tableDetail.nom)) ?? [] : [];
 
@@ -170,6 +190,16 @@ export function PlanSalle({ plan, dispose, modifiable, liste, jour, reglages, in
     <div style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", padding: "8px 10px", flex: "none", borderBottom: `1px solid ${BORD_LIGNE}` }}>
         {plan.salles.map((s) => <button key={s.id} type="button" aria-pressed={salle.id === s.id} style={{ ...filtre(salle.id === s.id), minHeight: 44, padding: "0 14px" }} onClick={() => { changerSalle(s.id); setDetail(null); }}>{s.nom}</button>)}
+        {regles.length > 0 && (
+          // Dans la barre des salles (26/12/2026, demande de Paul) : la salle garde toute la hauteur du volet
+          <label title={heureVue ? "Les tables grisées sont fermées à cette heure." : "Choisissez une heure pour voir les tables fermées."} style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13, marginLeft: 6, whiteSpace: "nowrap" }}>
+            Arrivée à
+            <select value={heureVue} onChange={(e) => setArrivee({ cle: cleArrivee, heure: e.target.value })} style={{ ...CHAMP, width: 110, height: 44 }}>
+              <option value="">Aucune</option>
+              {creneaux(service, reglages, jour).map((h) => <option key={h} value={h}>{h}</option>)}
+            </select>
+          </label>
+        )}
         <span style={{ flex: 1 }} />
         {modifiable && !choix && <button type="button" style={{ ...BTN, minHeight: 44 }} onClick={ouvrirAtelier}>Modifier les plans</button>}
       </div>
@@ -183,7 +213,7 @@ export function PlanSalle({ plan, dispose, modifiable, liste, jour, reglages, in
       {/* Tout ce qui suit défile dans le volet : la salle, et ce qui se lit dessous. `resa-plan-defile` : la place de la barre de défilement est gardée, la salle ne change pas d'échelle quand elle apparaît. `max-content` : la salle garde toute sa hauteur au lieu d'être coupée quand le volet est bas */}
       {/* L'arrondi que globals.css donne à tous les boutons couperait les coins des deux moitiés d'une table partagée */}
       <style>{"[data-table] button{border-radius:0!important}"}</style>
-      <div className="resa-plan-defile" style={{ flex: 1, minHeight: 0, overflowY: "auto", overscrollBehavior: "contain", scrollbarGutter: "stable", padding: "10px 10px calc(14px + env(safe-area-inset-bottom, 0px))", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gridAutoRows: "max-content", gap: 10, alignContent: "start" }}>
+      <div ref={defile} className="resa-plan-defile" style={{ flex: 1, minHeight: 0, overflowY: "auto", overscrollBehavior: "contain", scrollbarGutter: "stable", padding: "10px 10px calc(14px + env(safe-area-inset-bottom, 0px))", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gridAutoRows: "max-content", gap: 10, alignContent: "start" }}>
       {aPlacer.length > 0 && !choix && (
         // Au-dessus de la salle, à portée des tables : c'est de là qu'on les glisse
         <div style={{ display: "grid", gap: 6 }}>
@@ -203,22 +233,11 @@ export function PlanSalle({ plan, dispose, modifiable, liste, jour, reglages, in
         </div>
       )}
 
-      {regles.length > 0 && (
-        <label style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, fontSize: 13 }}>
-          Arrivée à
-          <select value={heureVue} onChange={(e) => setArrivee({ cle: cleArrivee, heure: e.target.value })} style={{ ...CHAMP, width: 120, height: 40 }}>
-            <option value="">Aucune</option>
-            {creneaux(service, reglages, jour).map((h) => <option key={h} value={h}>{h}</option>)}
-          </select>
-          <span style={{ color: MUTED, flex: "1 1 160px", minWidth: 0 }}>{heureVue ? "Les tables grisées sont fermées à cette heure." : "Choisissez une heure pour voir les tables fermées."}</span>
-        </label>
-      )}
-
       {/* La salle à l'échelle ; sur un écran étroit, elle garde une taille où les noms se lisent et défile de côté */}
       <div ref={cadre} className="resa-salle" {...balayage} style={{ ...CADRE, overflowX: "auto", overflowY: "hidden", overscrollBehaviorX: "contain" }}>
         {/* En choisissant une table, l'appui la désigne : il n'ouvre ni la réservation qui l'occupe ni une nouvelle */}
         <div onClickCapture={choix ? (e) => { const el = (e.target as HTMLElement).closest<HTMLElement>("[data-table]"); e.stopPropagation(); e.preventDefault(); if (el?.dataset.table) choix.choisir(el.dataset.table, el); } : undefined}
-          style={{ ...FOND_SALLE, border: "none", borderRadius: 0, width: pxParMetre * salle.largeur, height: pxParMetre * salle.profondeur }}>
+          style={{ ...FOND_SALLE, border: "none", borderRadius: 0, margin: "0 auto", width: pxParMetre * salle.largeur, height: pxParMetre * salle.profondeur }}>
           {salle.tables.length === 0 && <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", color: MUTED, fontSize: 13 }}>Aucune table dans cette salle.</div>}
           {salle.decors.map((d) => <div key={d.id} style={{ ...boite(d, salle), ...DECOR }}>{d.nom}</div>)}
           {salle.tables.map((t) => {

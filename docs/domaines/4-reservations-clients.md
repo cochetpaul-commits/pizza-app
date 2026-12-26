@@ -467,6 +467,10 @@ Tout le cahier a été écrit le 23/12/2026 (27 commits ce jour-là, par des ses
 - Le code tolère des migrations non appliquées (jeton, journal, proposition, colonnes d'import) : l'écran marche « comme avant » et certaines fonctions répondent 409. Un comportement étrange peut donc venir d'une migration manquante.
 - Les réglages ne s'écrivent que par `ecrireReglages` (garde de version) ; ne jamais faire un upsert direct sur `etablissement_params` pour la clé `reservations`.
 - Le plan de salle montré tant qu'aucun n'est enregistré est un plan de départ écrit dans le code, pas une donnée de la base.
+- **Plan de salle entier à l'écran (26/12/2026, demande de Paul).** La salle se réduit pour tenir dans le volet, en
+  largeur et en hauteur, jusqu'à 38 px par mètre (`PX_PAR_METRE_TIENT` dans `PlanSalle.tsx`) ; en dessous (téléphone,
+  écran très bas), elle garde une taille lisible et défile, comme avant. « Arrivée à » est dans la barre des salles ;
+  sa phrase d'aide est passée en info-bulle.
 - Le jeton ne doit jamais sortir vers le cahier : passer par `lignes.ts` pour lire une réservation.
 - Le PUT du plan n'est pas une transaction : il défait à la main en cas d'échec.
 - Supprimer une réservation l'efface sans trace : managers et direction seulement, bouton caché aux autres et 403 dans le DELETE. L'équipe passe par « Annulé ». En ligne depuis le 24/12/2026.
