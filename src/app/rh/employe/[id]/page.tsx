@@ -487,6 +487,12 @@ export default function EmployeDetailPage() {
     if (mgrRes.data) setContratManagers(mgrRes.data.map((e: { id: string; prenom: string; nom: string }) => ({ id: e.id, label: `${e.prenom} ${e.nom}` })));
   };
 
+  // La liste des équipes se charge dès que la fiche est là, contrat ou pas : sans cela, une personne sans contrat
+  // actif (26/12/2026 : Chiara) n'avait aucune équipe à choisir.
+  const etabDeLaFiche = (emp as Record<string, unknown>).etablissement_id as string | undefined;
+  useEffect(() => { if (etabDeLaFiche) void loadContratEquipes(); // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [etabDeLaFiche]);
+
   /* ── Open contrat edit ── */
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const openEditContrat = (c: Contrat) => {
@@ -704,6 +710,7 @@ export default function EmployeDetailPage() {
                   <div style={{ fontSize: 11, color: "#999", marginBottom: 4, fontWeight: 600 }}>Equipe</div>
                   <select
                     id="contrat-equipe"
+                    key={`${contratEquipes.join("|")}|${currentEquipe}`}
                     style={inputSt}
                     defaultValue={currentEquipe}
                     disabled={!canWrite}

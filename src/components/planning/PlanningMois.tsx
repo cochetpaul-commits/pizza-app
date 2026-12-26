@@ -192,7 +192,7 @@ export function PlanningMois({ selecteur, moisInitial, onOuvrirJour, recherche =
                     </tr>,
                     ...g.lignes.map((l) => (
                       <tr key={l.e.id}>
-                        <th scope="row" style={{ ...NOM, fontWeight: 600, color: SOMBRE, borderTop: `1px solid ${BORD}` }}>{l.nom}</th>
+                        <th scope="row" style={{ ...NOM, fontWeight: 600, color: SOMBRE, borderTop: `1px solid ${BORD}` }}><Link href={`/rh/employe/${l.e.id}`} className="lien-nom" title={`Ouvrir la fiche de ${l.nom}`} style={{ color: SOMBRE, textDecoration: "none" }}>{l.nom}</Link></th>
                         {jours.map((j) => {
                           const c = l.cases.get(j), cle = `${l.e.id}${SEP}${j}`, visee = glisse?.cible === cle && glisse.objet.origine !== cle;
                           const depot: CSSProperties = visee ? { background: alpha(ACCENT, 0.2), boxShadow: `inset 0 0 0 1px ${ACCENT}` } : {};
