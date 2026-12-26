@@ -120,7 +120,7 @@ export type FormeLigne = "large" | "serree";
 export const ECRAN_BAS = 560;
 export const formeLigne = (largeur: number, hauteurEcran = typeof window === "undefined" ? ECRAN_BAS : window.innerHeight): FormeLigne => (largeur >= 440 && hauteurEcran >= ECRAN_BAS ? "large" : "serree");
 const GRILLES: Record<FormeLigne, CSSProperties> = {
-  large: { gridTemplateColumns: "32px 42px minmax(0, 1fr) 40px 58px", gridTemplateAreas: '"etat heure nom couverts table" "etat . detail detail table"' },
+  large: { gridTemplateColumns: "32px 42px minmax(0, 1fr) 40px 42px", gridTemplateAreas: '"etat heure nom couverts table" "etat . detail detail table"' },
   serree: { gridTemplateColumns: "minmax(0, 1fr) 54px" },
 };
 
@@ -167,6 +167,9 @@ export function LigneResa({ raccourcis, actions, tiree, tirer, choisirTable, r, 
       )}
     </div>
   );
+  // La table, sur toute la hauteur à droite de la ligne, dans les deux formes (demande de Paul du 26/12/2026)
+  const grandeTable = (place?: CSSProperties) => React.createElement(surTable ? "button" : "div", { ...(surTable ? { type: "button", ...surTable } : {}), className: "resa-table", style: { position: "relative", minWidth: 0, border: 0, margin: 0, borderRadius: 0, padding: "8px 4px", background: alpha(SOMBRE, 0.045), display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center", gap: 1, textAlign: "center", fontFamily: OSWALD, fontWeight: 700, fontSize: 15, lineHeight: 1.3, color: SOMBRE, ...(surTable ? { cursor: "pointer" } : {}), ...place } satisfies CSSProperties },
+    <div style={{ opacity: efface }}>{colonneTables}{sansTable && inconnue}</div>);
   const ligne: CSSProperties = { position: "relative", overflow: "hidden", touchAction: "pan-y", cursor: "pointer", listStyle: "none", borderBottom: `1px solid ${BORD_LIGNE}`, display: "grid", ...GRILLES[forme], ...ligneSurlignee(COULEUR_STATUT[r.statut]), ...fondCouleur(r.couleur), ...(allumee ? { background: "#f5e9e2" } : {}), ...(rapide.ecart || rapide.enGeste ? { "--ecart": `${rapide.ecart}px`, "--ecart-temps": rapide.enGeste ? "0s" : ".16s" } as CSSProperties : {}) };
 
   // Volet étroit (téléphone, iPad couché) : tout s'aligne à gauche, l'heure et les couverts à droite, les tables dans leur colonne
@@ -183,8 +186,7 @@ export function LigneResa({ raccourcis, actions, tiree, tirer, choisirTable, r, 
         {suite}
         </div>
       </div>
-      {React.createElement(surTable ? "button" : "div", { ...(surTable ? { type: "button", ...surTable } : {}), className: "resa-table", style: { position: "relative", minWidth: 0, border: 0, margin: 0, borderRadius: 0, padding: "8px 4px", background: alpha(SOMBRE, 0.045), display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center", gap: 1, textAlign: "center", fontFamily: OSWALD, fontWeight: 700, fontSize: 15, lineHeight: 1.3, color: SOMBRE, ...(surTable ? { cursor: "pointer" } : {}) } satisfies CSSProperties },
-        <div style={{ opacity: efface }}>{colonneTables}{sansTable && inconnue}</div>)}
+      {grandeTable()}
       {rapide.volet}
     </li>
   );
@@ -194,13 +196,8 @@ export function LigneResa({ raccourcis, actions, tiree, tirer, choisirTable, r, 
       <span style={{ gridArea: "nom", minWidth: 0, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "2px 6px" }}>{nom}<PictoOrigine origine={r.origine} />{niveau}{tard}{depuis}{reprendre}</span>
       <span style={{ gridArea: "couverts", position: "relative", textAlign: "right", whiteSpace: "nowrap", fontFamily: OSWALD, fontWeight: 700, fontSize: 15, opacity: efface }}>{couverts}</span>
       <span style={{ gridArea: "etat", alignSelf: "start", display: "flex" }}>{etat}</span>
-      <span style={{ gridArea: "table", position: "relative", justifySelf: "end", maxWidth: "100%" }}>
-        {(() => {
-          const vue = tables.length > 0 ? <span style={{ display: "inline-block", boxSizing: "border-box", minWidth: 34, maxWidth: "100%", background: "#fff", border: `1px solid ${BORD}`, borderRadius: 8, padding: "2px 6px", textAlign: "center", fontFamily: OSWALD, fontWeight: 700, fontSize: 13.5, lineHeight: 1.25, opacity: efface }}>{colonneTables}</span> : <>{colonneTables}{sansTable && inconnue}</>;
-          // Le doigt a plus large que le dessin : la zone sensible déborde (STYLE de Cahier.tsx)
-          return surTable ? <button type="button" className="resa-table" style={{ position: "relative", border: 0, margin: 0, padding: 0, background: "none", font: "inherit", color: "inherit", cursor: "pointer", maxWidth: "100%" }} {...surTable}>{vue}</button> : vue;
-        })()}
-      </span>
+      {/* La ligne a 7 px de marge en haut et en bas, 12 à droite : la table les reprend pour toucher les bords */}
+      {grandeTable({ gridArea: "table", alignSelf: "stretch", margin: "-7px -12px -7px 0" })}
       <div style={{ gridArea: "detail", minWidth: 0, alignSelf: "start", display: "grid", gap: 3 }}><InfosResa r={r} />{suite}</div>
       {rapide.volet}
     </li>
