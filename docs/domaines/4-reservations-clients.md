@@ -250,8 +250,10 @@ du bouton « Annuler » (huit secondes).
 - **C'est un verrou d'écran** : la route `/api/reservations` ne refuse rien. Le « Annuler » des huit secondes passe par elle.
 - Les autres états d'un jour passé (confirmée restée telle quelle, no-show, annulée) ne sont pas verrouillés : il faut
   pouvoir les corriger après coup.
-- **Aucun moyen de rouvrir une réservation terminée par erreur après les huit secondes** : c'est voulu par la demande,
-  à revoir si l'équipe en a besoin.
+- **Les responsables peuvent rouvrir** (décision de Paul du 26/12/2026) : ligne « Rouvrir la réservation » dans le menu
+  et le pop-up, pour un manager ou la direction (`donnees.modifiable`). La réservation retrouve alors ses états et sa
+  fiche sur cet écran, jusqu'au rechargement de la page ; rien n'est écrit en base tant qu'on ne change rien.
+  Un équipier ne voit pas cette ligne.
 
 ## Statistiques (25/12/2026)
 

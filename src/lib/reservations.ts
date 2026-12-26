@@ -205,11 +205,12 @@ export const ETATS_MENU: StatutResa[] = ["arrivee", "assise", "addition", "termi
  * Une réservation terminée est verrouillée (26/12/2026, demande de Paul) : elle reste en mémoire, mais ni son état, ni sa
  * fiche, ni sa table ne se changent plus. Seul « Annuler », proposé huit secondes après le geste, revient en arrière.
  * Dupliquer, écrire au client, voir sa fiche et l'historique restent possibles. C'est un verrou d'écran : le serveur ne refuse rien.
+ * Un responsable peut la rouvrir (« Rouvrir la réservation ») : elle retrouve alors tous ses gestes sur cet écran.
  */
 export const verrouillee = (r: Pick<Reservation, "statut">): boolean => r.statut === "terminee";
 export const RAISON_VERROU = "Terminée : elle ne se modifie plus";
-export function etatsProposes(r: Pick<Reservation, "statut" | "jour"> & { origine?: OrigineResa | null }, aujourdhui: string): EtatPropose[] {
-  if (verrouillee(r)) return [];
+export function etatsProposes(r: Pick<Reservation, "statut" | "jour"> & { origine?: OrigineResa | null }, aujourdhui: string, /** Rouverte par un responsable */ rouverte = false): EtatPropose[] {
+  if (verrouillee(r) && !rouverte) return [];
   const confirmer: EtatPropose[] = r.statut === "en_attente" ? [{ vers: "confirmee", libelle: "Confirmer" }] : [];
   const passage = r.origine === "sur_place" && VENUS.includes(r.statut);
   const possibles = r.jour > aujourdhui || r.statut === "liste_attente" ? (["annulee"] as StatutResa[]) : ETATS_MENU;

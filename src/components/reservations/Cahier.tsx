@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ACCENT, ATTENTION, BON, BORD, BTN, CADRE, INTERTITRE, MAUVAIS, MUTED, SOMBRE, foncee, pastille } from "@/components/ui/charte";
-import { ChartColumn, Bolt, BookOpen, ChevronLeft, Ellipsis, LayoutGrid, Printer, Search, UserPlus, PhoneIncoming } from "lucide-react";
+import { ChartColumn, Bolt, BookOpen, ChevronLeft, Ellipsis, LayoutGrid, LockOpen, Printer, Search, UserPlus, PhoneIncoming } from "lucide-react";
 import { EtatVide } from "@/components/ui/EtatVide";
 import { MenuFlottant, ancreDe, type LigneMenu } from "@/components/ui/MenuFlottant";
 import type { AncreMenu } from "@/lib/menuFlottant";
@@ -367,6 +367,8 @@ export function Cahier() {
 
   // Le dernier geste rapide, repris en un appui pendant quelques secondes (un doigt parti trop vite en plein service)
   const [dernier, setDernier] = useState<{ id: string; avant: StatutResa } | null>(null);
+  /** Les réservations terminées qu'un responsable a rouvertes sur cet écran, le temps de les corriger */
+  const [rouvertes, setRouvertes] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => {
     if (!dernier) return;
     const t = setTimeout(() => setDernier(null), 8000);
@@ -479,13 +481,16 @@ export function Cahier() {
     await changerStatut(r, x.vers, true);
   };
   /** Les mêmes lignes dans le menu de la pastille d'état et dans le pop-up d'une réservation touchée ; `retour` : le bouton d'où l'on vient */
+  // Terminée : verrouillée, sauf si un responsable vient de la rouvrir sur cet écran
+  const verrou = (r: Reservation) => verrouillee(r) && !rouvertes.has(r.id);
   const lignesMenu = (r: Reservation, retour: HTMLElement | null): LigneMenu[] => {
-    const etats: LigneMenu[] = etatsProposes(r, aujourdhui).map((e) => ({ cle: e.vers, libelle: e.libelle, icone: PICTO_STATUT[e.vers], couleur: COULEUR_STATUT[e.vers], tuile: true, action: () => void changerStatut(r, e.vers) }));
+    const etats: LigneMenu[] = etatsProposes(r, aujourdhui, rouvertes.has(r.id)).map((e) => ({ cle: e.vers, libelle: e.libelle, icone: PICTO_STATUT[e.vers], couleur: COULEUR_STATUT[e.vers], tuile: true, action: () => void changerStatut(r, e.vers) }));
     const tel = r.telephone;
     return [
       ...(sousOption(r) && r.statut !== "en_attente" ? [{ cle: "option", libelle: "Lever l'option (confirmer)", icone: PICTO_ACTION.option, couleur: BON, action: () => void leverOption(r) }] : []),
       ...etats,
-      { cle: "modifier", libelle: "Modifier la réservation", icone: PICTO_ACTION.modifier, separe: true, ...(verrouillee(r) ? { inactif: RAISON_VERROU } : { action: () => setFiche({ resa: r }) }) },
+      { cle: "modifier", libelle: "Modifier la réservation", icone: PICTO_ACTION.modifier, separe: true, ...(verrou(r) ? { inactif: RAISON_VERROU } : { action: () => setFiche({ resa: r }) }) },
+      ...(verrou(r) && donnees.modifiable ? [{ cle: "rouvrir", libelle: "Rouvrir la réservation", icone: LockOpen, action: () => { setRouvertes((s) => new Set(s).add(r.id)); dire("Réservation rouverte : son état et sa fiche se modifient de nouveau."); } }] : []),
       ...(deplacable(r) ? [{ cle: "table", libelle: r.table_label ? "Changer de table" : "Choisir une table", icone: PICTO_ACTION.table, action: () => deplacement.ouvrirChoix(r, retour) }] : []),
       ...(estPassage(r.origine, r.statut) ? [] : [{ cle: "dupliquer", libelle: "Dupliquer la réservation", icone: PICTO_ACTION.dupliquer, action: () => setFiche({ resa: null, modele: r }) }]),
       // Écrire au client : grisé, avec la raison, quand la réservation n'a pas d'adresse ou que les e-mails sont éteints
@@ -594,7 +599,7 @@ export function Cahier() {
   const absencePour = (r: Reservation): Absence | null => (r.client_id ? absenceAvant(donnees.absences[r.client_id], r) : null);
   // Les boutons rapides : ceux des réglages qui ont un sens pour cette réservation (un jour à venir, seulement « Annulé »)
   const raccourcisDe = (r: Reservation): Raccourci[] => {
-    const possibles = etatsProposes(r, aujourdhui);
+    const possibles = etatsProposes(r, aujourdhui, rouvertes.has(r.id));
     return reglages.raccourcis.flatMap((s) => (possibles.some((e) => e.vers === s) ? [{ cle: s, libelle: LIBELLE_STATUT[s], icone: PICTO_STATUT[s], couleur: COULEUR_STATUT[s], action: () => void changerStatut(r, s) }] : []));
   };
   // Vers la droite : dupliquer, écrire au client quand c'est possible, et la suite
@@ -744,7 +749,7 @@ export function Cahier() {
         return <PageReservation key={r.id} r={r} onglet={page.onglet} retard={enRetard(r, aujourdhui, heureActuelle, reglages)} instant={instant} duJour={service} reglages={reglages} niveaux={reglages.habitues} catalogueResa={donnees.catalogueResa} enrichie={donnees.enrichie} manager={donnees.modifiable}
           venues={r.client_id ? venuesHorsVisite(donnees.venues[r.client_id], VENUS.includes(r.statut)) : null} frequence={r.client_id ? donnees.frequences[r.client_id] ?? null : null} absence={absencePour(r)} note={noteEchange(r, instant)} lire={lireFiche}
           etats={lignes.filter((l) => l.tuile)} actions={lignes.filter((l) => !l.tuile && !faites.includes(l.cle))} ecrire={lignes.find((l) => l.cle === "message") ?? null}
-          modifier={verrouillee(r) ? undefined : () => setFiche({ resa: r })} choisirTable={deplacable(r) && r.jour === jour ? () => choisirTable(r) : undefined} voirClient={() => voirClient(r)}
+          modifier={verrou(r) ? undefined : () => setFiche({ resa: r })} choisirTable={deplacable(r) && r.jour === jour ? () => choisirTable(r) : undefined} voirClient={() => voirClient(r)}
           tables={new Set(donnees.plan.salles.flatMap((s) => s.tables.map((t) => cleNom(t.nom))))} version={versionFiche}
           voirService={() => { setPage(null); setRecherche(null); setPlanOuvert(false); setJour(r.jour); choisirPlan(r.service); choisirOnglet("total"); }} reprendre={(x) => reprendre(r, x)} appliquer={appliquer} fermer={fermerPage} />;
       })()}

@@ -48,6 +48,9 @@ describe("etatsProposes : les états du menu de la pastille", () => {
     expect(vers("terminee", DEMAIN)).toEqual([]);
     expect(etatsProposes({ statut: "terminee", jour: AUJOURDHUI, origine: "telephone" }, AUJOURDHUI)).toEqual([]);
     expect(verrouillee({ statut: "terminee" })).toBe(true);
+    // Rouverte par un responsable : les états reviennent, sauf le sien
+    expect(etatsProposes({ statut: "terminee", jour: AUJOURDHUI }, AUJOURDHUI, true).map((e) => e.vers)).toEqual(["arrivee", "assise", "addition", "annulee", "no_show"]);
+    expect(etatsProposes({ statut: "confirmee", jour: AUJOURDHUI }, AUJOURDHUI, true)).toEqual(etatsProposes({ statut: "confirmee", jour: AUJOURDHUI }, AUJOURDHUI));
     for (const statut of STATUTS) if (statut !== "terminee") expect(verrouillee({ statut })).toBe(false);
   });
   it("chaque ligne porte le nom de l'état, sauf « Confirmer »", () => {
