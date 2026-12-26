@@ -120,6 +120,17 @@ Cohérent dans la base : établissement principal toujours premier de la liste, 
 aucune équipe du métier différente de la première équipe de la liste, jamais deux contrats actifs, tous les contrats
 actifs ont des heures et un emploi.
 
+## Fait le 26/12/2026 sur la branche `claude/eager-tesla-h89xmx` (pas dans `main`)
+
+- **Cadre Contrat** (`src/components/rh/CadreContrat.tsx`) : le contrat actif se crée et se corrige sur la fiche, avec son
+  bouton « Enregistrer » (type, heures et jours, forfait jour, début, fin, fin d'essai, emploi, qualification, salaire).
+  Écriture réservée aux administrateurs, comme dans la base ; un responsable lit, sans salaire. Aucun changement de base.
+- **Signal « ce qui manque »** (`src/components/rh/CeQuiManque.tsx`, règles dans `src/lib/rh/completude.ts`, tests
+  `rhCompletude.test.ts`) : en tête de fiche, chaque manque et ce qu'il bloque. Une fiche masquée du planning ne se voit
+  réclamer ni matricule, ni équipe, ni code tablette.
+- « Sauvegarder » n'écrit plus le type de contrat ni le salaire.
+- Pas encore fait : le même signal dans la liste `/rh/equipe` ; la reprise des autres cadres ; le retrait du code mort.
+
 ## À vérifier
 
 - Non vérifié : le comportement réel des déclencheurs dans la vraie base (lu dans les migrations seulement), et aucun écran n'a été ouvert.

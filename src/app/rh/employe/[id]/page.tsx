@@ -14,6 +14,9 @@ import { PERM_SECTIONS, DEFAULT_PERMS, ROLE_INFO, mapToPermRole, type PermRole }
 import { fetchApi, openApiFile } from "@/lib/fetchApi";
 import { EquipesGereesFiche } from "@/components/planning/EquipesGereesFiche";
 import { MesIndisponibilites } from "@/components/planning/MesIndisponibilites";
+import { CadreContrat } from "@/components/rh/CadreContrat";
+import { CeQuiManque } from "@/components/rh/CeQuiManque";
+import { manquesFiche } from "@/lib/rh/completude";
 
 /* ── Types ─────────────────────────────────────────────────────── */
 
@@ -314,6 +317,15 @@ export default function EmployeDetailPage() {
     return () => { cancelled = true; };
   }, [id, isGroupAdmin]);
 
+  // Le code tablette existe-t-il ? (le code lui-même ne sort que dans le cadre « Compte et accès »)
+  const [codeDefini, setCodeDefini] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!id) return;
+    let annule = false;
+    fetchApi(`/api/tablette/code?employe_id=${id}`).then(async (r) => { const j = r.ok ? await r.json() : null; if (!annule && j) setCodeDefini(!!j.defini); }).catch(() => undefined);
+    return () => { annule = true; };
+  }, [id]);
+
   /* ── Save employee ── */
   const handleSave = async () => {
     if (!id) return;
@@ -373,16 +385,7 @@ export default function EmployeDetailPage() {
       setEmp((prev: Record<string, unknown>) => ({ ...prev, equipes_access: payload.equipes_access }));
     }
 
-    // Also update active contrat fields (type, remuneration) if there is one
-    if (editContratId && isGroupAdmin) {
-      const { error: cErr } = await supabase
-        .from("contrats")
-        .update({ type: cType, remuneration: cRemuneration })
-        .eq("id", editContratId);
-      if (cErr) { setSaving(false); alert("Erreur contrat : " + cErr.message); return; }
-      // Reload contrats
-      setContrats(await lireContrats(id, isGroupAdmin));
-    }
+    // Le contrat s'enregistre dans son propre cadre (26/12/2026) : « Sauvegarder » n'y touche plus
 
     setSaving(false);
     setSaveOk(true);
@@ -599,6 +602,9 @@ export default function EmployeDetailPage() {
 
         </div>
 
+        {/* Ce qui manque sur la fiche, et ce que cela bloque (26/12/2026) */}
+        <CeQuiManque manques={manquesFiche({ ...(emp as Record<string, never>), email, matricule, poste_id: posteId || null }, activeContrat ?? null, codeDefini ?? undefined)} />
+
         {/* ═══ INFORMATIONS PERSONNELLES ═══ */}
         <InfosTab
           canWrite={canWrite}
@@ -741,26 +747,6 @@ export default function EmployeDetailPage() {
             );
           })()}
 
-          {/* Type contrat + Salaire (salaire : admins uniquement) */}
-          <div style={grid2}>
-            <FieldSelect
-              label="Type de contrat"
-              value={cType}
-              onChange={setCType}
-              disabled={!canWrite}
-              options={triParLibelle(Object.entries(CONTRAT_LABELS), ([, v]) => v).map(([k, v]) => [k, v])}
-            />
-            {isGroupAdmin ? (
-              <Field
-                label="Salaire brut mensuel (EUR)"
-                type="number"
-                value={String(cRemuneration)}
-                onChange={(v) => setCRemuneration(Number(v))}
-                disabled={!canWrite}
-              />
-            ) : <div />}
-          </div>
-
           {/* Dates d'entree / sortie */}
           {(() => {
             const e = emp as Record<string, unknown>;
@@ -782,6 +768,11 @@ export default function EmployeDetailPage() {
             );
           })()}
         </AccordionSection>
+
+        {/* Contrat : son cadre, son bouton « Enregistrer » (26/12/2026) */}
+        <div style={{ marginBottom: 14 }}>
+          <CadreContrat employeId={String(id)} contrat={activeContrat ?? null} admin={isGroupAdmin} onEnregistre={async () => { setContrats(await lireContrats(String(id), isGroupAdmin)); }} />
+        </div>
 
         {/* Indisponibilités : le responsable peut les saisir pour une personne sans compte (20/12/2026) */}
         {canWrite && (() => {
@@ -1646,23 +1637,6 @@ function Field({ label, value, onChange, type = "text", disabled = false, placeh
         disabled={disabled}
         placeholder={placeholder}
       />
-    </div>
-  );
-}
-
-function FieldSelect({ label, value, onChange, options, disabled = false, tag }: {
-  label: string; value: string; onChange: (v: string) => void;
-  options: [string, string][]; disabled?: boolean; tag?: string;
-}) {
-  return (
-    <div style={fieldRow}>
-      <label style={labelSt}>
-        {label}
-        {tag && <span style={tagStyle(tag)}>{tag}</span>}
-      </label>
-      <select style={{ ...inputSt, opacity: disabled ? 0.6 : 1 }} value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled}>
-        {triParLibelle(options, ([, v]) => v).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-      </select>
     </div>
   );
 }
